@@ -330,26 +330,15 @@ def _sync_record(
     remark: str | None = None,
     force_refresh: bool = False,
 ) -> HanlianAcademyStudentSyncRecord:
-    """Create or update one Hanlian Academy sync record and never raise remote errors."""
-    record = (
-        db.query(HanlianAcademyStudentSyncRecord)
-        .filter(
-            HanlianAcademyStudentSyncRecord.order_id == order.id,
-            HanlianAcademyStudentSyncRecord.sync_scene == sync_scene,
-        )
-        .first()
+    """Create one Hanlian Academy sync record for every attempt and never raise remote errors."""
+    record = HanlianAcademyStudentSyncRecord(
+        order_id=order.id,
+        order_no=order.order_no,
+        sync_scene=sync_scene,
+        created_by=operator_id,
     )
-    if record is None:
-        record = HanlianAcademyStudentSyncRecord(
-            order_id=order.id,
-            order_no=order.order_no,
-            sync_scene=sync_scene,
-            created_by=operator_id,
-        )
-        db.add(record)
-        db.flush()
-    if record.status == "SUCCESS" and not force_refresh:
-        return record
+    db.add(record)
+    db.flush()
     try:
         request_payload = payload_builder()
         response_payload = _post_json(endpoint_url, request_payload)

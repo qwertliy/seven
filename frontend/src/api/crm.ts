@@ -671,6 +671,10 @@ export type CPaymentHanlianSyncLog = {
   paymentRecord?: CPaymentRecordItem | null;
   syncRecord?: CPaymentHanlianSyncRecord | null;
   syncRecords?: CPaymentHanlianSyncRecord[];
+  items?: CPaymentHanlianSyncRecord[];
+  page?: number;
+  pageSize?: number;
+  total?: number;
 };
 
 export type ChinaumsPaymentOrderStatus = {
@@ -3088,9 +3092,17 @@ export async function refreshCDealHanlianSync(id: number) {
   return response.data.data;
 }
 
-export async function fetchCDealHanlianSyncLog(id: number) {
+export async function fetchCDealHanlianSyncLogs(id: number, params?: { page?: number; pageSize?: number }) {
   const response = await apiClient.get<ApiResponse<CPaymentHanlianSyncLog>>(
     `/api/admin/crm/c-deals/${id}/hanlian-sync`,
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchCDealHanlianSyncLogDetail(id: number, syncRecordId: number) {
+  const response = await apiClient.get<ApiResponse<CPaymentHanlianSyncLog>>(
+    `/api/admin/crm/c-deals/${id}/hanlian-sync/${syncRecordId}`,
   );
   return response.data.data;
 }

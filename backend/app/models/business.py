@@ -980,9 +980,6 @@ class HanlianAcademyStudentSyncRecord(AuditMixin, Base):
     """Store one Hanlian Academy paid-student synchronization attempt."""
 
     __tablename__ = "hanlian_academy_student_sync_records"
-    __table_args__ = (
-        UniqueConstraint("order_id", "sync_scene", name="uq_hanlian_academy_student_sync_order_scene"),
-    )
 
     order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
     order_no: Mapped[str] = mapped_column(String(64), index=True, nullable=False)

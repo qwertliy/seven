@@ -181,8 +181,9 @@ from app.services.chinaums_pay import (
     sync_chinaums_payment_status,
 )
 from app.services.crm_c import (
-    get_c_order_hanlian_sync_log,
+    get_c_order_hanlian_sync_log_detail,
     get_paid_order_hanlian_sync_log,
+    list_c_order_hanlian_sync_logs,
     refresh_c_order_hanlian_sync,
     refresh_paid_order_hanlian_sync,
 )
@@ -1145,11 +1146,24 @@ def refresh_c_order_hanlian_sync_route(
 @router.get("/crm/c-deals/{order_id}/hanlian-sync")
 def get_c_order_hanlian_sync_log_route(
     order_id: int,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-deal:hanlian-sync-log")),
 ):
-    """Get the Hanlian Academy sync log for one C-end deal order."""
-    return success_response(get_c_order_hanlian_sync_log(db, order_id, current_user), get_request_id())
+    """Get the Hanlian Academy sync log list for one C-end deal order."""
+    return success_response(list_c_order_hanlian_sync_logs(db, order_id, current_user, page=page, page_size=page_size), get_request_id())
+
+
+@router.get("/crm/c-deals/{order_id}/hanlian-sync/{sync_record_id}")
+def get_c_order_hanlian_sync_log_detail_route(
+    order_id: int,
+    sync_record_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:hanlian-sync-log")),
+):
+    """Get one Hanlian Academy sync log detail for a C-end deal order."""
+    return success_response(get_c_order_hanlian_sync_log_detail(db, order_id, sync_record_id, current_user), get_request_id())
 
 
 @router.get("/crm/c-deals/{order_id}/refund-history")

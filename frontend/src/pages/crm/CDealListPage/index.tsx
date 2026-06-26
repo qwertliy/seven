@@ -12,7 +12,8 @@ import {
   fetchCCrmMetaOptions,
   fetchCContractDetail,
   fetchCDealDetail,
-  fetchCDealHanlianSyncLog,
+  fetchCDealHanlianSyncLogs,
+  fetchCDealHanlianSyncLogDetail,
   fetchCDeals,
   refreshCDealHanlianSync,
   signCContract,
@@ -127,67 +128,23 @@ function JsonBlock({ value }: { value: unknown }) {
   );
 }
 
-function HanlianSyncLogDetail({
-  record,
-  syncLogData,
-}: {
-  record: CPaymentHanlianSyncRecord;
-  syncLogData: CPaymentHanlianSyncLog | null;
-}) {
+function HanlianSyncLogDetail({ record }: { record: CPaymentHanlianSyncRecord }) {
   return (
     <div className="space-y-4">
       <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }}>
-        <Descriptions.Item label="收款编号">
-          {textOrDash(syncLogData?.paymentRecord?.paymentNo)}
-        </Descriptions.Item>
-        <Descriptions.Item label="订单编号">
-          {textOrDash(record.orderNo || syncLogData?.order?.orderNo)}
-        </Descriptions.Item>
-        <Descriptions.Item label="推送前是否已有记录">
-          {syncLogData?.syncRecordExisted === undefined ? "-" : syncLogData.syncRecordExisted ? "是" : "否"}
-        </Descriptions.Item>
-        <Descriptions.Item label="推送前状态">
-          {syncStatusLabel(syncLogData?.previousSyncStatus)}
-        </Descriptions.Item>
-        <Descriptions.Item label="学员姓名">
-          {textOrDash(record.studentName)}
-        </Descriptions.Item>
-        <Descriptions.Item label="手机号">
-          {textOrDash(record.phone)}
-        </Descriptions.Item>
-        <Descriptions.Item label="同步场景">
-          {textOrDash(record.syncScene)}
-        </Descriptions.Item>
-        <Descriptions.Item label="同步状态">
-          {syncStatusLabel(record.status)}
-        </Descriptions.Item>
-        <Descriptions.Item label="学员信息">
-          {successLabel(record.studentSyncSuccess)}
-        </Descriptions.Item>
-        <Descriptions.Item label="产品信息">
-          {successLabel(record.productSyncSuccess)}
-        </Descriptions.Item>
-        <Descriptions.Item label="推送次数">
-          {record.attemptCount ?? "-"}
-        </Descriptions.Item>
-        <Descriptions.Item label="最近同步时间">
-          {dateTimeOrDash(record.lastSyncedAt)}
-        </Descriptions.Item>
-        <Descriptions.Item label="接口地址" span={2}>
-          {textOrDash(record.endpointUrl)}
-        </Descriptions.Item>
-        <Descriptions.Item label="响应编码">
-          {textOrDash(record.responseCode)}
-        </Descriptions.Item>
-        <Descriptions.Item label="响应消息">
-          {textOrDash(record.responseMessage)}
-        </Descriptions.Item>
-        <Descriptions.Item label="失败原因" span={2}>
-          {textOrDash(record.lastError)}
-        </Descriptions.Item>
-        <Descriptions.Item label="备注" span={2}>
-          {textOrDash(record.remark)}
-        </Descriptions.Item>
+        <Descriptions.Item label="收款编号">{textOrDash(record.orderNo)}</Descriptions.Item>
+        <Descriptions.Item label="学员姓名">{textOrDash(record.studentName)}</Descriptions.Item>
+        <Descriptions.Item label="手机号">{textOrDash(record.phone)}</Descriptions.Item>
+        <Descriptions.Item label="同步场景">{textOrDash(record.syncScene)}</Descriptions.Item>
+        <Descriptions.Item label="同步状态">{syncStatusLabel(record.status)}</Descriptions.Item>
+        <Descriptions.Item label="学员信息">{successLabel(record.studentSyncSuccess)}</Descriptions.Item>
+        <Descriptions.Item label="产品信息">{successLabel(record.productSyncSuccess)}</Descriptions.Item>
+        <Descriptions.Item label="最近同步时间">{dateTimeOrDash(record.lastSyncedAt)}</Descriptions.Item>
+        <Descriptions.Item label="接口地址" span={2}>{textOrDash(record.endpointUrl)}</Descriptions.Item>
+        <Descriptions.Item label="响应编码">{textOrDash(record.responseCode)}</Descriptions.Item>
+        <Descriptions.Item label="响应消息">{textOrDash(record.responseMessage)}</Descriptions.Item>
+        <Descriptions.Item label="失败原因" span={2}>{textOrDash(record.lastError)}</Descriptions.Item>
+        <Descriptions.Item label="备注" span={2}>{textOrDash(record.remark)}</Descriptions.Item>
       </Descriptions>
       <div>
         <div className="mb-2 text-sm font-medium text-slate-700">请求内容</div>
@@ -325,6 +282,12 @@ function CDealListPage() {
   const [syncLogOpen, setSyncLogOpen] = useState(false);
   const [syncLogLoading, setSyncLogLoading] = useState(false);
   const [syncLogData, setSyncLogData] = useState<CPaymentHanlianSyncLog | null>(null);
+  const [syncLogPage, setSyncLogPage] = useState(1);
+  const [syncLogPageSize, setSyncLogPageSize] = useState(10);
+  const [syncLogDetailOpen, setSyncLogDetailOpen] = useState(false);
+  const [syncLogDetailLoading, setSyncLogDetailLoading] = useState(false);
+  const [syncLogDetailData, setSyncLogDetailData] = useState<CPaymentHanlianSyncLog | null>(null);
+  const syncLogItems = syncLogData?.items || syncLogData?.syncRecords || [];
   const [signInitiation, setSignInitiation] = useState<CContractSignInitiation | null>(null);
   const openOrder = (location.state as { openOrder?: COrderItem } | null)?.openOrder;
   const orderStatusFilterOptions = useMemo(
@@ -380,22 +343,54 @@ function CDealListPage() {
   const handlePushHanlianSync = async (record: COrderItem) => {
     try {
       const response = await refreshCDealHanlianSync(record.id);
-      setSyncLogData(response);
-      setSyncLogOpen(true);
-      messageApi.success(response.syncRecordExisted ? "已再次推送学员产品信息" : "已推送学员产品信息");
+      messageApi.success(response.success ? "推送成功" : "推送失败");
       setQueryKey((previous) => previous + 1);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "推送学员产品信息失败");
+      messageApi.error(error instanceof Error ? error.message : "推送学苑失败");
     }
   };
 
   const handleOpenHanlianSyncLog = async (record: COrderItem) => {
     setSyncLogOpen(true);
     setSyncLogData(null);
+    setSyncLogDetailData(null);
+    setSyncLogDetailOpen(false);
+    setSyncLogPage(1);
     setSyncLogLoading(true);
     try {
-      const response = await fetchCDealHanlianSyncLog(record.id);
+      const response = await fetchCDealHanlianSyncLogs(record.id, { page: 1, pageSize: 10 });
       setSyncLogData(response);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载学苑同步日志失败");
+    } finally {
+      setSyncLogLoading(false);
+    }
+  };
+
+  const handleOpenHanlianSyncDetail = async (record: CPaymentHanlianSyncRecord) => {
+    if (!syncLogData?.order?.id) return;
+    setSyncLogDetailData(null);
+    setSyncLogDetailOpen(true);
+    setSyncLogDetailLoading(true);
+    try {
+      const response = await fetchCDealHanlianSyncLogDetail(syncLogData.order.id, record.id);
+      setSyncLogDetailData(response);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载学苑同步详情失败");
+    } finally {
+      setSyncLogDetailLoading(false);
+    }
+  };
+
+  const handleSyncLogPageChange = async (nextPage: number, nextPageSize: number) => {
+    if (!syncLogData?.order?.id) return;
+    setSyncLogPage(nextPage);
+    setSyncLogPageSize(nextPageSize);
+    setSyncLogLoading(true);
+    try {
+      const response = await fetchCDealHanlianSyncLogs(syncLogData.order.id, { page: nextPage, pageSize: nextPageSize });
+      setSyncLogData(response);
+      setSyncLogDetailData(null);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "加载学苑同步日志失败");
     } finally {
@@ -416,6 +411,97 @@ function CDealListPage() {
       messageApi.error(error instanceof Error ? error.message : "加载合同签署信息失败");
     }
   };
+
+  const syncLogPanel = syncLogLoading ? (
+    <Spin spinning>
+      <div />
+    </Spin>
+  ) : syncLogItems.length ? (
+    <>
+      <DataTable<CPaymentHanlianSyncRecord>
+        rowKey="id"
+        className="prototype-ant-table"
+        columns={[
+          {
+            title: "同步场景",
+            dataIndex: "syncScene",
+            width: 150,
+            render: textOrDash,
+          },
+          {
+            title: "同步状态",
+            dataIndex: "status",
+            width: 120,
+            render: (value?: string) => syncStatusLabel(value),
+          },
+          {
+            title: "学员信息",
+            dataIndex: "studentSyncSuccess",
+            width: 110,
+            render: (value?: boolean | null) => successLabel(value),
+          },
+          {
+            title: "产品信息",
+            dataIndex: "productSyncSuccess",
+            width: 110,
+            render: (value?: boolean | null) => successLabel(value),
+          },
+          {
+            title: "推送时间",
+            dataIndex: "lastSyncedAt",
+            width: 180,
+            render: dateTimeOrDash,
+          },
+          {
+            title: "响应消息",
+            dataIndex: "responseMessage",
+            width: 220,
+            ellipsis: true,
+            render: textOrDash,
+          },
+          {
+            title: "失败原因",
+            dataIndex: "lastError",
+            width: 260,
+            ellipsis: true,
+            render: textOrDash,
+          },
+          {
+            title: "操作",
+            key: "actions",
+            width: 100,
+            fixed: "right",
+            render: (_, record) => (
+              <div className="prototype-table-actions">
+                <Button
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  loading={syncLogDetailLoading}
+                  onClick={() => void handleOpenHanlianSyncDetail(record)}
+                >
+                  详情
+                </Button>
+              </div>
+            ),
+          },
+        ]}
+        dataSource={syncLogItems}
+        pagination={{
+          current: syncLogPage,
+          pageSize: syncLogPageSize,
+          total: syncLogData?.total || 0,
+          showSizeChanger: true,
+          onChange: (nextPage, nextPageSize) => {
+            void handleSyncLogPageChange(nextPage, nextPageSize || 10);
+          },
+        }}
+        scroll={{ x: 1250 }}
+      />
+    </>
+  ) : (
+    <Empty description="暂无学苑同步日志" />
+  );
 
   const loadMeta = async () => {
     try {
@@ -1092,7 +1178,7 @@ function CDealListPage() {
                   批量开票
                 </Button>
               </PermissionControl>
-              <Button size="small" onClick={() => setSelectedOrderIds([])}>
+          <Button size="small" onClick={() => setSelectedOrderIds([])}>
                 清空选择
               </Button>
             </div>
@@ -1233,79 +1319,34 @@ function CDealListPage() {
         width="92vw"
         title="学苑同步日志"
         footer={null}
-        onCancel={() => setSyncLogOpen(false)}
+        onCancel={() => {
+          setSyncLogOpen(false);
+          setSyncLogDetailOpen(false);
+          setSyncLogDetailData(null);
+        }}
       >
-        <Spin spinning={syncLogLoading}>
-          {(syncLogData?.syncRecords || []).length ? (
-            <DataTable<CPaymentHanlianSyncRecord>
-              rowKey="id"
-              className="prototype-ant-table"
-              columns={[
-                {
-                  title: "同步场景",
-                  dataIndex: "syncScene",
-                  width: 150,
-                  render: textOrDash,
-                },
-                {
-                  title: "同步状态",
-                  dataIndex: "status",
-                  width: 120,
-                  render: (value?: string) => syncStatusLabel(value),
-                },
-                {
-                  title: "学员信息",
-                  dataIndex: "studentSyncSuccess",
-                  width: 110,
-                  render: (value?: boolean | null) => successLabel(value),
-                },
-                {
-                  title: "产品信息",
-                  dataIndex: "productSyncSuccess",
-                  width: 110,
-                  render: (value?: boolean | null) => successLabel(value),
-                },
-                {
-                  title: "推送次数",
-                  dataIndex: "attemptCount",
-                  width: 100,
-                  render: textOrDash,
-                },
-                {
-                  title: "最近同步时间",
-                  dataIndex: "lastSyncedAt",
-                  width: 180,
-                  render: dateTimeOrDash,
-                },
-                {
-                  title: "响应消息",
-                  dataIndex: "responseMessage",
-                  width: 220,
-                  ellipsis: true,
-                  render: textOrDash,
-                },
-                {
-                  title: "失败原因",
-                  dataIndex: "lastError",
-                  width: 260,
-                  ellipsis: true,
-                  render: textOrDash,
-                },
-              ]}
-              dataSource={syncLogData?.syncRecords || []}
-              pagination={false}
-              expandable={{
-                defaultExpandedRowKeys: syncLogData?.syncRecord?.id ? [syncLogData.syncRecord.id] : [],
-                expandedRowRender: (record) => (
-                  <HanlianSyncLogDetail record={record} syncLogData={syncLogData} />
-                ),
-              }}
-              scroll={{ x: 1250 }}
-            />
-          ) : (
-            <Empty description="暂无学苑同步日志" />
-          )}
-        </Spin>
+        {syncLogPanel}
+      </Modal>
+      <Modal
+        destroyOnHidden
+        open={syncLogDetailOpen}
+        width="72vw"
+        title="同步详情"
+        footer={null}
+        onCancel={() => {
+          setSyncLogDetailOpen(false);
+          setSyncLogDetailData(null);
+        }}
+      >
+        {syncLogDetailLoading ? (
+          <Spin spinning>
+            <div />
+          </Spin>
+        ) : syncLogDetailData?.syncRecord ? (
+          <HanlianSyncLogDetail record={syncLogDetailData.syncRecord} />
+        ) : (
+          <Empty description="暂无同步详情" />
+        )}
       </Modal>
       <ConfirmDealModal
         open={dealOpen}

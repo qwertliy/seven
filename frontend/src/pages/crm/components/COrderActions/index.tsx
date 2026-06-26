@@ -97,7 +97,7 @@ function COrderActions({
     moreItems.push({ key: "invoice", label: "开票" });
   }
   if (onHanlianSync && can("crm:c-deal:hanlian-sync")) {
-    moreItems.push({ key: "hanlian-sync", label: "推送学员产品信息" });
+    moreItems.push({ key: "hanlian-sync", label: "推送学苑" });
   }
   if (onHanlianSyncLog && can("crm:c-deal:hanlian-sync-log")) {
     moreItems.push({ key: "hanlian-sync-log", label: "查看同步日志" });
