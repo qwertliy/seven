@@ -8,6 +8,7 @@ import {
   type COrderProductChangeApplication,
   type ProductChangePaymentOrderStatus,
 } from "@/api/crm";
+import PermissionControl from "@/components/auth/PermissionControl";
 import { formatCurrency } from "@/components/crm/crmShared";
 import StatusTag from "@/components/StatusTag";
 import { formatDateTime } from "@/utils/date";
@@ -174,13 +175,17 @@ function ProductChangePaymentModal({
               <Button icon={<Copy size={15} />} disabled={!paymentUrl} onClick={copyPaymentUrl}>
                 复制链接
               </Button>
-              <Button icon={<RefreshCw size={15} />} loading={syncing} onClick={handleSync}>
-                同步状态
-              </Button>
-              {isDev && !paid ? (
-                <Button type="primary" loading={simulating} onClick={handleSimulatePayment}>
-                  模拟支付
+              <PermissionControl permission="crm:c-order:product-change:pay">
+                <Button icon={<RefreshCw size={15} />} loading={syncing} onClick={handleSync}>
+                  同步状态
                 </Button>
+              </PermissionControl>
+              {isDev && !paid ? (
+                <PermissionControl permission="crm:c-order:product-change:pay">
+                  <Button type="primary" loading={simulating} onClick={handleSimulatePayment}>
+                    模拟支付
+                  </Button>
+                </PermissionControl>
               ) : null}
             </div>
           </div>

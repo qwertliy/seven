@@ -7,45 +7,33 @@ import {
   Modal,
   Switch,
   Space,
+  Tree,
   message,
   type TableColumnsType,
 } from "antd";
 import {
-  Banknote,
-  BookOpenText,
-  Building,
   Building2,
   BriefcaseBusiness,
   Check,
   ChevronDown,
   ChevronRight,
-  Bell,
-  Coins,
-  CornerDownLeft,
   Database,
   Eye,
-  Factory,
-  FileBadge,
-  FileDown,
   FileText,
+  FileDown,
   FileUp,
   Folder,
   FolderOpen,
   GraduationCap,
-  Info,
   KeyRound,
   LayoutGrid,
   Layers3,
   LockKeyhole,
   MenuSquare,
-  NotebookText,
   PencilLine,
-  PersonStanding,
   Plus,
-  Receipt,
   Search,
   Settings2,
-  Share2,
   Target,
   Shield,
   ShieldCheck,
@@ -53,24 +41,26 @@ import {
   SquareMousePointer,
   Trash2,
   Users,
-  UserRoundCog,
   WalletCards,
-  Workflow,
   X,
+  Settings,
   type LucideIcon,
 } from "lucide-react";
 import {
-  assignRolePermissions,
   createRole,
   deleteRole,
   fetchPermissions,
   fetchRoleDataPermissions,
+  fetchRoleOperationPermissionScopes,
   fetchRoles,
   setRoleDataPermissions,
+  setRoleOperationPermissionScopes,
   updateRole,
   type DataPermissionRule,
   type PermissionListItem,
   type RoleListItem,
+  type DepartmentItem,
+  fetchDepartments,
 } from "@/api/auth";
 import PermissionControl from "@/components/auth/PermissionControl";
 import DataTable from "@/components/DataTable";
@@ -78,6 +68,7 @@ import PageHeader from "@/components/PageHeader";
 import "@/styles/common.css";
 import "./index.css";
 import Select from "@/components/Select";
+import type { DataNode } from "antd/es/tree";
 
 type PermissionGroup = {
   groupId: number;
@@ -87,12 +78,69 @@ type PermissionGroup = {
   items: PermissionListItem[];
 };
 
+type OperationScopeEditorState = {
+  permissionId: number | null;
+  permissionName: string;
+  permissionCode?: string;
+  scopeType: string;
+  scopeValue?: string;
+  relatedUserFields: string[];
+  defaultUserField?: string;
+};
+
+type OperationScopeRuleState = {
+  scopeType: string;
+  scopeValue?: string;
+  relatedUserFields: string[];
+  defaultUserField?: string;
+};
+
 type MenuTreeNode = {
   menu: PermissionListItem;
   children: MenuTreeNode[];
   directButtons: PermissionListItem[];
   depth: number;
 };
+
+type DeptNode = DepartmentItem & { children: DeptNode[] };
+
+function buildDeptTree(flat: DepartmentItem[]): DeptNode[] {
+  const map = new Map<number, DeptNode>();
+  flat.forEach((item) => {
+    map.set(item.id, { ...item, children: [] });
+  });
+  const roots: DeptNode[] = [];
+  flat.forEach((item) => {
+    const node = map.get(item.id);
+    if (!node) return;
+    if (item.parentId != null && map.has(item.parentId)) {
+      map.get(item.parentId)!.children.push(node);
+    } else {
+      roots.push(node);
+    }
+  });
+  return roots;
+}
+
+function deptTreeToDataNodes(tree: DeptNode[]): DataNode[] {
+  return tree.map((node) => ({
+    key: node.id,
+    title: `${node.name}${node.code ? `（${node.code}）` : ""}`,
+    children: deptTreeToDataNodes(node.children),
+  }));
+}
+
+function encodeDeptIds(deptIds: number[]) {
+  return deptIds.length > 0 ? deptIds.join(",") : undefined;
+}
+
+function decodeDeptIds(scopeValue?: string) {
+  if (!scopeValue) return [];
+  return scopeValue
+    .split(",")
+    .map((item) => Number.parseInt(item, 10))
+    .filter((item) => Number.isFinite(item) && item > 0);
+}
 
 const VIRTUAL_SYSTEM_MENU_ID = -9001;
 const VIRTUAL_OVERVIEW_MENU_ID = -9002;
@@ -128,15 +176,40 @@ const DATA_SCOPE_OPTIONS = [
   { value: "DEPT_AND_CHILD", label: "本部门及子部门相关数据" },
   { value: "DEPT", label: "本部门相关数据" },
   { value: "SELF", label: "与本人相关数据" },
-];
-
-const MODULE_DATA_SCOPE_OPTIONS = [
-  { value: "ALL", label: "全部数据" },
-  { value: "DEPT_AND_CHILD", label: "本部门及子部门相关数据" },
-  { value: "DEPT", label: "本部门相关数据" },
-  { value: "SELF", label: "与本人相关数据" },
+  { value: "CUSTOM", label: "自定义部门" },
   { value: "NONE", label: "无权限" },
 ];
+
+const PAGE_DATA_SCOPE_OPTIONS = [
+  { value: "", label: "继承默认数据范围" },
+  ...DATA_SCOPE_OPTIONS,
+];
+
+const RELATED_USER_FIELD_OPTIONS = [
+  { value: "order.created_by", label: "订单创建者ID" },
+  { value: "order.owner_id", label: "订单所有者/负责人ID" },
+  { value: "order.teacher_id", label: "订单班主任/教务老师ID" },
+  { value: "order.recruiter_id", label: "订单招生老师ID" },
+  { value: "order.source_owner_id", label: "订单来源负责人ID" },
+  { value: "student.created_by", label: "学员创建者ID" },
+  { value: "student.owner_id", label: "学员所有者/负责人ID" },
+  { value: "student.recruiter_id", label: "学员招生老师ID" },
+  { value: "student.source_owner_id", label: "学员来源负责人ID" },
+];
+
+function isViewPermission(item: PermissionListItem) {
+  if (item.type === "MENU") return false;
+  if (item.type === "DATA") return false;
+  if (item.type === "VIEW") return true;
+  return /(:view|:list|:detail)$/.test(item.code);
+}
+
+function isActionPermission(item: PermissionListItem) {
+  if (item.type === "MENU") return false;
+  if (item.type === "VIEW") return false;
+  if (item.type === "DATA") return false;
+  return !isViewPermission(item);
+}
 
 const DATA_SCOPE_MODULE_ALIASES: Record<string, string> = {
   "crm:c-lead": "crm:c-lead:list",
@@ -148,185 +221,32 @@ const DATA_SCOPE_MODULE_ALIASES: Record<string, string> = {
 };
 
 function normalizeDataScopeModule(moduleCode: string) {
-  return DATA_SCOPE_MODULE_ALIASES[moduleCode] ?? moduleCode;
+  if (DATA_SCOPE_MODULE_ALIASES[moduleCode]) {
+    return DATA_SCOPE_MODULE_ALIASES[moduleCode];
+  }
+  if (moduleCode.endsWith(":menu")) {
+    return moduleCode.replace(/:menu$/, ":view");
+  }
+  return moduleCode;
 }
 
-function buildDataScopeMap(rules: DataPermissionRule[]) {
-  return rules.reduce<Record<string, string>>((map, rule) => {
-    map[normalizeDataScopeModule(rule.module)] = rule.scopeType;
-    return map;
-  }, {});
+function buildDataScopeRuleMap(rules: DataPermissionRule[]) {
+  return rules.reduce<Record<string, { scopeType: string; scopeValue?: string }>>(
+    (map, rule) => {
+      map[normalizeDataScopeModule(rule.module)] = {
+        scopeType: rule.scopeType,
+        scopeValue: rule.scopeValue,
+      };
+      return map;
+    },
+    {}
+  );
 }
-
-const BUSINESS_MODULES = [
-  {
-    code: "dashboard:view",
-    name: "数据看板",
-    icon: LayoutGrid,
-    color: "#0ea5e9",
-  },
-  {
-    code: "notification:view",
-    name: "通知中心",
-    icon: Bell,
-    color: "#f59e0b",
-  },
-  {
-    code: "crm:c-lead:list",
-    name: "C端线索",
-    icon: PersonStanding,
-    color: "#4a90e2",
-  },
-  {
-    code: "crm:c-customer:list",
-    name: "客户跟进",
-    icon: Users,
-    color: "#10b981",
-  },
-  {
-    code: "crm:c-deal:list",
-    name: "成交管理",
-    icon: Banknote,
-    color: "#f59e0b",
-  },
-  {
-    code: "crm:c-contract:list",
-    name: "C端合同",
-    icon: FileText,
-    color: "#475569",
-  },
-  {
-    code: "crm:c-payment:list",
-    name: "收款记录",
-    icon: Receipt,
-    color: "#16a34a",
-  },
-  {
-    code: "crm:enterprise",
-    name: "企业档案",
-    icon: Building2,
-    color: "#8b5cf6",
-  },
-  {
-    code: "crm:opportunity",
-    name: "商机管理",
-    icon: Target,
-    color: "#ef4444",
-  },
-  {
-    code: "crm:project",
-    name: "项目管理",
-    icon: Workflow,
-    color: "#2563eb",
-  },
-  {
-    code: "crm:contract",
-    name: "合同管理",
-    icon: FileText,
-    color: "#64748b",
-  },
-  {
-    code: "crm:bidding",
-    name: "招投标管理",
-    icon: BriefcaseBusiness,
-    color: "#0f766e",
-  },
-  {
-    code: "crm:bidding-library",
-    name: "招标库",
-    icon: BookOpenText,
-    color: "#92400e",
-  },
-  {
-    code: "crm:partner",
-    name: "合伙人",
-    icon: Share2,
-    color: "#0ea5e9",
-  },
-  {
-    code: "crm:ai-customer-lead:list",
-    name: "AI客户线索",
-    icon: SquareMousePointer,
-    color: "#0284c7",
-  },
-  {
-    code: "auth:user",
-    name: "用户管理",
-    icon: UserRoundCog,
-    color: "#6366f1",
-  },
-  {
-    code: "education:student:menu",
-    name: "学员列表",
-    icon: GraduationCap,
-    color: "#0d9488",
-  },
-  {
-    code: "education:student-order:menu",
-    name: "学员订单",
-    icon: Receipt,
-    color: "#db2777",
-  },
-  {
-    code: "finance:fund-ledger:view",
-    name: "资金流水",
-    icon: WalletCards,
-    color: "#16a34a",
-  },
-  {
-    code: "finance:receivable:view",
-    name: "应收账款",
-    icon: NotebookText,
-    color: "#0891b2",
-  },
-  {
-    code: "finance:refund-application:view",
-    name: "退费支出",
-    icon: CornerDownLeft,
-    color: "#dc2626",
-  },
-  {
-    code: "finance:rebate-application:view",
-    name: "返费支出",
-    icon: Coins,
-    color: "#7c3aed",
-  },
-  {
-    code: "finance:appraisal-fee-application:view",
-    name: "鉴定费支出",
-    icon: FileBadge,
-    color: "#ea580c",
-  },
-  {
-    code: "finance:supplier-expense:view",
-    name: "供应商支出",
-    icon: Building,
-    color: "#2563eb",
-  },
-  {
-    code: "approval:instance:view",
-    name: "审批数据",
-    icon: FileText,
-    color: "#2563eb",
-  },
-  {
-    code: "system:order-channel:menu",
-    name: "渠道管理",
-    icon: Workflow,
-    color: "#0f766e",
-  },
-  {
-    code: "system:supplier:menu",
-    name: "供应商管理",
-    icon: Factory,
-    color: "#475569",
-  },
-];
 
 const GROUP_COLORS: Array<{ icon: LucideIcon; color: string }> = [
   { icon: LayoutGrid, color: "#4a90e2" },
   { icon: Users, color: "#10b981" },
-  { icon: Banknote, color: "#f59e0b" },
+  { icon: Database, color: "#f59e0b" },
   { icon: Building2, color: "#8b5cf6" },
   { icon: Shield, color: "#ef4444" },
   { icon: Settings2, color: "#64748b" },
@@ -361,9 +281,7 @@ function buildMenuNode(
   depth = 0
 ): MenuTreeNode {
   const children = buildMenuTree(menu.id, childrenMap, depth + 1);
-  const directButtons = (childrenMap.get(menu.id) ?? []).filter(
-    (item) => item.type !== "MENU"
-  );
+  const directButtons = (childrenMap.get(menu.id) ?? []).filter((item) => item.type !== "MENU");
   return {
     menu,
     children,
@@ -658,9 +576,11 @@ function RoleFormModal({
       footer={
         <div className="flex gap-2 justify-end">
           <Button onClick={onClose}>取消</Button>
-          <Button type="primary" loading={isSaving} onClick={handleSubmit}>
-            确认保存
-          </Button>
+          <PermissionControl permission={mode === "create" ? "auth:role:create" : "auth:role:update"}>
+            <Button type="primary" loading={isSaving} onClick={handleSubmit}>
+              确认保存
+            </Button>
+          </PermissionControl>
         </div>
       }
     >
@@ -724,11 +644,12 @@ function AssignPermissionsPanel({
   role: RoleListItem;
   allPermissions: PermissionListItem[];
   onClose: () => void;
-  onSaved: (roleId: number, permissionIds: number[]) => void;
+  onSaved: (updated: RoleListItem) => void;
 }) {
   const [selected, setSelected] = useState<Set<number>>(
     new Set(role.permissionIds)
   );
+  const [defaultDataScope, setDefaultDataScope] = useState(role.dataScope || "ALL");
   const normalizedPermissions = useMemo(
     () => normalizePermissionHierarchy(allPermissions),
     [allPermissions]
@@ -743,6 +664,20 @@ function AssignPermissionsPanel({
   );
   const [menuQuery, setMenuQuery] = useState("");
   const [activeMenuId, setActiveMenuId] = useState<number | null>(null);
+  const [operationScopeRules, setOperationScopeRules] = useState<
+    Record<number, OperationScopeRuleState>
+  >({});
+  const [operationScopeEditor, setOperationScopeEditor] = useState<OperationScopeEditorState>({
+    permissionId: null,
+    permissionName: "",
+    scopeType: "",
+    relatedUserFields: [],
+  });
+  const [pageDataScopeRules, setPageDataScopeRules] = useState<
+    Record<string, { scopeType: string; scopeValue?: string }>
+  >({});
+  const [deptTree, setDeptTree] = useState<DeptNode[]>([]);
+  const [selectedPageDeptIds, setSelectedPageDeptIds] = useState<Record<string, number[]>>({});
 
   const groups = useMemo(() => buildPermissionGroups(normalizedPermissions), [
     normalizedPermissions,
@@ -790,12 +725,40 @@ function AssignPermissionsPanel({
     menuTree.forEach((group) => walk(group.tree));
     return map;
   }, [menuTree]);
+  const deptDataNodes = useMemo(() => deptTreeToDataNodes(deptTree), [deptTree]);
 
   useEffect(() => {
     const groupIds = groups.map((group) => group.groupId);
     setCollapsedGroupIds(new Set(groupIds));
     setExpandedMenuIds(new Set());
   }, [groupIdsKey, groups, role.id]);
+
+  useEffect(() => {
+    async function loadScopes() {
+      const [dataScopeData, operationScopeData, departments] = await Promise.all([
+        fetchRoleDataPermissions(role.id),
+        fetchRoleOperationPermissionScopes(role.id),
+        fetchDepartments(),
+      ]);
+      const nextRules: Record<number, OperationScopeRuleState> = {};
+      operationScopeData.forEach((item) => {
+        nextRules[item.permissionId] = {
+          scopeType: item.scopeType,
+          scopeValue: item.scopeValue,
+          relatedUserFields: item.relatedUserFields ?? [],
+          defaultUserField: item.defaultUserField,
+        };
+      });
+      setPageDataScopeRules(buildDataScopeRuleMap(dataScopeData));
+      setOperationScopeRules(nextRules);
+      const tree = buildDeptTree(departments);
+      setDeptTree(tree);
+    }
+
+    void loadScopes().catch((err) => {
+      setError(err instanceof Error ? err.message : "加载权限范围失败");
+    });
+  }, [role.id]);
 
   useEffect(() => {
     if (activeMenuId == null && visibleFlatMenus.length > 0) {
@@ -827,6 +790,75 @@ function AssignPermissionsPanel({
     applySelection(ids, !allChecked);
   }
 
+  function getEffectiveOperationScope(permissionId: number) {
+    return operationScopeRules[permissionId] ?? {
+      scopeType: "",
+      scopeValue: undefined,
+      relatedUserFields: [],
+      defaultUserField: undefined,
+    };
+  }
+
+  function updateOperationScope(permissionId: number, rule: OperationScopeRuleState) {
+    setOperationScopeRules((prev) => ({
+      ...prev,
+      [permissionId]: rule,
+    }));
+  }
+
+  function getPageDataScope(moduleCode: string) {
+    return pageDataScopeRules[moduleCode] ?? { scopeType: "", scopeValue: undefined };
+  }
+
+  function updatePageDataScope(moduleCode: string, scopeType: string, scopeValue?: string) {
+    setPageDataScopeRules((prev) => ({
+      ...prev,
+      [moduleCode]: { scopeType, scopeValue },
+    }));
+  }
+
+  function getPageDataScopeDeptIds(moduleCode: string) {
+    const cached = selectedPageDeptIds[moduleCode];
+    if (cached) return cached;
+    return decodeDeptIds(getPageDataScope(moduleCode).scopeValue);
+  }
+
+  function updatePageDataScopeDeptIds(moduleCode: string, deptIds: number[]) {
+    setSelectedPageDeptIds((prev) => ({
+      ...prev,
+      [moduleCode]: deptIds,
+    }));
+    updatePageDataScope(moduleCode, "CUSTOM", encodeDeptIds(deptIds));
+  }
+
+  function openOperationScopeEditor(permission: PermissionListItem) {
+    const scope = getEffectiveOperationScope(permission.id);
+    setOperationScopeEditor({
+      permissionId: permission.id,
+      permissionName: permission.name,
+      permissionCode: permission.code,
+      scopeType: scope.scopeType || "",
+      scopeValue: scope.scopeValue,
+      relatedUserFields: scope.relatedUserFields ?? [],
+      defaultUserField: scope.defaultUserField,
+    });
+  }
+
+  function saveOperationScopeEditor() {
+    if (!operationScopeEditor.permissionId) return;
+    const relatedUserFields = Array.from(new Set(operationScopeEditor.relatedUserFields));
+    const defaultUserField =
+      operationScopeEditor.defaultUserField && relatedUserFields.includes(operationScopeEditor.defaultUserField)
+        ? operationScopeEditor.defaultUserField
+        : relatedUserFields[0];
+    updateOperationScope(operationScopeEditor.permissionId, {
+      scopeType: operationScopeEditor.scopeType,
+      scopeValue: operationScopeEditor.scopeValue,
+      relatedUserFields,
+      defaultUserField,
+    });
+  }
+
   function toggleNode(node: MenuTreeNode) {
     applySelection([node.menu.id], !selected.has(node.menu.id));
   }
@@ -844,7 +876,7 @@ function AssignPermissionsPanel({
   }
 
   function getSelectedActionCount(node: MenuTreeNode): number {
-    const directCount = node.directButtons.filter((item) => selected.has(item.id)).length;
+    const directCount = node.directButtons.filter((item) => isActionPermission(item) && selected.has(item.id)).length;
     const childCount = node.children.reduce((sum, child) => sum + getSelectedActionCount(child), 0);
     return directCount + childCount;
   }
@@ -944,8 +976,34 @@ function AssignPermissionsPanel({
       const permissionIds = Array.from(selected).filter((id) =>
         validPermissionIds.has(id)
       );
-      const result = await assignRolePermissions(role.id, permissionIds);
-      onSaved(role.id, result.permissionIds);
+      const operationRules = Object.entries(operationScopeRules)
+        .filter(([permissionId, scope]) =>
+          permissionIds.includes(Number(permissionId)) && Boolean(scope.scopeType)
+        )
+        .map(([permissionId, scope]) => ({
+          permissionId: Number(permissionId),
+          scopeType: scope.scopeType,
+          scopeValue: scope.scopeValue,
+          relatedUserFields: scope.relatedUserFields ?? [],
+          defaultUserField: scope.defaultUserField,
+        }));
+      const dataRules = Object.entries(pageDataScopeRules)
+        .filter(([, scope]) => Boolean(scope.scopeType))
+        .map(([module, scope]) => ({
+          module,
+          scopeType: scope.scopeType,
+          scopeValue: scope.scopeValue,
+        }));
+      const updatedRole = await updateRole(role.id, {
+        name: role.name,
+        dataScope: defaultDataScope,
+        status: role.status,
+        permissionIds,
+        remark: role.remark,
+      });
+      await setRoleDataPermissions(role.id, dataRules);
+      await setRoleOperationPermissionScopes(role.id, operationRules);
+      onSaved(updatedRole);
     } catch (err) {
       setError(err instanceof Error ? err.message : "保存失败");
     } finally {
@@ -954,6 +1012,9 @@ function AssignPermissionsPanel({
   }
 
   const currentMenu = activeMenuId ? menuMap.get(activeMenuId) : null;
+  const currentDataScopeModule = currentMenu
+    ? normalizeDataScopeModule(currentMenu.menu.code)
+    : "";
   const currentPathInfo = currentMenu
     ? menuTree.reduce<{
         groupName: string;
@@ -973,8 +1034,20 @@ function AssignPermissionsPanel({
     : currentMenu
       ? [getPermissionDisplayName(currentMenu.menu)]
       : [];
-  const currentButtons = currentMenu?.directButtons ?? [];
-  const currentSelectedButtonCount = currentButtons.filter((item) => selected.has(item.id)).length;
+  const currentViewPermissions = currentMenu?.directButtons.filter(isViewPermission) ?? [];
+  const currentActionPermissions = currentMenu?.directButtons.filter(isActionPermission) ?? [];
+  const currentSelectedViewCount = currentViewPermissions.filter((item) => selected.has(item.id)).length;
+  const currentSelectedActionCount = currentActionPermissions.filter((item) => selected.has(item.id)).length;
+  const currentPageDataScope = currentDataScopeModule
+    ? getPageDataScope(currentDataScopeModule)
+    : { scopeType: "", scopeValue: undefined };
+  const currentPageDeptIds = currentDataScopeModule
+    ? getPageDataScopeDeptIds(currentDataScopeModule)
+    : [];
+  const relatedUserFieldOptions = RELATED_USER_FIELD_OPTIONS;
+  const defaultUserFieldOptions = operationScopeEditor.relatedUserFields
+    .map((field) => RELATED_USER_FIELD_OPTIONS.find((option) => option.value === field))
+    .filter((option): option is { value: string; label: string } => Boolean(option));
 
   return (
     <div className="perm-page-editor-shell">
@@ -982,27 +1055,40 @@ function AssignPermissionsPanel({
         <div>
           <div className="perm-page-editor-title">编辑{role.name}权限</div>
           <div className="perm-page-editor-subtitle">
-            可为角色分配菜单访问权限及操作权限
+            可为角色分配功能权限、默认数据范围和操作数据范围
           </div>
         </div>
         <div className="perm-page-editor-actions">
           <Button onClick={onClose} icon={<X size={16} />}>
             返回
           </Button>
-          <Button
-            type="primary"
-            loading={isSaving}
-            onClick={handleSave}
-            icon={<Check size={16} />}
-          >
-            保存
-          </Button>
+          <PermissionControl permission="auth:role:assign-permissions">
+            <Button
+              type="primary"
+              loading={isSaving}
+              onClick={handleSave}
+              icon={<Check size={16} />}
+            >
+              保存
+            </Button>
+          </PermissionControl>
         </div>
       </div>
 
       <div className="perm-page-editor-meta">
-        <span>当前角色：{role.name}</span>
-        <span>默认数据范围：{DATA_SCOPE_LABEL[role.dataScope] ?? role.dataScope}</span>
+        <div className="perm-page-editor-role-meta">
+          <span>当前角色：{role.name}</span>
+          <span>角色编码：{role.code}</span>
+        </div>
+        <div className="perm-page-default-scope">
+          <span className="perm-page-default-scope-label">默认数据范围</span>
+          <Select
+            value={defaultDataScope}
+            onChange={(value) => setDefaultDataScope(value || "ALL")}
+            options={DATA_SCOPE_OPTIONS}
+            searchMode="off"
+          />
+        </div>
       </div>
 
       <div className="perm-page-editor-body">
@@ -1133,8 +1219,103 @@ function AssignPermissionsPanel({
                 ))}
               </div>
               <div className="perm-page-tip">
-                <Info size={16} />
-                配置当前菜单下的操作权限，勾选后角色将拥有对应的操作权限
+                <ShieldCheck size={16} />
+                配置当前页面的视图权限、页面数据范围、操作权限与操作数据范围
+              </div>
+
+              <div className="perm-page-section">
+                <div className="perm-page-section-head">
+                  <h3>
+                    视图权限
+                    <span className="perm-page-section-count">
+                      已选 {currentSelectedViewCount}/{currentViewPermissions.length}
+                    </span>
+                  </h3>
+                </div>
+                <div className="perm-page-permission-scroll">
+                  {currentViewPermissions.length > 0 ? (
+                    <div className="perm-page-permission-grid">
+                      {currentViewPermissions.map((item) => {
+                        const checked = selected.has(item.id);
+                        const Icon = getPermissionIcon(item.code);
+                        return (
+                          <div key={item.id} className="perm-page-permission-card">
+                            <label className="perm-page-permission-check">
+                              <Checkbox checked={checked} onChange={() => applySelection([item.id], !checked)} />
+                              <span className="perm-page-permission-icon">
+                                <Icon size={18} />
+                              </span>
+                              <div className="perm-page-permission-main">
+                                <div className="perm-page-permission-name">{item.name}</div>
+                                <div className="perm-page-permission-code">
+                                  {normalizePermissionCode(item.code)}
+                                </div>
+                              </div>
+                            </label>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="perm-page-empty">当前页面暂无视图权限</div>
+                  )}
+                </div>
+              </div>
+
+              <div className="perm-page-section">
+                <div className="perm-page-section-head">
+                  <h3>
+                    页面数据范围
+                    <span className="perm-page-section-count">
+                      {currentDataScopeModule || "未映射"}
+                    </span>
+                  </h3>
+                </div>
+                <div className="perm-page-data-scope-panel">
+                  <div className="perm-page-data-scope-main">
+                    <div className="perm-page-data-scope-meta">
+                      <span className="perm-page-data-scope-label">
+                        {getPermissionDisplayName(currentMenu.menu)}
+                      </span>
+                      <span className="perm-page-data-scope-hint">
+                        未配置时继承顶部默认数据范围
+                      </span>
+                    </div>
+                    <Select
+                      value={currentPageDataScope.scopeType || undefined}
+                      onChange={(value) => {
+                        const nextScopeType = value || "";
+                        if (!currentDataScopeModule) return;
+                        if (nextScopeType !== "CUSTOM") {
+                          updatePageDataScope(currentDataScopeModule, nextScopeType, undefined);
+                          return;
+                        }
+                        updatePageDataScopeDeptIds(currentDataScopeModule, currentPageDeptIds);
+                      }}
+                      options={PAGE_DATA_SCOPE_OPTIONS}
+                      searchMode="off"
+                      allowClear
+                      placeholder="配置页面数据范围"
+                    />
+                  </div>
+                  {currentPageDataScope.scopeType === "CUSTOM" ? (
+                    <div className="perm-page-data-scope-tree">
+                      <Tree
+                        checkable
+                        checkedKeys={currentPageDeptIds}
+                        treeData={deptDataNodes}
+                        onCheck={(keys) => {
+                          const nextKeys = Array.isArray(keys) ? keys : keys.checked;
+                          const nextDeptIds = nextKeys
+                            .map((key) => Number(key))
+                            .filter((id) => Number.isFinite(id));
+                          if (!currentDataScopeModule) return;
+                          updatePageDataScopeDeptIds(currentDataScopeModule, nextDeptIds);
+                        }}
+                      />
+                    </div>
+                  ) : null}
+                </div>
               </div>
 
               <div className="perm-page-section">
@@ -1142,48 +1323,59 @@ function AssignPermissionsPanel({
                   <h3>
                     操作权限
                     <span className="perm-page-section-count">
-                      已选 {currentSelectedButtonCount}/{currentButtons.length}
+                      已选 {currentSelectedActionCount}/{currentActionPermissions.length}
                     </span>
                   </h3>
                   <Button
                     type="text"
                     icon={<SquareCheckBig size={16} />}
                     onClick={() => {
-                      const ids = currentButtons.map((item) => item.id);
+                      const ids = currentActionPermissions.map((item) => item.id);
                       const allChecked = ids.every((id) => selected.has(id));
                       applySelection(ids, !allChecked);
                     }}
-                    >
-                      全选
-                    </Button>
+                  >
+                    全选
+                  </Button>
                 </div>
                 <div className="perm-page-permission-scroll">
-                  {currentButtons.length > 0 ? (
+                  {currentActionPermissions.length > 0 ? (
                     <div className="perm-page-permission-grid">
-                      {currentButtons.map((btn) => {
+                      {currentActionPermissions.map((btn) => {
                         const checked = selected.has(btn.id);
                         const Icon = getPermissionIcon(btn.code);
                         return (
-                          <label
+                          <div
                             key={btn.id}
                             className="perm-page-permission-card"
                           >
-                            <Checkbox
-                              checked={checked}
-                              onChange={() => applySelection([btn.id], !checked)}
-                            />
-                            <span className="perm-page-permission-icon">
-                              <Icon size={18} />
-                            </span>
-                            <div className="perm-page-permission-main">
-                              <div className="perm-page-permission-name">
-                                {btn.name}
-                              </div>
-                              <div className="perm-page-permission-code">
-                                {normalizePermissionCode(btn.code)}
-                              </div>
+                            <div className="perm-page-permission-card-head">
+                              <label className="perm-page-permission-check">
+                                <Checkbox
+                                  checked={checked}
+                                  onChange={() => applySelection([btn.id], !checked)}
+                                />
+                                <span className="perm-page-permission-icon">
+                                  <Icon size={18} />
+                                </span>
+                                <div className="perm-page-permission-main">
+                                  <div className="perm-page-permission-name">
+                                    {btn.name}
+                                  </div>
+                                  <div className="perm-page-permission-code">
+                                    {normalizePermissionCode(btn.code)}
+                                  </div>
+                                </div>
+                              </label>
+                              <Button
+                                type="text"
+                                className="perm-page-permission-scope-trigger"
+                                icon={<Settings size={16} />}
+                                title="设置操作数据范围"
+                                onClick={() => openOperationScopeEditor(btn)}
+                              />
                             </div>
-                          </label>
+                          </div>
                         );
                       })}
                     </div>
@@ -1220,190 +1412,115 @@ function AssignPermissionsPanel({
         </section>
       </div>
       {error ? <div className="prototype-form-alert mt-3">{error}</div> : null}
-    </div>
-  );
-}
-
-function DataPermissionPanel({
-  role,
-  onClose,
-  onSaved,
-}: {
-  role: RoleListItem;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const [rules, setRules] = useState<Record<string, string>>({});
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    async function load() {
-      setIsLoading(true);
-      try {
-        const data = await fetchRoleDataPermissions(role.id);
-        setRules(buildDataScopeMap(data));
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "加载失败");
-      } finally {
-        setIsLoading(false);
-      }
-    }
-    load();
-  }, [role.id]);
-
-  function setModuleScope(moduleCode: string, scope: string) {
-    setRules((prev) => ({ ...prev, [moduleCode]: scope }));
-  }
-
-  async function handleSave() {
-    setIsSaving(true);
-    setError("");
-    try {
-      const payload = Object.entries(rules)
-        .filter(
-          ([, scopeType]) => scopeType !== "" && scopeType !== role.dataScope
-        )
-        .map(([module, scopeType]) => ({
-          module: normalizeDataScopeModule(module),
-          scopeType,
-        }));
-      await setRoleDataPermissions(role.id, payload);
-      onSaved();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "保存失败");
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  return (
-    <div className="perm-page-editor-shell">
-      <div className="perm-page-editor-header">
-        <div>
-          <div className="perm-page-editor-title">编辑{role.name}数据权限</div>
-          <div className="perm-page-editor-subtitle">
-            为角色单独设置各业务模块的数据范围
-          </div>
-        </div>
-        <div className="perm-page-editor-actions">
-          <Button onClick={onClose} icon={<X size={16} />}>
-            返回
-          </Button>
-          <Button
-            type="primary"
-            loading={isSaving}
-            disabled={isLoading}
-            onClick={handleSave}
-            icon={<Check size={16} />}
-          >
-            保存
-          </Button>
-        </div>
-      </div>
-
-      <div className="perm-page-editor-meta">
-        <span>当前角色：{role.name}</span>
-        <span>默认数据范围：{DATA_SCOPE_LABEL[role.dataScope] ?? role.dataScope}</span>
-      </div>
-
-      {error ? <div className="prototype-form-alert mb-3">{error}</div> : null}
-
-      <div className="perm-data-default-scope">
-        <Info size={16} />
-        角色默认数据范围：
-        <strong>{DATA_SCOPE_LABEL[role.dataScope] ?? role.dataScope}</strong>
-        <span className="perm-data-scope-hint">
-          — 未单独配置的模块将使用默认值
-        </span>
-      </div>
-
-      {isLoading ? (
-        <div className="perm-page-empty perm-page-loading">加载中...</div>
-      ) : (
-        <div className="perm-data-modules">
-          <div className="perm-data-module-row">
-            <div className="perm-data-module-info">
-              <FileText size={16} color="#2563eb" />
-              <span className="perm-data-module-name">审批数据</span>
-              {rules["approval:instance:view"] ? (
-                <span className="perm-data-override-badge">已自定义</span>
-              ) : (
-                <span className="perm-data-inherit-badge">继承默认</span>
-              )}
-            </div>
-            <div className="perm-data-module-scope">
-              <Select
-                searchMode="off"
-                size="small"
-                style={{ minWidth: 140 }}
-                value={rules["approval:instance:view"] || role.dataScope}
-                onChange={(val) => {
-                  if (val === role.dataScope) {
-                    setModuleScope("approval:instance:view", "");
-                  } else {
-                    setModuleScope("approval:instance:view", val);
-                  }
-                }}
-                options={MODULE_DATA_SCOPE_OPTIONS.map((opt) => ({
-                  value: opt.value,
-                  label:
-                    opt.value === role.dataScope
-                      ? `${opt.label} (默认)`
-                      : opt.label,
-                }))}
-              />
-            </div>
-          </div>
-          {BUSINESS_MODULES.map((mod) => {
-            const currentScope = rules[mod.code] ?? "";
-            const effectiveScope = currentScope || role.dataScope;
-            const isOverride = currentScope !== "";
-            const ModuleIcon = mod.icon;
-            return (
-              <div
-                key={mod.code}
-                className={`perm-data-module-row${
-                  isOverride ? " overridden" : ""
-                }`}
-              >
-                <div className="perm-data-module-info">
-                  <ModuleIcon size={16} color={mod.color} />
-                  <span className="perm-data-module-name">{mod.name}</span>
-                  {isOverride ? (
-                    <span className="perm-data-override-badge">已自定义</span>
-                  ) : (
-                    <span className="perm-data-inherit-badge">继承默认</span>
-                  )}
-                </div>
-                <div className="perm-data-module-scope">
-                  <Select
-                    searchMode="off"
-                    size="small"
-                    style={{ minWidth: 140 }}
-                    value={currentScope || role.dataScope}
-                    onChange={(val) => {
-                      if (val === role.dataScope) {
-                        setModuleScope(mod.code, "");
-                      } else {
-                        setModuleScope(mod.code, val);
-                      }
-                    }}
-                    options={MODULE_DATA_SCOPE_OPTIONS.map((opt) => ({
-                      value: opt.value,
-                      label:
-                        effectiveScope === opt.value && !isOverride
-                          ? `${opt.label} (默认)`
-                          : opt.label,
-                    }))}
-                  />
-                </div>
+      <Modal
+        title="设置操作数据范围"
+        open={operationScopeEditor.permissionId != null}
+        okText="保存"
+        cancelText="取消"
+        onOk={() => {
+          saveOperationScopeEditor();
+          setOperationScopeEditor({ permissionId: null, permissionName: "", scopeType: "", relatedUserFields: [] });
+        }}
+        onCancel={() => setOperationScopeEditor({ permissionId: null, permissionName: "", scopeType: "", relatedUserFields: [] })}
+        destroyOnClose
+        width={640}
+      >
+        <Form layout="vertical">
+          <Form.Item label="操作权限">
+            <Input
+              value={
+                operationScopeEditor.permissionCode
+                  ? `${operationScopeEditor.permissionName}（${normalizePermissionCode(operationScopeEditor.permissionCode)}）`
+                  : operationScopeEditor.permissionName
+              }
+              disabled
+            />
+          </Form.Item>
+          <Form.Item label="数据范围">
+            <Select
+              value={operationScopeEditor.scopeType || undefined}
+              onChange={(value) => {
+                const nextScopeType = value || "";
+                setOperationScopeEditor((prev) => ({
+                  ...prev,
+                  scopeType: nextScopeType,
+                  scopeValue: nextScopeType === "CUSTOM" ? prev.scopeValue : undefined,
+                }));
+              }}
+              options={PAGE_DATA_SCOPE_OPTIONS}
+              searchMode="off"
+              allowClear
+              placeholder="继承默认数据范围"
+            />
+          </Form.Item>
+          {operationScopeEditor.scopeType === "CUSTOM" ? (
+            <Form.Item label="自定义部门">
+              <div className="perm-page-permission-scope-tree">
+                <Tree
+                  checkable
+                  checkedKeys={decodeDeptIds(operationScopeEditor.scopeValue)}
+                  treeData={deptDataNodes}
+                  onCheck={(keys) => {
+                    const nextKeys = Array.isArray(keys) ? keys : keys.checked;
+                    const nextDeptIds = nextKeys
+                      .map((key) => Number(key))
+                      .filter((id) => Number.isFinite(id));
+                    setOperationScopeEditor((prev) => ({
+                      ...prev,
+                      scopeValue: encodeDeptIds(nextDeptIds),
+                    }));
+                  }}
+                />
               </div>
-            );
-          })}
-        </div>
-      )}
+            </Form.Item>
+          ) : null}
+          <Form.Item
+            label="相关用户ID字段"
+            extra="用于判断当前列表数据是否与当前用户相关，例如创建者ID、所有者ID、班主任/教务老师ID。"
+          >
+            <Select
+              mode="multiple"
+              value={operationScopeEditor.relatedUserFields}
+              onChange={(value) => {
+                const nextFields = (value || []).map(String);
+                setOperationScopeEditor((prev) => {
+                  return {
+                    ...prev,
+                    relatedUserFields: nextFields,
+                    defaultUserField:
+                      prev.defaultUserField && nextFields.includes(prev.defaultUserField)
+                        ? prev.defaultUserField
+                        : nextFields[0],
+                  };
+                });
+              }}
+              placeholder="选择当前列表中用于判定相关数据的用户ID字段"
+              options={relatedUserFieldOptions}
+              showSearch
+              optionFilterProp="label"
+            />
+          </Form.Item>
+          <Form.Item
+            label="默认相关字段"
+            extra="未选择时沿用系统默认相关字段；选择后会优先使用这里的字段参与 SELF/部门范围判断。"
+          >
+            <Select
+              value={operationScopeEditor.defaultUserField}
+              onChange={(value) => {
+                setOperationScopeEditor((prev) => ({
+                  ...prev,
+                  defaultUserField: value ? String(value) : undefined,
+                }));
+              }}
+              allowClear
+              placeholder="选择默认相关用户字段"
+              options={defaultUserFieldOptions}
+              showSearch
+              optionFilterProp="label"
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 }
@@ -1428,14 +1545,16 @@ function DeleteConfirmModal({
       footer={
         <div className="flex gap-2 justify-end">
           <Button onClick={onClose}>取消</Button>
-          <Button
-            danger
-            type="primary"
-            loading={isDeleting}
-            onClick={onConfirm}
-          >
-            确认删除
-          </Button>
+          <PermissionControl permission="auth:role:delete">
+            <Button
+              danger
+              type="primary"
+              loading={isDeleting}
+              onClick={onConfirm}
+            >
+              确认删除
+            </Button>
+          </PermissionControl>
         </div>
       }
     >
@@ -1447,240 +1566,20 @@ function DeleteConfirmModal({
   );
 }
 
-type Tab = "roles" | "data-permissions";
-
 type ModalState =
   | { type: "none" }
   | { type: "create" }
   | { type: "edit"; role: RoleListItem }
   | { type: "assign"; role: RoleListItem }
-  | { type: "dataPermission"; role: RoleListItem }
   | { type: "delete"; role: RoleListItem };
-
-type PageEditorState =
-  | { type: "none" }
-  | { type: "assign"; role: RoleListItem }
-  | { type: "dataPermission"; role: RoleListItem };
-
-function DataPermissionsTab({
-  roles,
-  onSaved,
-}: {
-  roles: RoleListItem[];
-  onSaved: (msg: string) => void;
-}) {
-  const [selectedRole, setSelectedRole] = useState<RoleListItem | null>(
-    roles.length > 0 ? roles[0] : null
-  );
-  const [savedRulesMap, setSavedRulesMap] = useState<
-    Record<number, DataPermissionRule[]>
-  >({});
-  const [draftRules, setDraftRules] = useState<Record<string, string>>({});
-  const [isLoading, setIsLoading] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (!selectedRole) return;
-    setError("");
-    if (savedRulesMap[selectedRole.id] !== undefined) {
-      setDraftRules(buildDataScopeMap(savedRulesMap[selectedRole.id]));
-      return;
-    }
-    setIsLoading(true);
-    fetchRoleDataPermissions(selectedRole.id)
-      .then((data) => {
-        setSavedRulesMap((prev) => ({ ...prev, [selectedRole.id]: data }));
-        setDraftRules(buildDataScopeMap(data));
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : "加载失败"))
-      .finally(() => setIsLoading(false));
-  }, [selectedRole]);
-
-  function handleSelectRole(role: RoleListItem) {
-    setSelectedRole(role);
-  }
-
-  function setModuleScope(moduleCode: string, scope: string) {
-    setDraftRules((prev) => ({ ...prev, [moduleCode]: scope }));
-  }
-
-  function resetModule(moduleCode: string) {
-    setDraftRules((prev) => {
-      const next = { ...prev };
-      delete next[moduleCode];
-      return next;
-    });
-  }
-
-  const isDirty = useMemo(() => {
-    if (!selectedRole) return false;
-    const saved = savedRulesMap[selectedRole.id] ?? [];
-    const savedMap = buildDataScopeMap(saved);
-    const draftKeys = Object.keys(draftRules);
-    const savedKeys = Object.keys(savedMap);
-    if (draftKeys.length !== savedKeys.length) return true;
-    return draftKeys.some((k) => draftRules[k] !== savedMap[k]);
-  }, [draftRules, savedRulesMap, selectedRole]);
-
-  async function handleSave() {
-    if (!selectedRole) return;
-    setIsSaving(true);
-    setError("");
-    try {
-      const payload = Object.entries(draftRules)
-        .filter(
-          ([, scopeType]) =>
-            scopeType !== "" && scopeType !== selectedRole.dataScope
-        )
-        .map(([module, scopeType]) => ({
-          module: normalizeDataScopeModule(module),
-          scopeType,
-        }));
-      const result = await setRoleDataPermissions(selectedRole.id, payload);
-      setSavedRulesMap((prev) => ({ ...prev, [selectedRole.id]: result }));
-      onSaved("数据权限配置已保存");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "保存失败");
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  return (
-    <div className="perm-data-tab-layout">
-      <div className="perm-data-role-list">
-        <div className="perm-data-role-list-title">选择角色</div>
-        {roles.map((role) => (
-          <div
-            key={role.id}
-            className={`perm-data-role-item${
-              selectedRole?.id === role.id ? " active" : ""
-            }`}
-            onClick={() => handleSelectRole(role)}
-          >
-            <span>{role.name}</span>
-            {role.isSystem && <span className="perm-system-badge">系统</span>}
-          </div>
-        ))}
-      </div>
-
-      <div className="perm-data-matrix">
-        {!selectedRole ? (
-          <div className="text-center py-5 text-muted">请在左侧选择角色</div>
-        ) : isLoading ? (
-          <div className="text-center py-4 text-muted" style={{ fontSize: 13 }}>
-            加载中...
-          </div>
-        ) : (
-          <>
-            <div className="perm-data-matrix-header">
-              <div className="perm-data-matrix-header-left">
-                <strong>{selectedRole.name}</strong>
-                <span className="ms-2 text-muted" style={{ fontSize: 12 }}>
-                  默认范围：
-                  {DATA_SCOPE_LABEL[selectedRole.dataScope] ??
-                    selectedRole.dataScope}
-                </span>
-              </div>
-              <div className="perm-data-matrix-header-right">
-                {isDirty && (
-                  <span className="perm-data-unsaved-hint">
-                    <PencilLine size={14} /> 有未保存的修改
-                  </span>
-                )}
-                <Button
-                  type="primary"
-                  size="small"
-                  loading={isSaving}
-                  disabled={!isDirty}
-                  onClick={handleSave}
-                >
-                  保存配置
-                </Button>
-              </div>
-            </div>
-
-            {error ? (
-              <div className="prototype-form-alert mb-3">{error}</div>
-            ) : null}
-
-            <div className="perm-data-default-scope">
-              <Info size={16} />
-              未单独配置的模块将使用角色默认数据范围：
-              <strong>
-                {DATA_SCOPE_LABEL[selectedRole.dataScope] ??
-                  selectedRole.dataScope}
-              </strong>
-            </div>
-
-            <div className="perm-data-modules">
-              {BUSINESS_MODULES.map((mod) => {
-                const currentScope = draftRules[mod.code] ?? "";
-                const effectiveScope = currentScope || selectedRole.dataScope;
-                const isOverride = currentScope !== "";
-                return (
-                  <div
-                    key={mod.code}
-                    className={`perm-data-module-row${
-                      isOverride ? " overridden" : ""
-                    }`}
-                  >
-                    <div className="perm-data-module-info">
-                      <mod.icon size={16} color={mod.color} />
-                      <span className="perm-data-module-name">{mod.name}</span>
-                      {isOverride ? (
-                        <span className="perm-data-override-badge">
-                          已自定义
-                        </span>
-                      ) : (
-                        <span className="perm-data-inherit-badge">
-                          继承默认
-                        </span>
-                      )}
-                    </div>
-                    <div className="perm-data-module-scope">
-                      <Select
-                        searchMode="off"
-                        size="small"
-                        style={{ minWidth: 140 }}
-                        value={effectiveScope}
-                        onChange={(val) => {
-                          if (val === selectedRole.dataScope) {
-                            resetModule(mod.code);
-                          } else {
-                            setModuleScope(mod.code, val);
-                          }
-                        }}
-                        options={MODULE_DATA_SCOPE_OPTIONS.map((opt) => ({
-                          value: opt.value,
-                          label:
-                            opt.value === selectedRole.dataScope
-                              ? `${opt.label} (默认)`
-                              : opt.label,
-                        }))}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
 function PermissionPage() {
   const [messageApi, contextHolder] = message.useMessage();
-  const [activeTab, setActiveTab] = useState<Tab>("roles");
   const [roles, setRoles] = useState<RoleListItem[]>([]);
   const [permissions, setPermissions] = useState<PermissionListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const [modal, setModal] = useState<ModalState>({ type: "none" });
-  const [pageEditor, setPageEditor] = useState<PageEditorState>({
+  const [pageEditor, setPageEditor] = useState<{ type: "none" | "assign"; role?: RoleListItem }>({
     type: "none",
   });
   const [isDeleting, setIsDeleting] = useState(false);
@@ -1722,20 +1621,14 @@ function PermissionPage() {
       return [...prev, saved];
     });
     setModal({ type: "none" });
-    messageApi.success(
-      modal.type === "create" ? "角色创建成功" : "角色保存成功"
-    );
+    messageApi.success(modal.type === "create" ? "角色创建成功" : "角色保存成功");
   }
 
-  function handlePermissionsSaved(roleId: number, permissionIds: number[]) {
+  function handlePermissionsSaved(updatedRole: RoleListItem) {
     setRoles((prev) =>
-      prev.map((r) => (r.id === roleId ? { ...r, permissionIds } : r))
+      prev.map((r) => (r.id === updatedRole.id ? updatedRole : r))
     );
-    messageApi.success("功能权限配置已保存");
-  }
-
-  function handleDataPermissionsSaved() {
-    messageApi.success("数据权限配置已保存");
+    messageApi.success("权限配置已保存");
   }
 
   async function handleDeleteConfirm() {
@@ -1869,7 +1762,7 @@ function PermissionPage() {
       render: (value: number[]) => <span>{value.length} 项</span>,
     },
     {
-      title: "数据权限范围",
+      title: "数据范围",
       dataIndex: "dataScope",
       width: 180,
       render: (value: string) => (
@@ -1893,7 +1786,7 @@ function PermissionPage() {
               icon={<KeyRound size={14} />}
               onClick={() => setPageEditor({ type: "assign", role })}
             >
-              功能权限
+              权限配置
             </Button>
           </PermissionControl>
           <PermissionControl permission="auth:role:update">
@@ -1938,178 +1831,136 @@ function PermissionPage() {
       <PageHeader
         title="权限管理"
         actions={
-          activeTab === "roles" ? (
-            <PermissionControl permission="auth:role:create">
-              <Button
-                type="primary"
-                size="small"
-                icon={<Plus size={16} />}
-                onClick={() => setModal({ type: "create" })}
-              >
-                新增角色
-              </Button>
-            </PermissionControl>
-          ) : null
+          <PermissionControl permission="auth:role:create">
+            <Button
+              type="primary"
+              size="small"
+              icon={<Plus size={16} />}
+              onClick={() => setModal({ type: "create" })}
+            >
+              新增角色
+            </Button>
+          </PermissionControl>
         }
       />
 
-      {pageEditor.type === "none" ? (
-        <>
-          <div className="prototype-tab-nav prototype-card mb-4">
-            <div
-              className={`prototype-tab-item${
-                activeTab === "roles" ? " active" : ""
-              }`}
-              onClick={() => setActiveTab("roles")}
-            >
-              角色管理
-            </div>
-            <div
-              className={`prototype-tab-item${
-                activeTab === "data-permissions" ? " active" : ""
-              }`}
-              onClick={() => setActiveTab("data-permissions")}
-            >
-              数据权限
-            </div>
-          </div>
-
-          {errorMessage ? (
-            <div className="prototype-form-alert mb-3">{errorMessage}</div>
-          ) : null}
-
-          {activeTab === "roles" ? (
-            <>
-              <div className="perm-role-filter-card">
-                <div className="perm-role-filter-main">
-                  <Input
-                    allowClear
-                    className="perm-role-search"
-                    prefix={<Search size={16} />}
-                    placeholder="搜索角色名称、角色编码"
-                    value={roleKeyword}
-                    onChange={(event) => {
-                      setRoleKeyword(event.target.value);
-                      setRolePage(1);
-                    }}
-                  />
-                  <div className="perm-role-filter-field">
-                    <span className="perm-role-filter-label">角色状态</span>
-                    <Select
-                      searchMode="off"
-                      allowClear
-                      placeholder="全部"
-                      value={roleStatusFilter || undefined}
-                      onChange={(value) => {
-                        setRoleStatusFilter(value ?? "");
-                        setRolePage(1);
-                      }}
-                      options={[
-                        { value: "ACTIVE", label: "启用" },
-                        { value: "DISABLED", label: "禁用" },
-                      ]}
-                    />
-                  </div>
-                  <div className="perm-role-filter-field">
-                    <span className="perm-role-filter-label">数据范围</span>
-                    <Select
-                      searchMode="off"
-                      allowClear
-                      placeholder="全部"
-                      value={roleDataScopeFilter || undefined}
-                      onChange={(value) => {
-                        setRoleDataScopeFilter(value ?? "");
-                        setRolePage(1);
-                      }}
-                      options={DATA_SCOPE_OPTIONS}
-                    />
-                  </div>
-                  <Button onClick={resetRoleFilters}>重置</Button>
-                  <Button
-                    color="primary"
-                    variant="outlined"
-                    icon={<Search size={15} />}
-                    onClick={() => setRolePage(1)}
-                  >
-                    筛选
-                  </Button>
-                </div>
-                <div className="perm-role-stats-strip">
-                  <div className="perm-role-stat-item">
-                    <span>角色总数</span>
-                    <strong>{roleStats.total}</strong>
-                  </div>
-                  <div className="perm-role-stat-item">
-                    <span>启用角色</span>
-                    <strong>{roleStats.active}</strong>
-                  </div>
-                  <div className="perm-role-stat-item">
-                    <span>功能权限</span>
-                    <strong>{roleStats.permissionTotal} 项</strong>
-                  </div>
-                  <div className="perm-role-stat-item">
-                    <span>数据权限</span>
-                    <strong>{roleStats.dataScopeKinds} 种</strong>
-                  </div>
-                </div>
-              </div>
-
-              <div className="prototype-table-card perm-role-table-card">
-                <DataTable<RoleListItem>
-                  className="perm-role-table"
-                  rowKey="id"
-                  columns={roleColumns}
-                  dataSource={filteredRoles}
-                  loading={isLoading}
-                  scroll={{ x: 1280 }}
-                  pagination={{
-                    current: rolePage,
-                    pageSize: 10,
-                    total: filteredRoles.length,
-                    showSizeChanger: false,
-                    showQuickJumper: true,
-                    showTotal: (total) => `共 ${total} 条`,
-                    onChange: (nextPage) => setRolePage(nextPage),
-                  }}
-                  locale={{ emptyText: "暂无符合条件的角色数据" }}
-                />
-              </div>
-            </>
-          ) : null}
-
-          {activeTab === "data-permissions" &&
-            (isLoading ? (
-              <div className="text-center py-5 text-muted">数据加载中...</div>
-            ) : (
-              <div className="prototype-table-card" style={{ padding: 0 }}>
-                <DataPermissionsTab
-                  roles={roles}
-                  onSaved={(msg) => messageApi.success(msg)}
-                />
-              </div>
-            ))}
-        </>
+      {errorMessage ? (
+        <div className="prototype-form-alert mb-3">{errorMessage}</div>
       ) : null}
 
-      {activeTab === "roles" && pageEditor.type === "assign" ? (
-        <div className="perm-editor-page">
+      <div className="perm-role-filter-card">
+        <div className="perm-role-filter-main">
+          <Input
+            allowClear
+            className="perm-role-search"
+            prefix={<Search size={16} />}
+            placeholder="搜索角色名称、角色编码"
+            value={roleKeyword}
+            onChange={(event) => {
+              setRoleKeyword(event.target.value);
+              setRolePage(1);
+            }}
+          />
+          <div className="perm-role-filter-field">
+            <span className="perm-role-filter-label">角色状态</span>
+            <Select
+              searchMode="off"
+              allowClear
+              placeholder="全部"
+              value={roleStatusFilter || undefined}
+              onChange={(value) => {
+                setRoleStatusFilter(value ?? "");
+                setRolePage(1);
+              }}
+              options={[
+                { value: "ACTIVE", label: "启用" },
+                { value: "DISABLED", label: "禁用" },
+              ]}
+            />
+          </div>
+          <div className="perm-role-filter-field">
+            <span className="perm-role-filter-label">数据范围</span>
+            <Select
+              searchMode="off"
+              allowClear
+              placeholder="全部"
+              value={roleDataScopeFilter || undefined}
+              onChange={(value) => {
+                setRoleDataScopeFilter(value ?? "");
+                setRolePage(1);
+              }}
+              options={DATA_SCOPE_OPTIONS}
+            />
+          </div>
+          <Button onClick={resetRoleFilters}>重置</Button>
+          <Button
+            color="primary"
+            variant="outlined"
+            icon={<Search size={15} />}
+            onClick={() => setRolePage(1)}
+          >
+            筛选
+          </Button>
+        </div>
+        <div className="perm-role-stats-strip">
+          <div className="perm-role-stat-item">
+            <span>角色总数</span>
+            <strong>{roleStats.total}</strong>
+          </div>
+          <div className="perm-role-stat-item">
+            <span>启用角色</span>
+            <strong>{roleStats.active}</strong>
+          </div>
+          <div className="perm-role-stat-item">
+            <span>功能权限</span>
+            <strong>{roleStats.permissionTotal} 项</strong>
+          </div>
+          <div className="perm-role-stat-item">
+            <span>数据范围</span>
+            <strong>{roleStats.dataScopeKinds} 种</strong>
+          </div>
+        </div>
+      </div>
+
+      <div className="prototype-table-card perm-role-table-card">
+        <DataTable<RoleListItem>
+          className="perm-role-table"
+          rowKey="id"
+          columns={roleColumns}
+          dataSource={filteredRoles}
+          loading={isLoading}
+          scroll={{ x: 1280 }}
+          pagination={{
+            current: rolePage,
+            pageSize: 10,
+            total: filteredRoles.length,
+            showSizeChanger: false,
+            showQuickJumper: true,
+            showTotal: (total) => `共 ${total} 条`,
+            onChange: (nextPage) => setRolePage(nextPage),
+          }}
+          locale={{ emptyText: "暂无符合条件的角色数据" }}
+        />
+      </div>
+
+      {pageEditor.type === "assign" ? (
+        <Modal
+          open
+          title={null}
+          footer={null}
+          closable={false}
+          centered
+          width="min(1280px, 96vw)"
+          className="perm-editor-modal"
+          onCancel={() => setPageEditor({ type: "none" })}
+        >
           <AssignPermissionsPanel
-            role={pageEditor.role}
+            role={pageEditor.role!}
             allPermissions={permissions}
             onClose={() => setPageEditor({ type: "none" })}
             onSaved={handlePermissionsSaved}
           />
-        </div>
-      ) : null}
-
-      {activeTab === "roles" && pageEditor.type === "dataPermission" ? (
-        <div className="perm-editor-page">
-          <DataPermissionPanel
-            role={pageEditor.role}
-            onClose={() => setPageEditor({ type: "none" })}
-            onSaved={handleDataPermissionsSaved}
-          />
-        </div>
+        </Modal>
       ) : null}
 
       {modal.type === "create" && (

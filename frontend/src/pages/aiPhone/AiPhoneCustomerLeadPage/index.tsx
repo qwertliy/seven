@@ -1875,9 +1875,11 @@ export default function AiPhoneCustomerLeadPage({
                     />
                   </div>
                   <div className="flex justify-end">
-                    <Button type="primary" loading={importSubmitting} onClick={() => void submitImportCustomers()}>
-                      开始导入
-                    </Button>
+                    <PermissionControl permission="crm:ai-customer-lead:import">
+                      <Button type="primary" loading={importSubmitting} onClick={() => void submitImportCustomers()}>
+                        开始导入
+                      </Button>
+                    </PermissionControl>
                   </div>
                 </div>
               ),

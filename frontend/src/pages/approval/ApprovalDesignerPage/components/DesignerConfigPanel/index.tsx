@@ -1,5 +1,6 @@
 import { type ReactNode } from "react";
 import { Button, Input, Switch } from "antd";
+import PermissionControl from "@/components/auth/PermissionControl";
 import Select from "@/components/Select";
 import type { RoleListItem, UserListItem } from "@/api/auth";
 import type {
@@ -330,9 +331,11 @@ function StepEditor({
       <div className="rounded-[18px] border border-slate-200 bg-slate-50 p-3">
         <div className="flex items-center justify-between">
           <div className="text-sm font-semibold text-slate-700">分支管理</div>
-          <Button type="link" className="!px-0" onClick={onAddBranch}>
-            + 添加条件分支
-          </Button>
+          <PermissionControl permission="approval:definition:update">
+            <Button type="link" className="!px-0" onClick={onAddBranch}>
+              + 添加条件分支
+            </Button>
+          </PermissionControl>
         </div>
         <div className="mt-3 space-y-2">
           {step.branches.map((branch) => (
@@ -402,22 +405,24 @@ function BranchEditor({
         />
       </Field>
 
-      <div className="flex flex-wrap gap-2">
-        <Button
-          disabled={branch.isDefault}
-          onClick={onMoveLeft}
-          icon={<i className="bi bi-arrow-left" />}
-        >
-          左移优先级
-        </Button>
-        <Button
-          disabled={branch.isDefault}
-          onClick={onMoveRight}
-          icon={<i className="bi bi-arrow-right" />}
-        >
-          右移优先级
-        </Button>
-      </div>
+      <PermissionControl permission="approval:definition:update">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            disabled={branch.isDefault}
+            onClick={onMoveLeft}
+            icon={<i className="bi bi-arrow-left" />}
+          >
+            左移优先级
+          </Button>
+          <Button
+            disabled={branch.isDefault}
+            onClick={onMoveRight}
+            icon={<i className="bi bi-arrow-right" />}
+          >
+            右移优先级
+          </Button>
+        </div>
+      </PermissionControl>
 
       {branch.isDefault ? (
         <div className="rounded-[18px] bg-slate-50 px-4 py-4 text-sm leading-7 text-slate-500">
@@ -482,29 +487,31 @@ function BranchEditor({
               />
             ))}
 
-            <Button
-              type="dashed"
-              block
-              onClick={() =>
-                onUpdate((current) => ({
-                  ...current,
-                  conditionGroup: {
-                    ...current.conditionGroup,
-                    items: [
-                      ...current.conditionGroup.items,
-                      {
-                        id: `condition_${Date.now()}`,
-                        field: "",
-                        operator: "EQ",
-                        value: "",
-                      },
-                    ],
-                  },
-                }))
-              }
-            >
-              + 添加条件
-            </Button>
+            <PermissionControl permission="approval:definition:update">
+              <Button
+                type="dashed"
+                block
+                onClick={() =>
+                  onUpdate((current) => ({
+                    ...current,
+                    conditionGroup: {
+                      ...current.conditionGroup,
+                      items: [
+                        ...current.conditionGroup.items,
+                        {
+                          id: `condition_${Date.now()}`,
+                          field: "",
+                          operator: "EQ",
+                          value: "",
+                        },
+                      ],
+                    },
+                  }))
+                }
+              >
+                + 添加条件
+              </Button>
+            </PermissionControl>
           </div>
         </>
       )}
@@ -609,9 +616,11 @@ function ConditionItemEditor({
         <div className="text-sm font-medium text-slate-700">
           条件 {index + 1}
         </div>
-        <Button type="text" danger onClick={onDelete}>
-          删除
-        </Button>
+        <PermissionControl permission="approval:definition:update">
+          <Button type="text" danger onClick={onDelete}>
+            删除
+          </Button>
+        </PermissionControl>
       </div>
       <div className="grid grid-cols-1 gap-3">
         <Select

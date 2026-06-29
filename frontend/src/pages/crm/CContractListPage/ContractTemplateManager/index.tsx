@@ -217,7 +217,7 @@ function ContractTemplateManager({ open, canUpdate, onClose }: ContractTemplateM
             </Form.Item>
           </div>
           <div className="mb-3 flex flex-wrap gap-2">
-            <Button size="small" onClick={() => setVariableOpen(true)}>自定义变量</Button>
+            {canUpdate ? <Button size="small" onClick={() => setVariableOpen(true)}>自定义变量</Button> : null}
             <span className="text-xs text-slate-500">变量保存到当前模板，点击变量按钮可插入到合同正文。</span>
           </div>
           <Form.Item label="模板内容" name="content" rules={[{ required: true, message: "请输入模板内容" }]}>
@@ -249,7 +249,7 @@ function ContractTemplateManager({ open, canUpdate, onClose }: ContractTemplateM
         open={variableOpen}
         title="自定义变量"
         onCancel={() => setVariableOpen(false)}
-        onOk={addVariable}
+        onOk={canUpdate ? addVariable : undefined}
         okText="添加"
         zIndex={1300}
         getContainer={document.body}

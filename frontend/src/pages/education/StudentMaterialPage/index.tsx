@@ -17,6 +17,7 @@ import {
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
+import PermissionControl from "@/components/auth/PermissionControl";
 import StatusTag from "@/components/StatusTag";
 import { fetchWorkTypes, type WorkTypeItem } from "@/api/certificates";
 import {
@@ -310,9 +311,11 @@ function StudentMaterialPage({ embedded = false }: StudentMaterialPageProps) {
       width: 90,
       render: (_, record) => (
         <div className="prototype-table-actions">
-          <Button size="small" color="default" variant="filled" onClick={() => openFieldDrawer(record)}>
-            编辑
-          </Button>
+          <PermissionControl permission="education:student-material-field:manage">
+            <Button size="small" color="default" variant="filled" onClick={() => openFieldDrawer(record)}>
+              编辑
+            </Button>
+          </PermissionControl>
         </div>
       ),
     },
@@ -349,9 +352,11 @@ function StudentMaterialPage({ embedded = false }: StudentMaterialPageProps) {
       width: 90,
       render: (_, record) => (
         <div className="prototype-table-actions">
-          <Button size="small" color="default" variant="filled" onClick={() => openTemplateDrawer(record)}>
-            编辑
-          </Button>
+          <PermissionControl permission="education:work-material-template:manage">
+            <Button size="small" color="default" variant="filled" onClick={() => openTemplateDrawer(record)}>
+              编辑
+            </Button>
+          </PermissionControl>
         </div>
       ),
     },
@@ -386,9 +391,11 @@ function StudentMaterialPage({ embedded = false }: StudentMaterialPageProps) {
                         <Button icon={<ReloadOutlined />} onClick={() => loadFields()}>
                           刷新
                         </Button>
-                        <Button icon={<PlusOutlined />} onClick={() => openFieldDrawer()}>
-                          新增
-                        </Button>
+                        <PermissionControl permission="education:student-material-field:manage">
+                          <Button icon={<PlusOutlined />} onClick={() => openFieldDrawer()}>
+                            新增
+                          </Button>
+                        </PermissionControl>
                       </Space>
                     </Form.Item>
                   </div>
@@ -434,9 +441,11 @@ function StudentMaterialPage({ embedded = false }: StudentMaterialPageProps) {
                         <Button icon={<ReloadOutlined />} onClick={() => loadTemplates()}>
                           刷新
                         </Button>
-                        <Button icon={<PlusOutlined />} onClick={() => openTemplateDrawer()}>
-                          新增
-                        </Button>
+                        <PermissionControl permission="education:work-material-template:manage">
+                          <Button icon={<PlusOutlined />} onClick={() => openTemplateDrawer()}>
+                            新增
+                          </Button>
+                        </PermissionControl>
                       </Space>
                     </Form.Item>
                   </div>
@@ -470,7 +479,11 @@ function StudentMaterialPage({ embedded = false }: StudentMaterialPageProps) {
           setFieldDrawerOpen(false);
           fieldForm.resetFields();
         }}
-        extra={<Button type="primary" onClick={submitField}>保存</Button>}
+        extra={(
+          <PermissionControl permission="education:student-material-field:manage">
+            <Button type="primary" onClick={submitField}>保存</Button>
+          </PermissionControl>
+        )}
         destroyOnClose
       >
         <Form form={fieldForm} layout="vertical">
@@ -518,7 +531,11 @@ function StudentMaterialPage({ embedded = false }: StudentMaterialPageProps) {
           setTemplateDrawerOpen(false);
           templateForm.resetFields();
         }}
-        extra={<Button type="primary" onClick={submitTemplate}>保存</Button>}
+        extra={(
+          <PermissionControl permission="education:work-material-template:manage">
+            <Button type="primary" onClick={submitTemplate}>保存</Button>
+          </PermissionControl>
+        )}
         destroyOnClose
       >
         <Form form={templateForm} layout="vertical">
@@ -539,9 +556,11 @@ function StudentMaterialPage({ embedded = false }: StudentMaterialPageProps) {
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="font-medium text-slate-800">模板字段</div>
-                  <Button size="small" icon={<PlusOutlined />} onClick={() => add({ sort: items.length + 1, isRequired: true, allowStudentFill: true, allowAdminFill: true, needReview: false, includeInOfficialSubmit: true })}>
-                    添加字段
-                  </Button>
+                  <PermissionControl permission="education:work-material-template:manage">
+                    <Button size="small" icon={<PlusOutlined />} onClick={() => add({ sort: items.length + 1, isRequired: true, allowStudentFill: true, allowAdminFill: true, needReview: false, includeInOfficialSubmit: true })}>
+                      添加字段
+                    </Button>
+                  </PermissionControl>
                 </div>
                 {items.map((item) => (
                   <Card key={item.key} size="small">
@@ -573,9 +592,11 @@ function StudentMaterialPage({ embedded = false }: StudentMaterialPageProps) {
                         <Switch />
                       </Form.Item>
                     </div>
-                    <Button danger size="small" onClick={() => remove(item.name)}>
-                      移除字段
-                    </Button>
+                    <PermissionControl permission="education:work-material-template:manage">
+                      <Button danger size="small" onClick={() => remove(item.name)}>
+                        移除字段
+                      </Button>
+                    </PermissionControl>
                   </Card>
                 ))}
               </div>

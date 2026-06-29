@@ -9,6 +9,7 @@ import {
 } from "@/api/approval";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
+import PermissionControl from "@/components/auth/PermissionControl";
 import PageHeader from "@/components/PageHeader";
 import { formatDateTime } from "@/utils/date";
 
@@ -122,9 +123,11 @@ function ApprovalCcPage() {
           {record.status === "READ" ? (
             <span className="text-sm leading-8 text-slate-400">已读</span>
           ) : (
-            <Button size="small" onClick={() => void handleMarkRead(record.id)}>
-              设为已读
-            </Button>
+            <PermissionControl permission="approval:cc:read">
+              <Button size="small" onClick={() => void handleMarkRead(record.id)}>
+                设为已读
+              </Button>
+            </PermissionControl>
           )}
         </div>
       ),
@@ -137,7 +140,9 @@ function ApprovalCcPage() {
       <PageHeader
         title="抄送我的"
         actions={
-          <Button onClick={() => void handleMarkAllRead()}>全部设为已读</Button>
+          <PermissionControl permission="approval:cc:read">
+            <Button onClick={() => void handleMarkAllRead()}>全部设为已读</Button>
+          </PermissionControl>
         }
       />
       <div className="prototype-table-card">

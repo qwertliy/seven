@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.api.deps import db_dependency, get_current_user
+from app.api.deps import db_dependency, get_current_user, require_permission
+from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
@@ -50,19 +51,21 @@ def unread_notification_count_route(
 
 
 @router.post("/notifications/{notification_id}/read")
+@audit_log(module="notification", module_name="通知中心", operation_type="READ", action="notification:read", default_content="标记通知已读")
 def mark_notification_read_route(
     notification_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(get_current_user),
+    current_user: UnifiedUser = Depends(require_permission("notification:read")),
 ):
     """Mark one site notification as read."""
     return success_response(mark_notification_read(db, notification_id, current_user), get_request_id())
 
 
 @router.post("/notifications/read-all")
+@audit_log(module="notification", module_name="通知中心", operation_type="READ_ALL", action="notification:read", default_content="全部通知已读")
 def mark_all_notifications_read_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(get_current_user),
+    current_user: UnifiedUser = Depends(require_permission("notification:read")),
 ):
     """Mark all current user's site notifications as read."""
     return success_response(mark_all_notifications_read(db, current_user), get_request_id())

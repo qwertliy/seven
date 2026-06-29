@@ -904,6 +904,20 @@
   min-height: 520px;
 }
 
+.perm-editor-modal .ant-modal-content {
+  overflow: hidden;
+  border-radius: 10px;
+  padding: 0;
+}
+
+.perm-editor-modal .ant-modal-body {
+  padding: 0;
+}
+
+.perm-editor-modal .perm-page-editor-shell {
+  height: min(920px, 92vh);
+}
+
 .perm-data-matrix-header {
   margin-bottom: 16px;
   font-size: 14px;
@@ -1363,12 +1377,38 @@
 .perm-page-editor-meta {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: 14px;
   padding: 12px 24px;
   border-bottom: 1px solid #eef2f7;
   background: #fafcff;
   color: #64748b;
   font-size: 13px;
+}
+
+.perm-page-editor-role-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  min-width: 0;
+}
+
+.perm-page-default-scope {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.perm-page-default-scope-label {
+  color: #334155;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.perm-page-default-scope .ant-select {
+  width: 220px;
 }
 
 .perm-page-editor-body {
@@ -1549,9 +1589,10 @@
 
 .perm-page-editor-content {
   min-width: 0;
-  display: flex;
-  flex-direction: column;
   min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
   background: #fff;
 }
 
@@ -1585,10 +1626,7 @@
 
 .perm-page-section {
   border-top: 1px solid #e5eaf2;
-  padding: 18px 24px 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
+  padding: 18px 24px;
 }
 
 .perm-page-section-head {
@@ -1631,11 +1669,59 @@
   font-weight: 600;
 }
 
-.perm-page-permission-scroll {
-  flex: 1;
-  min-height: 0;
+.perm-page-data-scope-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  background: #eff6ff;
+}
+
+.perm-page-data-scope-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+
+.perm-page-data-scope-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.perm-page-data-scope-label {
+  color: #1e3a8a;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.perm-page-data-scope-hint {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.perm-page-data-scope-main .ant-select {
+  width: 220px;
+  flex-shrink: 0;
+}
+
+.perm-page-data-scope-tree {
+  max-height: 220px;
   overflow-y: auto;
-  overflow-x: hidden;
+  border-top: 1px dashed #bfdbfe;
+  padding-top: 12px;
+}
+
+.perm-page-data-scope-tree .ant-tree {
+  background: transparent;
+}
+
+.perm-page-permission-scroll {
   padding-right: 6px;
 }
 
@@ -1647,10 +1733,10 @@
 
 .perm-page-permission-card {
   display: flex;
-  align-items: center;
-  gap: 14px;
-  min-height: 72px;
-  padding: 14px 16px;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 104px;
+  padding: 14px 16px 12px;
   border: 1px solid #dbe4f0;
   border-radius: 12px;
   background: #fff;
@@ -1673,11 +1759,64 @@
   flex-shrink: 0;
 }
 
+.perm-page-permission-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.perm-page-permission-scope-trigger.ant-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.perm-page-permission-scope-trigger.ant-btn:hover {
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+.perm-page-permission-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+  flex: 1;
+}
+
 .perm-page-permission-main {
   min-width: 0;
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.perm-page-permission-scope {
+  flex-shrink: 0;
+  width: 156px;
+}
+
+.perm-page-permission-scope .ant-select {
+  width: 100%;
+}
+
+.perm-page-permission-scope .ant-select-selector {
+  height: 32px !important;
+  border-radius: 6px !important;
+}
+
+.perm-page-permission-scope-tree {
+  margin-left: 52px;
+  padding-left: 16px;
+  border-left: 1px dashed #dbe4f0;
 }
 
 .perm-page-permission-name {
@@ -1702,8 +1841,13 @@
   white-space: nowrap;
 }
 
+.perm-page-permission-scope-tree .ant-tree {
+  background: transparent;
+  padding: 2px 0 0;
+}
+
 .perm-page-footer-card {
-  margin: 18px 24px 24px;
+  margin: 0 24px 24px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 220px;
   gap: 18px;

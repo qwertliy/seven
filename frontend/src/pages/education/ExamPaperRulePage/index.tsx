@@ -183,9 +183,11 @@ function RuleFormModal({
       footer={
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>取消</Button>
-          <Button type="primary" loading={saving} onClick={() => void handleSubmit()}>
-            保存
-          </Button>
+          <PermissionControl permission={initialValue ? "education:question-bank:exam-rule:update" : "education:question-bank:exam-rule:create"}>
+            <Button type="primary" loading={saving} onClick={() => void handleSubmit()}>
+              保存
+            </Button>
+          </PermissionControl>
         </div>
       }
     >

@@ -489,9 +489,11 @@ function CourseProductDetailPage() {
       width: 90,
       fixed: "right",
       render: (_, record) => (
-        <Button size="small" onClick={() => setSkuItems((prev) => prev.filter((item) => item.skuId !== record.skuId))}>
-          移除
-        </Button>
+        <PermissionControl permission="product:package:update">
+          <Button size="small" onClick={() => setSkuItems((prev) => prev.filter((item) => item.skuId !== record.skuId))}>
+            移除
+          </Button>
+        </PermissionControl>
       ),
     },
   ];
@@ -688,14 +690,16 @@ function CourseProductDetailPage() {
         record.componentType === "COURSE_FEE" ? (
           <span className="text-xs text-slate-400">不可移除</span>
         ) : (
-          <Button
-            size="small"
-            color="danger"
-            variant="filled"
-            onClick={() => setFeeComponents((prev) => prev.filter((item) => item.rowKey !== record.rowKey))}
-          >
-            移除
-          </Button>
+          <PermissionControl permission="product:fee-component:update">
+            <Button
+              size="small"
+              color="danger"
+              variant="filled"
+              onClick={() => setFeeComponents((prev) => prev.filter((item) => item.rowKey !== record.rowKey))}
+            >
+              移除
+            </Button>
+          </PermissionControl>
         )
       ),
     },
@@ -825,7 +829,9 @@ function CourseProductDetailPage() {
                         </Form.Item>
                       </div>
                       <div className="flex justify-end">
-                        <Button type="primary" loading={saving} onClick={saveBase}>保存基本信息</Button>
+                        <PermissionControl permission="product:package:update">
+                          <Button type="primary" loading={saving} onClick={saveBase}>保存基本信息</Button>
+                        </PermissionControl>
                       </div>
                     </Form>
                   </Card>
@@ -837,11 +843,17 @@ function CourseProductDetailPage() {
                 children: (
                   <Card
                     title="SKU组合"
-                    extra={<Button type="primary" onClick={() => setAddSkuOpen(true)}><i className="bi bi-plus mr-1" />添加SKU</Button>}
+                    extra={
+                      <PermissionControl permission="product:package:update">
+                        <Button type="primary" onClick={() => setAddSkuOpen(true)}><i className="bi bi-plus mr-1" />添加SKU</Button>
+                      </PermissionControl>
+                    }
                   >
                     <DataTable rowKey="skuId" columns={skuColumns} dataSource={skuItems} pagination={false} scroll={{ x: 1100 }} />
                     <div className="mt-4 flex justify-end">
-                      <Button type="primary" loading={saving} onClick={() => saveSkuItems()}>保存SKU组合</Button>
+                      <PermissionControl permission="product:package:update">
+                        <Button type="primary" loading={saving} onClick={() => saveSkuItems()}>保存SKU组合</Button>
+                      </PermissionControl>
                     </div>
                   </Card>
                 ),
@@ -854,10 +866,12 @@ function CourseProductDetailPage() {
                     title="费用构成"
                     extra={
                       <Space wrap>
-                        <Button onClick={addAppraisalFee}>
-                          <i className="bi bi-plus mr-1" />
-                          鉴定费
-                        </Button>
+                        <PermissionControl permission="product:fee-component:update">
+                          <Button onClick={addAppraisalFee}>
+                            <i className="bi bi-plus mr-1" />
+                            鉴定费
+                          </Button>
+                        </PermissionControl>
                         <PermissionControl permission="product:fee-component:update">
                           <Button type="primary" loading={saving} onClick={saveFeeComponents}>
                             保存费用构成
@@ -968,7 +982,9 @@ function CourseProductDetailPage() {
                         </Form.Item>
                       </div>
                       <div className="flex justify-end">
-                        <Button type="primary" loading={saving} onClick={saveBase}>保存销售设置</Button>
+                        <PermissionControl permission="product:package:update">
+                          <Button type="primary" loading={saving} onClick={saveBase}>保存销售设置</Button>
+                        </PermissionControl>
                       </div>
                     </Form>
                   </Card>

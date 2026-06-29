@@ -10,6 +10,7 @@ import {
 import { DownloadOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import DataTable from "@/components/DataTable";
+import AcademicTeacherSelect from "@/components/AcademicTeacherSelect";
 import ApplicationDateShortcutBar, { type ApplicationDateRangeKey, type ApplicationDateRangeValue } from "@/components/finance/ApplicationDateShortcutBar";
 import PageHeader from "@/components/PageHeader";
 import ProductCascadeSelector, {
@@ -17,6 +18,7 @@ import ProductCascadeSelector, {
 } from "@/components/ProductCascadeSelector";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
+import useAuth from "@/components/auth/useAuth";
 import StudentFormModal from "@/pages/education/StudentFormModal";
 import {
   fetchStudents,
@@ -28,6 +30,7 @@ import "@/styles/common.css";
 
 type FilterValues = {
   keyword?: string;
+  teacherId?: number;
   productSelection?: ProductCascadeValue;
 };
 
@@ -35,6 +38,7 @@ type FilterValues = {
  * Render the education student list based on the P0 student-list prototype.
  */
 function StudentListPage() {
+  const { user } = useAuth();
   const [form] = Form.useForm<FilterValues>();
   const navigate = useNavigate();
   const [items, setItems] = useState<StudentListItem[]>([]);
@@ -52,6 +56,7 @@ function StudentListPage() {
     try {
       const data = await fetchStudents({
         keyword: values.keyword?.trim(),
+        teacherId: values.teacherId,
         productId: values.productSelection?.productId,
         certificateId: values.productSelection?.certificateId,
         workTypeId: values.productSelection?.workTypeId,
@@ -87,6 +92,24 @@ function StudentListPage() {
     setEnrolledRange(null);
     void loadStudents(1, pageSize, null);
   };
+
+  function canEditStudentRow(record: StudentListItem) {
+    if (!user) {
+      return false;
+    }
+    const relatedIds = [
+      record.ownerId,
+      record.sourceOwnerId,
+      record.recruiterId,
+      ...record.orderPreviews.map((order) => order.teacherId),
+    ].filter(
+      (value): value is number => typeof value === "number" && value > 0,
+    );
+    if (!relatedIds.length) {
+      return false;
+    }
+    return relatedIds.includes(user.id);
+  }
 
   const columns: TableColumnsType<StudentListItem> = [
     {
@@ -151,25 +174,22 @@ function StudentListPage() {
       render: (_, record) => (
         <div className="prototype-table-actions">
           <PermissionControl permission="education:student:detail">
-            <Button
-              size="small"
-              color="default"
-              variant="filled"
-              onClick={() => navigate(`/education/students/${record.id}`)}
-            >
-              详情
-            </Button>
+          <Button size="small" color="default" variant="filled" onClick={() => navigate(`/education/students/${record.id}`)}>
+            详情
+          </Button>
           </PermissionControl>
-          <PermissionControl permission="education:student:change-apply">
-            <Button
-              size="small"
-              color="default"
-              variant="filled"
-              onClick={() => setEditingStudent(record)}
-            >
-              编辑
-            </Button>
-          </PermissionControl>
+          {canEditStudentRow(record) ? (
+            <PermissionControl permission="education:student:update">
+              <Button
+                size="small"
+                color="default"
+                variant="filled"
+                onClick={() => setEditingStudent(record)}
+              >
+                编辑
+              </Button>
+            </PermissionControl>
+          ) : null}
         </div>
       ),
     },
@@ -190,9 +210,12 @@ function StudentListPage() {
 
       <div className="prototype-filter-card">
         <Form form={form} layout="vertical" onFinish={() => search()}>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             <Form.Item label="关键词" name="keyword" className="mb-0">
               <Input allowClear placeholder="姓名/电话/身份证/编号" />
+            </Form.Item>
+            <Form.Item label="班主任" name="teacherId" className="mb-0">
+              <AcademicTeacherSelect allowClear placeholder="全部班主任" />
             </Form.Item>
             <Form.Item label="报名产品" name="productSelection" className="mb-0">
               <ProductCascadeSelector placeholder="工种/等级/方向/证书/产品" />

@@ -10,6 +10,7 @@ import DataTable from "@/components/DataTable";
 import StudentLearningTabs from "@/components/StudentLearningTabs";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
+import useAuth from "@/components/auth/useAuth";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import StatusTag from "@/components/StatusTag";
 import StudentFormModal from "@/pages/education/StudentFormModal";
@@ -176,6 +177,7 @@ function CertificateList({ certificates }: { certificates: StudentCertificateSum
  * Render education student detail page based on the P0 student-detail prototype.
  */
 function StudentDetailPage() {
+  const { user } = useAuth();
   const { id } = useParams();
   const [detail, setDetail] = useState<StudentDetail | null>(null);
   const [editing, setEditing] = useState(false);
@@ -193,6 +195,13 @@ function StudentDetailPage() {
   }, [id]);
 
   const avatarText = detail?.studentName?.slice(0, 1) || "学";
+  const canEditByScope = Boolean(
+    user &&
+      detail &&
+      [detail.ownerId, detail.sourceOwnerId, detail.recruiterId, ...detail.orders.map((order) => order.teacherId)].some(
+        (value) => typeof value === "number" && value === user.id,
+      ),
+  );
 
   return (
     <div className="prototype-page-shell">
@@ -207,11 +216,13 @@ function StudentDetailPage() {
         <div className="prototype-page-actions">
           <Space>
             <Button icon={<PhoneOutlined />}>联系学员</Button>
-            <PermissionControl permission="education:student:change-apply">
+            {canEditByScope ? (
+            <PermissionControl permission="education:student:update">
               <Button type="primary" icon={<EditOutlined />} onClick={() => setEditing(true)}>
-                编辑信息
+                编辑并提交审批
               </Button>
             </PermissionControl>
+            ) : null}
           </Space>
         </div>
       </div>

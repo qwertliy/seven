@@ -924,9 +924,11 @@ function AutoScheduleManagementPage() {
               <div>
                 <div className="mb-2 flex items-center justify-between">
                   <span className="font-medium text-slate-900">排课时间段</span>
-                  <Button size="small" icon={<PlusOutlined />} onClick={() => add({ startTime: dayjs("09:00", "HH:mm"), endTime: dayjs("17:00", "HH:mm") })}>
-                    新增时间段
-                  </Button>
+                  <PermissionControl permission={editingRule ? "education:auto-schedule:update" : "education:auto-schedule:create"}>
+                    <Button size="small" icon={<PlusOutlined />} onClick={() => add({ startTime: dayjs("09:00", "HH:mm"), endTime: dayjs("17:00", "HH:mm") })}>
+                      新增时间段
+                    </Button>
+                  </PermissionControl>
                 </div>
                 {fields.map((field) => (
                   <div key={field.key} className="mb-3 grid grid-cols-[1fr_1fr_auto] gap-3">
@@ -936,7 +938,9 @@ function AutoScheduleManagementPage() {
                     <Form.Item name={[field.name, "endTime"]} rules={[{ required: true, message: "请选择结束时间" }]} className="mb-0">
                       <TimePicker format="HH:mm" className="w-full" />
                     </Form.Item>
-                    <Button icon={<DeleteOutlined />} onClick={() => remove(field.name)} />
+                    <PermissionControl permission={editingRule ? "education:auto-schedule:update" : "education:auto-schedule:create"}>
+                      <Button icon={<DeleteOutlined />} onClick={() => remove(field.name)} />
+                    </PermissionControl>
                   </div>
                 ))}
               </div>
@@ -961,7 +965,9 @@ function AutoScheduleManagementPage() {
               <div className="mb-3">
                 <div className="mb-2 flex items-center justify-between">
                   <span className="font-medium text-slate-900">节假日日期</span>
-                  <Button size="small" icon={<PlusOutlined />} onClick={() => add({})}>添加节假日</Button>
+                  <PermissionControl permission={editingRule ? "education:auto-schedule:update" : "education:auto-schedule:create"}>
+                    <Button size="small" icon={<PlusOutlined />} onClick={() => add({})}>添加节假日</Button>
+                  </PermissionControl>
                 </div>
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                   {fields.map((field) => (
@@ -969,7 +975,9 @@ function AutoScheduleManagementPage() {
                       <Form.Item name={[field.name, "date"]} className="mb-0 flex-1" rules={[{ required: true, message: "请选择日期" }]}>
                         <DatePicker className="w-full" />
                       </Form.Item>
-                      <Button icon={<DeleteOutlined />} onClick={() => remove(field.name)} />
+                      <PermissionControl permission={editingRule ? "education:auto-schedule:update" : "education:auto-schedule:create"}>
+                        <Button icon={<DeleteOutlined />} onClick={() => remove(field.name)} />
+                      </PermissionControl>
                     </div>
                   ))}
                 </div>
@@ -981,7 +989,9 @@ function AutoScheduleManagementPage() {
               <div className="mb-3">
                 <div className="mb-2 flex items-center justify-between">
                   <span className="font-medium text-slate-900">排除日期</span>
-                  <Button size="small" icon={<PlusOutlined />} onClick={() => add({})}>添加排除日期</Button>
+                  <PermissionControl permission={editingRule ? "education:auto-schedule:update" : "education:auto-schedule:create"}>
+                    <Button size="small" icon={<PlusOutlined />} onClick={() => add({})}>添加排除日期</Button>
+                  </PermissionControl>
                 </div>
                 {fields.map((field) => (
                   <div key={field.key} className="mb-3 grid grid-cols-[180px_1fr_auto] gap-3">
@@ -991,7 +1001,9 @@ function AutoScheduleManagementPage() {
                     <Form.Item name={[field.name, "reason"]} className="mb-0" rules={[{ max: 255, message: "原因不能超过255个字符" }]}>
                       <Input placeholder="原因" />
                     </Form.Item>
-                    <Button icon={<DeleteOutlined />} onClick={() => remove(field.name)} />
+                    <PermissionControl permission={editingRule ? "education:auto-schedule:update" : "education:auto-schedule:create"}>
+                      <Button icon={<DeleteOutlined />} onClick={() => remove(field.name)} />
+                    </PermissionControl>
                   </div>
                 ))}
               </div>
@@ -1047,7 +1059,9 @@ function AutoScheduleManagementPage() {
               <div>
                 <div className="mb-2 flex items-center justify-between">
                   <span className="font-medium text-slate-900">本次排除日期</span>
-                  <Button size="small" icon={<PlusOutlined />} onClick={() => add({})}>添加</Button>
+                  <PermissionControl permission="education:auto-schedule:generate">
+                    <Button size="small" icon={<PlusOutlined />} onClick={() => add({})}>添加</Button>
+                  </PermissionControl>
                 </div>
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   {fields.map((field) => (
@@ -1055,7 +1069,9 @@ function AutoScheduleManagementPage() {
                       <Form.Item name={[field.name, "date"]} className="mb-0 flex-1" rules={[{ required: true, message: "请选择日期" }]}>
                         <DatePicker className="w-full" />
                       </Form.Item>
-                      <Button icon={<DeleteOutlined />} onClick={() => remove(field.name)} />
+                      <PermissionControl permission="education:auto-schedule:generate">
+                        <Button icon={<DeleteOutlined />} onClick={() => remove(field.name)} />
+                      </PermissionControl>
                     </div>
                   ))}
                 </div>

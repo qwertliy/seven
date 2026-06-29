@@ -1,5 +1,6 @@
 import { Button, Input, Modal, QRCode, Steps, message } from "antd";
 import { publicCContractPdfDownloadUrl, type CContractSignInitiation } from "@/api/crm";
+import PermissionControl from "@/components/auth/PermissionControl";
 import { dateTimeOrDash } from "../../cCrmShared";
 
 function tokenFromSignUrl(signUrl: string) {
@@ -56,12 +57,14 @@ function SignInitiationModal({ value, onClose, onNextPayment }: SignInitiationMo
               签署状态：{signed ? "已签署" : "等待签署"}
             </div>
             {signed && signToken ? (
-              <Button
-                type="primary"
-                onClick={() => { window.location.href = publicCContractPdfDownloadUrl(signToken); }}
-              >
-                下载 PDF
-              </Button>
+              <PermissionControl permission="crm:c-contract:download">
+                <Button
+                  type="primary"
+                  onClick={() => { window.location.href = publicCContractPdfDownloadUrl(signToken); }}
+                >
+                  下载 PDF
+                </Button>
+              </PermissionControl>
             ) : null}
           </div>
         ) : canViewSignedContract ? (
@@ -97,9 +100,11 @@ function SignInitiationModal({ value, onClose, onNextPayment }: SignInitiationMo
             </div>
             {onNextPayment ? (
               <div className="flex justify-end">
-                <Button type="primary" onClick={onNextPayment}>
-                  下一步，继续发起付款
-                </Button>
+                <PermissionControl permission="crm:c-payment:create">
+                  <Button type="primary" onClick={onNextPayment}>
+                    下一步，继续发起付款
+                  </Button>
+                </PermissionControl>
               </div>
             ) : null}
           </div>

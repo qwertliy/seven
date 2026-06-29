@@ -261,9 +261,11 @@ function ProductCreateModal({
       footer={
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>取消</Button>
-          <Button type="primary" loading={saving} onClick={handleSubmit}>
-            继续配置
-          </Button>
+          <PermissionControl permission="product:package:create">
+            <Button type="primary" loading={saving} onClick={handleSubmit}>
+              继续配置
+            </Button>
+          </PermissionControl>
         </div>
       }
     >
@@ -395,7 +397,9 @@ function ProductCreateModal({
                   <div className="text-sm font-semibold text-slate-900">其他费用</div>
                   <div className="mt-1 text-xs text-slate-500">鉴定费默认不计入提成，可生成后续支出申请。</div>
                 </div>
-                <Button size="small" onClick={addAppraisalFee}>添加鉴定费</Button>
+                <PermissionControl permission="product:package:create">
+                  <Button size="small" onClick={addAppraisalFee}>添加鉴定费</Button>
+                </PermissionControl>
               </div>
               <div className="space-y-3">
                 {extraFeeRows.map((row, index) => (
@@ -431,14 +435,16 @@ function ProductCreateModal({
                       </div>
                       <div className="product-create-fee-action">
                         <div className="mb-1 text-xs text-transparent">操作</div>
-                        <Button
-                          className="w-full"
-                          color="danger"
-                          variant="filled"
-                          onClick={() => setExtraFeeRows((prev) => prev.filter((item) => item.rowKey !== row.rowKey))}
-                        >
-                          移除
-                        </Button>
+                        <PermissionControl permission="product:package:create">
+                          <Button
+                            className="w-full"
+                            color="danger"
+                            variant="filled"
+                            onClick={() => setExtraFeeRows((prev) => prev.filter((item) => item.rowKey !== row.rowKey))}
+                          >
+                            移除
+                          </Button>
+                        </PermissionControl>
                       </div>
                     </div>
                     <div className="product-create-fee-secondary">

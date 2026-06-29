@@ -1719,3 +1719,11 @@ def test_student_order_list_excludes_pending_pay_and_includes_effective_statuses
     paid_time_items, paid_time_total, _ = list_student_orders(db_session, user, effective_end="2026-05-21")
     assert paid_time_total == 1
     assert paid_time_items[0]["orderNo"] == effective_order.order_no
+
+    teacher_filtered_items, teacher_filtered_total, _ = list_student_orders(db_session, user, teacher_id=user.id)
+    assert teacher_filtered_total == 3
+    assert {item["orderNo"] for item in teacher_filtered_items} == {
+        effective_order.order_no,
+        legacy_free_service_order.order_no,
+        legacy_paid_order.order_no,
+    }

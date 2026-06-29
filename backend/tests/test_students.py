@@ -78,10 +78,16 @@ def test_teacher_related_order_can_view_student_detail() -> None:
         db.commit()
 
         items, total, _stats = list_students(db, teacher, page=1, page_size=10)
+        teacher_items, teacher_total, _ = list_students(db, teacher, teacher_id=teacher.id, page=1, page_size=10)
+        other_teacher_items, other_teacher_total, _ = list_students(db, teacher, teacher_id=999, page=1, page_size=10)
         detail = get_student_detail(db, teacher, student.id)
 
         assert total == 1
         assert [item["id"] for item in items] == [student.id]
+        assert teacher_total == 1
+        assert [item["id"] for item in teacher_items] == [student.id]
+        assert other_teacher_total == 0
+        assert other_teacher_items == []
         assert detail["id"] == student.id
         assert detail["orders"][0]["teacherId"] == teacher.id
     finally:

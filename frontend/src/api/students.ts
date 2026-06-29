@@ -380,6 +380,7 @@ export type StudentOrderSupplierAssignResult = {
 export type StudentQuery = {
   keyword?: string;
   studentStatus?: StudentStatus;
+  teacherId?: number;
   productId?: number;
   certificateId?: number;
   workTypeId?: number;
@@ -393,6 +394,7 @@ export type StudentQuery = {
 
 export type StudentOrderQuery = {
   keyword?: string;
+  teacherId?: number;
   productId?: number;
   certificateId?: number;
   workTypeId?: number;
@@ -539,7 +541,7 @@ export async function createStudent(payload: StudentUpdatePayload) {
 }
 
 export async function updateStudent(id: number, payload: StudentUpdatePayload) {
-  const response = await apiClient.put<ApiResponse<StudentChangeApplicationItem>>(
+  const response = await apiClient.put<ApiResponse<StudentDetail>>(
     `/api/admin/students/${id}`,
     payload,
   );

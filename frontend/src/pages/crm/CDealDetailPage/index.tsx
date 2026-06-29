@@ -286,9 +286,11 @@ function CDealDetailPage() {
                 <DetailSection title="合同信息">
                   <div className="mb-4 flex flex-wrap gap-2">
                     {order.contractId ? (
-                      <Button loading={contractLoading} onClick={openContractPreview}>
-                        合同预览
-                      </Button>
+                      <PermissionControl permission="crm:c-contract:list">
+                        <Button loading={contractLoading} onClick={openContractPreview}>
+                          合同预览
+                        </Button>
+                      </PermissionControl>
                     ) : null}
                     {canStartContractSign ? (
                       <PermissionControl permission="crm:c-contract:sign">

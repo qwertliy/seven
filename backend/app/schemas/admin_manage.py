@@ -19,6 +19,18 @@ class BatchSetDataPermissionsRequest(BaseModel):
     rules: list[SetDataPermissionRequest] = Field(default_factory=list)
 
 
+class SetOperationPermissionScopeRequest(BaseModel):
+    permission_id: int = Field(alias="permissionId")
+    scope_type: str = Field(alias="scopeType")
+    scope_value: str | None = Field(default=None, alias="scopeValue")
+    related_user_fields: list[str] = Field(default_factory=list, alias="relatedUserFields")
+    default_user_field: str | None = Field(default=None, alias="defaultUserField")
+
+
+class BatchSetOperationPermissionScopesRequest(BaseModel):
+    rules: list[SetOperationPermissionScopeRequest] = Field(default_factory=list)
+
+
 class FinanceReceivableConfirmIncomeRequest(BaseModel):
     fund_ledger_id: int = Field(alias="fundLedgerId")
     settled_amount: float = Field(alias="settledAmount", gt=0)
@@ -306,6 +318,24 @@ class RoleUpdateRequest(BaseModel):
     status: str = "ACTIVE"
     permission_ids: list[int] = Field(default_factory=list, alias="permissionIds")
     remark: str | None = None
+
+
+class RoleOperationPermissionScopeItem(BaseModel):
+    id: int
+    role_id: int = Field(alias="roleId")
+    permission_id: int = Field(alias="permissionId")
+    scope_type: str = Field(alias="scopeType")
+    scope_value: str | None = Field(default=None, alias="scopeValue")
+    related_user_fields: list[str] = Field(default_factory=list, alias="relatedUserFields")
+    default_user_field: str | None = Field(default=None, alias="defaultUserField")
+    permission_code: str = Field(alias="permissionCode")
+    permission_name: str = Field(alias="permissionName")
+    permission_type: str = Field(alias="permissionType")
+    permission_parent_id: int | None = Field(default=None, alias="permissionParentId")
+
+
+class RoleOperationPermissionScopeResponse(BaseModel):
+    items: list[RoleOperationPermissionScopeItem] = Field(default_factory=list)
 
 
 class PostCreateRequest(BaseModel):

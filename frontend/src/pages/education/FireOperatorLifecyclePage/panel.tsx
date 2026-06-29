@@ -20,6 +20,7 @@ import {
   createFireOperatorAppraisalFeeAdvancePayment,
   createFireOperatorAppraisalFeeApplication,
   createFireOperatorSyncTask,
+  registerFireOperatorPreRegistration,
   fetchLifecycles,
   fetchExamRules,
   importFireOperatorExamTimeShortlist,
@@ -42,6 +43,7 @@ import {
 import type { AppraisalFeeAdvancePaymentItem, AppraisalFeeBusinessSubjectGroup, AppraisalFeePreviewResponse } from "@/api/crm";
 import { formatDate, formatDateTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
+import AcademicTeacherSelect from "@/components/AcademicTeacherSelect";
 import AppraisalFeeAdvancePaymentModal from "@/pages/crm/components/AppraisalFeeAdvancePaymentModal";
 import ExamScoreDetailDrawer from "../components/ExamScoreDetailDrawer";
 import ScoreImportModal from "../WorkLifecyclePage/ScoreImportModal";
@@ -51,6 +53,7 @@ import SyncTaskHistoryDrawer from "./SyncTaskHistoryDrawer";
 type FilterValues = {
   keyword?: string;
   materialStatus?: string;
+  teacherId?: number;
 };
 
 type CertificateReceiveFormValues = {
@@ -302,6 +305,7 @@ function FireOperatorLifecyclePanel({
   const [activeExamNextAction, setActiveExamNextAction] = useState<string | undefined>();
   const [activeCertificateStatus, setActiveCertificateStatus] = useState<string | undefined>();
   const [activeSummaryKey, setActiveSummaryKey] = useState<string>("all");
+  const [teacherId, setTeacherId] = useState<number | undefined>();
   const [sortField, setSortField] = useState<LifecycleSortField>();
   const [sortOrder, setSortOrder] = useState<LifecycleSortOrder>();
   const [materialDrawerOpen, setMaterialDrawerOpen] = useState(false);
@@ -323,6 +327,10 @@ function FireOperatorLifecyclePanel({
   const [examArrangementRecord, setExamArrangementRecord] = useState<LifecycleStudent | null>(null);
   const [examSiteOptions, setExamSiteOptions] = useState<Array<{ value: string; label: string }>>([]);
   const [examSiteLoading, setExamSiteLoading] = useState(false);
+  const [preRegistrationOpen, setPreRegistrationOpen] = useState(false);
+  const [preRegistrationSaving, setPreRegistrationSaving] = useState(false);
+  const [preRegistrationRecord, setPreRegistrationRecord] = useState<LifecycleStudent | null>(null);
+  const [preRegistrationForm] = Form.useForm<{ preRegistrationNo: string; remark?: string }>();
   const [syncLoadingKey, setSyncLoadingKey] = useState<string | null>(null);
   const [syncHistoryOpen, setSyncHistoryOpen] = useState(false);
   const [syncHistoryRecord, setSyncHistoryRecord] = useState<LifecycleStudent | null>(null);
@@ -413,6 +421,7 @@ function FireOperatorLifecyclePanel({
       const result = await fetcher({
         keyword: values.keyword?.trim(),
         currentNode: node,
+        teacherId,
         examTimeStage: currentExamTimeStage,
         appraisalFeeStatus: currentAppraisalFeeStatus,
         examNextAction: currentExamNextAction,
@@ -613,6 +622,36 @@ function FireOperatorLifecyclePanel({
     setActiveMaterialStatus(status);
     form.setFieldValue("materialStatus", status);
     loadData(1, pageSize, materialNode, { materialStatus: status });
+  }
+
+  function openPreRegistrationModal(record: LifecycleStudent) {
+    setPreRegistrationRecord(record);
+    preRegistrationForm.setFieldsValue({
+      preRegistrationNo: record.preRegistrationNo || "",
+      remark: undefined,
+    });
+    setPreRegistrationOpen(true);
+  }
+
+  async function submitPreRegistration() {
+    if (!preRegistrationRecord) return;
+    const values = await preRegistrationForm.validateFields();
+    setPreRegistrationSaving(true);
+    try {
+      await registerFireOperatorPreRegistration(preRegistrationRecord.orderId || preRegistrationRecord.id, {
+        preRegistrationNo: values.preRegistrationNo.trim(),
+        remark: values.remark?.trim() || undefined,
+      });
+      message.success("预报名编号已登记");
+      setPreRegistrationOpen(false);
+      setPreRegistrationRecord(null);
+      loadData(page, pageSize, activeNode, currentScopedFilters());
+      loadOverview();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "预报名编号登记失败");
+    } finally {
+      setPreRegistrationSaving(false);
+    }
   }
 
   function handleSummaryTabClick(key: string, materialStatus?: string, examTimeStage?: string, appraisalFeeStatus?: string, examNextAction?: string, certificateStatus?: string) {
@@ -895,7 +934,46 @@ function FireOperatorLifecyclePanel({
   }
 
   function canCreateAdvancePayment(record: LifecycleStudent) {
-    return record.appraisalFeeStatus === "NO_FEE" && !["MAKEUP", "FREE_RETAKE"].includes(record.makeupType || "");
+    return (
+      isFireOperator &&
+      record.canCreateAppraisalFeeAdvancePayment === true &&
+      record.appraisalFeeStatus === "NO_FEE" &&
+      !["MAKEUP", "FREE_RETAKE"].includes(record.makeupType || "")
+    );
+  }
+
+  function canAdvanceLifecycle(record: LifecycleStudent) {
+    return isFireOperator
+      ? record.canAdvanceLifecycle === true
+      : hasPermission(user, "education:lifecycle:advance");
+  }
+
+  function canUpdateMaterial(record: LifecycleStudent) {
+    return isFireOperator
+      ? record.canUpdateMaterial === true
+      : hasPermission(user, "education:lifecycle:material:update");
+  }
+
+  function canRegisterPreRegistration(record: LifecycleStudent) {
+    return isFireOperator && record.canRegisterPreRegistration === true;
+  }
+
+  function canUpdateExamTime(record: LifecycleStudent) {
+    return isFireOperator
+      ? record.canUpdateExamTime === true
+      : hasPermission(user, "education:lifecycle:exam-time:update");
+  }
+
+  function canSyncStation(record: LifecycleStudent) {
+    return isFireOperator && record.canSyncStation === true;
+  }
+
+  function canApplyAppraisalFee(record: LifecycleStudent) {
+    return isFireOperator && record.canApplyAppraisalFee === true;
+  }
+
+  function canReceiveCertificate(record: LifecycleStudent) {
+    return isFireOperator && record.canReceiveCertificate === true;
   }
 
   function appraisalFeeStatusTag(record: LifecycleStudent) {
@@ -1015,10 +1093,10 @@ function FireOperatorLifecyclePanel({
             if (isFireOperator) {
               moreItems.push({ key: "sync-history", label: "同步记录" });
             }
-            if (record.materialStatus !== "SUBMITTED") {
+            if (record.materialStatus !== "SUBMITTED" && canAdvanceLifecycle(record)) {
               moreItems.push({ key: "submit-review", label: "提交审核" });
             }
-            if (isFireOperator && record.materialStatus === "SUBMITTED") {
+            if (isFireOperator && record.materialStatus === "SUBMITTED" && canSyncStation(record)) {
               moreItems.push({ key: "audit-sync", label: "同步审核信息", disabled: syncLoadingKey === auditSyncKey });
             }
             const onMoreClick: MenuProps["onClick"] = ({ key }) => {
@@ -1029,7 +1107,14 @@ function FireOperatorLifecyclePanel({
             };
             return (
               <div className="prototype-table-actions pr-2">
-                <Button size="small" color="primary" variant="filled" onClick={() => openMaterialDrawer(record, "fill")}>填写</Button>
+                {canUpdateMaterial(record) ? (
+                  <Button size="small" color="primary" variant="filled" onClick={() => openMaterialDrawer(record, "fill")}>填写</Button>
+                ) : null}
+                {canRegisterPreRegistration(record) ? (
+                  <Button size="small" color="default" variant="filled" onClick={() => openPreRegistrationModal(record)}>
+                    登记预报名编号
+                  </Button>
+                ) : null}
                 {moreActionDropdown(moreItems, onMoreClick, syncLoadingKey === auditSyncKey)}
               </div>
             );
@@ -1052,10 +1137,10 @@ function FireOperatorLifecyclePanel({
           fixed: "right",
           render: (_, record) => {
             const examTimeSyncKey = getSyncLoadingKey(record, "EXAM_TIME_SYNC");
-            const moreItems: MenuProps["items"] = [
-              { key: "sync-history", label: "同步记录" },
-              { key: "exam-time-sync", label: "同步考试时间", disabled: syncLoadingKey === examTimeSyncKey },
-            ];
+            const moreItems: MenuProps["items"] = [{ key: "sync-history", label: "同步记录" }];
+            if (canSyncStation(record)) {
+              moreItems.push({ key: "exam-time-sync", label: "同步考试时间", disabled: syncLoadingKey === examTimeSyncKey });
+            }
             const onMoreClick: MenuProps["onClick"] = ({ key }) => {
               if (key === "sync-history") openSyncHistory(record);
               if (key === "exam-time-sync") void handleSync(record, "EXAM_TIME_SYNC");
@@ -1120,25 +1205,26 @@ function FireOperatorLifecyclePanel({
             const admissionSyncKey = getSyncLoadingKey(record, "ADMISSION_TICKET_SYNC");
             const scoreSyncKey = getSyncLoadingKey(record, "SCORE_SYNC");
             const advancePaymentKey = record.orderId || record.id;
-            const examTimePermission = isFireOperator ? "education:lifecycle:fire-operator:exam-time:update" : "education:lifecycle:exam-time:update";
-            const canUpdateExamTime = hasPermission(user, examTimePermission);
-            const primaryLabel = canUpdateExamTime ? "维护时间" : "考试信息";
+            const canUpdateExamTimeForRow = canUpdateExamTime(record);
+            const primaryLabel = canUpdateExamTimeForRow ? "维护时间" : "考试信息";
             const moreItems: MenuProps["items"] = [];
-            if (isFireOperator && record.appraisalFeeCanApply && hasPermission(user, "education:lifecycle:fire-operator:appraisal-fee:apply")) {
+            if (isFireOperator && record.appraisalFeeCanApply && canApplyAppraisalFee(record)) {
               moreItems.push({ key: "appraisal-apply", label: "申请支出" });
             }
-            if (isFireOperator && canCreateAdvancePayment(record) && hasPermission(user, "education:lifecycle:fire-operator:appraisal-fee:advance-payment")) {
+            if (isFireOperator && canCreateAdvancePayment(record)) {
               moreItems.push({ key: "advance-payment", label: "代缴鉴定费", disabled: advancePaymentLoadingId === advancePaymentKey });
             }
-            if (canUpdateExamTime) {
+            if (canUpdateExamTimeForRow) {
               moreItems.push({ key: "exam-info", label: "考试信息" });
             }
             if (isFireOperator) {
-              moreItems.push(
-                { key: "sync-history", label: "同步记录" },
-                { key: "admission-ticket-sync", label: "同步准考证", disabled: syncLoadingKey === admissionSyncKey },
-                { key: "score-sync", label: "同步成绩", disabled: syncLoadingKey === scoreSyncKey },
-              );
+              moreItems.push({ key: "sync-history", label: "同步记录" });
+              if (canSyncStation(record)) {
+                moreItems.push(
+                  { key: "admission-ticket-sync", label: "同步准考证", disabled: syncLoadingKey === admissionSyncKey },
+                  { key: "score-sync", label: "同步成绩", disabled: syncLoadingKey === scoreSyncKey },
+                );
+              }
             }
             const onMoreClick: MenuProps["onClick"] = ({ key }) => {
               if (key === "appraisal-apply") void openAppraisalPreview([record.orderId || record.id]);
@@ -1152,9 +1238,9 @@ function FireOperatorLifecyclePanel({
               <div className="prototype-table-actions pr-2">
                 <Button
                   size="small"
-                  color={canUpdateExamTime ? "primary" : "default"}
+                  color={canUpdateExamTimeForRow ? "primary" : "default"}
                   variant="filled"
-                  onClick={() => (canUpdateExamTime ? openExamArrangementModal(record) : openExamDrawer(record))}
+                  onClick={() => (canUpdateExamTimeForRow ? openExamArrangementModal(record) : openExamDrawer(record))}
                 >
                   {primaryLabel}
                 </Button>
@@ -1187,10 +1273,10 @@ function FireOperatorLifecyclePanel({
             const examTimeSyncKey = getSyncLoadingKey(record, "EXAM_TIME_SYNC");
             const moreItems: MenuProps["items"] = [{ key: "exam-info", label: "考试信息" }];
             if (isFireOperator) {
-              moreItems.push(
-                { key: "sync-history", label: "同步记录" },
-                { key: "exam-time-sync", label: "同步补考时间", disabled: syncLoadingKey === examTimeSyncKey },
-              );
+              moreItems.push({ key: "sync-history", label: "同步记录" });
+              if (canSyncStation(record)) {
+                moreItems.push({ key: "exam-time-sync", label: "同步补考时间", disabled: syncLoadingKey === examTimeSyncKey });
+              }
             }
             const onMoreClick: MenuProps["onClick"] = ({ key }) => {
               if (key === "exam-info") openExamDrawer(record);
@@ -1199,7 +1285,9 @@ function FireOperatorLifecyclePanel({
             };
             return (
               <div className="prototype-table-actions pr-2">
-                <Button size="small" color="primary" variant="filled" onClick={() => handleAdvance(record)}>{isFireOperator ? "安排补考" : "重新报名"}</Button>
+                {canAdvanceLifecycle(record) ? (
+                  <Button size="small" color="primary" variant="filled" onClick={() => handleAdvance(record)}>{isFireOperator ? "安排补考" : "重新报名"}</Button>
+                ) : null}
                 {moreActionDropdown(moreItems, onMoreClick, syncLoadingKey === examTimeSyncKey)}
               </div>
             );
@@ -1235,7 +1323,7 @@ function FireOperatorLifecyclePanel({
           };
           return (
             <div className="prototype-table-actions pr-2">
-              {isFireOperator ? (
+              {canReceiveCertificate(record) ? (
                 <Button size="small" color="primary" variant="filled" onClick={() => openCertificateReceiveModal(record)}>领证</Button>
               ) : null}
               {moreActionDropdown(moreItems, onMoreClick)}
@@ -1319,8 +1407,15 @@ function FireOperatorLifecyclePanel({
 
       <Card className="mb-4">
         <Form form={form} layout="vertical" onKeyDown={submitOnEnter(() => loadData(1, pageSize, activeNode, currentScopedFilters()))}>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(260px,1fr)_minmax(180px,240px)_auto] md:items-end">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(260px,1fr)_minmax(180px,240px)_minmax(180px,240px)_auto] md:items-end">
             <Form.Item name="keyword" label="学员姓名/电话/身份证" className="mb-0"><Input allowClear placeholder="输入关键字" /></Form.Item>
+            <Form.Item name="teacherId" label="教务老师" className="mb-0">
+              <AcademicTeacherSelect
+                allowClear
+                placeholder="全部教务老师"
+                onChange={(value) => setTeacherId(typeof value === "number" ? value : undefined)}
+              />
+            </Form.Item>
             {isMaterialNode(activeNode) ? (
               <Form.Item name="materialStatus" label="资料状态" className="mb-0">
                 <Select
@@ -1337,6 +1432,7 @@ function FireOperatorLifecyclePanel({
               <Button
                 icon={<ReloadOutlined />}
                 onClick={() => {
+                  setTeacherId(undefined);
                   form.resetFields();
                   setActiveMaterialStatus(undefined);
                   setActiveExamTimeStage(undefined);
@@ -1358,7 +1454,10 @@ function FireOperatorLifecyclePanel({
         {isFireOperator && isExamTimeNode(activeNode) ? (
           <div className="mb-3 flex flex-wrap items-end justify-end gap-3">
             <PermissionControl permission="education:lifecycle:fire-operator:appraisal-fee:apply">
-              <Button onClick={() => void openAppraisalPreview(selectedAppraisalOrderIds)}>
+              <Button
+                disabled={selectedAppraisalOrderIds.length === 0}
+                onClick={() => void openAppraisalPreview(selectedAppraisalOrderIds)}
+              >
                 批量申请支出
               </Button>
             </PermissionControl>
@@ -1386,8 +1485,11 @@ function FireOperatorLifecyclePanel({
             selectedRowKeys: selectedAppraisalOrderIds,
             preserveSelectedRowKeys: false,
             getCheckboxProps: (record) => ({
-              disabled: !record.appraisalFeeCanApply,
-              title: record.appraisalFeeCanApply ? "选择申请鉴定费支出" : record.appraisalFeeApplyReason || "不可申请",
+              disabled: !record.appraisalFeeCanApply || !canApplyAppraisalFee(record),
+              title:
+                record.appraisalFeeCanApply && canApplyAppraisalFee(record)
+                  ? "选择申请鉴定费支出"
+                  : record.appraisalFeeApplyReason || "不在鉴定费申请权限范围内",
             }),
             onChange: (_keys: Key[], rows: LifecycleStudent[]) => setSelectedAppraisalOrderIds(rows.map((row) => row.orderId || row.id)),
           } : undefined}
@@ -1407,6 +1509,7 @@ function FireOperatorLifecyclePanel({
         mode={materialDrawerMode}
         record={materialDrawerRecord}
         flowType={flowType}
+        canSave={materialDrawerRecord ? canUpdateMaterial(materialDrawerRecord) : false}
         onClose={() => setMaterialDrawerOpen(false)}
       />
       <ExamScoreDetailDrawer
@@ -1486,6 +1589,32 @@ function FireOperatorLifecyclePanel({
           onImported={handleScoreImported}
         />
       ) : null}
+      <Modal
+        title="登记预报名编号"
+        open={preRegistrationOpen}
+        okText="保存"
+        cancelText="取消"
+        confirmLoading={preRegistrationSaving}
+        onOk={submitPreRegistration}
+        onCancel={() => setPreRegistrationOpen(false)}
+        destroyOnClose
+      >
+        <div className="mb-4 rounded border border-amber-100 bg-amber-50 px-3 py-2 text-sm text-amber-700">
+          仅需填写预报名编号，批次信息由系统自动计算。
+        </div>
+        <Form form={preRegistrationForm} layout="vertical" preserve={false}>
+          <Form.Item
+            name="preRegistrationNo"
+            label="预报名编号"
+            rules={[{ required: true, message: "请输入预报名编号" }, { max: 100, message: "预报名编号不能超过 100 个字符" }]}
+          >
+            <Input allowClear placeholder="请输入预报名编号" />
+          </Form.Item>
+          <Form.Item name="remark" label="备注" rules={[{ max: 500, message: "备注不能超过 500 个字符" }]}>
+            <Input.TextArea rows={3} placeholder="请输入备注" />
+          </Form.Item>
+        </Form>
+      </Modal>
       <Modal
         title="鉴定站名单导入结果"
         open={examImportResultOpen}

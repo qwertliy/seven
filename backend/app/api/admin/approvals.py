@@ -481,10 +481,11 @@ def list_my_cc_tasks_route(
 
 
 @router.post("/approval/tasks/cc/{cc_record_id}/read")
+@audit_log(module="approval", module_name="审批管理", operation_type="READ", action="approval:cc:read", default_content="标记抄送已读")
 def mark_cc_record_read_route(
     cc_record_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("approval:cc")),
+    current_user: UnifiedUser = Depends(require_permission("approval:cc:read")),
 ):
     """Mark one cc record as read."""
     item = mark_cc_record_read(db, cc_record_id=cc_record_id, current_user=current_user)
@@ -495,9 +496,10 @@ def mark_cc_record_read_route(
 
 
 @router.post("/approval/tasks/cc/read-all")
+@audit_log(module="approval", module_name="审批管理", operation_type="READ_ALL", action="approval:cc:read", default_content="全部抄送已读")
 def mark_all_cc_records_read_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("approval:cc")),
+    current_user: UnifiedUser = Depends(require_permission("approval:cc:read")),
 ):
     """Mark all cc records as read."""
     return success_response(

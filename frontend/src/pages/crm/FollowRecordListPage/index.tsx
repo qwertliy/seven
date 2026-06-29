@@ -327,10 +327,7 @@ function FollowRecordListPage() {
   return (
     <div className="prototype-page-shell">
       {contextHolder}
-      <PageHeader
-        title="跟进记录"
-        actions={<Button icon={<i className="bi bi-download" />}>导出</Button>}
-      />
+      <PageHeader title="跟进记录" />
       <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard value={`${stats.monthCount}`} label="本月跟进次数" />
         <MetricCard

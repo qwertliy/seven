@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
-from app.models.auth import UnifiedUser
+from app.models.auth import UnifiedPermission, UnifiedRolePermission, UnifiedUser, UnifiedUserRole
 from app.models.business import COrder, COrderFeeItem, FinanceAppraisalFeeAdvancePayment, FinanceAppraisalFeeApplication, FinanceAppraisalFeeApplicationItem, Student
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.education_lifecycle import (
@@ -40,12 +40,13 @@ from app.schemas.education_lifecycle import (
     PreRegistrationRequest,
     WorkMaterialTemplateRequest,
 )
+from app.services.data_scope import resolve_operation_data_scope
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map
 from app.services.station_sync import get_station_sync_service
 from app.services.station_sync.runner import run_station_sync_coroutine, run_station_sync_coroutines
 
 
-LIFECYCLE_SCOPE_MODULE = "education:lifecycle:fire-operator:menu"
+LIFECYCLE_SCOPE_MODULE = "education:lifecycle:fire-operator:view"
 SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
 FIRE_OPERATOR_NAMES = {"消防设施操作员", "消防设施操作员证", "消操"}
 FIRE_OPERATOR_FLOW_TYPE = "FIRE_OPERATOR"
@@ -145,6 +146,16 @@ STATION_PRACTICAL_SUBJECT_CODES = {"LEARN", "PRACTICE", "SKILL"}
 STATION_THEORY_SUBJECT_CODES = {"THEORY"}
 LIFECYCLE_SORT_FIELDS = {"stayDays", "lastSyncedAt", "preselectedExamTime", "admissionExamTime"}
 LIFECYCLE_SORT_ORDERS = {"ascend", "descend"}
+FIRE_OPERATOR_ACTION_SCOPE_FLAGS = {
+    "canAdvanceLifecycle": "education:lifecycle:fire-operator:advance",
+    "canUpdateMaterial": "education:lifecycle:fire-operator:material:update",
+    "canRegisterPreRegistration": "education:lifecycle:fire-operator:pre-registration",
+    "canUpdateExamTime": "education:lifecycle:fire-operator:exam-time:update",
+    "canSyncStation": "education:lifecycle:fire-operator:score-sync",
+    "canApplyAppraisalFee": "education:lifecycle:fire-operator:appraisal-fee:apply",
+    "canCreateAppraisalFeeAdvancePayment": "education:lifecycle:fire-operator:appraisal-fee:advance-payment",
+    "canReceiveCertificate": "education:lifecycle:fire-operator:certificate:receive",
+}
 
 
 def _active_lifecycle_order_conditions() -> tuple[Any, ...]:
@@ -309,25 +320,173 @@ def _certificate_ids_for_work_types(db: Session, work_type_ids: list[int]) -> li
     return [row[0] for row in rows]
 
 
-def _apply_order_scope(query, visible_user_ids: set[int] | None):
+def _order_scope_user_columns(related_user_fields: list[str] | None = None, default_user_field: str | None = None) -> list[Any]:
+    """Return order/student user columns used for related-data filtering."""
+    field_columns = {
+        "order.owner_id": COrder.owner_id,
+        "order.teacher_id": COrder.teacher_id,
+        "order.recruiter_id": COrder.recruiter_id,
+        "order.source_owner_id": COrder.source_owner_id,
+        "student.owner_id": Student.owner_id,
+        "student.recruiter_id": Student.recruiter_id,
+        "student.source_owner_id": Student.source_owner_id,
+        "student.created_by": Student.created_by,
+    }
+    selected_fields = list(dict.fromkeys([*(related_user_fields or []), *([default_user_field] if default_user_field else [])]))
+    if not selected_fields:
+        selected_fields = list(field_columns.keys())
+    return [field_columns[field] for field in selected_fields if field in field_columns]
+
+
+def _apply_order_scope(
+    query,
+    visible_user_ids: set[int] | None,
+    related_user_fields: list[str] | None = None,
+    default_user_field: str | None = None,
+):
     """Apply related-user data scope to order-based education records."""
     if visible_user_ids is None:
         return query
     if not visible_user_ids:
         return query.filter(COrder.id.in_([-1]))
     sorted_ids = sorted(visible_user_ids)
-    return query.filter(
-        or_(
-            COrder.owner_id.in_(sorted_ids),
-            COrder.teacher_id.in_(sorted_ids),
-            COrder.recruiter_id.in_(sorted_ids),
-            COrder.source_owner_id.in_(sorted_ids),
-            Student.owner_id.in_(sorted_ids),
-            Student.recruiter_id.in_(sorted_ids),
-            Student.source_owner_id.in_(sorted_ids),
-            Student.created_by.in_(sorted_ids),
+    columns = _order_scope_user_columns(related_user_fields, default_user_field)
+    if not columns:
+        return query.filter(COrder.id.in_([-1]))
+    return query.filter(or_(*(column.in_(sorted_ids) for column in columns)))
+
+
+def _scope_visible_user_ids(db: Session, current_user: UnifiedUser, scope: dict[str, Any]) -> set[int] | None:
+    """Convert one resolved data scope payload into visible related-user ids."""
+    scope_type = scope.get("type")
+    if scope_type == "ALL":
+        return None
+    if scope_type == "NONE":
+        return set()
+    if scope_type == "SELF":
+        return {current_user.id}
+
+    dept_ids = scope.get("deptIds") or []
+    if not dept_ids:
+        return set()
+    return {
+        row[0]
+        for row in db.query(UnifiedUser.id)
+        .filter(
+            UnifiedUser.department_id.in_(dept_ids),
+            UnifiedUser.is_deleted.is_(False),
+            UnifiedUser.status == "ACTIVE",
+        )
+        .all()
+    }
+
+
+def _assert_order_operation_scope(
+    db: Session,
+    current_user: UnifiedUser,
+    order_id: int,
+    operation_scope: dict[str, Any] | None,
+    error_code: str,
+    message: str,
+) -> None:
+    """Ensure one order is inside the current operation data scope."""
+    if operation_scope is None:
+        return
+    visible_user_ids = _scope_visible_user_ids(db, current_user, operation_scope)
+    query = (
+        db.query(COrder.id)
+        .join(Student, COrder.student_id == Student.id)
+        .filter(
+            COrder.id == order_id,
+            *_active_lifecycle_order_conditions(),
+            Student.is_deleted.is_(False),
         )
     )
+    if _apply_order_scope(
+        query,
+        visible_user_ids,
+        operation_scope.get("relatedUserFields"),
+        operation_scope.get("defaultUserField"),
+    ).first() is None:
+        raise AppError(error_code, message, 403)
+
+
+def assert_lifecycle_orders_operation_scope(
+    db: Session,
+    current_user: UnifiedUser,
+    order_ids: list[int],
+    operation_scope: dict[str, Any] | None,
+    error_code: str,
+    message: str,
+) -> None:
+    """Ensure all given lifecycle orders are inside one operation data scope."""
+    if operation_scope is None:
+        return
+    normalized_order_ids = [order_id for order_id in dict.fromkeys(order_ids) if order_id]
+    scoped_order_ids = _operation_scoped_order_ids(db, current_user, normalized_order_ids, operation_scope)
+    blocked_ids = [order_id for order_id in normalized_order_ids if order_id not in scoped_order_ids]
+    if blocked_ids:
+        raise AppError(error_code, message, 403, details={"orderIds": blocked_ids})
+
+
+def _operation_scoped_order_ids(
+    db: Session,
+    current_user: UnifiedUser,
+    order_ids: list[int],
+    operation_scope: dict[str, Any],
+) -> set[int]:
+    """Return order ids visible under one operation data scope."""
+    if not order_ids:
+        return set()
+    visible_user_ids = _scope_visible_user_ids(db, current_user, operation_scope)
+    query = (
+        db.query(COrder.id)
+        .join(Student, COrder.student_id == Student.id)
+        .filter(
+            COrder.id.in_(order_ids),
+            *_active_lifecycle_order_conditions(),
+            Student.is_deleted.is_(False),
+        )
+    )
+    return {
+        row[0]
+        for row in _apply_order_scope(
+            query,
+            visible_user_ids,
+            operation_scope.get("relatedUserFields"),
+            operation_scope.get("defaultUserField"),
+        ).all()
+    }
+
+
+def _user_has_permission(db: Session, current_user: UnifiedUser, permission_code: str) -> bool:
+    """Return whether the current user owns one permission code through any role."""
+    return (
+        db.query(UnifiedPermission.id)
+        .join(UnifiedRolePermission, UnifiedRolePermission.permission_id == UnifiedPermission.id)
+        .join(UnifiedUserRole, UnifiedUserRole.role_id == UnifiedRolePermission.role_id)
+        .filter(
+            UnifiedUserRole.user_id == current_user.id,
+            UnifiedPermission.code == permission_code,
+            UnifiedPermission.is_deleted.is_(False),
+        )
+        .first()
+        is not None
+    )
+
+
+def _operation_scoped_order_ids_for_permission(
+    db: Session,
+    current_user: UnifiedUser,
+    order_ids: list[int],
+    permission_code: str,
+    fallback_module: str,
+) -> set[int]:
+    """Return order ids allowed by one action permission and its operation data scope."""
+    if not _user_has_permission(db, current_user, permission_code):
+        return set()
+    operation_scope = resolve_operation_data_scope(db, current_user, permission_code, fallback_module)
+    return _operation_scoped_order_ids(db, current_user, order_ids, operation_scope)
 
 
 def serialize_material_field(item: StudentMaterialField) -> dict[str, Any]:
@@ -443,8 +602,22 @@ def update_material_field(db: Session, current_user: UnifiedUser, field_id: int,
     return after
 
 
-def save_material_submissions(db: Session, current_user: UnifiedUser, order_id: int, payload: MaterialSubmissionSaveRequest) -> dict:
+def save_material_submissions(
+    db: Session,
+    current_user: UnifiedUser,
+    order_id: int,
+    payload: MaterialSubmissionSaveRequest,
+    operation_scope: dict[str, Any] | None = None,
+) -> dict:
     """Save material submissions for one order and return derived material status."""
+    _assert_order_operation_scope(
+        db,
+        current_user,
+        order_id,
+        operation_scope,
+        "LIFECYCLE-MATERIAL-UPDATE-FORBIDDEN",
+        "当前数据不在资料填写权限范围内",
+    )
     order, student, certificate, _work_type = _order_context_or_404(db, order_id)
     template_rows = (
         db.query(WorkMaterialTemplateField, StudentMaterialField)
@@ -3036,9 +3209,21 @@ def list_lifecycles(
     paged = _lifecycle_rows_for_order_ids(db, current_user, order_ids, work_type_id)
     user_ids = {user_id for item in paged for user_id in (item.get("teacherId"), item.get("ownerId")) if user_id is not None}
     user_map = _get_user_profile_map(db, user_ids)
+    action_order_ids = {
+        flag_name: _operation_scoped_order_ids_for_permission(
+            db,
+            current_user,
+            order_ids,
+            permission_code,
+            LIFECYCLE_SCOPE_MODULE,
+        )
+        for flag_name, permission_code in FIRE_OPERATOR_ACTION_SCOPE_FLAGS.items()
+    }
     for item in paged:
         item["teacherName"] = user_map.get(item.get("teacherId") or -1, {}).get("name")
         item["ownerName"] = user_map.get(item.get("ownerId") or -1, {}).get("name")
+        for flag_name, scoped_order_ids in action_order_ids.items():
+            item[flag_name] = item["orderId"] in scoped_order_ids
     return paged, total
 
 
@@ -3135,11 +3320,15 @@ def _exam_time_import_candidate_rows(
     db: Session,
     current_user: UnifiedUser,
     id_card_nos: set[str],
+    operation_scope: dict[str, Any] | None = None,
 ) -> list[tuple[COrder, str | None, str | None, str | None]]:
     """Return scoped lifecycle orders matching the imported identity-card numbers."""
     if not id_card_nos:
         return []
-    _, visible_user_ids = _get_scope_user_ids(db, current_user, LIFECYCLE_SCOPE_MODULE)
+    if operation_scope is None:
+        _, visible_user_ids = _get_scope_user_ids(db, current_user, LIFECYCLE_SCOPE_MODULE)
+    else:
+        visible_user_ids = _scope_visible_user_ids(db, current_user, operation_scope)
     query = (
         db.query(COrder, Student.id_card_no, WorkDirection.name, WorkLevel.name)
         .join(Student, COrder.student_id == Student.id)
@@ -3156,10 +3345,20 @@ def _exam_time_import_candidate_rows(
     work_type_ids = _fire_work_type_ids(db)
     if work_type_ids:
         query = query.filter(Certificate.work_type_id.in_(work_type_ids))
-    return _apply_order_scope(query, visible_user_ids).all()
+    return _apply_order_scope(
+        query,
+        visible_user_ids,
+        operation_scope.get("relatedUserFields") if operation_scope else None,
+        operation_scope.get("defaultUserField") if operation_scope else None,
+    ).all()
 
 
-def import_exam_time_shortlist(db: Session, current_user: UnifiedUser, items: list[dict[str, Any]]) -> dict[str, Any]:
+def import_exam_time_shortlist(
+    db: Session,
+    current_user: UnifiedUser,
+    items: list[dict[str, Any]],
+    operation_scope: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Import shortlisted students and mark their latest exam arrangement as shortlisted."""
     cleaned_items = [_clean_import_row(item) for item in items]
     cleaned_items = [item for item in cleaned_items if item]
@@ -3169,7 +3368,12 @@ def import_exam_time_shortlist(db: Session, current_user: UnifiedUser, items: li
         _normalize_match_text(item.get("idCardNo") or item.get("身份证号") or item.get("身份证"))
         for item in cleaned_items
     }
-    rows = _exam_time_import_candidate_rows(db, current_user, {item for item in imported_id_card_nos if item})
+    rows = _exam_time_import_candidate_rows(
+        db,
+        current_user,
+        {item for item in imported_id_card_nos if item},
+        operation_scope=operation_scope,
+    )
     identity_index: dict[tuple[str, str, str], COrder] = {}
     for order, student_id_card_no, direction_name, level_name in rows:
         id_card = _normalize_match_text(student_id_card_no)
@@ -3249,8 +3453,22 @@ def import_exam_time_shortlist(db: Session, current_user: UnifiedUser, items: li
     }
 
 
-def advance_lifecycle(db: Session, current_user: UnifiedUser, order_id: int, payload: LifecycleAdvanceRequest) -> dict:
+def advance_lifecycle(
+    db: Session,
+    current_user: UnifiedUser,
+    order_id: int,
+    payload: LifecycleAdvanceRequest,
+    operation_scope: dict[str, Any] | None = None,
+) -> dict:
     """Create an auditable manual lifecycle transition hint for one order."""
+    _assert_order_operation_scope(
+        db,
+        current_user,
+        order_id,
+        operation_scope,
+        "LIFECYCLE-ADVANCE-FORBIDDEN",
+        "当前数据不在生命周期推进权限范围内",
+    )
     to_node = payload.to_node.strip().upper()
     if to_node not in ALL_LIFECYCLE_NODES:
         raise AppError("LIFECYCLE-NODE-INVALID", "生命周期节点不正确", 400)
@@ -3362,8 +3580,22 @@ def _normalize_score_batch_numbers(
     return next_round_no, next_round_no, 1
 
 
-def register_pre_registration(db: Session, current_user: UnifiedUser, order_id: int, payload: PreRegistrationRequest) -> dict[str, Any]:
+def register_pre_registration(
+    db: Session,
+    current_user: UnifiedUser,
+    order_id: int,
+    payload: PreRegistrationRequest,
+    operation_scope: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Register a pre-registration number and create the current exam attempt arrangement."""
+    _assert_order_operation_scope(
+        db,
+        current_user,
+        order_id,
+        operation_scope,
+        "LIFECYCLE-PRE-REGISTRATION-FORBIDDEN",
+        "当前数据不在登记预报名编号权限范围内",
+    )
     order, student, _certificate, _work_type = _order_context_or_404(db, order_id)
     arrangements = _arrangements_for_orders(db, [order.id]).get(order.id, [])
     scores = _score_subjects_for_orders(db, [order.id]).get(order.id, [])
@@ -3421,8 +3653,22 @@ def register_pre_registration(db: Session, current_user: UnifiedUser, order_id: 
     }
 
 
-def save_certificate_receive_info(db: Session, current_user: UnifiedUser, order_id: int, payload: CertificateReceiveRequest) -> dict[str, Any]:
+def save_certificate_receive_info(
+    db: Session,
+    current_user: UnifiedUser,
+    order_id: int,
+    payload: CertificateReceiveRequest,
+    operation_scope: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Save certificate receive information for one passed student order."""
+    _assert_order_operation_scope(
+        db,
+        current_user,
+        order_id,
+        operation_scope,
+        "LIFECYCLE-CERTIFICATE-RECEIVE-FORBIDDEN",
+        "当前数据不在领证登记权限范围内",
+    )
     order, student, _certificate, _work_type = _order_context_or_404(db, order_id)
     receiver_type = payload.receiver_type.strip().upper()
     if receiver_type not in CERTIFICATE_RECEIVER_TYPE_LABELS:
@@ -3471,8 +3717,22 @@ def save_certificate_receive_info(db: Session, current_user: UnifiedUser, order_
     }
 
 
-def create_sync_task(db: Session, current_user: UnifiedUser, order_id: int, task_type: str) -> dict:
+def create_sync_task(
+    db: Session,
+    current_user: UnifiedUser,
+    order_id: int,
+    task_type: str,
+    operation_scope: dict[str, Any] | None = None,
+) -> dict:
     """Create and immediately run an order-based station sync task."""
+    _assert_order_operation_scope(
+        db,
+        current_user,
+        order_id,
+        operation_scope,
+        "LIFECYCLE-SYNC-FORBIDDEN",
+        "当前数据不在鉴定站同步权限范围内",
+    )
     normalized_type = task_type.strip().upper()
     if normalized_type not in SYNC_TASK_LABELS:
         raise AppError("SYNC-TASK-TYPE-INVALID", "同步任务类型不正确", 400)
@@ -4196,8 +4456,22 @@ def create_legacy_exam_sync_task(db: Session, current_user: UnifiedUser) -> dict
     }
 
 
-def update_exam_arrangement(db: Session, current_user: UnifiedUser, order_id: int, payload: ExamArrangementUpdateRequest) -> dict:
+def update_exam_arrangement(
+    db: Session,
+    current_user: UnifiedUser,
+    order_id: int,
+    payload: ExamArrangementUpdateRequest,
+    operation_scope: dict[str, Any] | None = None,
+) -> dict:
     """Create or update the latest exam attempt arrangement time."""
+    _assert_order_operation_scope(
+        db,
+        current_user,
+        order_id,
+        operation_scope,
+        "LIFECYCLE-EXAM-TIME-UPDATE-FORBIDDEN",
+        "当前数据不在维护考试时间权限范围内",
+    )
     order, student, _certificate, _work_type = _order_context_or_404(db, order_id)
     arrangements = _arrangements_for_orders(db, [order.id]).get(order.id, [])
     scores = _score_subjects_for_orders(db, [order.id]).get(order.id, [])
@@ -4438,6 +4712,7 @@ def _scoped_exam_score_order_ids(
     db: Session,
     current_user: UnifiedUser,
     keyword: str | None,
+    teacher_id: int | None,
     work_type_id: int | None,
     certificate_id: int | None,
     round_no: int | None,
@@ -4452,6 +4727,7 @@ def _scoped_exam_score_order_ids(
         "limit": page_size,
         "offset": (page - 1) * page_size,
         "keyword": f"%{keyword.strip()}%" if keyword else None,
+        "teacher_id": teacher_id,
         "work_type_ids": work_type_ids or [-1],
         "certificate_id": certificate_id,
         "round_no": round_no,
@@ -4465,6 +4741,8 @@ def _scoped_exam_score_order_ids(
     ]
     if keyword:
         conditions.append("(s.student_name ILIKE :keyword OR s.phone ILIKE :keyword OR s.id_card_no ILIKE :keyword OR o.order_no ILIKE :keyword)")
+    if teacher_id:
+        conditions.append("o.teacher_id = :teacher_id")
     if certificate_id:
         conditions.append("o.certificate_id = :certificate_id")
     if round_no:
@@ -4522,6 +4800,7 @@ def list_exam_scores(
     db: Session,
     current_user: UnifiedUser,
     keyword: str | None = None,
+    teacher_id: int | None = None,
     work_type_id: int | None = None,
     certificate_id: int | None = None,
     round_no: int | None = None,
@@ -4534,6 +4813,7 @@ def list_exam_scores(
         db,
         current_user,
         keyword,
+        teacher_id,
         work_type_id,
         certificate_id,
         round_no,
@@ -4769,7 +5049,16 @@ def get_exam_score_detail(db: Session, current_user: UnifiedUser, order_id: int)
     return {
         "id": order.id,
         "student": {"id": student.id, "name": student.student_name, "phone": student.phone, "idCardNo": student.id_card_no},
-        "order": {"id": order.id, "orderNo": order.order_no, "productName": order.product_name},
+        "order": {
+            "id": order.id,
+            "orderNo": order.order_no,
+            "productName": order.product_name,
+            "ownerId": order.owner_id,
+            "sourceOwnerId": order.source_owner_id,
+            "recruiterId": order.recruiter_id,
+            "teacherId": order.teacher_id,
+            "createdBy": order.created_by,
+        },
         "certificate": {
             "id": order.certificate_id,
             "certificateName": order.certificate_name or (certificate.certificate_name if certificate else None),

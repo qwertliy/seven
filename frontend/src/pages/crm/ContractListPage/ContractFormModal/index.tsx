@@ -12,6 +12,7 @@ import type {
 } from "@/api/crm";
 import { createEnterprise, fetchCDealProductOptions, fetchContractEntities } from "@/api/crm";
 import FileUploader from "@/components/FileUploader";
+import PermissionControl from "@/components/auth/PermissionControl";
 import Select from "@/components/Select";
 import { submitOnEnter } from "@/utils/form";
 import EnterpriseFormModal from "../../EnterpriseListPage/EnterpriseFormModal";
@@ -237,9 +238,11 @@ function ContractFormModal({
                   }}
                 />
               </Form.Item>
-              <Button onClick={() => setEnterpriseModalOpen(true)}>
-                新增企业
-              </Button>
+              <PermissionControl permission="crm:enterprise:create">
+                <Button onClick={() => setEnterpriseModalOpen(true)}>
+                  新增企业
+                </Button>
+              </PermissionControl>
             </div>
           </Form.Item>
           ) : (
@@ -425,16 +428,20 @@ function ContractFormModal({
                         />
                       </Form.Item>
                       <div className="flex items-end">
-                        <Button danger onClick={() => remove(field.name)}>
-                          删除
-                        </Button>
+                        <PermissionControl permission={initialValues ? "crm:contract:update" : "crm:contract:create"}>
+                          <Button danger onClick={() => remove(field.name)}>
+                            删除
+                          </Button>
+                        </PermissionControl>
                       </div>
                     </div>
                   );
                 })}
-                <Button type="dashed" onClick={() => add()}>
-                  添加产品
-                </Button>
+                <PermissionControl permission={initialValues ? "crm:contract:update" : "crm:contract:create"}>
+                  <Button type="dashed" onClick={() => add()}>
+                    添加产品
+                  </Button>
+                </PermissionControl>
                 <Form.ErrorList errors={errors} />
               </div>
             )}

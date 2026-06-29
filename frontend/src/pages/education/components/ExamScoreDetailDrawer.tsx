@@ -16,6 +16,8 @@ import { DeleteOutlined, EditOutlined, PlusOutlined, SaveOutlined } from "@ant-d
 import dayjs from "dayjs";
 import DataTable from "@/components/DataTable";
 import PermissionControl from "@/components/auth/PermissionControl";
+import useAuth from "@/components/auth/useAuth";
+import { canAccessCOrderRow } from "@/components/auth/permission";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
 import {
@@ -219,6 +221,7 @@ function getGenericExamRecords(detail: ExamScoreDetail) {
 
 /** Render a reusable exam score detail drawer with optional edit mode. */
 function ExamScoreDetailDrawer({ open, orderId, flowType, onClose, onSaved }: ExamScoreDetailDrawerProps) {
+  const { user } = useAuth();
   const [detail, setDetail] = useState<ExamScoreDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -227,6 +230,7 @@ function ExamScoreDetailDrawer({ open, orderId, flowType, onClose, onSaved }: Ex
   const [subjectOptions, setSubjectOptions] = useState<Array<{ label: string; value: number; subjectCode: string; subjectName: string; passScore?: number | null }>>([]);
   const isFireOperator = flowType ? flowType === "FIRE_OPERATOR" : isFireOperatorWorkType(detail?.certificate.workTypeName);
   const genericExamRecords = useMemo(() => (detail && !isFireOperator ? getGenericExamRecords(detail) : []), [detail, isFireOperator]);
+  const canEditByScope = Boolean(detail && canAccessCOrderRow(user, detail.order));
 
   const loadDetail = useCallback(async () => {
     if (!orderId) return;
@@ -422,18 +426,18 @@ function ExamScoreDetailDrawer({ open, orderId, flowType, onClose, onSaved }: Ex
       onClose={onClose}
       width={960}
       destroyOnClose
-      extra={
+          extra={
         <Space>
           {editing ? (
             <>
               <Button onClick={() => { setAttempts(toEditableAttempts(detail)); setEditing(false); }}>取消</Button>
               <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={submit}>保存</Button>
             </>
-          ) : (
-            <PermissionControl permission="education:exam-score:update">
-              <Button icon={<EditOutlined />} onClick={() => setEditing(true)}>编辑</Button>
-            </PermissionControl>
-          )}
+          ) : canEditByScope ? (
+              <PermissionControl permission="education:exam-score:update">
+                <Button icon={<EditOutlined />} onClick={() => setEditing(true)}>编辑</Button>
+              </PermissionControl>
+          ) : null}
         </Space>
       }
     >
@@ -459,7 +463,11 @@ function ExamScoreDetailDrawer({ open, orderId, flowType, onClose, onSaved }: Ex
           <div>
             <div className="mb-3 flex items-center justify-between">
               <div className="text-base font-semibold text-slate-900">{isFireOperator ? "考试记录" : "考试成绩历史"}</div>
-              {editing && isFireOperator ? <Button size="small" icon={<PlusOutlined />} onClick={addAttempt}>新增考试</Button> : null}
+              {editing && isFireOperator && canEditByScope ? (
+                <PermissionControl permission="education:exam-score:update">
+                  <Button size="small" icon={<PlusOutlined />} onClick={addAttempt}>新增考试</Button>
+                </PermissionControl>
+              ) : null}
             </div>
             {editing ? (
               <div className="space-y-4">
@@ -476,11 +484,17 @@ function ExamScoreDetailDrawer({ open, orderId, flowType, onClose, onSaved }: Ex
                           </Tag>
                         </Space>
                         <Space>
-                          {isFixedSubjectAttempt(attempt) ? null : <Button size="small" icon={<PlusOutlined />} onClick={() => addSubject(attempt.key)}>新增科目</Button>}
                           {isFixedSubjectAttempt(attempt) ? null : (
-                            <Popconfirm title="确认删除本次考试？" onConfirm={() => removeAttempt(attempt.key)}>
-                              <Button size="small" danger icon={<DeleteOutlined />} />
-                            </Popconfirm>
+                            <PermissionControl permission="education:exam-score:update">
+                              <Button size="small" icon={<PlusOutlined />} onClick={() => addSubject(attempt.key)}>新增科目</Button>
+                            </PermissionControl>
+                          )}
+                          {isFixedSubjectAttempt(attempt) ? null : (
+                            <PermissionControl permission="education:exam-score:update">
+                              <Popconfirm title="确认删除本次考试？" onConfirm={() => removeAttempt(attempt.key)}>
+                                <Button size="small" danger icon={<DeleteOutlined />} />
+                              </Popconfirm>
+                            </PermissionControl>
                           )}
                         </Space>
                       </div>
@@ -540,7 +554,11 @@ function ExamScoreDetailDrawer({ open, orderId, flowType, onClose, onSaved }: Ex
                               })
                             }
                           />
-                          {isFixedSubjectAttempt(attempt) ? null : <Button danger icon={<DeleteOutlined />} onClick={() => removeSubject(attempt.key, subject.key)}>删除</Button>}
+                          {isFixedSubjectAttempt(attempt) ? null : (
+                            <PermissionControl permission="education:exam-score:update">
+                              <Button danger icon={<DeleteOutlined />} onClick={() => removeSubject(attempt.key, subject.key)}>删除</Button>
+                            </PermissionControl>
+                          )}
                         </div>
                       ))}
                     </div>

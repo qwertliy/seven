@@ -5,6 +5,7 @@ import type { CContractItem, CContractSignInitiation, COrderItem, OptionItem } f
 import { cancelCDealOrder, fetchCCrmMetaOptions, fetchCContractDetail } from "@/api/crm";
 import { fetchStudentOrders, type StudentOrderListItem, type StudentOrderListStats } from "@/api/students";
 import COrderStatusTag from "@/components/COrderStatusTag";
+import AcademicTeacherSelect from "@/components/AcademicTeacherSelect";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
 import ProductCascadeSelector, { type ProductCascadeValue } from "@/components/ProductCascadeSelector";
@@ -28,10 +29,13 @@ import { STUDENT_GENDER_LABELS } from "@/constants/student";
 import { formatDateTime } from "@/utils/date";
 import { formatCurrency } from "@/components/crm/crmShared";
 import { enumLabel, fixedEnumLabels } from "@/pages/crm/cCrmShared";
+import useAuth from "@/components/auth/useAuth";
+import { canAccessCOrderRow } from "@/components/auth/permission";
 import "@/styles/common.css";
 
 type FilterValues = {
   keyword?: string;
+  teacherId?: number;
   productSelection?: ProductCascadeValue;
   effectiveRange?: [unknown, unknown];
 };
@@ -48,6 +52,7 @@ const defaultStats: StudentOrderListStats = {
  * Render effective student orders for education order management.
  */
 function StudentOrderListPage() {
+  const { user } = useAuth();
   const [form] = Form.useForm<FilterValues>();
   const [messageApi, contextHolder] = message.useMessage();
   const [items, setItems] = useState<StudentOrderListItem[]>([]);
@@ -71,6 +76,7 @@ function StudentOrderListPage() {
   const [contractLoading, setContractLoading] = useState(false);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [invoiceOrders, setInvoiceOrders] = useState<COrderItem[]>([]);
+  const canSeeOrderActions = (record: StudentOrderListItem) => canAccessCOrderRow(user, record);
 
   /**
    * Load paginated student orders with current filters.
@@ -84,6 +90,7 @@ function StudentOrderListPage() {
     try {
       const data = await fetchStudentOrders({
         keyword: values.keyword?.trim(),
+        teacherId: values.teacherId,
         productId: values.productSelection?.productId,
         certificateId: values.productSelection?.certificateId,
         workTypeId: values.productSelection?.workTypeId,
@@ -349,21 +356,27 @@ function StudentOrderListPage() {
       width: 150,
       fixed: "right",
       render: (_, record) => (
-        <COrderActions
-          order={record}
-          onView={setDetailOrder}
-          onContractPreview={(order) => void openContractPreview(order)}
-          onPay={setPaymentOrder}
-          onCancel={handleCancelOrder}
-          onRefund={setRefundOrder}
-          onProductChange={setProductChangeOrder}
-          onStudentReplacement={setStudentReplacementOrder}
-          onLedger={setLedgerOrder}
-          onInvoice={(order) => {
-            setInvoiceOrders([order]);
-            setInvoiceOpen(true);
-          }}
-        />
+        canSeeOrderActions(record) ? (
+          <COrderActions
+            order={record}
+            onView={setDetailOrder}
+            onContractPreview={(order) => void openContractPreview(order)}
+            onPay={setPaymentOrder}
+            onCancel={handleCancelOrder}
+            onRefund={setRefundOrder}
+            onProductChange={setProductChangeOrder}
+            onStudentReplacement={setStudentReplacementOrder}
+            onLedger={setLedgerOrder}
+            onInvoice={(order) => {
+              setInvoiceOrders([order]);
+              setInvoiceOpen(true);
+            }}
+          />
+        ) : (
+          <Button size="small" color="default" variant="filled" onClick={() => setDetailOrder(record)}>
+            查看
+          </Button>
+        )
       ),
     },
   ];
@@ -409,9 +422,12 @@ function StudentOrderListPage() {
 
       <div className="prototype-filter-card">
         <Form form={form} layout="vertical" onFinish={() => loadOrders(1, pageSize)}>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-5">
             <Form.Item label="关键词" name="keyword" className="mb-0">
               <Input allowClear placeholder="订单号/学员姓名/电话/身份证" />
+            </Form.Item>
+            <Form.Item label="班主任" name="teacherId" className="mb-0">
+              <AcademicTeacherSelect allowClear placeholder="全部班主任" />
             </Form.Item>
             <Form.Item label="证书/产品" name="productSelection" className="mb-0">
               <ProductCascadeSelector placeholder="工种/等级/方向/证书/产品" />

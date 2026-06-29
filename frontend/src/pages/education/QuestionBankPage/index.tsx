@@ -278,9 +278,11 @@ function QuestionFormModal({
       footer={
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>取消</Button>
-          <Button type="primary" loading={saving} onClick={() => void handleSubmit()}>
-            保存
-          </Button>
+          <PermissionControl permission={initialValue ? "education:question-bank:question:update" : "education:question-bank:question:create"}>
+            <Button type="primary" loading={saving} onClick={() => void handleSubmit()}>
+              保存
+            </Button>
+          </PermissionControl>
         </div>
       }
     >
@@ -338,13 +340,15 @@ function QuestionFormModal({
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <div className="text-sm font-medium text-slate-700">题目选项</div>
-                <Button
-                  size="small"
-                  icon={<PlusOutlined />}
-                  onClick={() => add({ optionKey: String.fromCharCode(65 + fields.length), sort: fields.length })}
-                >
-                  新增选项
-                </Button>
+                <PermissionControl permission={initialValue ? "education:question-bank:question:update" : "education:question-bank:question:create"}>
+                  <Button
+                    size="small"
+                    icon={<PlusOutlined />}
+                    onClick={() => add({ optionKey: String.fromCharCode(65 + fields.length), sort: fields.length })}
+                  >
+                    新增选项
+                  </Button>
+                </PermissionControl>
               </div>
               {fields.map((field, index) => (
                 <div key={field.key} className="grid grid-cols-12 gap-2 rounded border border-slate-200 p-3">
@@ -376,7 +380,9 @@ function QuestionFormModal({
                     <Switch />
                   </Form.Item>
                   <div className="col-span-1 flex items-end justify-end">
-                    <Button danger type="text" icon={<DeleteOutlined />} onClick={() => remove(field.name)} />
+                    <PermissionControl permission={initialValue ? "education:question-bank:question:update" : "education:question-bank:question:create"}>
+                      <Button danger type="text" icon={<DeleteOutlined />} onClick={() => remove(field.name)} />
+                    </PermissionControl>
                   </div>
                 </div>
               ))}

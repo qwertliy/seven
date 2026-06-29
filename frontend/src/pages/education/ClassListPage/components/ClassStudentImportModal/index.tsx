@@ -3,6 +3,7 @@ import { Button, Modal, Space, Tag, Upload, message, type TableColumnsType, type
 import { Download, UploadCloud } from "lucide-react";
 import * as XLSX from "xlsx";
 import DataTable from "@/components/DataTable";
+import PermissionControl from "@/components/auth/PermissionControl";
 import {
   confirmEducationClassStudentImport,
   downloadEducationClassStudentImportTemplate,
@@ -226,14 +227,18 @@ function ClassStudentImportModal({ classItem, open, onClose, onImported }: Class
             <div className="mt-1 text-xs text-slate-600">模板列：{TEMPLATE_COLUMNS.join("、")}</div>
           </div>
           <Space wrap>
-            <Button icon={<Download size={16} />} onClick={downloadTemplate}>
-              下载模板
-            </Button>
-            <Upload {...uploadProps} disabled={uploading || previewing || !classItem}>
-              <Button type="primary" icon={<UploadCloud size={16} />} loading={uploading || previewing}>
-                选择Excel
+            <PermissionControl permission="education:class:student:import">
+              <Button icon={<Download size={16} />} onClick={downloadTemplate}>
+                下载模板
               </Button>
-            </Upload>
+            </PermissionControl>
+            <PermissionControl permission="education:class:student:import">
+              <Upload {...uploadProps} disabled={uploading || previewing || !classItem}>
+                <Button type="primary" icon={<UploadCloud size={16} />} loading={uploading || previewing}>
+                  选择Excel
+                </Button>
+              </Upload>
+            </PermissionControl>
           </Space>
         </div>
         {result ? (
