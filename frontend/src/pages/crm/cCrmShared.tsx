@@ -410,6 +410,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
   },
   ORDER_EFFECT_REASON: {
     REFUND_STUDENT: "订单失效",
+    STUDENT_REPLACED: "换人",
   },
   REFUND_METHOD: {
     FULL: "全额退费",

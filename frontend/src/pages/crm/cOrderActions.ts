@@ -89,6 +89,7 @@ export function remainingCOrderRefundAmount(order: COrderItem) {
  */
 export function canApplyCOrderRefund(order: COrderItem) {
   return (
+    order.orderEffectStatus !== "INVALID" &&
     order.status !== "PENDING_PAY" &&
     order.status !== "CANCELLED" &&
     order.status !== "CANCELED" &&

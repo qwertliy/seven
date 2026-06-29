@@ -11,6 +11,7 @@ type COrderStatusTagProps = {
 };
 
 function orderStatusVariant(status?: string | null, refundedAmount?: number | null, paidAmount?: number | null) {
+  if (status === "INVALID") return "danger" as const;
   if (paidAmount && refundedAmount !== null && refundedAmount !== undefined && Number(refundedAmount) >= Number(paidAmount)) {
     return "danger" as const;
   }
@@ -51,13 +52,17 @@ function COrderStatusTag({
   const isInvalidOrder = orderEffectStatus === "INVALID";
   const effectLabel = enumLabel({}, "ORDER_EFFECT_REASON", orderEffectReason) || "订单失效";
   const displayStatus =
-    refundStatus === "REFUNDED" || refundStatus === "PARTIAL_REFUNDED"
+    isInvalidOrder
+      ? "INVALID"
+      : refundStatus === "REFUNDED" || refundStatus === "PARTIAL_REFUNDED"
       ? refundStatus
       : paidAmount && refundedAmount !== null && refundedAmount !== undefined && Number(refundedAmount) >= Number(paidAmount)
       ? "REFUNDED"
       : status;
   const statusLabel =
-    displayStatus === "PARTIAL_PAID"
+    displayStatus === "INVALID"
+      ? "已失效"
+      : displayStatus === "PARTIAL_PAID"
       ? "定金已付"
       : enumLabel({}, "C_ORDER_STATUS", displayStatus);
   const displayLabel =
