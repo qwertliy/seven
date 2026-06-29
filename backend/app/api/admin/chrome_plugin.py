@@ -13,8 +13,10 @@ from app.services.chrome_plugin import (
     build_plugin_login_payload,
     build_plugin_user_payload,
     get_fire_login_credential,
+    get_fire_register_credential,
     get_fire_signup_profile,
     list_pending_students,
+    record_fire_register_fill_log,
     record_fire_signup_fill_log,
 )
 
@@ -56,6 +58,7 @@ def get_chrome_plugin_me_route(
 def list_pending_students_route(
     keyword: str | None = Query(default=None, max_length=100),
     status: str | None = Query(default=None, max_length=32),
+    exam_status: str | None = Query(default=None, alias="examStatus", max_length=32),
     course_id: int | None = Query(default=None, alias="courseId"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, alias="pageSize", ge=1, le=100),
@@ -68,6 +71,7 @@ def list_pending_students_route(
         current_user,
         keyword=keyword,
         status=status,
+        exam_status=exam_status,
         course_id=course_id,
         page=page,
         page_size=page_size,
@@ -92,6 +96,25 @@ def get_fire_login_credential_route(
 ):
     """Return a short-lived fire platform login credential for one student."""
     return success_response(get_fire_login_credential(db, current_user, student_id), get_request_id())
+
+
+@router.post("/students/{student_id}/fire-register-credential")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="VIEW",
+    action="edu:chrome_plugin:fire-register-credential",
+    default_content="获取消防平台注册资料",
+    is_sensitive=True,
+    source="CHROME_PLUGIN",
+)
+def get_fire_register_credential_route(
+    student_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission(PLUGIN_PERMISSION_CODE)),
+):
+    """Return short-lived fire platform register fields for one student."""
+    return success_response(get_fire_register_credential(db, current_user, student_id), get_request_id())
 
 
 @router.get("/students/{student_id}/fire-signup-profile")
@@ -133,3 +156,22 @@ def record_fire_signup_fill_log_route(
     """Record one Chrome plugin fire signup autofill result."""
     return success_response(record_fire_signup_fill_log(db, current_user, student_id, payload), get_request_id())
 
+
+@router.post("/students/{student_id}/fire-register/fill-log")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="edu:chrome_plugin:fire-register-fill",
+    default_content="填写消防平台注册信息",
+    is_sensitive=True,
+    source="CHROME_PLUGIN",
+)
+def record_fire_register_fill_log_route(
+    student_id: int,
+    payload: FireSignupFillLogRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission(PLUGIN_PERMISSION_CODE)),
+):
+    """Record one Chrome plugin fire register autofill result."""
+    return success_response(record_fire_register_fill_log(db, current_user, student_id, payload), get_request_id())

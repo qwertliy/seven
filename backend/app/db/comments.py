@@ -1071,7 +1071,7 @@ COLUMN_COMMENTS: Mapping[str, str] = {
     "course_count": "课程数",
     "student_count": "学员数",
     "student_name_snapshot": "学员姓名快照",
-    "rating": "评分",
+    "rating": "评分",                         
     "booked_count": "已预约人数",
     "sku_code": "SKU编码",
     "sku_id": "SKU ID",

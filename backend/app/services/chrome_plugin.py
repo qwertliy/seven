@@ -12,21 +12,38 @@ from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.auth import UnifiedUser
 from app.models.business import COrder, Student
-from app.models.education_lifecycle import StudentMaterialField, StudentMaterialSubmission
+from app.models.education_lifecycle import EducationExamArrangement, EducationExamScore, StudentMaterialField, StudentMaterialSubmission
 from app.services.auth import build_login_payload, build_token_payload
-from app.services.crm import _get_scope_user_ids
+from app.services.data_scope import resolve_operation_data_scope
 from app.services.storage import create_private_access_url
 from app.services.students import EFFECTIVE_ORDER_STATUSES
 
 
 PLUGIN_PERMISSION_CODE = "edu:chrome_plugin"
 PLUGIN_SCOPE_MODULE = "education:student-order:menu"
+PLUGIN_RELATED_USER_FIELDS = [
+    "order.owner_id",
+    "order.created_by",
+    "order.recruiter_id",
+    "order.source_owner_id",
+    "order.teacher_id",
+    "student.owner_id",
+    "student.recruiter_id",
+    "student.source_owner_id",
+    "student.created_by",
+]
 
 GENDER_TEXT = {"0": "未知", "1": "男", "2": "女"}
 CANDIDATE_IDENTITY_TEXT = {
     "EMPLOYED": "在职人员",
     "UNEMPLOYED": "待业人员",
     "FRESH_GRADUATE": "应届毕业生",
+}
+EXAM_SCORE_STATUS_LABELS = {
+    "WAIT_EXAM": "待考试/待出成绩",
+    "PARTIAL_FAILED": "部分科目未通过",
+    "FAILED": "全科未通过",
+    "PASSED": "已通过",
 }
 
 MATERIAL_FIELD_ALIASES = {
@@ -130,6 +147,58 @@ def ensure_plugin_permission(db: Session, user: UnifiedUser) -> None:
         raise AppError("CHROME-PLUGIN-FORBIDDEN", "暂无 Chrome 插件使用权限，请联系管理员开通", 403)
 
 
+def _scope_visible_user_ids(db: Session, current_user: UnifiedUser, scope: dict[str, Any]) -> set[int] | None:
+    """Convert a Chrome plugin operation data scope into visible related user ids."""
+    scope_type = scope.get("type")
+    if scope_type == "ALL":
+        return None
+    if scope_type == "NONE":
+        return set()
+    if scope_type == "SELF":
+        return {current_user.id}
+
+    dept_ids = scope.get("deptIds") or []
+    if not dept_ids:
+        return set()
+    return {
+        row[0]
+        for row in db.query(UnifiedUser.id)
+        .filter(
+            UnifiedUser.department_id.in_(dept_ids),
+            UnifiedUser.is_deleted.is_(False),
+            UnifiedUser.status == "ACTIVE",
+        )
+        .all()
+    }
+
+
+def _plugin_order_scope_columns(scope: dict[str, Any]) -> list[Any]:
+    """Return related user columns used by the Chrome plugin data scope."""
+    field_columns = {
+        "order.owner_id": COrder.owner_id,
+        "order.created_by": COrder.created_by,
+        "order.recruiter_id": COrder.recruiter_id,
+        "order.source_owner_id": COrder.source_owner_id,
+        "order.teacher_id": COrder.teacher_id,
+        "student.owner_id": Student.owner_id,
+        "student.recruiter_id": Student.recruiter_id,
+        "student.source_owner_id": Student.source_owner_id,
+        "student.created_by": Student.created_by,
+    }
+    configured_fields = [
+        *(scope.get("relatedUserFields") or []),
+        *([scope.get("defaultUserField")] if scope.get("defaultUserField") else []),
+    ]
+    selected_fields = list(dict.fromkeys(configured_fields or PLUGIN_RELATED_USER_FIELDS))
+    return [field_columns[field] for field in selected_fields if field in field_columns]
+
+
+def _plugin_visible_user_ids(db: Session, current_user: UnifiedUser) -> tuple[dict[str, Any], set[int] | None]:
+    """Resolve Chrome plugin permission data scope into a visible user-id set."""
+    scope = resolve_operation_data_scope(db, current_user, PLUGIN_PERMISSION_CODE, PLUGIN_SCOPE_MODULE)
+    return scope, _scope_visible_user_ids(db, current_user, scope)
+
+
 def build_plugin_user_payload(db: Session, user: UnifiedUser) -> dict[str, Any]:
     """Build current plugin user payload."""
     login_payload = build_login_payload(db, user)
@@ -164,7 +233,7 @@ def build_plugin_login_payload(db: Session, user: UnifiedUser) -> dict[str, Any]
 
 def _visible_student_order_query(db: Session, current_user: UnifiedUser):
     """Return base student-order query scoped to the current user."""
-    _, visible_user_ids = _get_scope_user_ids(db, current_user, PLUGIN_SCOPE_MODULE)
+    scope, visible_user_ids = _plugin_visible_user_ids(db, current_user)
     query = db.query(COrder, Student).join(Student, COrder.student_id == Student.id).filter(
         COrder.is_deleted.is_(False),
         Student.is_deleted.is_(False),
@@ -178,15 +247,10 @@ def _visible_student_order_query(db: Session, current_user: UnifiedUser):
     if not visible_user_ids:
         return query.filter(COrder.id.in_([-1]))
     sorted_ids = sorted(visible_user_ids)
-    return query.filter(
-        or_(
-            COrder.owner_id.in_(sorted_ids),
-            COrder.created_by.in_(sorted_ids),
-            COrder.recruiter_id.in_(sorted_ids),
-            COrder.source_owner_id.in_(sorted_ids),
-            COrder.teacher_id.in_(sorted_ids),
-        )
-    )
+    columns = _plugin_order_scope_columns(scope)
+    if not columns:
+        return query.filter(COrder.id.in_([-1]))
+    return query.filter(or_(*(column.in_(sorted_ids) for column in columns)))
 
 
 def _latest_visible_order_for_student(db: Session, current_user: UnifiedUser, student_id: int) -> tuple[COrder, Student]:
@@ -383,11 +447,55 @@ def _missing_fields(profile: dict[str, Any]) -> list[str]:
     return [label for key, label in required if not profile.get(key)]
 
 
+def _latest_exam_batch_map(db: Session, order_ids: list[int]) -> dict[int, dict[str, Any]]:
+    """Return latest exam batch summary keyed by order id."""
+    if not order_ids:
+        return {}
+    rows: list[tuple[int, int | None, int | None, int | None]] = []
+    arrangement_rows = (
+        db.query(
+            EducationExamArrangement.order_id,
+            EducationExamArrangement.round_no,
+            EducationExamArrangement.payment_no,
+            EducationExamArrangement.attempt_no,
+        )
+        .filter(EducationExamArrangement.order_id.in_(order_ids))
+        .all()
+    )
+    score_rows = (
+        db.query(
+            EducationExamScore.order_id,
+            EducationExamScore.round_no,
+            EducationExamScore.payment_no,
+            EducationExamScore.attempt_no,
+        )
+        .filter(EducationExamScore.order_id.in_(order_ids))
+        .all()
+    )
+    rows.extend(arrangement_rows)
+    rows.extend(score_rows)
+    latest: dict[int, tuple[int, int, int]] = {}
+    for order_id, round_no, payment_no, attempt_no in rows:
+        key = (round_no or 1, payment_no or round_no or 1, attempt_no or 1)
+        if order_id not in latest or key > latest[order_id]:
+            latest[order_id] = key
+    return {
+        order_id: {
+            "examRoundNo": key[0],
+            "examPaymentNo": key[1],
+            "examAttemptNo": key[2],
+            "examBatchText": f"第{key[0]}批次 / 第{key[2]}次考试",
+        }
+        for order_id, key in latest.items()
+    }
+
+
 def list_pending_students(
     db: Session,
     current_user: UnifiedUser,
     keyword: str | None = None,
     status: str | None = None,
+    exam_status: str | None = None,
     course_id: int | None = None,
     page: int = 1,
     page_size: int = 10,
@@ -415,14 +523,22 @@ def list_pending_students(
             query = query.filter(or_(COrder.enrollment_status.is_(None), COrder.enrollment_status.in_(["FILLING", "REJECTED"])))
         else:
             query = query.filter(COrder.enrollment_status == status)
+    if exam_status and exam_status != "ALL":
+        if exam_status == "WAIT_EXAM":
+            query = query.filter(or_(COrder.exam_status.is_(None), COrder.exam_status == "WAIT_EXAM"))
+        else:
+            query = query.filter(COrder.exam_status == exam_status)
 
     total = query.count()
     rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    exam_batch_map = _latest_exam_batch_map(db, [order.id for order, _student in rows])
     items: list[dict[str, Any]] = []
     for order, student in rows:
         values = _material_value_map(db, order.id)
         profile = _build_signup_profile(order, student, values)
         missing_fields = _missing_fields(profile)
+        normalized_exam_status = order.exam_status or "WAIT_EXAM"
+        exam_batch = exam_batch_map.get(order.id, {})
         items.append(
             {
                 "studentId": student.id,
@@ -433,6 +549,12 @@ def list_pending_students(
                 "courseName": order.product_name or order.course_name or order.certificate_name,
                 "certificateName": order.certificate_name,
                 "signupStatus": "PENDING" if missing_fields else "READY",
+                "examStatus": normalized_exam_status,
+                "examStatusName": EXAM_SCORE_STATUS_LABELS.get(normalized_exam_status, normalized_exam_status),
+                "examRoundNo": exam_batch.get("examRoundNo"),
+                "examPaymentNo": exam_batch.get("examPaymentNo"),
+                "examAttemptNo": exam_batch.get("examAttemptNo"),
+                "examBatchText": exam_batch.get("examBatchText") or "未登记考试批次",
                 "lastUpdatedAt": _serialize_timestamp(order.updated_at or order.created_at),
                 "missingFields": missing_fields,
             }
@@ -524,8 +646,47 @@ def get_fire_login_credential(db: Session, current_user: UnifiedUser, student_id
     return {
         "studentId": student.id,
         "orderId": order.id,
+        "studentName": student.student_name,
+        "mobile": student.phone,
+        "mobileMasked": _mask_mobile(student.phone),
         "idCardNo": _mask_id_card(student.id_card_no),
         "loginAccount": student.id_card_no,
+        "loginPassword": password,
+        "expiresIn": 60,
+    }
+
+
+def get_fire_register_credential(db: Session, current_user: UnifiedUser, student_id: int) -> dict[str, Any]:
+    """Return one short-lived fire platform register credential."""
+    ensure_plugin_permission(db, current_user)
+    order, student = _latest_visible_order_for_student(db, current_user, student_id)
+    password = get_settings().station_sync_default_password
+    if not student.phone:
+        raise AppError("CHROME-PLUGIN-MOBILE-MISSING", "该学员未维护手机号，无法一键注册", 400)
+    if not student.student_name:
+        raise AppError("CHROME-PLUGIN-NAME-MISSING", "该学员未维护姓名，无法一键注册", 400)
+    if not student.id_card_no:
+        raise AppError("CHROME-PLUGIN-ID-CARD-MISSING", "该学员未维护身份证号，无法一键注册", 400)
+    if not password:
+        raise AppError("CHROME-PLUGIN-PASSWORD-MISSING", "鉴定站默认密码未配置，无法一键注册", 400)
+    set_audit_target("education_student", student.id, student.student_name)
+    set_audit_content(f"获取学员【{student.student_name}】消防平台注册资料")
+    set_audit_diff(
+        {
+            "目标平台": "消防职业技能鉴定考试网",
+            "手机号": _mask_mobile(student.phone),
+            "身份证号": _mask_id_card(student.id_card_no),
+            "订单ID": order.id,
+        }
+    )
+    return {
+        "studentId": student.id,
+        "orderId": order.id,
+        "studentName": student.student_name,
+        "mobile": student.phone,
+        "mobileMasked": _mask_mobile(student.phone),
+        "idCardNo": student.id_card_no,
+        "idCardNoMasked": _mask_id_card(student.id_card_no),
         "loginPassword": password,
         "expiresIn": 60,
     }
@@ -542,6 +703,29 @@ def record_fire_signup_fill_log(
     _, student = _latest_visible_order_for_student(db, current_user, student_id)
     set_audit_target("education_student", student.id, student.student_name)
     set_audit_content(f"填写学员【{student.student_name}】消防报名资料")
+    set_audit_diff(
+        {
+            "目标页面": payload.target_url,
+            "成功字段": payload.success_fields,
+            "跳过字段": payload.skipped_fields,
+            "失败字段": payload.failed_fields,
+            "客户端版本": payload.client_version,
+        }
+    )
+    return {"success": True}
+
+
+def record_fire_register_fill_log(
+    db: Session,
+    current_user: UnifiedUser,
+    student_id: int,
+    payload: Any,
+) -> dict[str, bool]:
+    """Record Chrome plugin fire register autofill result in operation audit."""
+    ensure_plugin_permission(db, current_user)
+    _, student = _latest_visible_order_for_student(db, current_user, student_id)
+    set_audit_target("education_student", student.id, student.student_name)
+    set_audit_content(f"填写学员【{student.student_name}】消防平台注册信息")
     set_audit_diff(
         {
             "目标页面": payload.target_url,

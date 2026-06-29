@@ -4175,6 +4175,72 @@ def _sync_exam_time_subjects_from_station_payload(
     return changed_subjects
 
 
+def _ensure_arrangement_exam_time_subjects(
+    db: Session,
+    current_user: UnifiedUser,
+    order: COrder,
+    student: Student,
+    certificate: Certificate | None,
+    arrangement: EducationExamArrangement,
+) -> list[str]:
+    """Ensure fixed exam subject placeholders exist for one manually maintained arrangement."""
+    exam_time = arrangement.admission_exam_time
+    if exam_time is None:
+        return []
+    subjects = _active_exam_rule_subjects_for_certificate(db, certificate)
+    if not subjects:
+        return []
+    existing_rows = (
+        db.query(EducationExamScore)
+        .filter(
+            EducationExamScore.order_id == order.id,
+            EducationExamScore.round_no == arrangement.round_no,
+            EducationExamScore.payment_no == arrangement.payment_no,
+            EducationExamScore.attempt_no == arrangement.attempt_no,
+            EducationExamScore.legacy_exam_id.is_(None),
+        )
+        .all()
+    )
+    existing_by_code = {row.subject_type: row for row in existing_rows}
+    changed_subjects: list[str] = []
+    for subject in subjects:
+        item = existing_by_code.get(subject.subject_code)
+        if item is None:
+            item = EducationExamScore(
+                order_id=order.id,
+                student_id=student.id,
+                arrangement_id=arrangement.id,
+                round_no=arrangement.round_no,
+                payment_no=arrangement.payment_no,
+                attempt_no=arrangement.attempt_no,
+                makeup_type=arrangement.makeup_type,
+                rule_subject_id=subject.id,
+                subject_type=subject.subject_code,
+                subject_name=subject.subject_name,
+                pass_status="UNKNOWN",
+                created_by=current_user.id,
+                raw_snapshot={"source": "manual_exam_arrangement"},
+            )
+            db.add(item)
+        item.order_id = order.id
+        item.student_id = student.id
+        item.arrangement_id = arrangement.id
+        item.round_no = arrangement.round_no
+        item.payment_no = arrangement.payment_no
+        item.attempt_no = arrangement.attempt_no
+        item.makeup_type = arrangement.makeup_type
+        item.rule_subject_id = subject.id
+        item.subject_type = subject.subject_code
+        item.subject_name = subject.subject_name
+        item.exam_time = exam_time
+        item.pass_status = item.pass_status or "UNKNOWN"
+        item.updated_by = current_user.id
+        item.synced_at = datetime.now(UTC)
+        item.raw_snapshot = {"source": "manual_exam_arrangement", "operatorId": current_user.id}
+        changed_subjects.append(subject.subject_name)
+    return changed_subjects
+
+
 def _update_material_review_status(db: Session, order_id: int, review_status: str, issue_reason: str | None, operator_id: int) -> None:
     """Update the latest material submission review status for one order."""
     latest_submission = (
@@ -4472,7 +4538,7 @@ def update_exam_arrangement(
         "LIFECYCLE-EXAM-TIME-UPDATE-FORBIDDEN",
         "当前数据不在维护考试时间权限范围内",
     )
-    order, student, _certificate, _work_type = _order_context_or_404(db, order_id)
+    order, student, certificate, _work_type = _order_context_or_404(db, order_id)
     arrangements = _arrangements_for_orders(db, [order.id]).get(order.id, [])
     scores = _score_subjects_for_orders(db, [order.id]).get(order.id, [])
     item = _latest_arrangement_row(arrangements)
@@ -4501,11 +4567,12 @@ def update_exam_arrangement(
         item.shortlisted_at = item.shortlisted_at or datetime.now(UTC)
     item.updated_by = current_user.id
     item.remark = payload.remark
+    changed_subjects = _ensure_arrangement_exam_time_subjects(db, current_user, order, student, certificate, item)
     db.commit()
     db.refresh(item)
     set_audit_target("education_exam_arrangement", item.id, student.student_name)
     set_audit_content(f"维护订单【{order.order_no}】第{item.round_no}批次考试时间")
-    return {"id": item.id, "lifecycleId": item.order_id, "orderId": item.order_id, "roundNo": item.round_no, "paymentNo": item.payment_no, "attemptNo": item.attempt_no, "preRegistrationNo": item.pre_registration_no, "preselectedExamTime": _serialize_timestamp(item.preselected_exam_time), "admissionExamTime": _serialize_timestamp(item.admission_exam_time), "examSite": item.exam_site, "examAddress": item.exam_address, "paymentMethod": item.payment_method, "timeMismatch": item.time_mismatch, "admissionTicketNo": item.admission_ticket_no, "remark": item.remark}
+    return {"id": item.id, "lifecycleId": item.order_id, "orderId": item.order_id, "roundNo": item.round_no, "paymentNo": item.payment_no, "attemptNo": item.attempt_no, "preRegistrationNo": item.pre_registration_no, "preselectedExamTime": _serialize_timestamp(item.preselected_exam_time), "admissionExamTime": _serialize_timestamp(item.admission_exam_time), "examSite": item.exam_site, "examAddress": item.exam_address, "paymentMethod": item.payment_method, "timeMismatch": item.time_mismatch, "admissionTicketNo": item.admission_ticket_no, "subjects": changed_subjects, "remark": item.remark}
 
 
 def _score_subjects_for_orders(db: Session, order_ids: list[int]) -> dict[int, list[EducationExamScore]]:

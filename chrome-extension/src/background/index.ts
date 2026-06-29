@@ -1,3 +1,7 @@
+import { startExtensionDevReload } from "../dev/extensionReload";
+
+startExtensionDevReload();
+
 chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => undefined);
 });

@@ -13,8 +13,8 @@ from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
 from app.models.business import COrder, Student, Customer
 from app.models.certificate import Certificate, WorkType
 from app.models.education_lifecycle import EducationExamArrangement, EducationExamRule, EducationExamRuleSite, EducationExamRuleSubject, EducationExamScore, EducationSyncTask, StudentMaterialSubmission
-from app.services.education_lifecycle import _derived_lifecycle_rows, create_sync_task, get_exam_rule_detail, get_exam_score_detail, lifecycle_base_query, list_exam_rules, list_sync_tasks, save_exam_rule, save_exam_scores
-from app.schemas.education_lifecycle import ExamRuleSaveRequest, ExamScoreSaveRequest
+from app.services.education_lifecycle import _derived_lifecycle_rows, create_sync_task, get_exam_rule_detail, get_exam_score_detail, lifecycle_base_query, list_exam_rules, list_sync_tasks, save_exam_rule, save_exam_scores, update_exam_arrangement
+from app.schemas.education_lifecycle import ExamArrangementUpdateRequest, ExamRuleSaveRequest, ExamScoreSaveRequest
 from app.core.config import get_settings
 from app.services.station_sync.runner import run_station_sync_coroutine, run_station_sync_coroutines, stop_station_sync_async_runner
 from app.models.scheduled_job import ScheduledJob
@@ -990,6 +990,47 @@ def test_save_exam_scores_generates_fixed_full_attempt_subjects() -> None:
     assert scores["LEARN"].subject_name == "实操"
     assert scores["LEARN"].pass_status == "UNKNOWN"
     assert detail["examStatus"] == "WAIT_EXAM"
+
+
+def test_update_exam_arrangement_creates_fixed_subject_exam_times() -> None:
+    """Verify admission exam time creates rule-subject exam placeholders."""
+    db = _make_db()
+    user = _seed_operator(db)
+    order, _student = _seed_order(db)
+    certificate = db.query(Certificate).filter(Certificate.id == order.certificate_id).first()
+    rule = EducationExamRule(
+        work_type_id=certificate.work_type_id,
+        rule_name="消防设施操作员考试规则",
+        subject_mode="MULTI",
+        free_makeup_count=1,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db.add(rule)
+    db.flush()
+    theory = EducationExamRuleSubject(rule_id=rule.id, subject_code="THEORY", subject_name="理论", pass_score=60, sort=1, required=True, created_by=user.id, updated_by=user.id)
+    learn = EducationExamRuleSubject(rule_id=rule.id, subject_code="LEARN", subject_name="实操", pass_score=70, sort=2, required=True, created_by=user.id, updated_by=user.id)
+    db.add_all([theory, learn])
+    db.commit()
+
+    payload = ExamArrangementUpdateRequest.model_validate(
+        {
+            "admissionExamTime": "2026-06-15",
+            "admissionTicketNo": "ZK20260615001",
+        }
+    )
+
+    result = update_exam_arrangement(db, user, order.id, payload)
+    scores = {item.subject_type: item for item in db.query(EducationExamScore).filter(EducationExamScore.order_id == order.id).all()}
+
+    assert result["subjects"] == ["理论", "实操"]
+    assert set(scores) == {"THEORY", "LEARN"}
+    assert scores["THEORY"].exam_time.date().isoformat() == "2026-06-15"
+    assert scores["LEARN"].exam_time.date().isoformat() == "2026-06-15"
+    assert scores["THEORY"].pass_status == "UNKNOWN"
+    assert scores["LEARN"].pass_status == "UNKNOWN"
 
 
 def test_save_exam_scores_keeps_fixed_subjects_when_payload_omits_them() -> None:
