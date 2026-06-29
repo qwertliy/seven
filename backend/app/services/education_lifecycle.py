@@ -5046,8 +5046,16 @@ def get_exam_score_detail(db: Session, current_user: UnifiedUser, order_id: int)
             None,
         )
     next_action = order.exam_next_action or _exam_next_action(scores, status)
+    can_update = order.id in _operation_scoped_order_ids_for_permission(
+        db,
+        current_user,
+        [order.id],
+        "education:exam-score:update",
+        "education:exam-score:menu",
+    )
     return {
         "id": order.id,
+        "canUpdate": can_update,
         "student": {"id": student.id, "name": student.student_name, "phone": student.phone, "idCardNo": student.id_card_no},
         "order": {
             "id": order.id,
@@ -5380,9 +5388,21 @@ def import_lifecycle_exam_scores(
     }
 
 
-def save_exam_scores(db: Session, current_user: UnifiedUser, order_id: int, payload: ExamScoreSaveRequest) -> dict[str, Any]:
+def save_exam_scores(
+    db: Session,
+    current_user: UnifiedUser,
+    order_id: int,
+    payload: ExamScoreSaveRequest,
+    operation_scope: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Create, update or remove exam score records for one order."""
-    _, visible_user_ids = _get_scope_user_ids(db, current_user, LIFECYCLE_SCOPE_MODULE)
+    scope = operation_scope or resolve_operation_data_scope(
+        db,
+        current_user,
+        "education:exam-score:update",
+        LIFECYCLE_SCOPE_MODULE,
+    )
+    visible_user_ids = _scope_visible_user_ids(db, current_user, scope)
     query = (
         db.query(COrder, Student, Certificate, WorkType)
         .join(Student, COrder.student_id == Student.id)
@@ -5390,7 +5410,12 @@ def save_exam_scores(db: Session, current_user: UnifiedUser, order_id: int, payl
         .outerjoin(WorkType, Certificate.work_type_id == WorkType.id)
         .filter(COrder.id == order_id, COrder.is_deleted.is_(False), Student.is_deleted.is_(False))
     )
-    row = _apply_order_scope(query, visible_user_ids).first()
+    row = _apply_order_scope(
+        query,
+        visible_user_ids,
+        scope.get("relatedUserFields"),
+        scope.get("defaultUserField"),
+    ).first()
     if row is None:
         raise AppError("EXAM-SCORE-NOT-FOUND", "考试成绩记录不存在或无权编辑", 404)
     order, student, certificate, _work_type = row

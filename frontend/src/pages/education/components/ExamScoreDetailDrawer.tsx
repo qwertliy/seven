@@ -17,8 +17,6 @@ import dayjs from "dayjs";
 import DataTable from "@/components/DataTable";
 import MaskedCopyText from "@/components/MaskedCopyText";
 import PermissionControl from "@/components/auth/PermissionControl";
-import useAuth from "@/components/auth/useAuth";
-import { canAccessCOrderRow } from "@/components/auth/permission";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
 import {
@@ -222,7 +220,6 @@ function getGenericExamRecords(detail: ExamScoreDetail) {
 
 /** Render a reusable exam score detail drawer with optional edit mode. */
 function ExamScoreDetailDrawer({ open, orderId, flowType, onClose, onSaved }: ExamScoreDetailDrawerProps) {
-  const { user } = useAuth();
   const [detail, setDetail] = useState<ExamScoreDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -231,7 +228,7 @@ function ExamScoreDetailDrawer({ open, orderId, flowType, onClose, onSaved }: Ex
   const [subjectOptions, setSubjectOptions] = useState<Array<{ label: string; value: number; subjectCode: string; subjectName: string; passScore?: number | null }>>([]);
   const isFireOperator = flowType ? flowType === "FIRE_OPERATOR" : isFireOperatorWorkType(detail?.certificate.workTypeName);
   const genericExamRecords = useMemo(() => (detail && !isFireOperator ? getGenericExamRecords(detail) : []), [detail, isFireOperator]);
-  const canEditByScope = Boolean(detail && canAccessCOrderRow(user, detail.order));
+  const canEditByScope = Boolean(detail?.canUpdate);
 
   const loadDetail = useCallback(async () => {
     if (!orderId) return;

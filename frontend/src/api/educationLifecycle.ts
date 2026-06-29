@@ -217,6 +217,7 @@ export type ExamScoreRow = {
 
 export type ExamScoreDetail = {
   id: number;
+  canUpdate?: boolean;
   student: { id: number; name: string; phone?: string; idCardNo?: string };
   order: {
     id: number;
