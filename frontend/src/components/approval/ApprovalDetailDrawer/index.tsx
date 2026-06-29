@@ -2130,7 +2130,13 @@ function ApprovalDetailDrawer({
     }
     try {
       const printUserName = user?.realName || user?.username || "-";
-      printApprovalInstance({ ...detail, printUserName });
+      printApprovalInstance({
+        ...detail,
+        printUserName,
+        studentReplacementDetail: isOrderStudentReplacementApproval(detail.instance)
+          ? studentReplacementDetail
+          : undefined,
+      });
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "打开打印预览失败",
