@@ -8,6 +8,10 @@ import {
   fetchApprovalInstanceStats,
   type ApprovalInstanceItem,
 } from "@/api/approval";
+import {
+  fetchCOrderStudentReplacementApplicationDetail,
+  type COrderStudentReplacementApplicationDetail,
+} from "@/api/crm";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import useAuth from "@/components/auth/useAuth";
@@ -126,7 +130,25 @@ function ApprovalInstanceListPage() {
     setPrintingId(record.id);
     try {
       const response = await fetchApprovalInstanceDetail(record.id);
-      renderApprovalPrintWindow({ ...response, printUserName }, printWindow);
+      let studentReplacementDetail: COrderStudentReplacementApplicationDetail | null | undefined;
+      if (record.bizType === "crm_c_order_student_replacement" && record.bizId) {
+        try {
+          studentReplacementDetail = await fetchCOrderStudentReplacementApplicationDetail(record.bizId);
+        } catch {
+          studentReplacementDetail = null;
+        }
+      }
+      if (record.bizType === "crm_c_order_student_replacement" && !studentReplacementDetail) {
+        messageApi.warning("换人审批打印数据加载不完整，已按当前可用数据继续打印");
+      }
+      renderApprovalPrintWindow(
+        {
+          ...response,
+          printUserName,
+          studentReplacementDetail,
+        },
+        printWindow,
+      );
     } catch (error) {
       if (!printWindow.closed) {
         printWindow.close();

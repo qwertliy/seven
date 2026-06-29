@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Drawer, Input, Modal, message, type TableColumnsType } from "antd";
+import { Button, Drawer, Input, Modal, Space, message, type TableColumnsType } from "antd";
 import DataTable from "@/components/DataTable";
 import ApplicationDateShortcutBar, { type ApplicationDateRangeKey, type ApplicationDateRangeValue } from "@/components/finance/ApplicationDateShortcutBar";
 import PageHeader from "@/components/PageHeader";
@@ -115,6 +115,7 @@ function RefundApplicationPage() {
             studentId={record.studentId}
             name={record.customerName}
             phone={record.phone}
+            maskPhone
           />
         ),
       },

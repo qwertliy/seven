@@ -6,6 +6,7 @@ import {
   Input,
   Modal,
   Skeleton,
+  Tooltip,
   message,
   type TableColumnsType,
 } from "antd";
@@ -13,7 +14,6 @@ import { EyeOutlined } from "@ant-design/icons";
 import {
   ArrowRight,
   Check,
-  CheckCircle2,
   Clock3,
   Hourglass,
   Printer,
@@ -28,6 +28,11 @@ import {
   type ApprovalTaskItem,
   type ApprovalTimelineItem,
 } from "@/api/approval";
+import {
+  fetchCOrderStudentReplacementApplicationDetail,
+  type COrderStudentReplacementApplicationDetail,
+  type COrderItem,
+} from "@/api/crm";
 import { buildApprovalSnapshotDisplayItems } from "@/components/approval/approvalSnapshot";
 import { printApprovalInstance } from "@/components/approval/approvalPrint";
 import FilePreviewModal from "@/components/FilePreviewModal";
@@ -278,6 +283,10 @@ function isProductChangeApproval(instance?: ApprovalInstanceItem | null) {
   return instance?.bizType === "crm_c_order_product_change";
 }
 
+function isOrderStudentReplacementApproval(instance?: ApprovalInstanceItem | null) {
+  return instance?.bizType === "crm_c_order_student_replacement";
+}
+
 function isRebateItemList(value: unknown): value is RebateSnapshotOrderItem[] {
   return (
     Array.isArray(value) &&
@@ -510,6 +519,119 @@ function ApprovalInfoLine({
       >
         {value}
       </span>
+    </div>
+  );
+}
+
+function textValue(value: unknown, fallback = "-") {
+  if (value === null || value === undefined || value === "") return fallback;
+  return String(value);
+}
+
+function objectValue(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function ReplacementField({
+  label,
+  value,
+  className = "",
+}: {
+  label: string;
+  value: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={`min-w-0 ${className}`}>
+      <div className="text-[12px] leading-5 text-[#6b7a99]">{label}</div>
+      <div className="mt-0.5 min-w-0 break-words text-[14px] font-semibold leading-6 text-[#101828]">
+        {value || "-"}
+      </div>
+    </div>
+  );
+}
+
+function ReplacementOrderCard({
+  title,
+  badge,
+  tone,
+  orderNo,
+  student,
+  phone,
+  idCardNo,
+  studentId,
+  studentClickable = true,
+  studentHint,
+  productName,
+  channelName,
+  amount,
+  orderStatus,
+}: {
+  title: string;
+  badge: string;
+  tone: "source" | "target";
+  orderNo: ReactNode;
+  student: string;
+  phone?: string;
+  idCardNo?: string;
+  studentId?: number;
+  studentClickable?: boolean;
+  studentHint?: string;
+  productName: ReactNode;
+  channelName: ReactNode;
+  amount: ReactNode;
+  orderStatus: ReactNode;
+}) {
+  const toneClass =
+    tone === "source"
+      ? "border-[#fed7aa] bg-[#fff7ed] text-[#c2410c]"
+      : "border-[#bfdbfe] bg-[#eff6ff] text-[#1d4ed8]";
+  return (
+    <div className={`rounded-[8px] border px-4 py-4 ${toneClass}`}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="text-[13px] font-semibold leading-5">{badge}</div>
+          <div className="mt-1 text-[18px] font-semibold leading-7 text-[#101828]">
+            {title}
+          </div>
+        </div>
+        <Tooltip title="订单号">
+          <div className="rounded-[4px] bg-white/80 px-3 py-1 text-[13px] font-semibold shadow-sm">
+            {orderNo}
+          </div>
+        </Tooltip>
+      </div>
+      <div className="mt-4 grid grid-cols-1 gap-x-5 gap-y-3 border-t border-white/70 pt-4 md:grid-cols-2">
+        <ReplacementField
+          label="学员"
+          value={
+            studentClickable ? (
+              <StudentProfilePopover
+                studentId={studentId}
+                name={student}
+                phone={phone}
+              />
+            ) : (
+              <span className="inline-flex flex-wrap items-center gap-2">
+                <span>{student || "-"}</span>
+                {studentHint ? (
+                  <span className="rounded-[4px] border border-[#bfdbfe] bg-[#eff6ff] px-1.5 py-0.5 text-[12px] font-medium leading-4 text-[#1d4ed8]">
+                    {studentHint}
+                  </span>
+                ) : null}
+              </span>
+            )
+          }
+        />
+        <ReplacementField label="手机号" value={phone || "-"} />
+        <ReplacementField label="身份证号" value={idCardNo || "-"} />
+        <ReplacementField label="订单状态" value={orderStatus} />
+        <ReplacementField label="报名项目" value={productName} className="md:col-span-2" />
+        <ReplacementField label="成交渠道" value={channelName} />
+        <ReplacementField label="订单金额" value={amount} />
+      </div>
     </div>
   );
 }
@@ -867,6 +989,66 @@ function approvalStatusLabel(status?: string) {
   return (status && map[status]) || status || "-";
 }
 
+function studentReplacementStatusLabel(status?: string) {
+  const map: Record<string, string> = {
+    PENDING_APPROVAL: "待审批",
+    APPROVING: "审批中",
+    APPROVED: "已通过",
+    APPLIED: "已生效",
+    APPROVAL_REJECTED: "审批驳回",
+    APPLY_CONFLICT: "生效冲突",
+    CANCELED: "已取消",
+  };
+  return (status && map[status]) || status || "-";
+}
+
+function cOrderStatusLabel(status?: string) {
+  const map: Record<string, string> = {
+    DRAFT: "草稿",
+    PENDING_PAY: "待支付",
+    PARTIAL_PAID: "部分支付",
+    PAID: "已支付",
+    FREE_SERVICE: "免费服务",
+    EFFECTIVE_PENDING_PAYMENT: "先服务后收费",
+    REJECTED: "已驳回",
+    CANCELED: "已取消",
+    REFUNDING: "退款中",
+    REFUNDED: "已退费",
+  };
+  return (status && map[status]) || status || "-";
+}
+
+function cOrderEffectStatusLabel(status?: string) {
+  const map: Record<string, string> = {
+    VALID: "有效",
+    INVALID: "已关闭",
+  };
+  return (status && map[status]) || status || "-";
+}
+
+function ReplacementOrderStatus({
+  status,
+  effectStatus,
+}: {
+  status?: string;
+  effectStatus?: string;
+}) {
+  const effectLabel = cOrderEffectStatusLabel(effectStatus);
+  const effectClass =
+    effectStatus === "INVALID"
+      ? "text-[#d92d20]"
+      : effectStatus === "VALID"
+        ? "text-[#067647]"
+        : "text-[#667085]";
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <span>{cOrderStatusLabel(status)}</span>
+      <span className="text-[#98a2b3]">/</span>
+      <span className={effectClass}>{effectLabel}</span>
+    </span>
+  );
+}
+
 /**
  * Render a compact skeleton while approval detail data is being fetched.
  */
@@ -919,6 +1101,14 @@ function ApprovalDetailDrawer({
   const [actionLoading, setActionLoading] = useState(false);
   const [detail, setDetail] = useState<ApprovalDetailData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [studentReplacementDetail, setStudentReplacementDetail] =
+    useState<COrderStudentReplacementApplicationDetail | null>(null);
+  const [sourceOrderDetail, setSourceOrderDetail] = useState<COrderItem | null>(
+    null,
+  );
+  const [targetOrderDetail, setTargetOrderDetail] = useState<COrderItem | null>(
+    null,
+  );
   const [previewFile, setPreviewFile] = useState<FileAsset | null>(null);
   const [previewFiles, setPreviewFiles] = useState<FileAsset[]>([]);
 
@@ -961,6 +1151,9 @@ function ApprovalDetailDrawer({
       return;
     }
     let active = true;
+    setStudentReplacementDetail(null);
+    setSourceOrderDetail(null);
+    setTargetOrderDetail(null);
     void (async () => {
       await loadApprovalDetail(instanceId, () => active);
     })();
@@ -1160,6 +1353,36 @@ function ApprovalDetailDrawer({
       instance?.snapshotJson?.diffItems || instance?.snapshotJson?.diff_items;
     return isStudentChangeDiffItemList(value) ? value : [];
   }, [instance]);
+  useEffect(() => {
+    if (!open || !instance?.bizId || !isOrderStudentReplacementApproval(instance)) {
+      return;
+    }
+    let active = true;
+    void fetchCOrderStudentReplacementApplicationDetail(instance.bizId)
+      .then((response) => {
+        if (!active) return;
+        setStudentReplacementDetail(response);
+        setSourceOrderDetail(response.sourceOrder || null);
+        setTargetOrderDetail(response.targetOrder || null);
+      })
+      .catch(() => {
+        if (!active) return;
+        setStudentReplacementDetail(null);
+        setSourceOrderDetail(null);
+        setTargetOrderDetail(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [instance?.bizId, open]);
+  const replacementSourceSnapshot = useMemo(
+    () => objectValue(studentReplacementDetail?.application?.beforeSnapshot?.order),
+    [studentReplacementDetail],
+  );
+  const replacementTargetSnapshot = useMemo(
+    () => objectValue(studentReplacementDetail?.application?.afterSnapshot?.targetStudent),
+    [studentReplacementDetail],
+  );
   const rebateOrderColumns = useMemo<TableColumnsType<RebateSnapshotOrderItem>>(
     () => [
       {
@@ -1798,6 +2021,91 @@ function ApprovalDetailDrawer({
       ) || null,
     [detail?.tasks, user?.id],
   );
+  const replacementOrderSection = isOrderStudentReplacementApproval(instance) ? (
+    <section className="rounded-[8px] border border-[#dfe7f2] bg-white px-7 py-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <ApprovalSectionHeader title="换人明细相关订单" />
+          <div className="mt-1 text-xs leading-5 text-[#6b7a99]">
+            申请单号：{studentReplacementDetail?.application?.applicationNo || instance?.bizCode || "-"}
+          </div>
+        </div>
+        <div className="rounded-[4px] bg-[#f4f7fb] px-3 py-1 text-[13px] font-semibold leading-5 text-[#344054]">
+          {studentReplacementStatusLabel(studentReplacementDetail?.application?.applicationStatus)}
+        </div>
+      </div>
+
+      <div className="mt-4 rounded-[6px] border border-[#bfdbfe] bg-[#eff6ff] px-4 py-3 text-sm leading-6 text-[#1d4ed8]">
+        审批通过后，系统将关闭原订单，并为新学员生成承接订单。
+      </div>
+
+      <div className="mt-5 grid grid-cols-1 items-stretch gap-4 lg:grid-cols-[minmax(0,1fr)_88px_minmax(0,1fr)]">
+        <ReplacementOrderCard
+          title="原订单"
+          badge="审批通过后关闭"
+          tone="source"
+          orderNo={sourceOrderDetail?.orderNo || textValue(replacementSourceSnapshot.orderNo, "") || studentReplacementDetail?.application?.sourceOrderNo || "-"}
+          studentId={sourceOrderDetail?.studentId || Number(replacementSourceSnapshot.studentId) || undefined}
+          student={textValue(
+            sourceOrderDetail?.studentName ||
+              sourceOrderDetail?.customerName ||
+              replacementSourceSnapshot.studentName ||
+              replacementSourceSnapshot.customerName,
+          )}
+          phone={textValue(sourceOrderDetail?.phone || replacementSourceSnapshot.phone, "")}
+          idCardNo={textValue(sourceOrderDetail?.idCardNo || replacementSourceSnapshot.idCardNo, "")}
+          productName={sourceOrderDetail?.productName || textValue(replacementSourceSnapshot.productName)}
+          channelName={sourceOrderDetail?.channelName || textValue(replacementSourceSnapshot.channelName)}
+          amount={formatCurrency(Number(sourceOrderDetail?.amount ?? replacementSourceSnapshot.amount ?? 0))}
+          orderStatus={
+            <ReplacementOrderStatus
+              status={sourceOrderDetail?.status || textValue(replacementSourceSnapshot.status, "")}
+              effectStatus={sourceOrderDetail?.orderEffectStatus || textValue(replacementSourceSnapshot.orderEffectStatus, "")}
+            />
+          }
+        />
+
+        <div className="flex items-center justify-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full border border-[#d7e3f4] bg-white text-[#1677ff] shadow-sm">
+            <ArrowRight className="h-6 w-6" />
+          </div>
+        </div>
+
+        <ReplacementOrderCard
+          title="目标订单"
+          badge={targetOrderDetail ? "已生成承接订单" : "审批通过后生成"}
+          tone="target"
+          orderNo={targetOrderDetail?.orderNo || "待生成"}
+          studentId={targetOrderDetail?.studentId}
+          studentClickable={Boolean(targetOrderDetail?.studentId)}
+          studentHint={targetOrderDetail?.studentId ? undefined : "审批通过后可查看"}
+          student={textValue(targetOrderDetail?.studentName || targetOrderDetail?.customerName || replacementTargetSnapshot.studentName || studentReplacementDetail?.application?.targetStudentName)}
+          phone={textValue(targetOrderDetail?.phone || replacementTargetSnapshot.phone || studentReplacementDetail?.application?.targetPhone, "")}
+          idCardNo={textValue(targetOrderDetail?.idCardNo || replacementTargetSnapshot.idCardNo || studentReplacementDetail?.application?.targetIdCardNo, "")}
+          productName={targetOrderDetail?.productName || textValue(replacementSourceSnapshot.productName)}
+          channelName={targetOrderDetail?.channelName || textValue(replacementSourceSnapshot.channelName)}
+          amount={formatCurrency(Number(targetOrderDetail?.amount ?? replacementSourceSnapshot.amount ?? 0))}
+          orderStatus={
+            targetOrderDetail ? (
+              <ReplacementOrderStatus
+                status={targetOrderDetail.status}
+                effectStatus={targetOrderDetail.orderEffectStatus}
+              />
+            ) : (
+              "待审批通过后生成"
+            )
+          }
+        />
+      </div>
+
+      {studentReplacementDetail?.application?.replacementReason ? (
+        <div className="mt-4 rounded-[6px] border border-[#e7edf5] bg-[#f8fafc] px-4 py-3 text-sm leading-6 text-[#344054]">
+          <span className="font-semibold text-[#101828]">换人原因：</span>
+          {studentReplacementDetail.application.replacementReason}
+        </div>
+      ) : null}
+    </section>
+  ) : null;
 
   function handleTaskApprove() {
     if (!currentTask?.id) {
@@ -1883,7 +2191,13 @@ function ApprovalDetailDrawer({
     }
     try {
       const printUserName = user?.realName || user?.username || "-";
-      printApprovalInstance({ ...detail, printUserName });
+      printApprovalInstance({
+        ...detail,
+        printUserName,
+        studentReplacementDetail: isOrderStudentReplacementApproval(detail.instance)
+          ? studentReplacementDetail
+          : undefined,
+      });
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "打开打印预览失败",
@@ -2484,6 +2798,8 @@ function ApprovalDetailDrawer({
               )}
             </section>
 
+            {replacementOrderSection}
+
             <section className="rounded-[8px] border border-[#dfe7f2] bg-white px-7 py-6">
               <ApprovalSectionHeader title="审批流程" />
               <div className="mt-7 overflow-x-auto">
@@ -2521,6 +2837,45 @@ function ApprovalDetailDrawer({
           </div>
         )}
       </Modal>
+      <style>{`
+        .approval-detail-modal .ant-modal-content {
+          padding: 0;
+          border-radius: 8px;
+          overflow: hidden;
+          box-shadow: 0 24px 80px rgba(15, 23, 42, 0.16);
+        }
+        .approval-detail-modal .ant-modal-close {
+          top: 20px;
+          inset-inline-end: 24px;
+          width: 32px;
+          height: 32px;
+          color: #667085;
+          border: 0;
+          box-shadow: none;
+        }
+        .approval-detail-modal .ant-modal-close:focus,
+        .approval-detail-modal .ant-modal-close:focus-visible {
+          outline: none;
+          box-shadow: none;
+        }
+        .approval-detail-modal .ant-modal-close:hover {
+          color: #344054;
+          background: transparent;
+        }
+        .approval-detail-modal .ant-modal-footer .ant-btn {
+          border-color: #d0d7e2;
+          color: #101828;
+          font-weight: 500;
+        }
+        .approval-detail-modal .ant-table-wrapper .ant-table {
+          color: #101828;
+        }
+        .approval-detail-modal .ant-table-wrapper .ant-table-thead > tr > th {
+          background: #f7f9fc;
+          color: #344054;
+          font-weight: 600;
+        }
+      `}</style>
       <FilePreviewModal
         open={Boolean(previewFile)}
         file={previewFile}
