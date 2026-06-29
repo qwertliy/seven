@@ -1018,6 +1018,7 @@ def serialize_approval_instance(
     item: ApprovalInstance,
     applicant_name: str | None = None,
     applicant_avatar: str | None = None,
+    applicant_department_name: str | None = None,
     todo_count: int | None = None,
     db: Session | None = None,
 ) -> dict[str, Any]:
@@ -1039,6 +1040,8 @@ def serialize_approval_instance(
         "applicantId": item.applicant_id,
         "applicantName": applicant_name,
         "applicantAvatar": applicant_avatar,
+        "applicantDepartmentId": item.applicant_department_id,
+        "applicantDepartmentName": applicant_department_name,
         "submitSource": item.submit_source,
         "snapshotJson": snapshot_json,
         "variablesJson": item.variables_json,
@@ -3127,10 +3130,17 @@ def list_approval_instances(
         .limit(page_size)
         .all()
     )
-    applicant_map = {
-        row.id: row.real_name
-        for row in db.query(UnifiedUser)
+    applicant_rows = (
+        db.query(UnifiedUser)
         .filter(UnifiedUser.id.in_([item.applicant_id for item in rows] or [-1]))
+        .all()
+    )
+    applicant_map = {row.id: row.real_name for row in applicant_rows}
+    department_ids = [item.applicant_department_id for item in rows if item.applicant_department_id]
+    department_map = {
+        row.id: row.name
+        for row in db.query(UnifiedDepartment)
+        .filter(UnifiedDepartment.id.in_(department_ids or [-1]), UnifiedDepartment.is_deleted.is_(False))
         .all()
     }
     todo_counts: dict[int, int] = {}
@@ -3149,6 +3159,7 @@ def list_approval_instances(
         serialize_approval_instance(
             item,
             applicant_name=applicant_map.get(item.applicant_id),
+            applicant_department_name=department_map.get(item.applicant_department_id),
             todo_count=todo_counts.get(item.id, 0),
         )
         for item in rows
@@ -3178,6 +3189,13 @@ def get_approval_instance_detail(
     instance = _get_instance_or_404(db, instance_id)
     _assert_approval_instance_visible(db, instance_id, current_user)
     applicant = db.query(UnifiedUser).filter(UnifiedUser.id == instance.applicant_id).first()
+    applicant_department = (
+        db.query(UnifiedDepartment)
+        .filter(UnifiedDepartment.id == instance.applicant_department_id, UnifiedDepartment.is_deleted.is_(False))
+        .first()
+        if instance.applicant_department_id
+        else None
+    )
     tasks = (
         db.query(ApprovalTask)
         .filter(ApprovalTask.instance_id == instance_id, ApprovalTask.is_deleted.is_(False))
@@ -3231,6 +3249,7 @@ def get_approval_instance_detail(
             instance,
             applicant_name=applicant.real_name if applicant else None,
             applicant_avatar=applicant.avatar if applicant else None,
+            applicant_department_name=applicant_department.name if applicant_department else None,
             db=db,
         ),
         "tasks": process_tasks,
@@ -3480,14 +3499,25 @@ def list_biz_approval_history(
                 continue
             visible_rows.append(row)
         rows = visible_rows
-    applicant_map = {
-        row.id: row.real_name
-        for row in db.query(UnifiedUser)
+    applicant_rows = (
+        db.query(UnifiedUser)
         .filter(UnifiedUser.id.in_([item.applicant_id for item in rows] or [-1]))
+        .all()
+    )
+    applicant_map = {row.id: row.real_name for row in applicant_rows}
+    department_ids = [item.applicant_department_id for item in rows if item.applicant_department_id]
+    department_map = {
+        row.id: row.name
+        for row in db.query(UnifiedDepartment)
+        .filter(UnifiedDepartment.id.in_(department_ids or [-1]), UnifiedDepartment.is_deleted.is_(False))
         .all()
     }
     return [
-        serialize_approval_instance(item, applicant_name=applicant_map.get(item.applicant_id))
+        serialize_approval_instance(
+            item,
+            applicant_name=applicant_map.get(item.applicant_id),
+            applicant_department_name=department_map.get(item.applicant_department_id),
+        )
         for item in rows
     ]
 

@@ -64,6 +64,7 @@ from app.models.business import (
     SystemOrderChannelProductPrice,
     SystemSupplier,
     SystemSupplierProductPrice,
+    HanlianAcademyStudentSyncRecord,
 )
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.product import CourseProduct
@@ -2422,6 +2423,7 @@ def serialize_c_payment_record(
     customer: Customer | None = None,
     owner_name: str | None = None,
     payment_order_id: int | None = None,
+    hanlian_sync_record: HanlianAcademyStudentSyncRecord | None = None,
 ) -> dict:
     """Serialize one C-end payment record."""
     return {
@@ -2435,6 +2437,13 @@ def serialize_c_payment_record(
         "paymentOrderId": payment_order_id,
         "ownerId": item.owner_id,
         "ownerName": owner_name,
+        "hanlianAcademySyncStatus": hanlian_sync_record.status if hanlian_sync_record else None,
+        "hanlianAcademySyncScene": hanlian_sync_record.sync_scene if hanlian_sync_record else None,
+        "hanlianAcademySyncLastError": hanlian_sync_record.last_error if hanlian_sync_record else None,
+        "hanlianAcademySyncLastSyncedAt": hanlian_sync_record.last_synced_at if hanlian_sync_record else None,
+        "hanlianAcademySyncAttemptCount": hanlian_sync_record.attempt_count if hanlian_sync_record else None,
+        "hanlianAcademyStudentSyncSuccess": hanlian_sync_record.student_sync_success if hanlian_sync_record else None,
+        "hanlianAcademyProductSyncSuccess": hanlian_sync_record.product_sync_success if hanlian_sync_record else None,
         "amount": _money(item.amount),
         "payMethod": item.pay_method,
         "transactionNo": item.transaction_no,
@@ -2443,6 +2452,35 @@ def serialize_c_payment_record(
         "remark": item.remark,
         "createdAt": _serialize_timestamp(item.created_at),
         "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def serialize_hanlian_academy_sync_record(record: HanlianAcademyStudentSyncRecord | None) -> dict | None:
+    """Serialize one Hanlian Academy student-product sync log."""
+    if record is None:
+        return None
+    return {
+        "id": record.id,
+        "orderId": record.order_id,
+        "orderNo": record.order_no,
+        "studentId": record.student_id,
+        "studentName": record.student_name,
+        "phone": record.phone,
+        "syncScene": record.sync_scene,
+        "status": record.status,
+        "attemptCount": record.attempt_count,
+        "endpointUrl": record.endpoint_url,
+        "requestPayload": record.request_payload,
+        "responsePayload": record.response_payload,
+        "responseCode": record.response_code,
+        "responseMessage": record.response_message,
+        "lastError": record.last_error,
+        "lastSyncedAt": _serialize_timestamp(record.last_synced_at),
+        "studentSyncSuccess": record.student_sync_success,
+        "productSyncSuccess": record.product_sync_success,
+        "createdAt": _serialize_timestamp(record.created_at),
+        "updatedAt": _serialize_timestamp(record.updated_at),
+        "remark": record.remark,
     }
 
 
@@ -6155,6 +6193,41 @@ def _assert_c_contract_access(db: Session, current_user: UnifiedUser, contract: 
     )
 
 
+def customer_has_completed_deal_order(db: Session, customer_id: int | None) -> bool:
+    """Return whether one customer has at least one valid paid or completed C-end order."""
+    if customer_id is None:
+        return False
+    return (
+        db.query(COrder.id)
+        .filter(
+            COrder.customer_id == customer_id,
+            COrder.is_deleted.is_(False),
+            or_(COrder.order_effect_status.is_(None), COrder.order_effect_status == "VALID"),
+            or_(
+                COrder.payment_status == "PAID",
+                COrder.status.in_(["PAID", "COMPLETED"]),
+            ),
+        )
+        .first()
+        is not None
+    )
+
+
+def sync_customer_deal_status(db: Session, customer_id: int | None, operator_id: int | None = None) -> None:
+    """Recalculate one customer status from valid paid or completed C-end orders."""
+    if customer_id is None:
+        return
+    customer = db.query(Customer).filter(Customer.id == customer_id, Customer.is_deleted.is_(False)).first()
+    if customer is None:
+        return
+    next_status = "DEAL" if customer_has_completed_deal_order(db, customer_id) else "ACTIVE"
+    if customer.status == next_status:
+        return
+    customer.status = next_status
+    customer.updated_by = operator_id or customer.updated_by
+    db.add(customer)
+
+
 def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: UnifiedUser) -> dict:
     """Confirm a C-end deal and create customer, order and electronic contract."""
     if payload.source_type not in {"lead", "customer", "manual"}:
@@ -6345,7 +6418,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             education=payload.education,
             lifecycle_stage="deal",
             source_code=lead.source_code if lead else "manual_deal",
-            status="DEAL",
+            status="ACTIVE",
             created_by=current_user.id,
             updated_by=current_user.id,
             remark=payload.remark,
@@ -6361,7 +6434,6 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         customer.address = payload.address or customer.address
         customer.education = payload.education or customer.education
         customer.lifecycle_stage = "deal"
-        customer.status = "DEAL"
         customer.owner_id = customer.owner_id or deal_owner_id
         customer.updated_by = current_user.id
         db.add(customer)
@@ -7235,6 +7307,17 @@ def list_c_payment_records(
         .all()
         if item.pay_seq_id
     }
+    sync_record_map: dict[int, HanlianAcademyStudentSyncRecord] = {}
+    for item in (
+        db.query(HanlianAcademyStudentSyncRecord)
+        .filter(
+            HanlianAcademyStudentSyncRecord.order_id.in_([row.order_id for row in rows] or [-1]),
+            HanlianAcademyStudentSyncRecord.sync_scene.in_(["PAID_ORDER", "PAID_ORDER_RETRY"]),
+        )
+        .order_by(HanlianAcademyStudentSyncRecord.last_synced_at.desc().nullslast(), HanlianAcademyStudentSyncRecord.id.desc())
+        .all()
+    ):
+        sync_record_map.setdefault(item.order_id, item)
     owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
     stats = {
         "total": summary_query.count(),
@@ -7247,9 +7330,160 @@ def list_c_payment_records(
             customer_map.get(row.customer_id),
             owner_map.get(row.owner_id, {}).get("name"),
             payment_order_map.get(row.transaction_no).id if row.transaction_no and payment_order_map.get(row.transaction_no) else None,
+            sync_record_map.get(row.order_id),
         )
         for row in rows
     ], total, stats
+
+
+def refresh_paid_order_hanlian_sync(db: Session, payment_record_id: int, current_user: UnifiedUser) -> dict:
+    """Retry Hanlian Academy sync for one paid C-end payment record."""
+    payment_record = db.query(CPaymentRecord).filter(CPaymentRecord.id == payment_record_id, CPaymentRecord.is_deleted.is_(False)).first()
+    if payment_record is None:
+        raise AppError("HANLIAN-SYNC-RETRY-404", "收款记录不存在", 404)
+    return refresh_c_order_hanlian_sync(db, payment_record.order_id, current_user, payment_record=payment_record)
+
+
+def refresh_c_order_hanlian_sync(
+    db: Session,
+    order_id: int,
+    current_user: UnifiedUser,
+    payment_record: CPaymentRecord | None = None,
+) -> dict:
+    """Retry Hanlian Academy sync for one C-end deal order."""
+    order = _get_c_order_or_404(db, order_id)
+    _assert_c_order_access(db, current_user, order)
+    if payment_record is None:
+        payment_record = (
+            db.query(CPaymentRecord)
+            .filter(CPaymentRecord.order_id == order.id, CPaymentRecord.is_deleted.is_(False))
+            .order_by(CPaymentRecord.paid_at.desc().nullslast(), CPaymentRecord.id.desc())
+            .first()
+        )
+    student = db.query(Student).filter(Student.id == order.student_id, Student.is_deleted.is_(False)).first() if order.student_id else None
+    existing_record = (
+        db.query(HanlianAcademyStudentSyncRecord)
+        .filter(
+            HanlianAcademyStudentSyncRecord.order_id == order.id,
+            HanlianAcademyStudentSyncRecord.sync_scene == "PAID_ORDER",
+        )
+        .first()
+    )
+    from app.services.hanlian_academy_sync import refresh_paid_order_sync_record
+
+    record = refresh_paid_order_sync_record(db, order, student, current_user)
+    if record is None:
+        raise AppError("HANLIAN-SYNC-RETRY-001", "瀚联学苑同步未启用或未配置地址", 400)
+    set_audit_target("c_orders", order.id, order.order_no)
+    content_prefix = f"推送学员产品信息：订单编号 {order.order_no}"
+    if payment_record is not None:
+        content_prefix += f"，收款编号 {payment_record.payment_no}"
+    set_audit_content(content_prefix)
+    set_audit_diff(
+        {
+            "推送前是否已有同步记录": "是" if existing_record else "否",
+            "推送前同步状态": existing_record.status if existing_record else None,
+            "推送后同步状态": record.status,
+            "学员信息同步成功": record.student_sync_success,
+            "产品信息同步成功": record.product_sync_success,
+        }
+    )
+    if payment_record is not None:
+        db.refresh(payment_record)
+    return {
+        "success": record.status == "SUCCESS",
+        "message": "推送成功" if record.status == "SUCCESS" else "推送失败",
+        "syncRecordId": record.id,
+        "syncRecordStatus": record.status,
+        "syncRecordExisted": existing_record is not None,
+        "previousSyncStatus": existing_record.status if existing_record else None,
+    }
+
+
+def list_c_order_hanlian_sync_logs(
+    db: Session,
+    order_id: int,
+    current_user: UnifiedUser,
+    page: int = 1,
+    page_size: int = 10,
+) -> dict:
+    """Return paginated Hanlian Academy sync logs for one C-end deal order."""
+    order = _get_c_order_or_404(db, order_id)
+    _assert_c_order_access(db, current_user, order)
+    query = (
+        db.query(HanlianAcademyStudentSyncRecord)
+        .filter(
+            HanlianAcademyStudentSyncRecord.order_id == order.id,
+            HanlianAcademyStudentSyncRecord.sync_scene.in_(["PAID_ORDER", "PAID_ORDER_RETRY"]),
+        )
+    )
+    total = query.count()
+    records = (
+        query.order_by(HanlianAcademyStudentSyncRecord.last_synced_at.desc().nullslast(), HanlianAcademyStudentSyncRecord.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    return {
+        "order": serialize_c_order(order, db=db),
+        "items": [serialize_hanlian_academy_sync_record(record) for record in records if record is not None],
+        "syncRecords": [serialize_hanlian_academy_sync_record(record) for record in records if record is not None],
+        "page": page,
+        "pageSize": page_size,
+        "total": total,
+    }
+
+
+def get_c_order_hanlian_sync_log_detail(
+    db: Session,
+    order_id: int,
+    sync_record_id: int,
+    current_user: UnifiedUser,
+) -> dict:
+    """Return one Hanlian Academy sync log detail for a C-end deal order."""
+    order = _get_c_order_or_404(db, order_id)
+    _assert_c_order_access(db, current_user, order)
+    record = (
+        db.query(HanlianAcademyStudentSyncRecord)
+        .filter(
+            HanlianAcademyStudentSyncRecord.id == sync_record_id,
+            HanlianAcademyStudentSyncRecord.order_id == order.id,
+            HanlianAcademyStudentSyncRecord.sync_scene.in_(["PAID_ORDER", "PAID_ORDER_RETRY"]),
+        )
+        .first()
+    )
+    if record is None:
+        raise AppError("HANLIAN-SYNC-LOG-404", "同步日志不存在", 404)
+    payment_record = (
+        db.query(CPaymentRecord)
+        .filter(CPaymentRecord.order_id == order.id, CPaymentRecord.is_deleted.is_(False))
+        .order_by(CPaymentRecord.paid_at.desc().nullslast(), CPaymentRecord.id.desc())
+        .first()
+    )
+    return {
+        "order": serialize_c_order(order, db=db),
+        "paymentRecord": (
+            serialize_c_payment_record(
+                payment_record,
+                order,
+                db.query(Customer).filter(Customer.id == order.customer_id).first(),
+                None,
+                None,
+                record,
+            )
+            if payment_record is not None
+            else None
+        ),
+        "syncRecord": serialize_hanlian_academy_sync_record(record),
+    }
+
+
+def get_paid_order_hanlian_sync_log(db: Session, payment_record_id: int, current_user: UnifiedUser) -> dict:
+    """Return the latest Hanlian Academy sync log for one paid C-end payment record."""
+    payment_record = db.query(CPaymentRecord).filter(CPaymentRecord.id == payment_record_id, CPaymentRecord.is_deleted.is_(False)).first()
+    if payment_record is None:
+        raise AppError("HANLIAN-SYNC-LOG-404", "收款记录不存在", 404)
+    return get_c_order_hanlian_sync_log_detail(db, payment_record.order_id, payment_record.id, current_user)
 
 
 def create_c_payment_record(db: Session, payload: CPaymentRecordCreateRequest, current_user: UnifiedUser) -> dict:

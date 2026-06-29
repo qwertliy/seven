@@ -1001,9 +1001,6 @@ class HanlianAcademyStudentSyncRecord(AuditMixin, Base):
     """Store one Hanlian Academy paid-student synchronization attempt."""
 
     __tablename__ = "hanlian_academy_student_sync_records"
-    __table_args__ = (
-        UniqueConstraint("order_id", "sync_scene", name="uq_hanlian_academy_student_sync_order_scene"),
-    )
 
     order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
     order_no: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
@@ -1018,6 +1015,8 @@ class HanlianAcademyStudentSyncRecord(AuditMixin, Base):
     response_payload: Mapped[dict | None] = mapped_column(JSON)
     response_code: Mapped[str | None] = mapped_column(String(64))
     response_message: Mapped[str | None] = mapped_column(String(500))
+    student_sync_success: Mapped[bool | None] = mapped_column(Boolean, default=None, comment="学员信息是否同步成功")
+    product_sync_success: Mapped[bool | None] = mapped_column(Boolean, default=None, comment="产品信息是否同步成功")
     last_error: Mapped[str | None] = mapped_column(Text)
     last_synced_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), index=True)
     created_by: Mapped[int | None] = mapped_column(Integer)

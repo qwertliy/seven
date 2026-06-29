@@ -27,6 +27,7 @@ import {
 import PermissionControl from "@/components/auth/PermissionControl";
 import MetricCard from "@/components/crm/MetricCard";
 import { formatCurrency } from "@/components/crm/crmShared";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
@@ -57,15 +58,6 @@ function assignStatusOf(record: CLeadItem) {
     return "failed";
   }
   return "pending";
-}
-
-function maskPhone(value?: string | null) {
-  if (!value) {
-    return "-";
-  }
-  return value.length >= 7
-    ? `${value.slice(0, 3)}****${value.slice(-4)}`
-    : value;
 }
 
 function SalesCard({ user, leads }: { user: OptionItem; leads: CLeadItem[] }) {
@@ -242,7 +234,21 @@ function LeadAssignmentPage() {
         </Link>
       ),
     },
-    { title: "联系电话", dataIndex: "phone", width: 140, render: maskPhone },
+    {
+      title: "联系电话",
+      dataIndex: "phone",
+      width: 140,
+      render: (value?: string) => (
+        <MaskedCopyText
+          value={value}
+          masked
+          maskType="phone"
+          tooltipTitle="点击复制联系电话"
+          copySuccessMessage="联系电话已复制"
+          copyErrorMessage="复制联系电话失败"
+        />
+      ),
+    },
     {
       title: "来源渠道",
       width: 130,

@@ -44,6 +44,7 @@ TABLE_COMMENTS: Mapping[str, str] = {
     "c_payment_orders": "C端支付单表",
     "c_payment_records": "C端收款记录表",
     "c_payment_refunds": "C端退款表",
+    "hanlian_academy_student_sync_records": "瀚联学苑学员同步记录表",
     "system_business_subjects": "经营主体表",
     "system_payment_channel_configs": "在线支付通道配置表",
     "system_receipt_accounts": "收款账户表",

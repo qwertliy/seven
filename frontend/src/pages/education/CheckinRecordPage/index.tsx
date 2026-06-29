@@ -4,6 +4,7 @@ import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
 import DataTable from "@/components/DataTable";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
@@ -247,9 +248,23 @@ function CheckinRecordPage() {
       title: "学员",
       dataIndex: "studentName",
       width: 180,
-      render: (_, record) => <StudentProfilePopover studentId={record.studentId} name={record.studentName} phone={record.phone} />,
+      render: (_, record) => <StudentProfilePopover studentId={record.studentId} name={record.studentName} phone={record.phone} maskPhone />,
     },
-    { title: "联系电话", dataIndex: "phone", width: 140, render: textOrEmpty },
+    {
+      title: "联系电话",
+      dataIndex: "phone",
+      width: 140,
+      render: (value) => (
+        <MaskedCopyText
+          value={value}
+          masked
+          maskType="phone"
+          tooltipTitle="点击复制联系电话"
+          copySuccessMessage="联系电话已复制"
+          copyErrorMessage="复制联系电话失败"
+        />
+      ),
+    },
     { title: "课程名称", dataIndex: "courseName", width: 180 },
     { title: "站点", dataIndex: "siteName", width: 150, render: textOrEmpty },
     { title: "授课老师", dataIndex: "teacherName", width: 120, render: textOrEmpty },
@@ -355,7 +370,16 @@ function CheckinRecordPage() {
               <Descriptions.Item label="签到ID">{detailRecord.recordNo}</Descriptions.Item>
               <Descriptions.Item label="签到状态">{statusTag(detailRecord.attendanceStatus)}</Descriptions.Item>
               <Descriptions.Item label="学员姓名">{detailRecord.studentName}</Descriptions.Item>
-              <Descriptions.Item label="联系电话">{textOrEmpty(detailRecord.phone)}</Descriptions.Item>
+              <Descriptions.Item label="联系电话">
+                <MaskedCopyText
+                  value={detailRecord.phone}
+                  masked
+                  maskType="phone"
+                  tooltipTitle="点击复制联系电话"
+                  copySuccessMessage="联系电话已复制"
+                  copyErrorMessage="复制联系电话失败"
+                />
+              </Descriptions.Item>
               <Descriptions.Item label="学员编号">{textOrEmpty(detailRecord.studentNo)}</Descriptions.Item>
               <Descriptions.Item label="课程名称">{detailRecord.courseName}</Descriptions.Item>
               <Descriptions.Item label="站点">{textOrEmpty(detailRecord.siteName)}</Descriptions.Item>

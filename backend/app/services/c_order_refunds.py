@@ -30,7 +30,7 @@ from app.schemas.chinaums_pay import ChinaumsRefundRequest
 from app.schemas.crm import COrderRefundApplicationCreateRequest
 from app.services.chinaums_pay import refund_chinaums_payment
 from app.services.crm import _get_user_profile_map
-from app.services.crm_c import _apply_c_order_scope, _assert_c_order_access, _generate_biz_no, _money, _normalize_text, _now_iso
+from app.services.crm_c import _apply_c_order_scope, _assert_c_order_access, _generate_biz_no, _money, _normalize_text, _now_iso, sync_customer_deal_status
 from app.services.course_products import sync_order_fee_item_refunds
 from app.services.fund_ledger_allocation_release import release_order_fund_ledger_allocations_after_refund
 
@@ -1050,6 +1050,7 @@ def _mark_order_after_refund(db: Session, order: COrder, item: COrderRefundAppli
     _sync_order_refund_state(db, order, operator_id=operator_id)
     release_order_fund_ledger_allocations_after_refund(db, order, item.refund_amount, operator_id)
     sync_order_fee_item_refunds(db, order)
+    sync_customer_deal_status(db, order.customer_id, operator_id)
 
 
 def _create_refund_fund_ledger(db: Session, order: COrder, item: COrderRefundApplication, operator_id: int) -> FinanceFundLedger:

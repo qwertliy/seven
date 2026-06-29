@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
 import {
   Button,
@@ -95,7 +95,7 @@ function CPaymentListPage() {
   const [form] = Form.useForm<CPaymentFormValues>();
   const [refundForm] = Form.useForm<RefundFormValues>();
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const response = await fetchCPayments({
@@ -116,7 +116,7 @@ function CPaymentListPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [keyword, status, paidRange, page, pageSize, messageApi]);
 
   useEffect(() => {
     void loadData();
@@ -169,6 +169,24 @@ function CPaymentListPage() {
             label={enumLabel({}, "C_PAYMENT_STATUS", value)}
           />
         ),
+      },
+      {
+        title: "学苑同步",
+        dataIndex: "hanlianAcademySyncStatus",
+        width: 140,
+        render: (_, record) => {
+          if (!record.paymentOrderId) return textOrDash(record.hanlianAcademySyncStatus);
+          if (record.hanlianAcademyStudentSyncSuccess && record.hanlianAcademyProductSyncSuccess) {
+            return <StatusTag variant="success" label="已同步" />;
+          }
+          if (record.hanlianAcademySyncStatus === "FAILED") {
+            return <StatusTag variant="danger" label="同步失败" />;
+          }
+          if (record.hanlianAcademySyncStatus === "SUCCESS") {
+            return <StatusTag variant="success" label="已同步" />;
+          }
+          return <StatusTag variant="warning" label="待同步" />;
+        },
       },
       {
         title: "收款时间",

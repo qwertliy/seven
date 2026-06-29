@@ -26,6 +26,8 @@ type COrderActionsProps = {
   onLedger?: (order: COrderItem) => void;
   onMaterial?: (order: COrderItem) => void;
   onInvoice?: (order: COrderItem) => void;
+  onHanlianSync?: (order: COrderItem) => void;
+  onHanlianSyncLog?: (order: COrderItem) => void;
 };
 
 /**
@@ -45,6 +47,8 @@ function COrderActions({
   onLedger,
   onMaterial,
   onInvoice,
+  onHanlianSync,
+  onHanlianSyncLog,
 }: COrderActionsProps) {
   const { user } = useAuth();
   const can = (permission: string) => hasPermission(user, permission);
@@ -92,6 +96,12 @@ function COrderActions({
   if (onInvoice && canApplyCOrderAnyInvoice(order) && can("crm:c-deal:invoice-apply")) {
     moreItems.push({ key: "invoice", label: "开票" });
   }
+  if (onHanlianSync && can("crm:c-deal:hanlian-sync")) {
+    moreItems.push({ key: "hanlian-sync", label: "推送学苑" });
+  }
+  if (onHanlianSyncLog && can("crm:c-deal:hanlian-sync-log")) {
+    moreItems.push({ key: "hanlian-sync-log", label: "查看同步日志" });
+  }
 
   const onMoreClick: MenuProps["onClick"] = ({ key }) => {
     if (key === "sign") onSign?.(order);
@@ -104,6 +114,8 @@ function COrderActions({
     if (key === "ledger") onLedger?.(order);
     if (key === "material") onMaterial?.(order);
     if (key === "invoice") onInvoice?.(order);
+    if (key === "hanlian-sync") onHanlianSync?.(order);
+    if (key === "hanlian-sync-log") onHanlianSyncLog?.(order);
   };
 
   return (
