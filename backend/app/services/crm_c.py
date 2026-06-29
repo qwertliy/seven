@@ -2652,7 +2652,7 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
     order_payment_ledgers = [
         row
         for row in fund_ledgers
-        if row.direction == "INCOME" and row.source_table == "c_orders" and row.biz_type == "C_ORDER_PAYMENT"
+        if row.direction == "INCOME" and row.source_table == "c_orders" and row.biz_type in {"C_ORDER_PAYMENT", "C_ORDER_PAYMENT_DEPOSIT", "C_ORDER_PAYMENT_TAIL"}
     ]
     order_payment_ledgers = sorted(
         order_payment_ledgers,
@@ -2662,13 +2662,19 @@ def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id
         ),
     )
     order_payment_phase_labels: dict[int, tuple[str, str]] = {}
-    if getattr(order, "deposit_enabled", False) and len(order_payment_ledgers) > 1:
-        first_payment_ledger = order_payment_ledgers[0]
+    for row in order_payment_ledgers:
+        if row.biz_type == "C_ORDER_PAYMENT_DEPOSIT":
+            order_payment_phase_labels[row.id] = ("DEPOSIT", "订单定金")
+        elif row.biz_type == "C_ORDER_PAYMENT_TAIL":
+            order_payment_phase_labels[row.id] = ("TAIL", "订单尾款")
+    unlabeled_payment_ledgers = [row for row in order_payment_ledgers if row.id not in order_payment_phase_labels]
+    if getattr(order, "deposit_enabled", False) and len(unlabeled_payment_ledgers) > 1:
+        first_payment_ledger = unlabeled_payment_ledgers[0]
         order_payment_phase_labels[first_payment_ledger.id] = ("DEPOSIT", "订单定金")
-        for row in order_payment_ledgers[1:]:
+        for row in unlabeled_payment_ledgers[1:]:
             order_payment_phase_labels[row.id] = ("TAIL", "订单尾款")
     else:
-        for row in order_payment_ledgers:
+        for row in unlabeled_payment_ledgers:
             order_payment_phase_labels[row.id] = ("ORDER_PAYMENT", "订单收款")
     for row in fund_ledgers:
         if _is_order_ledger_suppressed(suppression, "fund_ledger_ids", row.id, "fund_ledger_sources", row.source_table, row.source_id):
@@ -6579,6 +6585,18 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     ensure_c_order_effective_side_effects(db, order, current_user, source="ORDER_CREATED")
     db.commit()
     db.refresh(order)
+    if (
+        order.payment_status == "PAID"
+        and (order.deal_pay_method == "BANK_TRANSFER" or payload.fund_ledger_id is not None)
+        and payload.service_first is not True
+    ):
+        from app.services.feishu_deal_success import TRIGGER_BANK_TRANSFER_PAID, notify_c_order_deal_success
+
+        try:
+            notify_c_order_deal_success(db, order, trigger_scene=TRIGGER_BANK_TRANSFER_PAID, operator=current_user)
+            db.commit()
+        except Exception:
+            db.rollback()
     source_name = lead.lead_name if lead else customer.customer_name
     source_type_label = "线索" if payload.source_type == "lead" else "客户" if payload.source_type == "customer" else "手动成交"
     _audit_target(
@@ -7238,6 +7256,7 @@ def create_c_payment_record(db: Session, payload: CPaymentRecordCreateRequest, c
     """Create one C-end payment record and update order paid amount."""
     order = _get_c_order_or_404(db, payload.order_id)
     _assert_c_order_access(db, current_user, order)
+    previous_payment_status = order.payment_status
     contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
     paid_at = payload.paid_at or _now_iso()
     item = CPaymentRecord(
@@ -7273,6 +7292,14 @@ def create_c_payment_record(db: Session, payload: CPaymentRecordCreateRequest, c
         ensure_c_order_effective_side_effects(db, order, current_user, source="PAYMENT_RECORD")
     db.commit()
     db.refresh(item)
+    if previous_payment_status != "PAID" and order.payment_status == "PAID" and (order.deal_pay_method == "BANK_TRANSFER" or item.pay_method == "BANK_TRANSFER"):
+        from app.services.feishu_deal_success import TRIGGER_BANK_TRANSFER_PAID, notify_c_order_deal_success
+
+        try:
+            notify_c_order_deal_success(db, order, trigger_scene=TRIGGER_BANK_TRANSFER_PAID, operator=current_user)
+            db.commit()
+        except Exception:
+            db.rollback()
     return serialize_c_payment_record(item, order, db.query(Customer).filter(Customer.id == order.customer_id).first(), current_user.real_name)
 
 

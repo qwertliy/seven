@@ -2058,6 +2058,20 @@ def _sync_c_service_first_approval_state(
     db.add(order)
 
 
+def _notify_service_first_deal_success_after_commit(db: Session, order_id: int, operator: UnifiedUser) -> None:
+    """Send Feishu deal success card after a service-first approval transaction commits."""
+    order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
+    if order is None:
+        return
+    from app.services.feishu_deal_success import TRIGGER_SERVICE_FIRST_APPROVED, notify_c_order_deal_success
+
+    try:
+        notify_c_order_deal_success(db, order, trigger_scene=TRIGGER_SERVICE_FIRST_APPROVED, operator=operator)
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
 def _sync_c_order_fund_ledger_approval_state(
     db: Session,
     order: COrder,
@@ -2805,6 +2819,8 @@ def submit_c_service_first_for_approval(
     db.add(instance)
     db.commit()
     db.refresh(instance)
+    if runtime["finished"]:
+        _notify_service_first_deal_success_after_commit(db, order.id, operator)
     if is_feishu_approval_enabled():
         sync_log = _create_sync_log(
             db,
@@ -3542,6 +3558,7 @@ def approve_task(
     """Approve one pending approval task."""
     replacement_application_to_sync: int | None = None
     product_change_application_to_sync: int | None = None
+    service_first_order_to_notify: int | None = None
     task = _get_task_or_404(db, task_id)
     if task.assignee_id != operator.id:
         raise AppError("APPROVAL-TASK-001", "当前任务不属于你", 403)
@@ -3599,6 +3616,8 @@ def approve_task(
     )
     if runtime["finished"]:
         _finish_contract_instance(db, instance, "APPROVED", operator)
+        if instance.biz_type == "crm_c_service_first":
+            service_first_order_to_notify = instance.biz_id
         if instance.biz_type == "crm_c_order_student_replacement":
             replacement_application_to_sync = instance.biz_id
         if instance.biz_type == "crm_c_order_product_change":
@@ -3613,6 +3632,8 @@ def approve_task(
     db.add(instance)
     db.commit()
     db.refresh(task)
+    if service_first_order_to_notify is not None:
+        _notify_service_first_deal_success_after_commit(db, service_first_order_to_notify, operator)
     if replacement_application_to_sync is not None:
         from app.services.c_order_student_replacements import sync_student_replacement_application_to_hanlian_academy
 

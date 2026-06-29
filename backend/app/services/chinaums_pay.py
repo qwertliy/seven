@@ -796,7 +796,8 @@ def finalize_paid_order(
         raise AppError("CHINAUMS-PAY-AMOUNT-001", "支付金额必须大于0", 400)
     if amount > _money(order.amount):
         raise AppError("CHINAUMS-PAY-AMOUNT-002", "支付金额不能超过订单金额", 400)
-    remaining_amount = _money(order.amount) - _money(order.paid_amount)
+    previous_paid_amount = _money(order.paid_amount)
+    remaining_amount = _money(order.amount) - previous_paid_amount
     if amount > remaining_amount:
         raise AppError("CHINAUMS-PAY-AMOUNT-003", "支付金额不能超过订单剩余应付金额", 400)
 
@@ -862,7 +863,7 @@ def finalize_paid_order(
         from app.services.finance import sync_order_receivable_after_payment
 
         sync_order_receivable_after_payment(db, order, current_user)
-    ledger_biz_type = "C_ORDER_PAYMENT_DEPOSIT" if getattr(order, "deposit_enabled", False) and _money(order.paid_amount) == amount else "C_ORDER_PAYMENT_TAIL" if getattr(order, "deposit_enabled", False) and order.payment_status in {"PARTIAL", "PARTIAL_PAID"} else "C_ORDER_PAYMENT"
+    ledger_biz_type = "C_ORDER_PAYMENT_DEPOSIT" if getattr(order, "deposit_enabled", False) and previous_paid_amount <= 0 else "C_ORDER_PAYMENT_TAIL" if getattr(order, "deposit_enabled", False) and previous_paid_amount > 0 else "C_ORDER_PAYMENT"
     ledger = _sync_order_payment_fund_ledger(
         db,
         order,
@@ -883,6 +884,14 @@ def finalize_paid_order(
     db.add(order)
     db.commit()
     db.refresh(order)
+    if order.payment_status == "PAID":
+        from app.services.feishu_deal_success import TRIGGER_ONLINE_PAYMENT_PAID, notify_c_order_deal_success
+
+        try:
+            notify_c_order_deal_success(db, order, trigger_scene=TRIGGER_ONLINE_PAYMENT_PAID, operator=current_user)
+            db.commit()
+        except Exception:
+            db.rollback()
     if student is not None:
         from app.services.hanlian_academy_sync import sync_paid_order_to_hanlian_academy
 
