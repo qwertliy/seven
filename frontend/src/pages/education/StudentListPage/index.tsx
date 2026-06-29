@@ -12,6 +12,7 @@ import { useNavigate } from "react-router-dom";
 import DataTable from "@/components/DataTable";
 import AcademicTeacherSelect from "@/components/AcademicTeacherSelect";
 import ApplicationDateShortcutBar, { type ApplicationDateRangeKey, type ApplicationDateRangeValue } from "@/components/finance/ApplicationDateShortcutBar";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import PageHeader from "@/components/PageHeader";
 import ProductCascadeSelector, {
   type ProductCascadeValue,
@@ -26,6 +27,7 @@ import {
 } from "@/api/students";
 import { STUDENT_GENDER_LABELS } from "@/constants/student";
 import { formatDateTime } from "@/utils/date";
+import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
 
 type FilterValues = {
@@ -121,6 +123,7 @@ function StudentListPage() {
           studentId={record.id}
           name={record.studentName}
           phone={record.phone}
+          maskPhone
           idCardNo={record.idCardNo}
           certificateName={record.latestCertificateName}
         />
@@ -130,7 +133,16 @@ function StudentListPage() {
       title: "身份证号",
       dataIndex: "idCardNo",
       width: 190,
-      render: (value) => value || "-",
+      render: (value) => (
+        <MaskedCopyText
+          value={value}
+          masked
+          maskType="idCard"
+          tooltipTitle="点击复制身份证号"
+          copySuccessMessage="身份证号已复制"
+          copyErrorMessage="复制身份证号失败"
+        />
+      ),
     },
     {
       title: "性别",
@@ -209,8 +221,8 @@ function StudentListPage() {
       />
 
       <div className="prototype-filter-card">
-        <Form form={form} layout="vertical" onFinish={() => search()}>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <Form form={form} layout="vertical" onFinish={() => search()} onKeyDown={submitOnEnter(() => search())}>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <Form.Item label="关键词" name="keyword" className="mb-0">
               <Input allowClear placeholder="姓名/电话/身份证/编号" />
             </Form.Item>

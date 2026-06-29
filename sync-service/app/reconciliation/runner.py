@@ -1,5 +1,6 @@
-from app.reconciliation.certificate_migrator import sync_certificate_dimensions
-from app.reconciliation.class_product_migrator import print_class_product_plan, sync_class_products
+from app.reconciliation.certificate_sql_exporter import export_certificate_dimensions_sql
+from app.reconciliation.class_product_migrator import print_class_product_plan
+from app.reconciliation.class_product_sql_exporter import export_class_products_sql
 from app.reconciliation.channel_migrator import (
     get_channel_source_counts,
     sync_legacy_student_order_channels,
@@ -61,9 +62,14 @@ def run_auth_sync() -> None:
     print("Auth migration completed.")
 
 
-def run_certificate_dimension_sync() -> None:
-    sync_certificate_dimensions()
-    print("Certificate dimension sync completed.")
+def run_certificate_dimension_sync(output_path: str | None = None) -> None:
+    """Export a clean certificate-dimension rebuild SQL file."""
+    output, summary = export_certificate_dimensions_sql(output_path=output_path)
+    print("Certificate dimension migration SQL exported.")
+    print(f"- output: {output}")
+    print(f"- work types: {summary.work_types}")
+    print(f"- work levels: {summary.work_levels}")
+    print(f"- work directions: {summary.work_directions}")
 
 
 def print_class_product_summary() -> None:
@@ -71,20 +77,19 @@ def print_class_product_summary() -> None:
     print_class_product_plan()
 
 
-def run_class_product_sync() -> None:
-    """Sync clean dimensions, certificates and products from legacy class JSON files."""
-    result = sync_class_products()
-    print("Class product migration completed.")
+def run_class_product_sync(output_path: str | None = None) -> None:
+    """Export a clean class-product rebuild SQL file."""
+    output, result = export_class_products_sql(output_path=output_path)
+    print("Class product migration SQL exported.")
+    print(f"- output: {output}")
     print(f"- mappings: {result.mappings}")
     print(f"- active classes: {result.active_classes}")
     print(f"- target work types: {result.target_work_types}")
     print(f"- target work levels: {result.target_work_levels}")
     print(f"- target work directions: {result.target_work_directions}")
-    print(f"- work types upserted: {result.work_types_upserted}")
-    print(f"- work levels upserted: {result.work_levels_upserted}")
-    print(f"- work directions upserted: {result.work_directions_upserted}")
-    print(f"- certificates upserted: {result.certificates_upserted}")
-    print(f"- products upserted: {result.products_upserted}")
+    print(f"- certificates: {result.certificates}")
+    print(f"- products: {result.products}")
+    print(f"- fee components: {result.fee_components}")
 
 
 def print_channel_summary() -> None:

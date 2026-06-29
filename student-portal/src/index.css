@@ -805,6 +805,113 @@ button {
   font-size: 12px !important;
 }
 
+.teacher-wechat-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 24px var(--page-padding);
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.teacher-wechat-modal {
+  position: relative;
+  width: min(100%, 340px);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  padding: 22px 18px 18px;
+  text-align: center;
+  box-shadow: 0 12px 40px rgba(31, 36, 48, 0.16);
+  animation: teacherWechatIn 200ms ease-out;
+}
+
+.teacher-wechat-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-tertiary);
+  display: grid;
+  place-items: center;
+}
+
+.teacher-wechat-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.teacher-wechat-modal h2 {
+  margin: 12px 0 6px;
+  color: var(--text-primary);
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+
+.teacher-wechat-modal p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.teacher-wechat-qr {
+  width: min(220px, calc(100vw - 112px));
+  aspect-ratio: 1;
+  margin: 16px auto 12px;
+  border-radius: var(--radius-md);
+  background: #f8faff;
+  padding: 10px;
+  box-shadow: inset 0 0 0 1px var(--color-line);
+}
+
+.teacher-wechat-qr img {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-sm);
+  object-fit: contain;
+  display: block;
+}
+
+.teacher-wechat-info {
+  display: grid;
+  gap: 3px;
+  margin-bottom: 16px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.teacher-wechat-info strong {
+  color: var(--text-primary);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+@keyframes teacherWechatIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 @media (max-width: 359px) {
   :root {
     --page-padding: 12px;

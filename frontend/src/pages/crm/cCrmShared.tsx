@@ -362,10 +362,8 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     AI手机通话自动创建: "AI手机通话自动创建",
   },
   CUSTOMER_STATUS: {
-    ACTIVE: "活跃",
+    ACTIVE: "待成交",
     DEAL: "已成交",
-    LOST: "已流失",
-    DISABLED: "停用",
   },
   C_ORDER_STATUS: {
     PENDING_PAY: "待支付",
@@ -806,7 +804,7 @@ export function LeadFormModal({
     form.setFieldsValue({
       leadName: initialValues?.leadName ?? "",
       phone: initialValues?.phone,
-      sex: initialValues?.sex,
+      sex: initialValues?.sex || "0",
       age: initialValues?.age,
       education: initialValues?.education,
       wechat: initialValues?.wechat,
@@ -1010,7 +1008,7 @@ export function CustomerFormModal({
       phone: initialValues?.phone,
       customerType: initialValues?.customerType,
       ownerId: initialValues?.ownerId,
-      sex: initialValues?.sex,
+      sex: initialValues?.sex || "0",
       age: initialValues?.age,
       wechat: initialValues?.wechat,
       city: normalizeRegionCodes(initialValues?.city),
@@ -1056,9 +1054,8 @@ export function CustomerFormModal({
             <Select
               searchMode="off"
               options={[
-                { label: "活跃", value: "ACTIVE" },
+                { label: "待成交", value: "ACTIVE" },
                 { label: "已成交", value: "DEAL" },
-                { label: "已流失", value: "LOST" },
               ]}
             />
           </Form.Item>
@@ -1119,6 +1116,19 @@ export function CustomerFormModal({
       </Form>
     </Modal>
   );
+}
+
+function parseSexFromIdCard(value?: string | null) {
+  const idCardNo = (value || "").trim();
+  if (!/^(?:[1-9]\d{5})(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]$/.test(idCardNo)) {
+    return undefined;
+  }
+  const sequenceCode = idCardNo.length === 18 ? idCardNo.charAt(16) : idCardNo.charAt(14);
+  const code = Number.parseInt(sequenceCode, 10);
+  if (Number.isNaN(code)) {
+    return undefined;
+  }
+  return code % 2 === 1 ? "1" : "2";
 }
 
 type ConfirmDealModalProps = {
@@ -1191,6 +1201,17 @@ export function ConfirmDealModal({
   const [studentDealModeLocked, setStudentDealModeLocked] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
   const initializedKeyRef = useRef<string | null>(null);
+
+  const strictPhoneRules = [
+    { pattern: /^1[3-9]\d{9}$/, message: "手机号不合法" },
+  ];
+
+  const strictIdCardRules = [
+    {
+      pattern: /^(?:[1-9]\d{5})(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]$/,
+      message: "身份证号不合法",
+    },
+  ];
   const selectedChannelId = Form.useWatch("channelId", form);
   const submit = async () => {
     const values = await form.validateFields();
@@ -1214,6 +1235,8 @@ export function ConfirmDealModal({
       fundLedgerAllocatedAmount: undefined,
       serviceFirst: Boolean(values.serviceFirst),
       serviceFirstReason: values.serviceFirst ? values.serviceFirstReason : undefined,
+      depositEnabled: Boolean(values.depositEnabled),
+      depositAmount: values.depositEnabled ? values.depositAmount : undefined,
       sourceType,
       sourceId,
     };
@@ -1235,12 +1258,24 @@ export function ConfirmDealModal({
   const effectiveDealPayMethod = selectedDealPayMethod || (!selectedChannelId ? "ONLINE" : undefined);
   const selectedSupplierProductPriceId = Form.useWatch("supplierProductPriceId", form);
   const selectedServiceFirst = Form.useWatch("serviceFirst", form);
+  const selectedDepositEnabled = Form.useWatch("depositEnabled", form);
+  const selectedDepositAmount = Form.useWatch("depositAmount", form);
   const selectedReceiptAccountId = Form.useWatch("receiptAccountId", form);
   const selectedFundLedgerId = Form.useWatch("fundLedgerId", form);
   const selectedStudentDealMode = Form.useWatch("studentDealMode", form) || "NEW";
   const selectedStudentId = Form.useWatch("studentId", form);
   const watchedPhone = Form.useWatch("phone", form);
   const watchedIdCardNo = Form.useWatch("idCardNo", form);
+
+  useEffect(() => {
+    if (!open || selectedStudentDealMode === "EXISTING") {
+      return;
+    }
+    const parsedSex = parseSexFromIdCard(watchedIdCardNo);
+    if (parsedSex) {
+      form.setFieldValue("sex", parsedSex);
+    }
+  }, [form, open, selectedStudentDealMode, watchedIdCardNo]);
   const dealAmount = Form.useWatch("amount", form);
   const selectedProduct = useMemo(
     () => productOptions.find((item) => item.id === selectedProductId),
@@ -1275,6 +1310,11 @@ export function ConfirmDealModal({
     }
     return Math.max(0, Number(dealAmount) - Number(selectedChannelBasePrice));
   }, [dealAmount, selectedChannelBasePrice, selectedDealPayMethod]);
+  const balanceAmount = useMemo(() => {
+    if (!selectedDepositEnabled || dealAmount === undefined || dealAmount === null) return undefined;
+    if (selectedDepositAmount === undefined || selectedDepositAmount === null) return undefined;
+    return Math.max(0, Number(dealAmount) - Number(selectedDepositAmount));
+  }, [dealAmount, selectedDepositAmount, selectedDepositEnabled]);
   const selectedSupplierPrice = useMemo(
     () => supplierPriceOptions.find((item) => item.id === selectedSupplierProductPriceId),
     [selectedSupplierProductPriceId, supplierPriceOptions],
@@ -1396,7 +1436,7 @@ export function ConfirmDealModal({
       customerName: initialValues?.customerName || "",
       phone: initialValues?.phone || "",
       idCardNo: initialValues?.idCardNo,
-      sex: initialValues?.sex,
+      sex: initialValues?.sex || "0",
       studentRegionType: initialValues?.studentRegionType,
       isEmployed: initialValues?.isEmployed,
       wechat: initialValues?.wechat,
@@ -1413,6 +1453,8 @@ export function ConfirmDealModal({
       fundLedgerAllocatedAmount: undefined,
       serviceFirst: initialValues?.serviceFirst || false,
       serviceFirstReason: initialValues?.serviceFirstReason,
+      depositEnabled: initialValues?.depositEnabled || false,
+      depositAmount: initialValues?.depositAmount,
       contractTemplateId: initialValues?.contractTemplateId,
       amount: initialValues?.amount,
       specialTerms: initialValues?.specialTerms,
@@ -1483,7 +1525,10 @@ export function ConfirmDealModal({
         : ["siteId", "productId", "channelId", "supplierProductPriceId", "amount"];
     }
     if (step === 2) {
-      const names = ["dealPayMethod", "serviceFirst"] as string[];
+      const names = ["dealPayMethod", "depositEnabled", "serviceFirst"] as string[];
+      if (selectedDepositEnabled) {
+        names.push("depositAmount");
+      }
       if (effectiveDealPayMethod === "ONLINE") {
         names.push("businessSubjectId");
       }
@@ -1617,6 +1662,7 @@ export function ConfirmDealModal({
     }
     if (selectedDealPayMethod === "FREE_SERVICE") {
       form.setFieldsValue({ serviceFirst: false, serviceFirstReason: undefined });
+      form.setFieldsValue({ depositEnabled: false, depositAmount: undefined });
     }
     if (selectedDealPayMethod === "FREE_SERVICE") {
       form.setFieldValue("amount", 0);
@@ -1627,6 +1673,17 @@ export function ConfirmDealModal({
       }
     }
   }, [businessSubjects, defaultBusinessSubject, effectiveDealPayMethod, form, open, selectedChannelBasePrice, selectedDealPayMethod, selectedProduct, selectedProductBasePrice]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (!selectedDepositEnabled) {
+      form.setFieldsValue({ depositAmount: undefined });
+      return;
+    }
+    if (selectedDepositAmount !== undefined && selectedDepositAmount !== null && dealAmount !== undefined && Number(selectedDepositAmount) >= Number(dealAmount)) {
+      form.setFieldValue("depositAmount", undefined);
+    }
+  }, [dealAmount, form, open, selectedDepositAmount, selectedDepositEnabled]);
 
   useEffect(() => {
     if (!open || selectedDealPayMethod !== "BANK_TRANSFER" || selectedServiceFirst || !selectedReceiptAccountId || !selectedChannelId) {
@@ -1754,10 +1811,15 @@ export function ConfirmDealModal({
                 ) : (
                   <div className="space-y-3">
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_1fr_auto]">
-                      <Form.Item className="mb-0" label="手机号" name="phone" rules={phoneRules}>
+                      <Form.Item className="mb-0" label="手机号" name="phone" rules={[{ required: true, message: "请输入手机号" }, ...strictPhoneRules]}>
                         <Input placeholder="请输入已有学员手机号" />
                       </Form.Item>
-                      <Form.Item className="mb-0" label="身份证号" name="idCardNo">
+                      <Form.Item
+                        className="mb-0"
+                        label="身份证号"
+                        name="idCardNo"
+                        rules={[{ pattern: /^(?:[1-9]\d{5})(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]$/, message: "身份证号不合法" }]}
+                      >
                         <Input maxLength={18} placeholder="可输入身份证号辅助核对" />
                       </Form.Item>
                       <div className="flex items-end">
@@ -1804,7 +1866,7 @@ export function ConfirmDealModal({
               <Form.Item
                 label="手机号"
                 name="phone"
-                rules={[{ required: true, message: "请输入手机号" }, ...phoneRules]}
+                rules={[{ required: true, message: "请输入手机号" }, ...strictPhoneRules]}
               >
                 <Input placeholder="请输入手机号" />
               </Form.Item>
@@ -1833,13 +1895,7 @@ export function ConfirmDealModal({
               <Form.Item
                 label="身份证号"
                 name="idCardNo"
-                rules={[
-                  { required: true, message: "请输入身份证号" },
-                  {
-                    pattern: /(^\d{15}$)|(^\d{17}[\dXx]$)/,
-                    message: "请输入正确的身份证号",
-                  },
-                ]}
+                rules={[{ required: true, message: "请输入身份证号" }, { pattern: /^(?:[1-9]\d{5})(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]$/, message: "身份证号不合法" }]}
               >
                 <Input maxLength={18} placeholder="请输入身份证号" />
               </Form.Item>
@@ -2052,6 +2108,37 @@ export function ConfirmDealModal({
                 <div className="text-xs text-amber-600">
                   {shouldShowApprovalHint ? `成交金额低于${selectedChannelId ? "渠道底价" : "底价"}将会发起审批。` : ""}
                 </div>
+              </div>
+            ) : null}
+            {!isFreeService ? (
+              <div className="md:col-span-2 rounded-[8px] border border-slate-100 bg-white px-3 py-3">
+                <Form.Item name="depositEnabled" valuePropName="checked" className="mb-2">
+                  <Checkbox>支付定金</Checkbox>
+                </Form.Item>
+                {selectedDepositEnabled ? (
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                    <Form.Item
+                      label="定金金额"
+                      name="depositAmount"
+                      rules={[
+                        { required: true, message: "请输入定金金额" },
+                        {
+                          validator: async (_rule, value) => {
+                            if (value === undefined || value === null) return;
+                            if (Number(value) <= 0) throw new Error("定金金额必须大于0");
+                            if (dealAmount !== undefined && Number(value) >= Number(dealAmount)) throw new Error("定金金额必须小于成交金额");
+                          },
+                        },
+                      ]}
+                    >
+                      <InputNumber min={0.01} precision={2} className="w-full" placeholder="请输入定金金额" />
+                    </Form.Item>
+                    <div className="text-xs text-slate-600">
+                      <div>尾款金额：{formatCurrency(balanceAmount)}</div>
+                      <div className="mt-1 text-amber-600">定金支付完成后订单仍不生效，尾款付清后才会生效。</div>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             ) : null}
             {selectedChannelId && selectedProductId && selectedChannelBasePrice !== undefined && !isFreeService ? (

@@ -16,6 +16,7 @@ import { formatCurrency } from "@/components/crm/crmShared";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
 import { formatDateTime } from "@/utils/date";
+import { showCOrderHeadTeacherWechatModal } from "../../cOrderEffectiveNotice";
 import { enumLabel, textOrDash } from "../../cCrmShared";
 
 type ChinaumsPaymentModalProps = {
@@ -24,6 +25,8 @@ type ChinaumsPaymentModalProps = {
   onClose: () => void;
   onPaid?: (order: COrderItem) => Promise<void> | void;
   onViewSignedContract?: (order: COrderItem) => void;
+  paymentAmount?: number;
+  paymentTitle?: string;
 };
 
 function paymentStatusVariant(status?: string) {
@@ -42,6 +45,8 @@ function ChinaumsPaymentModal({
   onClose,
   onPaid,
   onViewSignedContract,
+  paymentAmount,
+  paymentTitle,
 }: ChinaumsPaymentModalProps) {
   const [messageApi, contextHolder] = message.useMessage();
   const [payment, setPayment] = useState<ChinaumsPaymentOrderStatus | null>(null);
@@ -89,6 +94,7 @@ function ChinaumsPaymentModal({
   const selectedBusinessSubjectName = businessSubjects.find((item) => item.id === selectedBusinessSubjectId)?.subjectName;
   const fixedBusinessSubjectId = order?.paymentBusinessSubjectId;
   const fixedBusinessSubjectName = order?.paymentBusinessSubjectName;
+  const currentPaymentAmount = paymentAmount ?? Math.max(0, Number(order?.amount ?? 0) - Number(order?.paidAmount ?? 0));
   const expireText = useMemo(
     () => (payment?.expireAt ? formatDateTime(payment.expireAt) : "-"),
     [payment?.expireAt],
@@ -133,6 +139,11 @@ function ChinaumsPaymentModal({
     };
   }, [open, order?.id, order?.paymentBusinessSubjectId]);
 
+  async function handlePaidOrder(paidOrder: COrderItem) {
+    showCOrderHeadTeacherWechatModal(paidOrder);
+    await onPaid?.(paidOrder);
+  }
+
   useEffect(() => {
     if (!open || !order || !subjectLoaded || payment || !selectedBusinessSubjectId) {
       return;
@@ -145,11 +156,12 @@ function ChinaumsPaymentModal({
         const result = await createCDealPaymentQrCode(order.id, {
           expireMinutes: 30,
           businessSubjectId: fixedBusinessSubjectId || selectedBusinessSubjectId,
+          amountCent: Math.round(currentPaymentAmount * 100),
         });
         if (!ignore) {
           setPayment(result);
           if (result.status === "PAID") {
-            await onPaid?.(result.order);
+            await handlePaidOrder(result.order);
           }
         }
       } catch (error) {
@@ -176,7 +188,7 @@ function ChinaumsPaymentModal({
         const result = await fetchCDealPaymentStatus(order.id);
         setPayment(result);
         if (result.status === "PAID" || result.order.paymentStatus === "PAID") {
-          await onPaid?.(result.order);
+          await handlePaidOrder(result.order);
         }
       } catch {
         window.clearInterval(timer);
@@ -193,7 +205,7 @@ function ChinaumsPaymentModal({
       setPayment(result);
       if (result.status === "PAID" || result.order.paymentStatus === "PAID") {
         messageApi.success("支付已确认");
-        await onPaid?.(result.order);
+        await handlePaidOrder(result.order);
       } else {
         messageApi.success("支付状态已同步");
       }
@@ -214,7 +226,7 @@ function ChinaumsPaymentModal({
         setPayment(nextPayment);
       }
       messageApi.success("模拟支付已完成");
-      await onPaid?.(nextPayment?.order || result.order);
+      await handlePaidOrder(nextPayment?.order || result.order);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "模拟支付失败");
     } finally {
@@ -232,7 +244,7 @@ function ChinaumsPaymentModal({
     <Modal
       destroyOnHidden
       open={open}
-      title="银联商务支付"
+      title={paymentTitle || "银联商务支付"}
       width={560}
       footer={null}
       onCancel={onClose}
@@ -261,7 +273,7 @@ function ChinaumsPaymentModal({
               </div>
               <div>
                 <div className="text-xs text-slate-500">应付金额</div>
-                <div className="mt-1 font-semibold text-emerald-600">{formatCurrency(order?.amount)}</div>
+                <div className="mt-1 font-semibold text-emerald-600">{formatCurrency(currentPaymentAmount)}</div>
               </div>
               <div>
                 <div className="text-xs text-slate-500">客户</div>
@@ -305,7 +317,7 @@ function ChinaumsPaymentModal({
           ) : null}
 
           {paid ? (
-            <Alert type="success" showIcon message="订单已支付" />
+            <Alert type="success" showIcon message={Number(order?.amount ?? 0) > Number(order?.paidAmount ?? 0) ? "定金已支付，待付尾款" : "订单已支付"} />
           ) : (
             <div className="flex flex-col items-center gap-4">
               <div className="rounded-[8px] border border-slate-100 bg-white p-4">

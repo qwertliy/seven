@@ -974,6 +974,7 @@ function UserPage() {
                   username: event.target.value,
                 }));
               }}
+              onPressEnter={handleSearch}
             />
           </div>
           <div className="xl:col-span-1">
@@ -988,6 +989,7 @@ function UserPage() {
                   realName: event.target.value,
                 }));
               }}
+              onPressEnter={handleSearch}
             />
           </div>
           <div className="xl:col-span-1">
@@ -1002,6 +1004,7 @@ function UserPage() {
                   phone: event.target.value,
                 }));
               }}
+              onPressEnter={handleSearch}
             />
           </div>
           <div className="xl:col-span-1">
@@ -1193,3 +1196,6 @@ function UserPage() {
 }
 
 export default UserPage;
+
+
+

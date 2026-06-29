@@ -12,6 +12,7 @@ import {
 } from "antd";
 import { ReloadOutlined, SearchOutlined, SyncOutlined } from "@ant-design/icons";
 import DataTable from "@/components/DataTable";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import MetricCard from "@/components/crm/MetricCard";
 import PageHeader from "@/components/PageHeader";
 import AcademicTeacherSelect from "@/components/AcademicTeacherSelect";
@@ -147,10 +148,25 @@ function ExamScoreManagementPage() {
             phone={record.phone}
             idCardNo={record.idCardNo}
             certificateName={record.certificateName}
+            maskPhone
           />
         ),
       },
-      { title: "身份证号", dataIndex: "idCardNo", width: 190, render: (value) => value || "-" },
+      {
+        title: "身份证号",
+        dataIndex: "idCardNo",
+        width: 190,
+        render: (value?: string) => (
+          <MaskedCopyText
+            value={value}
+            masked
+            maskType="idCard"
+            tooltipTitle="点击复制身份证号"
+            copySuccessMessage="身份证号已复制"
+            copyErrorMessage="复制身份证号失败"
+          />
+        ),
+      },
       {
         title: "证书信息",
         dataIndex: "certificateName",

@@ -283,6 +283,9 @@ function COrderDetailDrawer({
               />
             </Descriptions.Item>
             <Descriptions.Item label="成交金额">{formatCurrency(detailOrder?.amount)}</Descriptions.Item>
+            <Descriptions.Item label="定金金额">
+              {detailOrder?.depositEnabled ? formatCurrency(detailOrder?.depositAmount) : "-"}
+            </Descriptions.Item>
             <Descriptions.Item label="已收金额">{formatCurrency(detailOrder?.paidAmount)}</Descriptions.Item>
             <Descriptions.Item label="返费基数">{formatCurrency(detailOrder?.commissionBaseAmount)}</Descriptions.Item>
             <Descriptions.Item label="计收入金额">{formatCurrency(detailOrder?.revenueAmount)}</Descriptions.Item>

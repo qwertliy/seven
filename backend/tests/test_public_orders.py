@@ -191,6 +191,45 @@ def test_student_exam_score_serializer_uses_latest_subject_scores() -> None:
     assert payload["examInfo"] == '{"lastTheoryTime":"2026-06-11 09:00:00","lastTheoryScore":88,"isTheoryPass":1,"lastOperateTime":"2026-06-10 14:00:00","lastOperateScore":90,"isOperatePass":1}'
 
 
+def test_student_exam_score_serializer_falls_back_to_dimension_id_when_legacy_missing() -> None:
+    """Verify student exam score serializer uses dimension id when legacy id is missing."""
+    order = SimpleNamespace(
+        phone="13800000000",
+        customer_name="学员姓名",
+        legacy_payload={},
+        legacy_class_id=33,
+        exam_status=None,
+        refunded_amount=0,
+        refund_status=None,
+        is_deleted=False,
+        order_effect_status="VALID",
+        created_at=datetime(2026, 6, 11, 10, 0, 0),
+    )
+    student = SimpleNamespace(
+        phone="13800000000",
+        student_name="学员姓名",
+        id_card_no="510215198211070415",
+    )
+    product = SimpleNamespace(product_code="TC000014", legacy_class_id=33)
+    row = (
+        order,
+        student,
+        product,
+        SimpleNamespace(id=1),
+        SimpleNamespace(id=29, legacy_id=None),
+        SimpleNamespace(id=30, legacy_id=None),
+        SimpleNamespace(id=27, legacy_id=None),
+    )
+
+    payload = public_orders._serialize_student_exam_score(row, [], user_id=123)
+
+    assert payload["wordClassId"] == 29
+    assert payload["cardLevelClassId"] == 30
+    assert payload["wordDirectionClassId"] == 27
+
+
+
+
 def test_public_exam_scores_token_falls_back_to_latest_orders_token(monkeypatch) -> None:
     """Verify exam score token can reuse latest-order token when dedicated token is absent."""
     monkeypatch.setattr(
@@ -284,6 +323,74 @@ def test_hanlian_product_class_sync_uses_legacy_mapping_ids() -> None:
                 "money": 1950,
                 "class_rule_id": 8,
                 "appraisalMoney": 300,
+                "new_system_product_id": 5,
+                "product_code": "TC000005",
+            }
+        ]
+    finally:
+        db.close()
+
+
+def test_hanlian_product_class_sync_falls_back_to_system_id_when_legacy_missing() -> None:
+    """Verify Hanlian product sync falls back to product ID when legacy class ID is missing."""
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    SessionLocal = sessionmaker(bind=engine)
+    db = SessionLocal()
+    try:
+        work_type = WorkType(id=1, legacy_id=29, name="消防设施操作员", code="FIRE", status="ACTIVE", is_deleted=False)
+        work_level = WorkLevel(id=2, legacy_id=30, work_type_id=1, name="中级", status="ACTIVE", is_deleted=False)
+        work_direction = WorkDirection(
+            id=3,
+            legacy_id=27,
+            work_type_id=1,
+            work_level_id=2,
+            name="监控",
+            status="ACTIVE",
+            is_deleted=False,
+        )
+        certificate = Certificate(
+            id=4,
+            certificate_name="消防设施操作员中级监控",
+            certificate_code="CERT-FIRE-001",
+            work_type_id=1,
+            work_level_id=2,
+            work_direction_id=3,
+            status="ACTIVE",
+            is_deleted=False,
+        )
+        product = CourseProduct(
+            id=5,
+            product_code="TC000005",
+            product_name="消防设施操作员中级监控-基础班",
+            certificate_id=4,
+            product_type="STANDARD_CLASS",
+            class_rule_id=8,
+            legacy_class_id=None,
+            sales_channel="TO_C",
+            sale_price=1950,
+            original_price=2500,
+            is_agreement_price=False,
+            status="ON_SHELF",
+            is_deleted=False,
+        )
+        db.add_all([work_type, work_level, work_direction, certificate, product])
+        db.commit()
+
+        payload = public_orders.get_hanlian_product_class_sync_data(db)
+
+        assert payload["class_class_data"] == [
+            {
+                "id": 5,
+                "name": "消防设施操作员中级监控-基础班",
+                "status": 1,
+                "status_text": "上架",
+                "word_class_id": 29,
+                "card_level_class_id": 30,
+                "word_direction_class_id": 27,
+                "money": 1950,
+                "class_rule_id": 8,
+                "appraisalMoney": 0,
                 "new_system_product_id": 5,
                 "product_code": "TC000005",
             }

@@ -118,6 +118,8 @@ export type ApprovalInstanceItem = {
   applicantId: number;
   applicantName?: string;
   applicantAvatar?: string;
+  applicantDepartmentId?: number;
+  applicantDepartmentName?: string;
   submitSource: string;
   snapshotJson: Record<string, unknown>;
   variablesJson: Record<string, unknown>;

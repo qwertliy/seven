@@ -190,6 +190,27 @@ class NotificationDeliveryLog(AuditMixin, Base):
     retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
+class FeishuDealSuccessNotification(AuditMixin, Base):
+    __tablename__ = "feishu_deal_success_notifications"
+    __table_args__ = (UniqueConstraint("event_key", name="uq_feishu_deal_success_notifications_event_key"),)
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
+    order_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    event_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    trigger_scene: Mapped[str] = mapped_column(String(64), nullable=False)
+    chat_id: Mapped[str | None] = mapped_column(String(255))
+    template_id: Mapped[str | None] = mapped_column(String(128))
+    template_version: Mapped[str | None] = mapped_column(String(64))
+    send_status: Mapped[str] = mapped_column(String(32), default="PENDING", index=True, nullable=False)
+    payload: Mapped[dict | None] = mapped_column(JSON)
+    response: Mapped[dict | None] = mapped_column(JSON)
+    error_message: Mapped[str | None] = mapped_column(Text)
+    sent_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
 class FieldDefinition(AuditMixin, Base):
     __tablename__ = "field_definitions"
     __table_args__ = (UniqueConstraint("field_code", name="uq_field_definitions_field_code"),)
@@ -305,6 +326,8 @@ class COrder(AuditMixin, Base):
     payment_status: Mapped[str] = mapped_column(String(32), default="UNPAID", nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="PENDING_PAY", nullable=False)
     deal_pay_method: Mapped[str | None] = mapped_column(String(32))
+    deposit_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否启用定金支付")
+    deposit_amount: Mapped[float | None] = mapped_column(Numeric(18, 2), comment="定金金额")
     payment_business_subject_id: Mapped[int | None] = mapped_column(Integer, index=True, comment="支付主体ID")
     payment_business_subject_name: Mapped[str | None] = mapped_column(String(128), comment="支付主体名称")
     payment_business_subject_snapshot: Mapped[dict | None] = mapped_column(JSON, comment="支付主体快照")
@@ -978,9 +1001,6 @@ class HanlianAcademyStudentSyncRecord(AuditMixin, Base):
     """Store one Hanlian Academy paid-student synchronization attempt."""
 
     __tablename__ = "hanlian_academy_student_sync_records"
-    __table_args__ = (
-        UniqueConstraint("order_id", "sync_scene", name="uq_hanlian_academy_student_sync_order_scene"),
-    )
 
     order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
     order_no: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
@@ -995,6 +1015,8 @@ class HanlianAcademyStudentSyncRecord(AuditMixin, Base):
     response_payload: Mapped[dict | None] = mapped_column(JSON)
     response_code: Mapped[str | None] = mapped_column(String(64))
     response_message: Mapped[str | None] = mapped_column(String(500))
+    student_sync_success: Mapped[bool | None] = mapped_column(Boolean, default=None, comment="学员信息是否同步成功")
+    product_sync_success: Mapped[bool | None] = mapped_column(Boolean, default=None, comment="产品信息是否同步成功")
     last_error: Mapped[str | None] = mapped_column(Text)
     last_synced_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), index=True)
     created_by: Mapped[int | None] = mapped_column(Integer)

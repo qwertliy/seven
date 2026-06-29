@@ -7,6 +7,7 @@ import { fetchStudentOrders, type StudentOrderListItem, type StudentOrderListSta
 import COrderStatusTag from "@/components/COrderStatusTag";
 import AcademicTeacherSelect from "@/components/AcademicTeacherSelect";
 import DataTable from "@/components/DataTable";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import PageHeader from "@/components/PageHeader";
 import ProductCascadeSelector, { type ProductCascadeValue } from "@/components/ProductCascadeSelector";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
@@ -207,6 +208,7 @@ function StudentOrderListPage() {
           studentId={record.studentId}
           name={record.studentName}
           phone={record.phone}
+          maskPhone
           idCardNo={record.idCardNo}
           certificateName={record.certificateName}
         />
@@ -218,7 +220,21 @@ function StudentOrderListPage() {
       width: 80,
       render: (value) => STUDENT_GENDER_LABELS[String(value)] ?? "-",
     },
-    { title: "身份证号", dataIndex: "idCardNo", width: 190, render: (value) => value || "-" },
+    {
+      title: "身份证号",
+      dataIndex: "idCardNo",
+      width: 190,
+      render: (value) => (
+        <MaskedCopyText
+          value={value}
+          masked
+          maskType="idCard"
+          tooltipTitle="点击复制身份证号"
+          copySuccessMessage="身份证号已复制"
+          copyErrorMessage="复制身份证号失败"
+        />
+      ),
+    },
     {
       title: "产品/证书",
       dataIndex: "productName",

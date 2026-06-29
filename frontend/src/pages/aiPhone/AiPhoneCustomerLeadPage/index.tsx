@@ -40,6 +40,7 @@ import {
   createCCustomer,
   fetchCCrmMetaOptions,
   type CConfirmDealPayload,
+  type COrderItem,
   type CCustomerFormPayload,
   type CCustomerItem,
   type FieldOptionGroups,
@@ -77,6 +78,7 @@ import {
 import type { FileAsset } from "@/api/storage";
 import DataTable from "@/components/DataTable";
 import FileUploader from "@/components/FileUploader";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import PageHeader from "@/components/PageHeader";
 import PrototypeTabs from "@/components/PrototypeTabs";
 import Select from "@/components/Select";
@@ -89,6 +91,9 @@ import { buildSearchText } from "@/components/Select/search";
 import { formatDateTime } from "@/utils/date";
 import { ConfirmDealModal } from "@/pages/crm/cCrmShared";
 import { CustomerFormModal } from "@/pages/crm/cCrmShared";
+import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
+import { orderForAutoOnlinePayment } from "@/pages/crm/cOrderActions";
+import { showCOrderHeadTeacherWechatModal } from "@/pages/crm/cOrderEffectiveNotice";
 import AiCustomerDetailView from "../components/AiCustomerDetailView";
 import "@/styles/common.css";
 
@@ -428,6 +433,7 @@ export default function AiPhoneCustomerLeadPage({
   >([]);
   const [dealOpen, setDealOpen] = useState(false);
   const [dealRecord, setDealRecord] = useState<AiPhoneCustomerLeadItem | null>(null);
+  const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [dealSubmitting, setDealSubmitting] = useState(false);
   const [dealFieldOptions, setDealFieldOptions] = useState<FieldOptionGroups>({});
   const [customerTagGroups, setCustomerTagGroups] = useState<SystemTagOptionGroup[]>([]);
@@ -1115,12 +1121,20 @@ export default function AiPhoneCustomerLeadPage({
     setDealSubmitting(true);
     try {
       const result = await confirmCDeal(payload);
-      messageApi.success(result.requiresApproval ? "成交已添加，合同待审批" : "成交已添加，电子合同已生成");
+      const autoPaymentOrder = can("crm:c-deal:pay")
+        ? orderForAutoOnlinePayment(result.order, payload, result.requiresApproval)
+        : null;
+      showCOrderHeadTeacherWechatModal(result.order);
+      messageApi.success(result.requiresApproval ? "成交已添加，合同待审批" : autoPaymentOrder ? "成交已添加，已进入在线支付" : "成交已添加，电子合同已生成");
       setDealOpen(false);
       setDealRecord(null);
-      navigate("/crm/deals", {
-        state: { openOrder: result.order },
-      });
+      if (autoPaymentOrder) {
+        setPaymentOrder(autoPaymentOrder);
+      } else {
+        navigate("/crm/deals", {
+          state: { openOrder: result.order },
+        });
+      }
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "发起成交失败");
     } finally {
@@ -1220,7 +1234,21 @@ export default function AiPhoneCustomerLeadPage({
         );
       },
     },
-    { title: "联系方式", dataIndex: "customerPhone", width: 140, render: displayText },
+    {
+      title: "联系方式",
+      dataIndex: "customerPhone",
+      width: 140,
+      render: (value?: string) => (
+        <MaskedCopyText
+          value={value}
+          masked
+          maskType="phone"
+          tooltipTitle="点击复制联系方式"
+          copySuccessMessage="联系方式已复制"
+          copyErrorMessage="复制联系方式失败"
+        />
+      ),
+    },
     {
       title: "负责人",
       dataIndex: "ownerName",
@@ -1408,7 +1436,21 @@ export default function AiPhoneCustomerLeadPage({
   const importDetailColumns: TableColumnsType<AiPhonePendingCustomerImportRecordItem> = [
     { title: "Excel行号", dataIndex: "rowNum", width: 100, render: (value) => `第${value}行` },
     { title: "姓名", key: "name", width: 120, render: (_value, record) => displayText(record.importData?.name as string | undefined) },
-    { title: "手机号", key: "mobile", width: 140, render: (_value, record) => displayText(record.importData?.mobile as string | undefined) },
+    {
+      title: "手机号",
+      key: "mobile",
+      width: 140,
+      render: (_value, record) => (
+        <MaskedCopyText
+          value={record.importData?.mobile as string | undefined}
+          masked
+          maskType="phone"
+          tooltipTitle="点击复制手机号"
+          copySuccessMessage="手机号已复制"
+          copyErrorMessage="复制手机号失败"
+        />
+      ),
+    },
     { title: "失败原因", dataIndex: "failReason", width: 220, render: displayText },
     { title: "处理时间", dataIndex: "createdAt", width: 170, render: formatDateTime },
   ];
@@ -2023,6 +2065,33 @@ export default function AiPhoneCustomerLeadPage({
           onSubmit={submitDeal}
         />
       ) : null}
+      <ChinaumsPaymentModal
+        open={Boolean(paymentOrder)}
+        order={paymentOrder}
+        paymentAmount={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? Number(paymentOrder.unpaidAmount || 0)
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? paymentOrder.depositAmount || undefined
+                : undefined
+            : undefined
+        }
+        paymentTitle={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? "尾款支付"
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? "定金支付"
+                : undefined
+            : undefined
+        }
+        onClose={() => setPaymentOrder(null)}
+        onPaid={() => {
+          setPaymentOrder(null);
+          messageApi.success("订单支付成功");
+        }}
+      />
     </div>
   );
 }

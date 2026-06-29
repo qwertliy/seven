@@ -36,6 +36,7 @@ from app.services.chinaums_pay import (
     _bill_qrcode_url,
     _china_now,
     _coerce_mapping,
+    _receipt_account_for_subject,
     _payment_status_from_bill_status,
     _qr_code_id,
     refund_chinaums_payment,
@@ -1167,6 +1168,7 @@ def _finalize_product_change_extra_payment(
         updated_by=operator_id,
         remark=remark,
     )
+    receipt_account = _receipt_account_for_subject(db, order.payment_business_subject_id)
     ledger = FinanceFundLedger(
         ledger_no=_generate_biz_no(db, FinanceFundLedger, "ledger_no", "LS"),
         direction="INCOME",
@@ -1184,6 +1186,15 @@ def _finalize_product_change_extra_payment(
         order_id=order.id,
         pay_method="CHINAUMS_BILLS_QR",
         transaction_no=payment_record.transaction_no,
+        account_name=receipt_account.account_name if receipt_account else (order.payment_business_subject_name or order.customer_name),
+        account_no_masked=receipt_account.account_no_masked if receipt_account else None,
+        raw_payload={
+            "receiptAccountId": receipt_account.id if receipt_account else None,
+            "receiptAccountName": receipt_account.account_name if receipt_account else None,
+            "businessSubjectId": receipt_account.business_subject_id if receipt_account else order.payment_business_subject_id,
+            "businessSubjectName": receipt_account.business_subject_name if receipt_account else order.payment_business_subject_name,
+            "fallbackAccountName": order.payment_business_subject_name or order.customer_name,
+        },
         match_status="MATCHED",
         confirm_status="CONFIRMED",
         settled_amount=amount,

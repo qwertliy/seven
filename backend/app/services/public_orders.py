@@ -58,6 +58,14 @@ def _normalize_int(value: Any) -> int | None:
         return None
 
 
+def _legacy_or_id(value: Any) -> int | None:
+    """Return legacy_id first, then fallback id when legacy_id is missing."""
+    legacy_id = _normalize_int(getattr(value, "legacy_id", None))
+    if legacy_id is not None:
+        return legacy_id
+    return _normalize_int(getattr(value, "id", None))
+
+
 def _status_code(order: COrder) -> int | None:
     """Return a legacy-compatible user status code when available."""
     legacy_status = _legacy_value(order.legacy_payload, "user_status", "userStatus")
@@ -293,15 +301,15 @@ def _serialize_latest_order(row: tuple[Any, ...], scores: list[EducationExamScor
         ),
         "user_status": _status_code(order),
         "sex": _normalize_int(sex),
-        "word_class_id": work_type.legacy_id if work_type else _normalize_int(
+        "word_class_id": _legacy_or_id(work_type) if work_type is not None else _normalize_int(
             _legacy_value(legacy_payload, "word_class_id", "wordClassId")
         ),
-        "card_level_class_id": _normalize_int(
+        "card_level_class_id": _legacy_or_id(work_level)
+        if work_level is not None
+        else _normalize_int(
             _legacy_value(legacy_payload, "card_level_class_id", "cardLevelClassId")
-        )
-        if work_level is None
-        else work_level.legacy_id,
-        "word_direction_class_id": work_direction.legacy_id if work_direction else _normalize_int(
+        ),
+        "word_direction_class_id": _legacy_or_id(work_direction) if work_direction is not None else _normalize_int(
             _legacy_value(legacy_payload, "word_direction_class_id", "wordDirectionClassId")
         ),
         "class_class_id": product_legacy_id,
@@ -375,11 +383,11 @@ def _student_exam_row_query(db: Session, item: dict[str, Any]):
     if id_card:
         query = query.filter(Student.id_card_no == id_card)
     if word_class_id is not None:
-        query = query.filter(WorkType.legacy_id == word_class_id)
+        query = query.filter(or_(WorkType.legacy_id == word_class_id, and_(WorkType.legacy_id.is_(None), WorkType.id == word_class_id)))
     if card_level_class_id is not None:
-        query = query.filter(WorkLevel.legacy_id == card_level_class_id)
+        query = query.filter(or_(WorkLevel.legacy_id == card_level_class_id, and_(WorkLevel.legacy_id.is_(None), WorkLevel.id == card_level_class_id)))
     if word_direction_class_id is not None:
-        query = query.filter(WorkDirection.legacy_id == word_direction_class_id)
+        query = query.filter(or_(WorkDirection.legacy_id == word_direction_class_id, and_(WorkDirection.legacy_id.is_(None), WorkDirection.id == word_direction_class_id)))
     if class_class_id is not None:
         query = query.filter(
             or_(
@@ -402,9 +410,9 @@ def _serialize_student_exam_score(row: tuple[Any, ...], scores: list[EducationEx
         "realName": student.student_name if student else order.customer_name,
         "idCard": student.id_card_no if student else None,
         "classClassId": _product_legacy_id(order, product, order.legacy_payload if isinstance(order.legacy_payload, dict) else {}),
-        "wordClassId": work_type.legacy_id if work_type else None,
-        "cardLevelClassId": work_level.legacy_id if work_level else None,
-        "wordDirectionClassId": work_direction.legacy_id if work_direction else None,
+        "wordClassId": _legacy_or_id(work_type) if work_type is not None else None,
+        "cardLevelClassId": _legacy_or_id(work_level) if work_level is not None else None,
+        "wordDirectionClassId": _legacy_or_id(work_direction) if work_direction is not None else None,
         "examInfo": exam_info,
         "isPass": _student_exam_pass_code(scores),
         "mark": 1,
@@ -569,8 +577,9 @@ def _serialize_hanlian_product_class(
 ) -> dict[str, Any]:
     """Serialize one course product as Hanlian product_class data."""
     status = _hanlian_status(item.status, deleted=item.is_deleted)
+    legacy_class_id = int(item.legacy_class_id) if item.legacy_class_id is not None else item.id
     return {
-        "id": int(item.legacy_class_id),
+        "id": legacy_class_id,
         "name": item.product_name,
         "status": status,
         "status_text": _status_text(status),
@@ -624,9 +633,8 @@ def get_hanlian_product_class_sync_data(db: Session) -> dict[str, list[dict[str,
         .filter(
             CourseProduct.is_deleted.is_(False),
             Certificate.is_deleted.is_(False),
-            CourseProduct.legacy_class_id.is_not(None),
         )
-        .order_by(CourseProduct.legacy_class_id.asc(), CourseProduct.id.asc())
+        .order_by(CourseProduct.legacy_class_id.is_(None).asc(), CourseProduct.legacy_class_id.asc(), CourseProduct.id.asc())
         .all()
     )
     product_ids = [row[0].id for row in product_rows]

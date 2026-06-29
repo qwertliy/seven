@@ -17,6 +17,7 @@ from app.models.product import CourseProduct
 
 
 SYNC_SCENE_PAID_ORDER = "PAID_ORDER"
+SYNC_SCENE_PAID_ORDER_RETRY = "PAID_ORDER_RETRY"
 SYNC_SCENE_STUDENT_REPLACEMENT = "STUDENT_REPLACEMENT"
 SYNC_SCENE_PRODUCT_CHANGE_PREFIX = "PRODUCT_CHANGE_"
 PAID_ORDER_SYNC_ENDPOINT_PATH = "/api/suffix/new-system/synchronous/acceptStudentPaidSync"
@@ -327,27 +328,17 @@ def _sync_record(
     operator_id: int,
     payload_builder,
     remark: str | None = None,
+    force_refresh: bool = False,
 ) -> HanlianAcademyStudentSyncRecord:
-    """Create or update one Hanlian Academy sync record and never raise remote errors."""
-    record = (
-        db.query(HanlianAcademyStudentSyncRecord)
-        .filter(
-            HanlianAcademyStudentSyncRecord.order_id == order.id,
-            HanlianAcademyStudentSyncRecord.sync_scene == sync_scene,
-        )
-        .first()
+    """Create one Hanlian Academy sync record for every attempt and never raise remote errors."""
+    record = HanlianAcademyStudentSyncRecord(
+        order_id=order.id,
+        order_no=order.order_no,
+        sync_scene=sync_scene,
+        created_by=operator_id,
     )
-    if record is None:
-        record = HanlianAcademyStudentSyncRecord(
-            order_id=order.id,
-            order_no=order.order_no,
-            sync_scene=sync_scene,
-            created_by=operator_id,
-        )
-        db.add(record)
-        db.flush()
-    if record.status == "SUCCESS":
-        return record
+    db.add(record)
+    db.flush()
     try:
         request_payload = payload_builder()
         response_payload = _post_json(endpoint_url, request_payload)
@@ -356,6 +347,8 @@ def _sync_record(
         record.response_message = str(response_payload.get("msg") or response_payload.get("message") or "成功")[:500]
         record.response_payload = response_payload
         record.last_error = None
+        record.student_sync_success = True
+        record.product_sync_success = True
     except Exception as exc:  # pragma: no cover - callers must never lose business success because of remote sync
         request_payload = record.request_payload
         if request_payload is None:
@@ -368,6 +361,8 @@ def _sync_record(
         record.response_message = None
         record.response_payload = None
         record.last_error = str(exc)[:2000]
+        record.student_sync_success = False
+        record.product_sync_success = False
     record.order_no = order.order_no
     record.student_id = student.id if student is not None else order.student_id
     record.student_name = student.student_name if student is not None else order.customer_name
@@ -405,6 +400,59 @@ def sync_paid_order_to_hanlian_academy(
         endpoint_url=endpoint_url,
         operator_id=operator_id,
         payload_builder=lambda: build_paid_student_sync_payload(db, order, student),
+    )
+
+
+def refresh_paid_order_sync_record(
+    db: Session,
+    order: COrder,
+    student: Student | None,
+    current_user: UnifiedUser | None = None,
+) -> HanlianAcademyStudentSyncRecord | None:
+    """Refresh the paid-order sync record without changing the business order flow."""
+    settings = get_settings()
+    if not settings.hanlian_academy_sync_enabled:
+        return None
+    endpoint_url = _endpoint_url(PAID_ORDER_SYNC_ENDPOINT_PATH)
+    if not endpoint_url:
+        return None
+    operator_id = current_user.id if current_user else (order.updated_by or order.created_by or 1)
+    return _sync_record(
+        db,
+        order=order,
+        student=student,
+        sync_scene=SYNC_SCENE_PAID_ORDER,
+        endpoint_url=endpoint_url,
+        operator_id=operator_id,
+        payload_builder=lambda: build_paid_student_sync_payload(db, order, student),
+        remark="手动重推学员产品信息",
+        force_refresh=True,
+    )
+
+
+def retry_paid_order_sync_to_hanlian_academy(
+    db: Session,
+    order: COrder,
+    student: Student | None,
+    current_user: UnifiedUser | None = None,
+) -> HanlianAcademyStudentSyncRecord | None:
+    """Retry one paid order synchronization to Hanlian Academy and keep the latest retry record."""
+    settings = get_settings()
+    if not settings.hanlian_academy_sync_enabled:
+        return None
+    endpoint_url = _endpoint_url(PAID_ORDER_SYNC_ENDPOINT_PATH)
+    if not endpoint_url:
+        return None
+    operator_id = current_user.id if current_user else (order.updated_by or order.created_by or 1)
+    return _sync_record(
+        db,
+        order=order,
+        student=student,
+        sync_scene=SYNC_SCENE_PAID_ORDER_RETRY,
+        endpoint_url=endpoint_url,
+        operator_id=operator_id,
+        payload_builder=lambda: build_paid_student_sync_payload(db, order, student),
+        remark="手动重推学员产品信息",
     )
 
 

@@ -150,7 +150,7 @@ function FundLedgerPage() {
         title: "业务类型",
         dataIndex: "bizType",
         width: 150,
-        render: (_: unknown, record) => record.bizTypeLabel || enumLabel({}, "FUND_BIZ_TYPE", record.bizType),
+        render: (_: unknown, record) => record.paymentPhaseLabel || record.bizTypeLabel || enumLabel({}, "FUND_BIZ_TYPE", record.bizType),
       },
       { title: "交易对方", dataIndex: "counterpartyName", width: 180 },
       { title: "来源单号", dataIndex: "sourceNo", width: 170 },

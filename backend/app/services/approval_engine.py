@@ -1018,6 +1018,7 @@ def serialize_approval_instance(
     item: ApprovalInstance,
     applicant_name: str | None = None,
     applicant_avatar: str | None = None,
+    applicant_department_name: str | None = None,
     todo_count: int | None = None,
     db: Session | None = None,
 ) -> dict[str, Any]:
@@ -1039,6 +1040,8 @@ def serialize_approval_instance(
         "applicantId": item.applicant_id,
         "applicantName": applicant_name,
         "applicantAvatar": applicant_avatar,
+        "applicantDepartmentId": item.applicant_department_id,
+        "applicantDepartmentName": applicant_department_name,
         "submitSource": item.submit_source,
         "snapshotJson": snapshot_json,
         "variablesJson": item.variables_json,
@@ -2022,11 +2025,10 @@ def _sync_c_free_service_approval_state(
         order.free_service_approval_status = "APPROVING"
     elif approval_status == "APPROVED":
         order.free_service_approval_status = "APPROVED"
-        if order.student_id is None:
-            from app.services.crm_c import create_or_bind_student_from_free_service_order
+        from app.services.crm_c import ensure_c_order_effective_side_effects
 
-            operator = db.query(UnifiedUser).filter(UnifiedUser.id == operator_id).first() if operator_id else None
-            create_or_bind_student_from_free_service_order(db, order, operator)
+        operator = db.query(UnifiedUser).filter(UnifiedUser.id == operator_id).first() if operator_id else None
+        ensure_c_order_effective_side_effects(db, order, operator, source="FREE_SERVICE_APPROVED")
     elif approval_status == "REJECTED":
         order.free_service_approval_status = "APPROVAL_REJECTED"
     elif approval_status == "CANCELED":
@@ -2057,6 +2059,20 @@ def _sync_c_service_first_approval_state(
     elif approval_status == "CANCELED":
         order.service_first_approval_status = "CANCELED"
     db.add(order)
+
+
+def _notify_service_first_deal_success_after_commit(db: Session, order_id: int, operator: UnifiedUser) -> None:
+    """Send Feishu deal success card after a service-first approval transaction commits."""
+    order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
+    if order is None:
+        return
+    from app.services.feishu_deal_success import TRIGGER_SERVICE_FIRST_APPROVED, notify_c_order_deal_success
+
+    try:
+        notify_c_order_deal_success(db, order, trigger_scene=TRIGGER_SERVICE_FIRST_APPROVED, operator=operator)
+        db.commit()
+    except Exception:
+        db.rollback()
 
 
 def _sync_c_order_fund_ledger_approval_state(
@@ -2806,6 +2822,8 @@ def submit_c_service_first_for_approval(
     db.add(instance)
     db.commit()
     db.refresh(instance)
+    if runtime["finished"]:
+        _notify_service_first_deal_success_after_commit(db, order.id, operator)
     if is_feishu_approval_enabled():
         sync_log = _create_sync_log(
             db,
@@ -3112,10 +3130,17 @@ def list_approval_instances(
         .limit(page_size)
         .all()
     )
-    applicant_map = {
-        row.id: row.real_name
-        for row in db.query(UnifiedUser)
+    applicant_rows = (
+        db.query(UnifiedUser)
         .filter(UnifiedUser.id.in_([item.applicant_id for item in rows] or [-1]))
+        .all()
+    )
+    applicant_map = {row.id: row.real_name for row in applicant_rows}
+    department_ids = [item.applicant_department_id for item in rows if item.applicant_department_id]
+    department_map = {
+        row.id: row.name
+        for row in db.query(UnifiedDepartment)
+        .filter(UnifiedDepartment.id.in_(department_ids or [-1]), UnifiedDepartment.is_deleted.is_(False))
         .all()
     }
     todo_counts: dict[int, int] = {}
@@ -3134,6 +3159,7 @@ def list_approval_instances(
         serialize_approval_instance(
             item,
             applicant_name=applicant_map.get(item.applicant_id),
+            applicant_department_name=department_map.get(item.applicant_department_id),
             todo_count=todo_counts.get(item.id, 0),
         )
         for item in rows
@@ -3163,6 +3189,13 @@ def get_approval_instance_detail(
     instance = _get_instance_or_404(db, instance_id)
     _assert_approval_instance_visible(db, instance_id, current_user)
     applicant = db.query(UnifiedUser).filter(UnifiedUser.id == instance.applicant_id).first()
+    applicant_department = (
+        db.query(UnifiedDepartment)
+        .filter(UnifiedDepartment.id == instance.applicant_department_id, UnifiedDepartment.is_deleted.is_(False))
+        .first()
+        if instance.applicant_department_id
+        else None
+    )
     tasks = (
         db.query(ApprovalTask)
         .filter(ApprovalTask.instance_id == instance_id, ApprovalTask.is_deleted.is_(False))
@@ -3216,6 +3249,7 @@ def get_approval_instance_detail(
             instance,
             applicant_name=applicant.real_name if applicant else None,
             applicant_avatar=applicant.avatar if applicant else None,
+            applicant_department_name=applicant_department.name if applicant_department else None,
             db=db,
         ),
         "tasks": process_tasks,
@@ -3465,14 +3499,25 @@ def list_biz_approval_history(
                 continue
             visible_rows.append(row)
         rows = visible_rows
-    applicant_map = {
-        row.id: row.real_name
-        for row in db.query(UnifiedUser)
+    applicant_rows = (
+        db.query(UnifiedUser)
         .filter(UnifiedUser.id.in_([item.applicant_id for item in rows] or [-1]))
+        .all()
+    )
+    applicant_map = {row.id: row.real_name for row in applicant_rows}
+    department_ids = [item.applicant_department_id for item in rows if item.applicant_department_id]
+    department_map = {
+        row.id: row.name
+        for row in db.query(UnifiedDepartment)
+        .filter(UnifiedDepartment.id.in_(department_ids or [-1]), UnifiedDepartment.is_deleted.is_(False))
         .all()
     }
     return [
-        serialize_approval_instance(item, applicant_name=applicant_map.get(item.applicant_id))
+        serialize_approval_instance(
+            item,
+            applicant_name=applicant_map.get(item.applicant_id),
+            applicant_department_name=department_map.get(item.applicant_department_id),
+        )
         for item in rows
     ]
 
@@ -3543,6 +3588,7 @@ def approve_task(
     """Approve one pending approval task."""
     replacement_application_to_sync: int | None = None
     product_change_application_to_sync: int | None = None
+    service_first_order_to_notify: int | None = None
     task = _get_task_or_404(db, task_id)
     if task.assignee_id != operator.id:
         raise AppError("APPROVAL-TASK-001", "当前任务不属于你", 403)
@@ -3600,6 +3646,8 @@ def approve_task(
     )
     if runtime["finished"]:
         _finish_contract_instance(db, instance, "APPROVED", operator)
+        if instance.biz_type == "crm_c_service_first":
+            service_first_order_to_notify = instance.biz_id
         if instance.biz_type == "crm_c_order_student_replacement":
             replacement_application_to_sync = instance.biz_id
         if instance.biz_type == "crm_c_order_product_change":
@@ -3614,6 +3662,8 @@ def approve_task(
     db.add(instance)
     db.commit()
     db.refresh(task)
+    if service_first_order_to_notify is not None:
+        _notify_service_first_deal_success_after_commit(db, service_first_order_to_notify, operator)
     if replacement_application_to_sync is not None:
         from app.services.c_order_student_replacements import sync_student_replacement_application_to_hanlian_academy
 

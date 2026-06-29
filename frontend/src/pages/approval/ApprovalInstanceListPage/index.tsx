@@ -1,13 +1,17 @@
-import { useEffect, useState } from "react";
+﻿import { useEffect, useState } from "react";
 import DataTable from "@/components/DataTable";
 import { Button, Input, message, type TableColumnsType } from "antd";
+import { Printer } from "lucide-react";
 import {
   fetchApprovalInstances,
+  fetchApprovalInstanceDetail,
   fetchApprovalInstanceStats,
   type ApprovalInstanceItem,
 } from "@/api/approval";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
+import useAuth from "@/components/auth/useAuth";
+import { openApprovalPrintWindow, renderApprovalPrintWindow } from "@/components/approval/approvalPrint";
 import MetricCard from "@/components/crm/MetricCard";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
@@ -28,6 +32,7 @@ type ApprovalInstanceQuery = {
  * Render approval instance list page.
  */
 function ApprovalInstanceListPage() {
+  const { user } = useAuth();
   const [messageApi, contextHolder] = message.useMessage();
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<ApprovalInstanceItem[]>([]);
@@ -46,6 +51,7 @@ function ApprovalInstanceListPage() {
   const [total, setTotal] = useState(0);
   const [detailInstanceId, setDetailInstanceId] = useState<number>();
   const [detailOpen, setDetailOpen] = useState(false);
+  const [printingId, setPrintingId] = useState<number>();
 
   async function loadData(query: ApprovalInstanceQuery) {
     setLoading(true);
@@ -85,7 +91,7 @@ function ApprovalInstanceListPage() {
   }, []);
 
   function handleSearch() {
-    const query = { keyword, bizType, status, page: 1, pageSize };
+    const query = { keyword: keyword.trim(), bizType, status, page: 1, pageSize };
     setPage(1);
     void loadData(query);
   }
@@ -103,6 +109,34 @@ function ApprovalInstanceListPage() {
     setStatus(undefined);
     setPage(1);
     void loadData(query);
+  }
+
+  async function handlePrint(record: ApprovalInstanceItem) {
+    const printUserName = user?.realName || user?.username || "-";
+    let printWindow: Window;
+    try {
+      printWindow = openApprovalPrintWindow();
+    } catch (error) {
+      messageApi.error(
+        error instanceof Error ? error.message : "打开打印预览失败",
+      );
+      return;
+    }
+
+    setPrintingId(record.id);
+    try {
+      const response = await fetchApprovalInstanceDetail(record.id);
+      renderApprovalPrintWindow({ ...response, printUserName }, printWindow);
+    } catch (error) {
+      if (!printWindow.closed) {
+        printWindow.close();
+      }
+      messageApi.error(
+        error instanceof Error ? error.message : "打开打印预览失败",
+      );
+    } finally {
+      setPrintingId(undefined);
+    }
   }
 
   const columns: TableColumnsType<ApprovalInstanceItem> = [
@@ -157,17 +191,32 @@ function ApprovalInstanceListPage() {
     {
       title: "操作",
       key: "actions",
-      width: 100,
+      width: 150,
+      fixed: "right",
       render: (_, record) => (
-        <Button
-          size="small"
-          onClick={() => {
-            setDetailInstanceId(record.id);
-            setDetailOpen(true);
-          }}
-        >
-          详情
-        </Button>
+        <div className="prototype-table-actions">
+          <Button
+            size="small"
+            color="default"
+            variant="filled"
+            onClick={() => {
+              setDetailInstanceId(record.id);
+              setDetailOpen(true);
+            }}
+          >
+            详情
+          </Button>
+          <Button
+            size="small"
+            color="default"
+            variant="filled"
+            icon={<Printer className="h-4 w-4" />}
+            loading={printingId === record.id}
+            onClick={() => void handlePrint(record)}
+          >
+            打印
+          </Button>
+        </div>
       ),
     },
   ];
@@ -214,6 +263,7 @@ function ApprovalInstanceListPage() {
               placeholder="审批标题 / 业务编号"
               value={keyword}
               onChange={(event) => setKeyword(event.target.value)}
+              onPressEnter={handleSearch}
             />
           </div>
           <div>
@@ -293,3 +343,7 @@ function ApprovalInstanceListPage() {
 }
 
 export default ApprovalInstanceListPage;
+
+
+
+

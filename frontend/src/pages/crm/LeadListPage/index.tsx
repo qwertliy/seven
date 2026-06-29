@@ -44,6 +44,7 @@ import CertificateDimensionCascader, {
 } from "@/components/CertificateDimensionCascader";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
 import MetricCard from "@/components/crm/MetricCard";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import CityCascader from "@/components/CityCascader";
 import PageHeader from "@/components/PageHeader";
 import PrototypeTabs from "@/components/PrototypeTabs";
@@ -396,7 +397,16 @@ function LeadListPage() {
         dataIndex: "phone",
         width: 140,
         fixed: "left",
-        render: textOrDash,
+        render: (value?: string) => (
+          <MaskedCopyText
+            value={value}
+            masked
+            maskType="phone"
+            tooltipTitle="点击复制联系电话"
+            copySuccessMessage="联系电话已复制"
+            copyErrorMessage="复制联系电话失败"
+          />
+        ),
       },
       {
         title: "负责人",

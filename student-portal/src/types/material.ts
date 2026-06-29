@@ -67,6 +67,13 @@ export type MaterialContext = {
     orderNo: string;
     productName: string;
     certificateName?: string | null;
+    headTeacher?: {
+      id: number;
+      name?: string | null;
+      phone?: string | null;
+      wechat?: string | null;
+      wechatQrCodeUrl?: string | null;
+    } | null;
   };
   template: WorkMaterialTemplate | null;
   items: MaterialSubmissionItem[];
