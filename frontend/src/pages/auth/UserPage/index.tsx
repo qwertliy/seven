@@ -230,9 +230,11 @@ function UserFormModal({
       footer={
         <div className="d-flex gap-2 justify-content-end">
           <Button onClick={onClose}>取消</Button>
-          <Button type="primary" loading={isSaving} onClick={handleSubmit}>
-            确认保存
-          </Button>
+          <PermissionControl permission={mode === "create" ? "auth:user:create" : "auth:user:update"}>
+            <Button type="primary" loading={isSaving} onClick={handleSubmit}>
+              确认保存
+            </Button>
+          </PermissionControl>
         </div>
       }
     >
@@ -412,9 +414,11 @@ function ResetPasswordModal({
       footer={
         <div className="d-flex gap-2 justify-content-end">
           <Button onClick={onClose}>取消</Button>
-          <Button type="primary" loading={isSaving} onClick={handleSubmit}>
-            确认重置
-          </Button>
+          <PermissionControl permission="auth:user:reset-password">
+            <Button type="primary" loading={isSaving} onClick={handleSubmit}>
+              确认重置
+            </Button>
+          </PermissionControl>
         </div>
       }
     >
@@ -1164,14 +1168,16 @@ function UserPage() {
         footer={
           <div className="d-flex gap-2 justify-content-end">
             <Button onClick={() => setModal({ type: "none" })}>取消</Button>
-            <Button
-              danger
-              type="primary"
-              loading={isDeleting}
-              onClick={handleDeleteConfirm}
-            >
-              确认删除
-            </Button>
+            <PermissionControl permission="auth:user:delete">
+              <Button
+                danger
+                type="primary"
+                loading={isDeleting}
+                onClick={handleDeleteConfirm}
+              >
+                确认删除
+              </Button>
+            </PermissionControl>
           </div>
         }
       >

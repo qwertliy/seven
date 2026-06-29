@@ -307,22 +307,26 @@ function BiddingDetailPage() {
             </PermissionControl>
             {bidding?.status === "WON" ? (
               <>
-                <Link
-                  to={`/crm/contracts?enterpriseId=${
-                    bidding.enterpriseId || ""
-                  }&amount=${
-                    bidding.bidAmount || bidding.budgetAmount || ""
-                  }&name=${encodeURIComponent(bidding.biddingName)}&ownerId=${
-                    bidding.ownerId || ""
-                  }`}
-                >
-                  <Button type="primary">生成合同</Button>
-                </Link>
-                <Link
-                  to={`/crm/projects?opportunityId=${bidding.opportunityId}`}
-                >
-                  <Button>创建项目</Button>
-                </Link>
+                <PermissionControl permission="crm:contract:create">
+                  <Link
+                    to={`/crm/contracts?enterpriseId=${
+                      bidding.enterpriseId || ""
+                    }&amount=${
+                      bidding.bidAmount || bidding.budgetAmount || ""
+                    }&name=${encodeURIComponent(bidding.biddingName)}&ownerId=${
+                      bidding.ownerId || ""
+                    }`}
+                  >
+                    <Button type="primary">生成合同</Button>
+                  </Link>
+                </PermissionControl>
+                <PermissionControl permission="crm:project:create">
+                  <Link
+                    to={`/crm/projects?opportunityId=${bidding.opportunityId}`}
+                  >
+                    <Button>创建项目</Button>
+                  </Link>
+                </PermissionControl>
               </>
             ) : null}
             {bidding?.isPeriodic ||

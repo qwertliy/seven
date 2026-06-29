@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.api.deps import db_dependency, require_permission
+from app.api.deps import db_dependency, require_operation_data_scope, require_permission
 from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
@@ -24,6 +24,7 @@ from app.schemas.education_lifecycle import (
 )
 from app.services.education_lifecycle import (
     advance_lifecycle,
+    assert_lifecycle_orders_operation_scope,
     create_material_field,
     create_legacy_exam_sync_task,
     create_sync_task,
@@ -121,9 +122,15 @@ def advance_lifecycle_route(
     payload: LifecycleAdvanceRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:lifecycle:advance")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "education:lifecycle:advance",
+            fallback_module="education:lifecycle:view",
+        )
+    ),
 ):
     """Advance one lifecycle record with generic permissions."""
-    return success_response(advance_lifecycle(db, current_user, order_id, payload), get_request_id())
+    return success_response(advance_lifecycle(db, current_user, order_id, payload, operation_scope=operation_scope), get_request_id())
 
 
 @router.put("/education/lifecycle/students/{order_id}/exam-arrangements")
@@ -133,9 +140,15 @@ def update_lifecycle_exam_arrangement_route(
     payload: ExamArrangementUpdateRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:lifecycle:exam-time:update")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "education:lifecycle:exam-time:update",
+            fallback_module="education:lifecycle:view",
+        )
+    ),
 ):
     """Create or update one lifecycle exam arrangement with generic permissions."""
-    return success_response(update_exam_arrangement(db, current_user, order_id, payload), get_request_id())
+    return success_response(update_exam_arrangement(db, current_user, order_id, payload, operation_scope=operation_scope), get_request_id())
 
 
 @router.post("/education/lifecycle/students/{order_id}/materials")
@@ -145,9 +158,15 @@ def save_lifecycle_materials_route(
     payload: MaterialSubmissionSaveRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:lifecycle:material:update")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "education:lifecycle:material:update",
+            fallback_module="education:lifecycle:view",
+        )
+    ),
 ):
     """Save lifecycle material submissions with generic permissions."""
-    return success_response(save_material_submissions(db, current_user, order_id, payload), get_request_id())
+    return success_response(save_material_submissions(db, current_user, order_id, payload, operation_scope=operation_scope), get_request_id())
 
 
 @router.get("/education/lifecycle/exam-scores/import-template")
@@ -185,6 +204,7 @@ def get_lifecycle_materials_route(
 @router.get("/education/exam-scores")
 def list_exam_scores_route(
     keyword: str | None = Query(default=None, max_length=100),
+    teacher_id: int | None = Query(default=None, alias="teacherId"),
     work_type_id: int | None = Query(default=None, alias="workTypeId"),
     certificate_id: int | None = Query(default=None, alias="certificateId"),
     round_no: int | None = Query(default=None, alias="roundNo", ge=1),
@@ -199,6 +219,7 @@ def list_exam_scores_route(
         db,
         current_user,
         keyword=keyword,
+        teacher_id=teacher_id,
         work_type_id=work_type_id,
         certificate_id=certificate_id,
         round_no=round_no,
@@ -226,9 +247,15 @@ def save_exam_scores_route(
     payload: ExamScoreSaveRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:exam-score:update")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "education:exam-score:update",
+            fallback_module="education:exam-score:menu",
+        )
+    ),
 ):
     """Save one education exam score detail."""
-    return success_response(save_exam_scores(db, current_user, order_id, payload), get_request_id())
+    return success_response(save_exam_scores(db, current_user, order_id, payload, operation_scope=operation_scope), get_request_id())
 
 
 @router.post("/education/exam-scores/sync-tasks")
@@ -426,9 +453,15 @@ def advance_fire_operator_lifecycle_route(
     payload: LifecycleAdvanceRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:advance")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "education:lifecycle:fire-operator:advance",
+            fallback_module="education:lifecycle:fire-operator:view",
+        )
+    ),
 ):
     """Advance one fire operator lifecycle record."""
-    return success_response(advance_lifecycle(db, current_user, order_id, payload), get_request_id())
+    return success_response(advance_lifecycle(db, current_user, order_id, payload, operation_scope=operation_scope), get_request_id())
 
 
 @router.post("/education/lifecycle/fire-operator/students/{order_id}/pre-registration")
@@ -438,9 +471,19 @@ def register_fire_operator_pre_registration_route(
     payload: PreRegistrationRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:pre-registration")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "education:lifecycle:fire-operator:pre-registration",
+            fallback_module="education:lifecycle:fire-operator:view",
+        )
+    ),
 ):
     """Register pre-registration number and create the current exam arrangement."""
-    return success_response(register_pre_registration(db, current_user, order_id, payload), get_request_id(), status_code=201)
+    return success_response(
+        register_pre_registration(db, current_user, order_id, payload, operation_scope=operation_scope),
+        get_request_id(),
+        status_code=201,
+    )
 
 
 @router.post("/education/lifecycle/fire-operator/students/{order_id}/materials")
@@ -450,9 +493,15 @@ def save_fire_operator_materials_route(
     payload: MaterialSubmissionSaveRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:material:update")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "education:lifecycle:fire-operator:material:update",
+            fallback_module="education:lifecycle:fire-operator:view",
+        )
+    ),
 ):
     """Save fire operator material submissions."""
-    return success_response(save_material_submissions(db, current_user, order_id, payload), get_request_id())
+    return success_response(save_material_submissions(db, current_user, order_id, payload, operation_scope=operation_scope), get_request_id())
 
 
 @router.get("/education/lifecycle/fire-operator/students/{order_id}/materials")
@@ -472,9 +521,15 @@ def create_fire_operator_sync_task_route(
     task_type: str = Query(alias="taskType", max_length=40),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:score-sync")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "education:lifecycle:fire-operator:score-sync",
+            fallback_module="education:lifecycle:fire-operator:view",
+        )
+    ),
 ):
     """Create one fire operator sync task placeholder."""
-    return success_response(create_sync_task(db, current_user, order_id, task_type), get_request_id(), status_code=201)
+    return success_response(create_sync_task(db, current_user, order_id, task_type, operation_scope=operation_scope), get_request_id(), status_code=201)
 
 
 @router.get("/education/lifecycle/fire-operator/students/{order_id}/sync-tasks")
@@ -496,9 +551,15 @@ def update_fire_operator_exam_arrangement_route(
     payload: ExamArrangementUpdateRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:exam-time:update")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "education:lifecycle:fire-operator:exam-time:update",
+            fallback_module="education:lifecycle:fire-operator:view",
+        )
+    ),
 ):
     """Create or update one fire operator exam arrangement."""
-    return success_response(update_exam_arrangement(db, current_user, order_id, payload), get_request_id())
+    return success_response(update_exam_arrangement(db, current_user, order_id, payload, operation_scope=operation_scope), get_request_id())
 
 
 @router.post("/education/lifecycle/fire-operator/exam-time/import")
@@ -507,9 +568,15 @@ def import_fire_operator_exam_time_shortlist_route(
     payload: ExamTimeImportRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:exam-time:import")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "education:lifecycle:fire-operator:exam-time:import",
+            fallback_module="education:lifecycle:fire-operator:view",
+        )
+    ),
 ):
     """Import shortlisted students for exam time confirmation."""
-    return success_response(import_exam_time_shortlist(db, current_user, payload.items), get_request_id())
+    return success_response(import_exam_time_shortlist(db, current_user, payload.items, operation_scope=operation_scope), get_request_id())
 
 
 @router.post("/education/lifecycle/fire-operator/appraisal-fee-applications/preview")
@@ -517,8 +584,22 @@ def preview_fire_operator_appraisal_fee_application_route(
     payload: AppraisalFeeApplicationPreviewRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:appraisal-fee:apply")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "education:lifecycle:fire-operator:appraisal-fee:apply",
+            fallback_module="education:lifecycle:fire-operator:view",
+        )
+    ),
 ):
     """Preview appraisal fee payout eligibility for shortlisted orders."""
+    assert_lifecycle_orders_operation_scope(
+        db,
+        current_user,
+        payload.order_ids,
+        operation_scope,
+        "LIFECYCLE-APPRAISAL-FEE-APPLY-FORBIDDEN",
+        "当前数据不在鉴定费申请权限范围内",
+    )
     return success_response(
         preview_finance_appraisal_fee_application(
             db,
@@ -536,8 +617,22 @@ def create_fire_operator_appraisal_fee_application_route(
     payload: AppraisalFeeApplicationCreateRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:appraisal-fee:apply")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "education:lifecycle:fire-operator:appraisal-fee:apply",
+            fallback_module="education:lifecycle:fire-operator:view",
+        )
+    ),
 ):
     """Create appraisal fee payout application from shortlisted orders."""
+    assert_lifecycle_orders_operation_scope(
+        db,
+        current_user,
+        payload.order_ids,
+        operation_scope,
+        "LIFECYCLE-APPRAISAL-FEE-APPLY-FORBIDDEN",
+        "当前数据不在鉴定费申请权限范围内",
+    )
     return success_response(
         create_finance_appraisal_fee_application_from_orders(
             db,
@@ -558,8 +653,22 @@ def create_fire_operator_appraisal_fee_advance_payment_route(
     payload: AppraisalFeeAdvancePaymentRequest | None = None,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "education:lifecycle:fire-operator:appraisal-fee:advance-payment",
+            fallback_module="education:lifecycle:fire-operator:view",
+        )
+    ),
 ):
     """Create an appraisal fee advance payment document for one fire-operator student."""
+    assert_lifecycle_orders_operation_scope(
+        db,
+        current_user,
+        [order_id],
+        operation_scope,
+        "LIFECYCLE-APPRAISAL-FEE-ADVANCE-FORBIDDEN",
+        "当前数据不在代缴鉴定费权限范围内",
+    )
     payload = payload or AppraisalFeeAdvancePaymentRequest.model_validate({})
     return success_response(
         create_appraisal_fee_advance_payment(
@@ -581,6 +690,12 @@ def save_fire_operator_certificate_receive_route(
     payload: CertificateReceiveRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:lifecycle:fire-operator:certificate:receive")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "education:lifecycle:fire-operator:certificate:receive",
+            fallback_module="education:lifecycle:fire-operator:view",
+        )
+    ),
 ):
     """Save certificate receive information for one passed fire-operator student."""
-    return success_response(save_certificate_receive_info(db, current_user, order_id, payload), get_request_id())
+    return success_response(save_certificate_receive_info(db, current_user, order_id, payload, operation_scope=operation_scope), get_request_id())

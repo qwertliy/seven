@@ -824,6 +824,7 @@ def list_student_orders(
     db: Session,
     current_user: UnifiedUser,
     keyword: str | None = None,
+    teacher_id: int | None = None,
     product_id: int | None = None,
     certificate_id: int | None = None,
     work_type_id: int | None = None,
@@ -857,6 +858,9 @@ def list_student_orders(
         )
         query = query.filter(keyword_filter)
         summary_query = summary_query.filter(keyword_filter)
+    if teacher_id is not None:
+        query = query.filter(COrder.teacher_id == teacher_id)
+        summary_query = summary_query.filter(COrder.teacher_id == teacher_id)
     if product_id:
         query = query.filter(COrder.product_id == product_id)
         summary_query = summary_query.filter(COrder.product_id == product_id)
@@ -1558,6 +1562,7 @@ def list_students(
     current_user: UnifiedUser,
     keyword: str | None = None,
     student_status: str | None = None,
+    teacher_id: int | None = None,
     product_id: int | None = None,
     certificate_id: int | None = None,
     work_type_id: int | None = None,
@@ -1596,8 +1601,10 @@ def list_students(
     if enrolled_end_dt:
         query = query.filter(Student.first_enrolled_at <= enrolled_end_dt)
         summary_query = summary_query.filter(Student.first_enrolled_at <= enrolled_end_dt)
-    if product_id or certificate_id or work_type_id or work_level_id or work_direction_id:
+    if teacher_id is not None or product_id or certificate_id or work_type_id or work_level_id or work_direction_id:
         order_filter = db.query(COrder.student_id).filter(COrder.is_deleted.is_(False))
+        if teacher_id is not None:
+            order_filter = order_filter.filter(COrder.teacher_id == teacher_id)
         if product_id:
             order_filter = order_filter.filter(COrder.product_id == product_id)
         if certificate_id:

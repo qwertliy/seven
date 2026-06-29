@@ -31,6 +31,7 @@ from app.services.students import (
     list_student_order_supplier_assignable,
     list_student_orders,
     list_students,
+    update_student,
     _can_access_student,
     _can_access_student_by_related_order,
 )
@@ -38,7 +39,6 @@ from app.services.student_change_applications import (
     create_student_change_application,
     get_student_change_application_detail,
     list_student_change_applications,
-    update_student_via_change_application,
 )
 
 
@@ -49,6 +49,7 @@ router = APIRouter()
 def list_students_route(
     keyword: str | None = Query(default=None, max_length=100),
     student_status: str | None = Query(default=None, alias="studentStatus", max_length=32),
+    teacher_id: int | None = Query(default=None, alias="teacherId"),
     product_id: int | None = Query(default=None, alias="productId"),
     certificate_id: int | None = Query(default=None, alias="certificateId"),
     work_type_id: int | None = Query(default=None, alias="workTypeId"),
@@ -67,6 +68,7 @@ def list_students_route(
         current_user,
         keyword=keyword,
         student_status=student_status,
+        teacher_id=teacher_id,
         product_id=product_id,
         certificate_id=certificate_id,
         work_type_id=work_type_id,
@@ -86,6 +88,7 @@ def list_students_route(
 @router.get("/student-orders")
 def list_student_orders_route(
     keyword: str | None = Query(default=None, max_length=100),
+    teacher_id: int | None = Query(default=None, alias="teacherId"),
     product_id: int | None = Query(default=None, alias="productId"),
     certificate_id: int | None = Query(default=None, alias="certificateId"),
     work_type_id: int | None = Query(default=None, alias="workTypeId"),
@@ -103,6 +106,7 @@ def list_student_orders_route(
         db,
         current_user,
         keyword=keyword,
+        teacher_id=teacher_id,
         product_id=product_id,
         certificate_id=certificate_id,
         work_type_id=work_type_id,
@@ -215,6 +219,31 @@ def save_student_basic_profile_route(
     return success_response(save_student_basic_profile(db, student, payload), get_request_id())
 
 
+@router.put("/students/{student_id}")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:student:update",
+    default_content="编辑学员信息",
+    is_sensitive=True,
+)
+def update_student_route(
+    student_id: int,
+    payload: StudentUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student:update")),
+):
+    """Submit student edit as approval flow is required for direct profile changes."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "education:student:menu")
+    student = db.query(Student).filter(Student.id == student_id, Student.is_deleted.is_(False)).first()
+    if student is None:
+        raise AppError("STUDENT-NOT-FOUND", "学员不存在", 404)
+    if not _can_access_student(student, visible_user_ids) and not _can_access_student_by_related_order(db, student.id, visible_user_ids):
+        raise AppError("STUDENT-FORBIDDEN", "无权编辑该学员", 403)
+    raise AppError("STUDENT-EDIT-APPROVAL-ONLY", "学员信息修改请通过提交审批完成", 400)
+
+
 @router.post("/students/{student_id}/id-card-ocr")
 @audit_log(
     module="education",
@@ -317,17 +346,17 @@ def create_student_route(
     module="education",
     module_name="教务管理",
     operation_type="UPDATE",
-    action="education:student:change-apply",
-    default_content="提交学员信息变更审批",
+    action="education:student:update",
+    default_content="编辑学员",
 )
 def update_student_route(
     student_id: int,
     payload: StudentUpdateRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:student:change-apply")),
+    current_user: UnifiedUser = Depends(require_permission("education:student:update")),
 ):
-    """Submit one student master profile change for approval."""
-    return success_response(update_student_via_change_application(db, current_user, student_id, payload), get_request_id())
+    """Update one student master profile."""
+    return success_response(update_student(db, current_user, student_id, payload), get_request_id())
 
 
 @router.post("/students/{student_id}/change-applications")

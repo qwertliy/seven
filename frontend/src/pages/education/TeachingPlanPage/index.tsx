@@ -1000,9 +1000,11 @@ function TeachingPlanPage() {
                 <div className="text-base font-semibold text-slate-900">签到表打印预览</div>
                 <div className="mt-1 text-xs text-slate-500">预览会按当前纸张宽度自适应，打印时自动切换为横向页面。</div>
               </div>
-              <Button type="primary" icon={<PrinterOutlined />} onClick={printSignSheet}>
-                打印
-              </Button>
+              <PermissionControl anyOf={["education:teaching-plan:print", "education:teaching-service-plan:print"]}>
+                <Button type="primary" icon={<PrinterOutlined />} onClick={printSignSheet}>
+                  打印
+                </Button>
+              </PermissionControl>
             </div>
             <TeachingPlanPrintPreview plan={activePlan} />
           </div>

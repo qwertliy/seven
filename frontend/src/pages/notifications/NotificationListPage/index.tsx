@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
 import { Button, Tag, message, type TableColumnsType } from "antd";
 import { useNavigate } from "react-router-dom";
+import PermissionControl from "@/components/auth/PermissionControl";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import {
@@ -141,29 +142,31 @@ function NotificationListPage() {
         dataIndex: "title",
         width: 360,
         render: (value: string, record) => (
-          <button
-            type="button"
-            className="block min-w-0 cursor-pointer border-0 bg-transparent p-0 text-left"
-            onClick={() => void openNotification(record)}
-          >
-            <div className="flex min-w-0 items-center gap-2">
-              {record.status === "UNREAD" ? (
-                <span className="h-2 w-2 shrink-0 rounded-full bg-rose-500" />
-              ) : null}
-              <span
-                className={
-                  record.status === "UNREAD"
-                    ? "truncate font-medium text-slate-900 hover:text-blue-600"
-                    : "truncate text-slate-700 hover:text-blue-600"
-                }
-              >
-                {value || "-"}
-              </span>
-            </div>
-            <div className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500">
-              {record.content}
-            </div>
-          </button>
+          <PermissionControl permission="notification:read">
+            <button
+              type="button"
+              className="block min-w-0 cursor-pointer border-0 bg-transparent p-0 text-left"
+              onClick={() => void openNotification(record)}
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                {record.status === "UNREAD" ? (
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-rose-500" />
+                ) : null}
+                <span
+                  className={
+                    record.status === "UNREAD"
+                      ? "truncate font-medium text-slate-900 hover:text-blue-600"
+                      : "truncate text-slate-700 hover:text-blue-600"
+                  }
+                >
+                  {value || "-"}
+                </span>
+              </div>
+              <div className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500">
+                {record.content}
+              </div>
+            </button>
+          </PermissionControl>
         ),
       },
       {
@@ -197,14 +200,16 @@ function NotificationListPage() {
         fixed: "right",
         render: (_, record) => (
           <div className="prototype-table-actions">
-            <Button
-              size="small"
-              type="link"
-              className="px-0"
-              onClick={() => void openNotification(record)}
-            >
-              查看
-            </Button>
+            <PermissionControl permission="notification:read">
+              <Button
+                size="small"
+                type="link"
+                className="px-0"
+                onClick={() => void openNotification(record)}
+              >
+                查看
+              </Button>
+            </PermissionControl>
           </div>
         ),
       },
@@ -217,7 +222,11 @@ function NotificationListPage() {
       {contextHolder}
       <PageHeader
         title="通知中心"
-        actions={<Button onClick={() => void markAllRead()}>全部已读</Button>}
+        actions={
+          <PermissionControl permission="notification:read">
+            <Button onClick={() => void markAllRead()}>全部已读</Button>
+          </PermissionControl>
+        }
       />
       <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">

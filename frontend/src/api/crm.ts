@@ -493,6 +493,8 @@ export type COrderItem = {
   orderEffectReason?: string;
   sourceType?: string;
   sourceId?: number;
+  studentMaterialSnapshot?: Record<string, unknown>;
+  legacyPayload?: Record<string, unknown>;
   contractId?: number;
   contractNo?: string;
   contractStatus?: string;
@@ -1307,8 +1309,20 @@ export type COrderStudentReplacementApplication = {
   approvalInstanceId?: number;
   replacementReason: string;
   conflictReason?: string;
+  beforeSnapshot?: Record<string, unknown>;
+  afterSnapshot?: Record<string, unknown>;
+  appliedAt?: string;
+  approvedAt?: string;
+  rejectedAt?: string;
+  canceledAt?: string;
   createdAt?: string;
   updatedAt?: string;
+};
+
+export type COrderStudentReplacementApplicationDetail = {
+  application: COrderStudentReplacementApplication;
+  sourceOrder?: COrderItem | null;
+  targetOrder?: COrderItem | null;
 };
 
 export type COrderStudentReplacementCandidateResponse = {
@@ -3222,6 +3236,13 @@ export async function createCOrderStudentReplacementApplication(payload: COrderS
 export async function fetchCOrderStudentReplacementApplications(id: number) {
   const response = await apiClient.get<ApiResponse<{ orderId: number; orderNo: string; items: COrderStudentReplacementApplication[] }>>(
     `/api/admin/crm/c-deals/${id}/student-replacement-applications`,
+  );
+  return response.data.data;
+}
+
+export async function fetchCOrderStudentReplacementApplicationDetail(applicationId: number) {
+  const response = await apiClient.get<ApiResponse<COrderStudentReplacementApplicationDetail>>(
+    `/api/admin/crm/c-deals/student-replacement-applications/${applicationId}`,
   );
   return response.data.data;
 }

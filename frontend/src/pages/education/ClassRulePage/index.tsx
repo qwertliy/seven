@@ -382,12 +382,16 @@ function ClassRulePage() {
                     <Form.Item {...field} name={[field.name, "weight"]} className="mb-0" rules={[{ required: true, message: "权重必填" }]}>
                       <InputNumber className="w-full" min={1} max={10000} placeholder="权重" />
                     </Form.Item>
-                    <Button icon={<DeleteOutlined />} onClick={() => remove(field.name)} />
+                    <PermissionControl permission={editingRule ? "education:class-rule:update" : "education:class-rule:create"}>
+                      <Button icon={<DeleteOutlined />} onClick={() => remove(field.name)} />
+                    </PermissionControl>
                   </div>
                 ))}
-                <Button block icon={<PlusOutlined />} onClick={() => add({ weight: 1 })}>
-                  添加班主任
-                </Button>
+                <PermissionControl permission={editingRule ? "education:class-rule:update" : "education:class-rule:create"}>
+                  <Button block icon={<PlusOutlined />} onClick={() => add({ weight: 1 })}>
+                    添加班主任
+                  </Button>
+                </PermissionControl>
               </div>
             )}
           </Form.List>

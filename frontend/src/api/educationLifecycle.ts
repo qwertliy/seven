@@ -217,8 +217,18 @@ export type ExamScoreRow = {
 
 export type ExamScoreDetail = {
   id: number;
+  canUpdate?: boolean;
   student: { id: number; name: string; phone?: string; idCardNo?: string };
-  order: { id: number; orderNo: string; productName: string };
+  order: {
+    id: number;
+    orderNo: string;
+    productName: string;
+    ownerId?: number;
+    sourceOwnerId?: number;
+    recruiterId?: number;
+    teacherId?: number;
+    createdBy?: number;
+  };
   certificate: {
     id?: number;
     certificateName?: string;
@@ -382,6 +392,14 @@ export type LifecycleStudent = {
   examArrangementRemark?: string | null;
   timeMismatch?: boolean;
   preRegistrationNo?: string;
+  canAdvanceLifecycle?: boolean;
+  canUpdateMaterial?: boolean;
+  canRegisterPreRegistration?: boolean;
+  canUpdateExamTime?: boolean;
+  canSyncStation?: boolean;
+  canApplyAppraisalFee?: boolean;
+  canCreateAppraisalFeeAdvancePayment?: boolean;
+  canReceiveCertificate?: boolean;
   roundNo: number;
   stayDays: number;
   latestExamTime?: string | null;
@@ -671,6 +689,33 @@ export async function updateFireOperatorExamArrangement(
     admissionTicketNo?: string | null;
     remark?: string | null;
   }>>(`/api/admin/education/lifecycle/fire-operator/students/${id}/exam-arrangements`, payload);
+  return response.data.data;
+}
+
+export type FireOperatorPreRegistrationPayload = {
+  preRegistrationNo: string;
+  roundNo?: number;
+  paymentNo?: number;
+  attemptNo?: number;
+  remark?: string;
+};
+
+/** Register one fire-operator pre-registration number. */
+export async function registerFireOperatorPreRegistration(
+  id: number,
+  payload: FireOperatorPreRegistrationPayload,
+) {
+  const response = await apiClient.post<ApiResponse<{
+    id: number;
+    orderId: number;
+    studentId: number;
+    roundNo: number;
+    paymentNo: number;
+    attemptNo: number;
+    preRegistrationNo: string;
+    isShortlisted: boolean;
+    shortlistedAt?: string | null;
+  }>>(`/api/admin/education/lifecycle/fire-operator/students/${id}/pre-registration`, payload);
   return response.data.data;
 }
 

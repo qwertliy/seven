@@ -15,21 +15,23 @@ from app.db.base import Base
 from app.core.app import create_app
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance
 from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import COrder, COrderFeeItem, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderProductChangeApplication, COrderRefundApplication, Customer, FinanceAppraisalFeeApplication, FinanceFundLedger, HanlianAcademyStudentSyncRecord, Student, SystemBusinessSubject, SystemPaymentChannelConfig, SystemReceiptAccount
+from app.models.business import COrder, COrderFeeItem, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderProductChangeApplication, COrderRefundApplication, Customer, FeishuDealSuccessNotification, FinanceAppraisalFeeApplication, FinanceFundLedger, HanlianAcademyStudentSyncRecord, Student, SystemBusinessSubject, SystemPaymentChannelConfig, SystemReceiptAccount
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.education_lifecycle import EducationExamArrangement
 from app.models.product import CourseProduct, CourseProductFeeComponent
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentNotifyPayload, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
+from app.schemas.crm import CPaymentRecordCreateRequest
 from app.schemas.admin_manage import FinanceInvoiceOrderApprovalSubmitRequest
 from app.services.chinaums_pay import (
     create_appraisal_fee_advance_payment_qrcode,
     create_chinaums_payment_qrcode,
+    finalize_paid_order,
     get_chinaums_payment_status,
     handle_chinaums_payment_notify,
     refund_chinaums_payment,
     sync_chinaums_payment_status,
 )
-from app.services.crm_c import list_c_order_ledger_records, simulate_c_order_payment
+from app.services.crm_c import create_c_payment_record, list_c_order_ledger_records, simulate_c_order_payment
 from app.services.c_order_refunds import _create_refund_fund_ledger
 from app.services.finance import create_finance_appraisal_fee_application_from_orders, list_finance_invoice_order_candidates, preview_finance_appraisal_fee_application, submit_finance_invoice_order_approval_request
 from app.services.finance import create_payment_channel_config
@@ -1363,6 +1365,107 @@ def test_partial_payment_then_full_payment_keeps_deposit_ledger_and_adds_tail_le
         ledger_records = list_c_order_ledger_records(db, user, order.id)
         assert [item["paymentPhaseLabel"] for item in ledger_records["items"] if item["recordType"] == "FUND_LEDGER"] == ["订单尾款", "订单定金"]
         assert [item["paymentPhase"] for item in ledger_records["items"] if item["recordType"] == "FUND_LEDGER"] == ["TAIL", "DEPOSIT"]
+    finally:
+        db.close()
+
+
+def test_paid_order_sends_feishu_deal_success_card(monkeypatch) -> None:
+    """Verify full online payment sends one Feishu deal success group card."""
+    db = _make_db()
+    calls: list[dict[str, object]] = []
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        monkeypatch.setattr("app.services.feishu_deal_success.is_feishu_approval_enabled", lambda: True)
+        monkeypatch.setattr(
+            "app.services.feishu_deal_success._send_feishu_group_interactive_message",
+            lambda **kwargs: calls.append(kwargs) or {"messageId": "msg001"},
+        )
+
+        finalize_paid_order(
+            db,
+            order=order,
+            amount_cent=128000,
+            pay_method="CHINAUMS_BILLS_QR",
+            transaction_no="PAYSEQ001",
+            current_user=user,
+            paid_at=datetime.now(UTC),
+        )
+
+        log = db.query(FeishuDealSuccessNotification).filter(FeishuDealSuccessNotification.order_id == order.id).one()
+        assert len(calls) == 1
+        assert log.send_status == "SUCCESS"
+        assert log.chat_id == "oc_d8811c3058f4b18f25b873a93f1866f1"
+        assert log.trigger_scene == "ONLINE_PAYMENT_PAID"
+        assert log.payload["data"]["template_variable"] == {
+            "username": "管理员",
+            "amount": "1280.00",
+            "product": "消防设施操作员精品班",
+        }
+    finally:
+        db.close()
+
+
+def test_feishu_deal_success_card_is_idempotent(monkeypatch) -> None:
+    """Verify one order deal success card is sent only once."""
+    db = _make_db()
+    calls: list[dict[str, object]] = []
+    try:
+        _user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        monkeypatch.setattr("app.services.feishu_deal_success.is_feishu_approval_enabled", lambda: True)
+        monkeypatch.setattr(
+            "app.services.feishu_deal_success._send_feishu_group_interactive_message",
+            lambda **kwargs: calls.append(kwargs) or {"messageId": f"msg{len(calls)}"},
+        )
+        from app.services.feishu_deal_success import TRIGGER_ONLINE_PAYMENT_PAID, notify_c_order_deal_success
+
+        first = notify_c_order_deal_success(db, order, trigger_scene=TRIGGER_ONLINE_PAYMENT_PAID)
+        db.commit()
+        second = notify_c_order_deal_success(db, order, trigger_scene=TRIGGER_ONLINE_PAYMENT_PAID)
+        db.commit()
+
+        assert first["sent"] is True
+        assert second["sent"] is False
+        assert len(calls) == 1
+        assert db.query(FeishuDealSuccessNotification).filter(FeishuDealSuccessNotification.order_id == order.id).count() == 1
+    finally:
+        db.close()
+
+
+def test_bank_transfer_payment_sends_feishu_deal_success_card(monkeypatch) -> None:
+    """Verify bank-transfer payment confirmation sends the deal success card."""
+    db = _make_db()
+    calls: list[dict[str, object]] = []
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        order.deal_pay_method = "BANK_TRANSFER"
+        db.add(order)
+        db.commit()
+        monkeypatch.setattr("app.services.feishu_deal_success.is_feishu_approval_enabled", lambda: True)
+        monkeypatch.setattr(
+            "app.services.feishu_deal_success._send_feishu_group_interactive_message",
+            lambda **kwargs: calls.append(kwargs) or {"messageId": "msg002"},
+        )
+
+        create_c_payment_record(
+            db,
+            CPaymentRecordCreateRequest.model_validate(
+                {
+                    "orderId": order.id,
+                    "amount": 1280.0,
+                    "payMethod": "BANK_TRANSFER",
+                    "transactionNo": "BANK202606250001",
+                }
+            ),
+            user,
+        )
+
+        log = db.query(FeishuDealSuccessNotification).filter(FeishuDealSuccessNotification.order_id == order.id).one()
+        assert len(calls) == 1
+        assert log.send_status == "SUCCESS"
+        assert log.trigger_scene == "BANK_TRANSFER_PAID"
     finally:
         db.close()
 

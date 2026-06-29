@@ -232,3 +232,23 @@ export function canResetUserPassword(
     (user?.roleCodes ?? []).includes("SUPER_ADMIN")
   );
 }
+
+/** 判断当前用户是否可操作指定订单行。 */
+export function canAccessCOrderRow(
+  user: AuthUser | null,
+  row: { ownerId?: number | null; teacherId?: number | null; createdBy?: number | null; recruiterId?: number | null; sourceOwnerId?: number | null }
+) {
+  if (!user) {
+    return false;
+  }
+
+  const relatedIds = [
+    row.ownerId,
+    row.teacherId,
+    row.createdBy,
+    row.recruiterId,
+    row.sourceOwnerId,
+  ].filter((value): value is number => typeof value === "number" && value > 0);
+
+  return relatedIds.includes(user.id);
+}

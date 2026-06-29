@@ -610,9 +610,11 @@ function OptionModal({
                   ]}
                 />
               </Form.Item>
-              <Button type="primary" block loading={saving} onClick={submit}>
-                {editingOption ? "保存选项" : "新增选项"}
-              </Button>
+              <PermissionControl permission={editingOption ? "settings:field-option:update" : "settings:field-option:create"}>
+                <Button type="primary" block loading={saving} onClick={submit}>
+                  {editingOption ? "保存选项" : "新增选项"}
+                </Button>
+              </PermissionControl>
             </Form>
           </div>
         </PermissionControl>

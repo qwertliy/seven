@@ -310,9 +310,11 @@ function EducationCourseCategoryPage() {
                 <Input.TextArea rows={3} placeholder="分类补充说明" />
               </Form.Item>
               <div className="mt-5 flex gap-2">
-                <Button className="flex-1" type="primary" loading={saving} onClick={handleSave}>
-                  保存
-                </Button>
+                <PermissionControl permission={selected ? "education:course-category:update" : "education:course-category:create"}>
+                  <Button className="flex-1" type="primary" loading={saving} onClick={handleSave}>
+                    保存
+                  </Button>
+                </PermissionControl>
                 <Button
                   onClick={() => {
                     if (selected) {

@@ -18,6 +18,7 @@ import ApprovalBizTabs, {
   type ApprovalBizTabItem,
 } from "@/components/approval/ApprovalBizTabs";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
+import PermissionControl from "@/components/auth/PermissionControl";
 import PageHeader from "@/components/PageHeader";
 import {
   buildApprovalSnapshotInlineSummary,
@@ -338,16 +339,20 @@ function ApprovalTodoPage() {
                 >
                   详情
                 </Button>
-                <Button
-                  size="small"
-                  type="primary"
-                  onClick={() => handleApprove(record)}
-                >
-                  通过
-                </Button>
-                <Button size="small" danger onClick={() => handleReject(record)}>
-                  驳回
-                </Button>
+                <PermissionControl permission="approval:task:approve">
+                  <Button
+                    size="small"
+                    type="primary"
+                    onClick={() => handleApprove(record)}
+                  >
+                    通过
+                  </Button>
+                </PermissionControl>
+                <PermissionControl permission="approval:task:reject">
+                  <Button size="small" danger onClick={() => handleReject(record)}>
+                    驳回
+                  </Button>
+                </PermissionControl>
               </div>
             ),
           },
@@ -396,16 +401,20 @@ function ApprovalTodoPage() {
                 >
                   详情
                 </Button>
-                <Button
-                  size="small"
-                  type="primary"
-                  onClick={() => handleApprove(record)}
-                >
-                  通过
-                </Button>
-                <Button size="small" danger onClick={() => handleReject(record)}>
-                  驳回
-                </Button>
+                <PermissionControl permission="approval:task:approve">
+                  <Button
+                    size="small"
+                    type="primary"
+                    onClick={() => handleApprove(record)}
+                  >
+                    通过
+                  </Button>
+                </PermissionControl>
+                <PermissionControl permission="approval:task:reject">
+                  <Button size="small" danger onClick={() => handleReject(record)}>
+                    驳回
+                  </Button>
+                </PermissionControl>
               </div>
             ),
           },
@@ -435,22 +444,26 @@ function ApprovalTodoPage() {
           已选 {selectedTaskIds.length} 条
         </div>
         <div className="flex items-center gap-2">
-          <Button
-            type="primary"
-            disabled={!selectedTaskIds.length}
-            loading={submitting}
-            onClick={handleBatchApprove}
-          >
-            批量通过
-          </Button>
-          <Button
-            danger
-            disabled={!selectedTaskIds.length}
-            loading={submitting}
-            onClick={handleBatchReject}
-          >
-            批量驳回
-          </Button>
+          <PermissionControl permission="approval:task:approve">
+            <Button
+              type="primary"
+              disabled={!selectedTaskIds.length}
+              loading={submitting}
+              onClick={handleBatchApprove}
+            >
+              批量通过
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="approval:task:reject">
+            <Button
+              danger
+              disabled={!selectedTaskIds.length}
+              loading={submitting}
+              onClick={handleBatchReject}
+            >
+              批量驳回
+            </Button>
+          </PermissionControl>
         </div>
       </div>
       <div className="prototype-table-card">

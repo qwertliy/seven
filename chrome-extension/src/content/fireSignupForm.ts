@@ -1,4 +1,10 @@
-import type { FillFieldResult, FillPageResponse, FireLoginCredential, FireSignupProfile } from "../types/chromePlugin";
+import type {
+  FillFieldResult,
+  FillPageResponse,
+  FireLoginCredential,
+  FireRegisterCredential,
+  FireSignupProfile,
+} from "../types/chromePlugin";
 import {
   clickRadioByText,
   fillDatePickerByPlaceholder,
@@ -43,6 +49,31 @@ function fillPassword(value: string) {
   return result("loginPassword", "密码", "SUCCESS");
 }
 
+function fillNativeInput(
+  element: HTMLInputElement | HTMLTextAreaElement | null,
+  field: string,
+  label: string,
+  value?: string | null,
+  allowReadonly = false,
+) {
+  if (!value) {
+    return result(field, label, "SKIPPED", "系统资料为空");
+  }
+  if (!element) {
+    return result(field, label, "FAILED", `未找到${label}输入框`);
+  }
+  if ((element.disabled || element.readOnly) && !allowReadonly) {
+    return result(field, label, "SKIPPED", `${label}输入框不可编辑`);
+  }
+  const prototype = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const descriptor = Object.getOwnPropertyDescriptor(prototype, "value");
+  descriptor?.set?.call(element, value);
+  element.dispatchEvent(new Event("input", { bubbles: true }));
+  element.dispatchEvent(new Event("change", { bubbles: true }));
+  element.dispatchEvent(new Event("blur", { bubbles: true }));
+  return result(field, label, "SUCCESS");
+}
+
 function visible(element: Element) {
   const rect = element.getBoundingClientRect();
   return rect.width > 0 && rect.height > 0;
@@ -64,6 +95,27 @@ function clickElement(element: HTMLElement) {
 
 function visibleElements<T extends Element>(selector: string) {
   return Array.from(document.querySelectorAll<T>(selector)).filter(visible);
+}
+
+function findRegisterInput(placeholders: string[], fallback?: (input: HTMLInputElement) => boolean) {
+  for (const placeholder of placeholders) {
+    const input = findInputByPlaceholder(placeholder);
+    if (input) {
+      return input as HTMLInputElement;
+    }
+  }
+  if (!fallback) {
+    return null;
+  }
+  return Array.from(document.querySelectorAll<HTMLInputElement>("input.el-input__inner, input"))
+    .filter(visible)
+    .find((input) => !input.disabled && !input.readOnly && fallback(input)) || null;
+}
+
+function findPasswordInputs() {
+  return Array.from(document.querySelectorAll<HTMLInputElement>("input[type='password']"))
+    .filter(visible)
+    .filter((input) => !input.disabled && !input.readOnly);
 }
 
 function cleanText(value?: string | null) {
@@ -445,6 +497,54 @@ export function fillFireLogin(payload: FireLoginCredential): FillPageResponse {
     results.push(result("loginAccount", "账号", "SUCCESS"));
   }
   results.push(fillPassword(payload.loginPassword));
+  return summarize(results);
+}
+
+/** Fill the fire platform registration form without submitting it. */
+export function fillFireRegister(payload: FireRegisterCredential): FillPageResponse {
+  const text = cleanText(document.body.textContent);
+  const hasRegisterHint = text.includes("注册") || text.includes("用户注册") || location.href.toLowerCase().includes("register");
+  const mobileInput = findRegisterInput(
+    ["请输入手机号码", "请输入手机号", "手机号码", "手机号"],
+    (input) => {
+      const placeholder = input.placeholder || "";
+      return placeholder.includes("手机") && !placeholder.includes("验证码");
+    },
+  );
+  const nameInput = findRegisterInput(
+    ["请输入姓名", "请输入考生姓名", "请输入真实姓名", "姓名"],
+    (input) => {
+      const placeholder = input.placeholder || "";
+      return placeholder.includes("姓名") || placeholder.includes("真实姓名");
+    },
+  );
+  const idCardInput = findRegisterInput(
+    ["请输入身份证号码", "请输入证件号码", "身份证号码", "证件号码"],
+    (input) => {
+      const placeholder = input.placeholder || "";
+      return placeholder.includes("身份证") || placeholder.includes("证件");
+    },
+  );
+  const passwordInputs = findPasswordInputs();
+
+  if (!hasRegisterHint && !mobileInput && !nameInput && !idCardInput) {
+    return {
+      ok: false,
+      message: "当前页面未识别到消防注册表单",
+      results: [result("page", "页面", "FAILED", "请切换到消防平台用户注册页")],
+    };
+  }
+
+  const results: FillFieldResult[] = [];
+  results.push(fillNativeInput(mobileInput, "mobile", "手机号", payload.mobile));
+  results.push(fillNativeInput(nameInput, "studentName", "姓名", payload.studentName));
+  results.push(fillNativeInput(idCardInput, "idCardNo", "身份证号码", payload.idCardNo));
+  results.push(fillNativeInput(passwordInputs[0] || null, "loginPassword", "默认密码", payload.loginPassword));
+  if (passwordInputs[1]) {
+    results.push(fillNativeInput(passwordInputs[1], "confirmPassword", "确认密码", payload.loginPassword));
+  } else {
+    results.push(result("confirmPassword", "确认密码", "SKIPPED", "未找到确认密码输入框"));
+  }
   return summarize(results);
 }
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert, Button, Checkbox, Empty, Form, Input, InputNumber, Modal, Radio, Spin, Steps, Tag, message } from "antd";
 import CertificateSelect from "@/components/CertificateSelect";
 import CityCascader from "@/components/CityCascader";
+import PermissionControl from "@/components/auth/PermissionControl";
 import { formatDateTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
 import { formatRegion, normalizeRegionCodes } from "@/utils/region";
@@ -409,6 +410,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
   },
   ORDER_EFFECT_REASON: {
     REFUND_STUDENT: "订单失效",
+    STUDENT_REPLACED: "换人",
   },
   REFUND_METHOD: {
     FULL: "全额退费",
@@ -1724,9 +1726,11 @@ export function ConfirmDealModal({
             下一步
           </Button>
         ) : (
-          <Button key="submit" type="primary" icon={<Check size={15} />} loading={loading} onClick={handleFinalSubmit}>
-            确认成交
-          </Button>
+          <PermissionControl key="submit" permission="crm:c-deal:create">
+            <Button type="primary" icon={<Check size={15} />} loading={loading} onClick={handleFinalSubmit}>
+              确认成交
+            </Button>
+          </PermissionControl>
         ),
       ]}
     >

@@ -15,6 +15,7 @@ import DataTable from "@/components/DataTable";
 import MaskedCopyText from "@/components/MaskedCopyText";
 import MetricCard from "@/components/crm/MetricCard";
 import PageHeader from "@/components/PageHeader";
+import AcademicTeacherSelect from "@/components/AcademicTeacherSelect";
 import PermissionControl from "@/components/auth/PermissionControl";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
@@ -70,6 +71,7 @@ function ExamScoreManagementPage() {
       const values = form.getFieldsValue();
       const data = await fetchExamScores({
         keyword: values.keyword,
+        teacherId: values.teacherId,
         examStatus: values.examStatus,
         roundNo: values.roundNo === null ? undefined : values.roundNo,
         page: nextPage,
@@ -274,9 +276,12 @@ function ExamScoreManagementPage() {
 
       <div className="prototype-filter-card">
         <Form form={form} layout="vertical" onFinish={() => void loadData(1, pageSize)}>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(220px,1fr)_minmax(180px,220px)_minmax(140px,180px)_auto] md:items-end">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(220px,1fr)_minmax(180px,220px)_minmax(180px,220px)_minmax(140px,180px)_auto] md:items-end">
             <Form.Item name="keyword" label="关键词" className="mb-0">
               <Input allowClear prefix={<SearchOutlined />} placeholder="姓名 / 电话 / 身份证 / 订单号" />
+            </Form.Item>
+            <Form.Item name="teacherId" label="教务老师" className="mb-0">
+              <AcademicTeacherSelect allowClear placeholder="全部教务老师" />
             </Form.Item>
             <Form.Item name="examStatus" label="考试状态" className="mb-0">
               <Select allowClear options={EXAM_STATUS_OPTIONS} placeholder="全部状态" />

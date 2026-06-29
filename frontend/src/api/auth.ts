@@ -182,6 +182,8 @@ export type PermissionListItem = {
   code: string;
   name: string;
   type: string;
+  scopeType?: string;
+  scopeValue?: string;
   path?: string;
   component?: string;
   icon?: string;
@@ -228,6 +230,20 @@ export type DataPermissionRule = {
   module: string;
   scopeType: string;
   scopeValue?: string;
+};
+
+export type OperationPermissionScopeRule = {
+  id: number;
+  roleId: number;
+  permissionId: number;
+  scopeType: string;
+  scopeValue?: string;
+  relatedUserFields?: string[];
+  defaultUserField?: string;
+  permissionCode: string;
+  permissionName: string;
+  permissionType: string;
+  permissionParentId?: number;
 };
 
 export type CompanyItem = {
@@ -663,6 +679,30 @@ export async function setRoleDataPermissions(
 ) {
   const response = await apiClient.put<ApiResponse<DataPermissionRule[]>>(
     `/api/admin/roles/${roleId}/data-permissions`,
+    { rules },
+  );
+  return response.data.data;
+}
+
+export async function fetchRoleOperationPermissionScopes(roleId: number) {
+  const response = await apiClient.get<ApiResponse<OperationPermissionScopeRule[]>>(
+    `/api/admin/roles/${roleId}/operation-permission-scopes`,
+  );
+  return response.data.data;
+}
+
+export async function setRoleOperationPermissionScopes(
+  roleId: number,
+  rules: Array<{
+    permissionId: number;
+    scopeType: string;
+    scopeValue?: string;
+    relatedUserFields?: string[];
+    defaultUserField?: string;
+  }>,
+) {
+  const response = await apiClient.put<ApiResponse<OperationPermissionScopeRule[]>>(
+    `/api/admin/roles/${roleId}/operation-permission-scopes`,
     { rules },
   );
   return response.data.data;

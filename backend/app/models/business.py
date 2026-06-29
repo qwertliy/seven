@@ -190,6 +190,27 @@ class NotificationDeliveryLog(AuditMixin, Base):
     retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
+class FeishuDealSuccessNotification(AuditMixin, Base):
+    __tablename__ = "feishu_deal_success_notifications"
+    __table_args__ = (UniqueConstraint("event_key", name="uq_feishu_deal_success_notifications_event_key"),)
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
+    order_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    event_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    trigger_scene: Mapped[str] = mapped_column(String(64), nullable=False)
+    chat_id: Mapped[str | None] = mapped_column(String(255))
+    template_id: Mapped[str | None] = mapped_column(String(128))
+    template_version: Mapped[str | None] = mapped_column(String(64))
+    send_status: Mapped[str] = mapped_column(String(32), default="PENDING", index=True, nullable=False)
+    payload: Mapped[dict | None] = mapped_column(JSON)
+    response: Mapped[dict | None] = mapped_column(JSON)
+    error_message: Mapped[str | None] = mapped_column(Text)
+    sent_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
 class FieldDefinition(AuditMixin, Base):
     __tablename__ = "field_definitions"
     __table_args__ = (UniqueConstraint("field_code", name="uq_field_definitions_field_code"),)

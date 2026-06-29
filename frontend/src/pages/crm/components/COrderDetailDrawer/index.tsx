@@ -400,14 +400,16 @@ function COrderDetailDrawer({
           <section className="rounded-[8px] border border-slate-100 bg-white p-4">
             <div className="mb-3 flex items-center justify-between">
               <div className="text-sm font-semibold text-slate-900">产品变更记录</div>
-              <Button
-                type="link"
-                size="small"
-                className="h-auto px-0 text-xs"
-                onClick={() => setProductChangeListOpen(true)}
-              >
-                共 {productChangeApplications.length} 笔
-              </Button>
+              <PermissionControl permission="crm:c-order:product-change:list">
+                <Button
+                  type="link"
+                  size="small"
+                  className="h-auto px-0 text-xs"
+                  onClick={() => setProductChangeListOpen(true)}
+                >
+                  共 {productChangeApplications.length} 笔
+                </Button>
+              </PermissionControl>
             </div>
             {visibleProductChangeApplications.length ? (
               <div className="space-y-3">

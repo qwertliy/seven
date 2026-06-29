@@ -4,6 +4,10 @@
   ApprovalTaskItem,
   ApprovalTimelineItem,
 } from "@/api/approval";
+import type {
+  COrderItem,
+  COrderStudentReplacementApplicationDetail,
+} from "@/api/crm";
 import { buildApprovalSnapshotDisplayItems } from "@/components/approval/approvalSnapshot";
 import { getApprovalPrintExpenseTable } from "@/components/approval/approvalPrintExpenseRows";
 import { formatCurrency } from "@/components/crm/crmShared";
@@ -15,6 +19,7 @@ export type ApprovalPrintDetailData = {
   logs: ApprovalTimelineItem[];
   ccRecords: ApprovalCcItem[];
   printUserName?: string;
+  studentReplacementDetail?: COrderStudentReplacementApplicationDetail | null;
 };
 
 
@@ -110,6 +115,10 @@ const APPROVAL_DETAIL_SNAPSHOT_KEYS = new Set([
   "fee_diff_items",
   "productPrices",
   "product_prices",
+  "beforeSnapshot",
+  "before_snapshot",
+  "afterSnapshot",
+  "after_snapshot",
 ]);
 
 function isApprovalDetailSnapshotItem(item: { key: string }) {
@@ -145,6 +154,193 @@ function firstNumber(source: Record<string, unknown>, keys: string[]) {
     }
   }
   return 0;
+}
+
+function objectValue(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function orderStatusLabel(status?: string) {
+  const map: Record<string, string> = {
+    DRAFT: "草稿",
+    PENDING_PAY: "待支付",
+    PARTIAL_PAID: "部分支付",
+    PAID: "已支付",
+    FREE_SERVICE: "免费服务",
+    EFFECTIVE_PENDING_PAYMENT: "先服务后收费",
+    REJECTED: "已驳回",
+    CANCELED: "已取消",
+    REFUNDING: "退款中",
+    REFUNDED: "已退费",
+  };
+  return (status && map[status]) || status || "-";
+}
+
+function orderEffectStatusLabel(status?: string) {
+  const map: Record<string, string> = {
+    VALID: "有效",
+    INVALID: "已关闭",
+  };
+  return (status && map[status]) || status || "-";
+}
+
+function orderStatusHtml(status?: string, effectStatus?: string) {
+  const paymentLabel = orderStatusLabel(status);
+  const effectLabel = orderEffectStatusLabel(effectStatus);
+  return `${escapeHtml(paymentLabel)}${paymentLabel && effectLabel ? "，" : ""}${escapeHtml(effectLabel)}`;
+}
+
+function replacementOrderValue(
+  order: COrderItem | null | undefined,
+  snapshot: Record<string, unknown>,
+  orderKeys: Array<keyof COrderItem>,
+  snapshotKeys: string[],
+  fallback = "-",
+) {
+  for (const key of orderKeys) {
+    const value = order?.[key];
+    if (value !== undefined && value !== null && value !== "") {
+      return String(value);
+    }
+  }
+  return firstText(snapshot, snapshotKeys, fallback);
+}
+
+function normalizeStatusText(value: unknown, fallback = "-") {
+  if (value === null || value === undefined || value === "") return fallback;
+  return String(value);
+}
+
+function buildStudentReplacementPrintSection(detail: ApprovalPrintDetailData) {
+  const { instance, studentReplacementDetail } = detail;
+  if (instance.bizType !== "crm_c_order_student_replacement") {
+    return "";
+  }
+
+  const snapshot = instance.snapshotJson || {};
+  const application = studentReplacementDetail?.application;
+  const sourceOrder = studentReplacementDetail?.sourceOrder || null;
+  const targetOrder = studentReplacementDetail?.targetOrder || null;
+  const beforeSnapshot = objectValue(application?.beforeSnapshot || snapshot.beforeSnapshot || snapshot.before_snapshot);
+  const afterSnapshot = objectValue(application?.afterSnapshot || snapshot.afterSnapshot || snapshot.after_snapshot);
+  const sourceSnapshot = objectValue(beforeSnapshot.order);
+  const sourceStudentSnapshot = objectValue(beforeSnapshot.student);
+  const targetSnapshot = objectValue(afterSnapshot.targetStudent || afterSnapshot.target_student);
+  const applicationNo = application?.applicationNo || firstText(snapshot, ["applicationNo", "application_no"], instance.bizCode || "-");
+  const sourceOrderNo =
+    sourceOrder?.orderNo ||
+    firstText(sourceSnapshot, ["orderNo", "order_no"]) ||
+    application?.sourceOrderNo ||
+    firstText(snapshot, ["orderNo", "order_no"], "-");
+  const targetOrderNo = targetOrder?.orderNo || "待生成";
+  const sourceStatus =
+    sourceOrder?.status ||
+    firstText(sourceSnapshot, ["status"], "") ||
+    firstText(beforeSnapshot, ["status", "paymentStatus", "payment_status"], "") ||
+    sourceOrder?.paymentStatus ||
+    firstText(sourceSnapshot, ["paymentStatus", "payment_status"], "");
+  const sourceEffectStatus = sourceOrder?.orderEffectStatus || firstText(sourceSnapshot, ["orderEffectStatus", "order_effect_status"], "");
+  const sourceAmount = Number(sourceOrder?.amount ?? sourceSnapshot.amount ?? snapshot.amount ?? 0);
+  const targetAmount = Number(targetOrder?.amount ?? sourceSnapshot.amount ?? snapshot.amount ?? 0);
+  const reason = application?.replacementReason || firstText(snapshot, ["replacementReason", "replacement_reason"], "-");
+  const sourceProject = firstText(sourceSnapshot, ["productName", "product_name"], firstText(snapshot, ["productName", "product_name"], "-"));
+  const sourceChannel = firstText(sourceSnapshot, ["channelName", "channel_name"], firstText(snapshot, ["channelName", "channel_name"], "-"));
+
+  const rows = [
+    ["订单编号", escapeHtml(sourceOrderNo), escapeHtml(targetOrderNo)],
+    [
+      "学员",
+      escapeHtml(replacementOrderValue(sourceOrder, sourceSnapshot, ["studentName", "customerName"], ["studentName", "student_name", "customerName", "customer_name"], firstText(snapshot, ["sourceStudentName", "source_student_name"], "-"))),
+      escapeHtml(targetOrder ? replacementOrderValue(targetOrder, targetSnapshot, ["studentName", "customerName"], ["studentName", "student_name"], "-") : firstText(targetSnapshot, ["studentName", "student_name"], application?.targetStudentName || firstText(snapshot, ["targetStudentName", "target_student_name"], "-"))),
+    ],
+    [
+      "手机号",
+      escapeHtml(replacementOrderValue(sourceOrder, sourceSnapshot, ["phone"], ["phone"], firstText(snapshot, ["sourcePhone", "source_phone"], "-"))),
+      escapeHtml(targetOrder ? replacementOrderValue(targetOrder, targetSnapshot, ["phone"], ["phone"], "-") : firstText(targetSnapshot, ["phone"], application?.targetPhone || firstText(snapshot, ["targetPhone", "target_phone"], "-"))),
+    ],
+    [
+      "身份证号",
+      escapeHtml(
+        normalizeStatusText(
+          firstText(sourceStudentSnapshot, ["idCardNo", "id_card_no"], "") ||
+            replacementOrderValue(
+              sourceOrder,
+              sourceStudentSnapshot,
+              ["idCardNo"],
+              ["idCardNo", "id_card_no"],
+              firstText(sourceSnapshot, ["idCardNo", "id_card_no"], "-"),
+            ),
+          "-",
+        ),
+      ),
+      escapeHtml(targetOrder ? replacementOrderValue(targetOrder, targetSnapshot, ["idCardNo"], ["idCardNo", "id_card_no"], "-") : firstText(targetSnapshot, ["idCardNo", "id_card_no"], application?.targetIdCardNo || firstText(snapshot, ["targetIdCardNo", "target_id_card_no"], "-"))),
+    ],
+    [
+      "订单状态",
+      orderStatusHtml(sourceStatus, sourceEffectStatus),
+      targetOrder
+        ? orderStatusHtml(targetOrder.status || targetOrder.paymentStatus, targetOrder.orderEffectStatus)
+        : "待审批通过后生成",
+    ],
+    [
+      "报名项目",
+      escapeHtml(replacementOrderValue(sourceOrder, sourceSnapshot, ["productName"], ["productName", "product_name"], sourceProject)),
+      escapeHtml(targetOrder ? replacementOrderValue(targetOrder, sourceSnapshot, ["productName"], ["productName", "product_name"], sourceProject) : sourceProject),
+    ],
+    [
+      "成交渠道",
+      escapeHtml(replacementOrderValue(sourceOrder, sourceSnapshot, ["channelName"], ["channelName", "channel_name"], sourceChannel)),
+      escapeHtml(targetOrder ? replacementOrderValue(targetOrder, sourceSnapshot, ["channelName"], ["channelName", "channel_name"], sourceChannel) : sourceChannel),
+    ],
+    [
+      "订单金额",
+      escapeHtml(formatCurrency(Number.isFinite(sourceAmount) ? sourceAmount : 0)),
+      escapeHtml(formatCurrency(Number.isFinite(targetAmount) ? targetAmount : 0)),
+    ],
+  ];
+
+  return `
+        <tr>
+          <td colspan="4" class="section-cell">换人明细相关订单</td>
+        </tr>
+        <tr>
+          <td class="label-cell">申请单号</td>
+          <td colspan="3">${escapeHtml(applicationNo)}</td>
+        </tr>
+        <tr>
+          <td colspan="4" class="tip-cell">审批通过后，系统将关闭原订单，并为新学员生成承接订单。</td>
+        </tr>
+        <tr>
+          <td colspan="4" class="nested-table-cell">
+            <table class="replacement-table">
+              <thead>
+                <tr>
+                  <th>项目</th>
+                  <th>原订单（审批通过后关闭）</th>
+                  <th>目标订单（审批通过后生成）</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows
+                  .map(
+                    ([label, source, target]) => `
+                <tr>
+                  <td class="label-cell">${escapeHtml(label)}</td>
+                  <td>${source}</td>
+                  <td>${target}</td>
+                </tr>`,
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </td>
+        </tr>
+        <tr>
+          <td class="label-cell">换人原因</td>
+          <td colspan="3">${escapeHtml(reason)}</td>
+        </tr>`;
 }
 
 
@@ -299,6 +495,37 @@ function buildPrintHtml(detail: ApprovalPrintDetailData) {
     );
   }
   const approvalDataRows = snapshotRows.join("");
+  const studentReplacementRows = buildStudentReplacementPrintSection(detail);
+  const shouldRenderDetailTable = instance.bizType !== "crm_c_order_student_replacement";
+  const detailTableSection = shouldRenderDetailTable
+    ? `
+        <tr>
+          <td colspan="4" class="subsection-cell">${escapeHtml(detailTitle)}</td>
+        </tr>
+      </tbody>
+    </table>
+    <table class="detail-table">
+      <thead>
+        <tr>
+          <th class="cell-index">#</th>
+          ${detailHeaderCells}
+        </tr>
+      </thead>
+      <tbody>
+        ${expenseRows}
+      </tbody>
+    </table>
+    <table>
+      <tbody>
+        <tr>
+          <td class="total-label">${escapeHtml(detailTitle)} 汇总</td>
+          <td colspan="3">\u91d1\u989d\uff1a ${escapeHtml(formatPlainAmount(computedTotal))}</td>
+        </tr>`
+    : `
+      </tbody>
+    </table>
+    <table>
+      <tbody>`;
 
   return `<!doctype html>
 <html lang="zh-CN">
@@ -328,6 +555,11 @@ function buildPrintHtml(detail: ApprovalPrintDetailData) {
     .detail-table .cell-index { width: 5%; text-align: center; }
     .detail-table .amount-cell { text-align: right; white-space: nowrap; }
     .detail-table .center-cell { text-align: center; }
+    .nested-table-cell { padding: 0; }
+    .replacement-table td, .replacement-table th { border-color: #111827; }
+    .replacement-table th { text-align: center; }
+    .replacement-table td:first-child { width: 18%; }
+    .tip-cell { color: #1d4ed8; background: #eff6ff; }
     .total-label { background: #fff; font-weight: 500; }
     .approval-title { text-align: center; font-weight: 700; background: #fff; }
     .muted { color: #6b7280; }
@@ -370,28 +602,8 @@ function buildPrintHtml(detail: ApprovalPrintDetailData) {
           <td colspan="4" class="section-cell">审批数据</td>
         </tr>
         ${approvalDataRows || '<tr><td colspan="4" class="muted">暂无审批数据</td></tr>'}
-        <tr>
-          <td colspan="4" class="subsection-cell">${escapeHtml(detailTitle)}</td>
-        </tr>
-      </tbody>
-    </table>
-    <table class="detail-table">
-      <thead>
-        <tr>
-          <th class="cell-index">#</th>
-          ${detailHeaderCells}
-        </tr>
-      </thead>
-      <tbody>
-        ${expenseRows}
-      </tbody>
-    </table>
-    <table>
-      <tbody>
-        <tr>
-          <td class="total-label">${escapeHtml(detailTitle)} 汇总</td>
-          <td colspan="3">\u91d1\u989d\uff1a ${escapeHtml(formatPlainAmount(computedTotal))}</td>
-        </tr>
+        ${studentReplacementRows}
+        ${detailTableSection}
         <tr>
           <td class="label-cell">\u9644\u4ef6</td>
           <td colspan="3">${escapeHtml(attachmentCount)}</td>

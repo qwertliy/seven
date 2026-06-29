@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
+    "dev": "node scripts/dev-extension.mjs",
+    "dev:vite": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build",
     "build:fast": "vite build",
     "typecheck": "tsc -b"
@@ -14,6 +15,7 @@
     "antd": "^6.3.5",
     "axios": "^1.15.0",
     "china-division": "^2.7.0",
+    "dayjs": "^1.11.11",
     "lucide-react": "^1.8.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

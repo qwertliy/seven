@@ -25,6 +25,8 @@ import {
   type UserListItem,
 } from "@/api/auth";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
+import PermissionControl from "@/components/auth/PermissionControl";
+import useAuth from "@/components/auth/useAuth";
 import PageHeader from "@/components/PageHeader";
 import { formatDateTime } from "@/utils/date";
 import FlowCanvas from "./components/FlowCanvas";
@@ -73,6 +75,8 @@ function ApprovalDesignerPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [messageApi, contextHolder] = message.useMessage();
+  const { permissionCodes } = useAuth();
+  const canUpdateDefinition = permissionCodes.includes("approval:definition:update");
   const [definition, setDefinition] = useState<ApprovalDefinitionItem | null>(
     null
   );
@@ -304,16 +308,18 @@ function ApprovalDesignerPage() {
         key: "actions",
         width: 130,
         render: (_, record) => (
-          <Button
-            size="small"
-            type="link"
-            onClick={(event) => {
-              event.stopPropagation();
-              handleApplyHistoryVersion(record);
-            }}
-          >
-            应用到画布
-          </Button>
+          <PermissionControl permission="approval:definition:update">
+            <Button
+              size="small"
+              type="link"
+              onClick={(event) => {
+                event.stopPropagation();
+                handleApplyHistoryVersion(record);
+              }}
+            >
+              应用到画布
+            </Button>
+          </PermissionControl>
         ),
       },
     ],
@@ -486,16 +492,20 @@ function ApprovalDesignerPage() {
               返回列表
             </Button>
             <Button onClick={() => void handleOpenHistory()}>历史版本</Button>
-            <Button
-              loading={saving}
-              type="primary"
-              onClick={() => void handleSave()}
-            >
-              保存草稿
-            </Button>
-            <Button loading={publishing} onClick={() => void handlePublish()}>
-              发布
-            </Button>
+            <PermissionControl permission="approval:definition:update">
+              <Button
+                loading={saving}
+                type="primary"
+                onClick={() => void handleSave()}
+              >
+                保存草稿
+              </Button>
+            </PermissionControl>
+            <PermissionControl permission="approval:definition:publish">
+              <Button loading={publishing} onClick={() => void handlePublish()}>
+                发布
+              </Button>
+            </PermissionControl>
           </div>
         }
       />
@@ -660,8 +670,8 @@ function ApprovalDesignerPage() {
           dataSource={historyVersions}
           scroll={{ x: 760 }}
           onRow={(record) => ({
-            onClick: () => handleApplyHistoryVersion(record),
-            className: "cursor-pointer",
+            onClick: canUpdateDefinition ? () => handleApplyHistoryVersion(record) : undefined,
+            className: canUpdateDefinition ? "cursor-pointer" : undefined,
           })}
         />
       </Modal>

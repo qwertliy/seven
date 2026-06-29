@@ -39,6 +39,7 @@ type StudentMaterialModalProps = {
   record: LifecycleStudent | StudentListItem | COrderItem | null;
   source?: "lifecycle" | "student";
   flowType?: LifecycleFlowType;
+  canSave?: boolean;
   onClose: () => void;
 };
 
@@ -247,6 +248,7 @@ function BasicProfileTab({
   initialProfile,
   onProfileChange,
   saving,
+  canSave,
   onSaved,
   onToast,
 }: {
@@ -255,6 +257,7 @@ function BasicProfileTab({
   initialProfile: StudentBasicProfile | null;
   onProfileChange: (profile: StudentBasicProfile) => void;
   saving: boolean;
+  canSave: boolean;
   onSaved: (profile: StudentBasicProfile) => Promise<void>;
   onToast: (message: string) => void;
 }) {
@@ -372,6 +375,10 @@ function BasicProfileTab({
   }, [educationCertificateFile, educationRecognizing, onToast, studentId, syncProfile]);
 
   async function handleSave() {
+    if (!canSave) {
+      message.warning("当前数据无保存权限");
+      return;
+    }
     const nextProfile = profile
       ? {
           ...profile,
@@ -526,9 +533,11 @@ function BasicProfileTab({
         </Form.Item>
       </div>
 
-      <div className="flex justify-end">
-        <Button type="primary" loading={saving} onClick={() => void handleSave()}>保存基础资料</Button>
-      </div>
+      {canSave ? (
+        <div className="flex justify-end">
+          <Button type="primary" loading={saving} onClick={() => void handleSave()}>保存基础资料</Button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -541,6 +550,7 @@ function MaterialTab({
   template,
   setTemplate,
   saving,
+  canSave,
   onSubmit,
 }: {
   record: LifecycleStudent | StudentListItem | COrderItem | null;
@@ -550,6 +560,7 @@ function MaterialTab({
   template: WorkMaterialTemplate | null;
   setTemplate: (template: WorkMaterialTemplate | null) => void;
   saving: boolean;
+  canSave: boolean;
   onSubmit: (items: MaterialSubmissionItemPayload[]) => Promise<void>;
 }) {
   const [form] = Form.useForm<MaterialValues>();
@@ -623,6 +634,10 @@ function MaterialTab({
   }, [flowType, form, record, source]);
 
   async function submit() {
+    if (!canSave) {
+      message.warning("当前数据无保存权限");
+      return;
+    }
     if (!record || !template) {
       message.warning("当前没有可保存的资料模板");
       return;
@@ -657,20 +672,23 @@ function MaterialTab({
       ) : (
         <div className="rounded-[8px] border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-400">当前工种暂未配置资料模板</div>
       )}
-      <div className="flex justify-end">
-        <Button type="primary" loading={saving || loading} onClick={() => void submit()}>保存报名资料</Button>
-      </div>
+      {canSave ? (
+        <div className="flex justify-end">
+          <Button type="primary" loading={saving || loading} onClick={() => void submit()}>保存报名资料</Button>
+        </div>
+      ) : null}
     </div>
   );
 }
 
 /** Render a modal with basic profile and material tabs. */
-function StudentMaterialModal({ open, mode, record, source = "lifecycle", flowType = "FIRE_OPERATOR", onClose }: StudentMaterialModalProps) {
+function StudentMaterialModal({ open, mode, record, source = "lifecycle", flowType = "FIRE_OPERATOR", canSave, onClose }: StudentMaterialModalProps) {
   const [activeKey, setActiveKey] = useState<"basic" | "material">("basic");
   const [profile, setProfile] = useState<StudentBasicProfile | null>(record ? profileFromRecord(record) : null);
   const [template, setTemplate] = useState<WorkMaterialTemplate | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingMaterial, setSavingMaterial] = useState(false);
+  const allowSave = mode === "fill" && canSave !== false;
 
   useEffect(() => {
     if (!open || !record) return;
@@ -686,6 +704,10 @@ function StudentMaterialModal({ open, mode, record, source = "lifecycle", flowTy
   }, [open, record]);
 
   async function saveBasic(nextProfile: StudentBasicProfile) {
+    if (!allowSave) {
+      message.warning("当前数据无保存权限");
+      return;
+    }
     if (!record) return;
     setSavingProfile(true);
     try {
@@ -714,6 +736,10 @@ function StudentMaterialModal({ open, mode, record, source = "lifecycle", flowTy
   }
 
   async function saveMaterial(items: MaterialSubmissionItemPayload[]) {
+    if (!allowSave) {
+      message.warning("当前数据无保存权限");
+      return;
+    }
     if (!record) return;
     setSavingMaterial(true);
     try {
@@ -786,6 +812,7 @@ function StudentMaterialModal({ open, mode, record, source = "lifecycle", flowTy
                   initialProfile={profile}
                   onProfileChange={setProfile}
                   saving={savingProfile}
+                  canSave={allowSave}
                   onSaved={saveBasic}
                   onToast={(text) => message.info(text)}
                 />
@@ -803,6 +830,7 @@ function StudentMaterialModal({ open, mode, record, source = "lifecycle", flowTy
                   template={template}
                   setTemplate={setTemplate}
                   saving={savingMaterial}
+                  canSave={allowSave}
                   onSubmit={saveMaterial}
                 />
               ),

@@ -239,9 +239,11 @@ function CourseEditDrawer({
       extra={
         <Space>
           <Button onClick={onClose}>取消</Button>
-          <Button type="primary" loading={saving} onClick={handleSubmit}>
-            保存
-          </Button>
+          <PermissionControl permission={course ? "education:course:update" : "education:course:create"}>
+            <Button type="primary" loading={saving} onClick={handleSubmit}>
+              保存
+            </Button>
+          </PermissionControl>
         </Space>
       }
     >

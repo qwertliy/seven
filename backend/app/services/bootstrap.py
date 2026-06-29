@@ -111,6 +111,10 @@ VIEW_PERMISSION_COMPAT_CODES = {
     "education:course-study-record:menu": "education:course-study-record:view",
 }
 
+VIEW_PERMISSION_DISPLAY_NAMES = {
+    "education:exam-rule:view": "查看考试规则",
+}
+
 MATERIAL_PERMISSION_COMPAT_CODES = {
     "education:student:material:update": "crm:c-deal:material:update",
 }
@@ -174,11 +178,12 @@ def _ensure_view_permissions(db: Session) -> None:
         source_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == source_code).first()
         if source_permission is None:
             continue
+        target_name = VIEW_PERMISSION_DISPLAY_NAMES.get(target_code, f"查看{source_permission.name}")
         target_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == target_code).first()
         if target_permission is None:
             target_permission = UnifiedPermission(
                 code=target_code,
-                name=f"查看{source_permission.name}",
+                name=target_name,
                 type="BUTTON",
                 path=None,
                 route_name=None,
@@ -190,7 +195,7 @@ def _ensure_view_permissions(db: Session) -> None:
             )
             db.add(target_permission)
             continue
-        target_permission.name = f"查看{source_permission.name}"
+        target_permission.name = target_name
         target_permission.type = "BUTTON"
         target_permission.path = None
         target_permission.route_name = None
@@ -983,6 +988,7 @@ def seed_initial_data(db: Session) -> None:
             "approval:center",
             40,
         ),
+        ("approval:cc:read", "标记抄送已读", "BUTTON", None, None, "approval:cc", 1),
         ("auth:department",    "组织管理",   "MENU",   "/auth/departments",   "Departments", "system:menu",     1),
         ("auth:post",          "岗位管理",   "MENU",   "/auth/posts",         "Posts",       "system:menu",     2),
         ("auth:user",          "用户管理",   "MENU",   "/auth/users",         "Users",       "system:menu",     3),
@@ -1241,6 +1247,15 @@ def seed_initial_data(db: Session) -> None:
             4,
         ),
         (
+            "ai-phone:message:sync-job:list",
+            "定时任务管理",
+            "MENU",
+            "/ai-phone/messages/sync-jobs",
+            "AiPhoneSyncJobs",
+            "ai-phone:message:menu",
+            5,
+        ),
+        (
             "ai-phone:message:call:detail",
             "查看通话详情",
             "BUTTON",
@@ -1257,6 +1272,60 @@ def seed_initial_data(db: Session) -> None:
             None,
             "ai-phone:message:visit:list",
             1,
+        ),
+        (
+            "ai-phone:message:export",
+            "导出AI消息",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:message:menu",
+            6,
+        ),
+        (
+            "ai-phone:message:sync-job:create",
+            "新增同步任务",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:message:sync-job:list",
+            1,
+        ),
+        (
+            "ai-phone:message:sync-job:update",
+            "修改同步任务",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:message:sync-job:list",
+            2,
+        ),
+        (
+            "ai-phone:message:sync-job:run",
+            "执行同步任务",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:message:sync-job:list",
+            3,
+        ),
+        (
+            "ai-phone:message:sync-job:detail",
+            "查看任务详情",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:message:sync-job:list",
+            4,
+        ),
+        (
+            "ai-phone:message:sync-job:run-log:list",
+            "查看执行日志",
+            "BUTTON",
+            None,
+            None,
+            "ai-phone:message:sync-job:list",
+            5,
         ),
         (
             "system:scheduled-job",
@@ -1881,13 +1950,14 @@ def seed_initial_data(db: Session) -> None:
         ("education:class-assignment:retry", "重试自动分班", "BUTTON", None, None, "education:class-assignment:menu", 1),
         ("education:class-assignment:batch-assign", "班主任分配", "BUTTON", None, None, "education:class-assignment:menu", 2),
         ("education:class-assignment:backfill", "补偿未分班订单", "BUTTON", None, None, "education:class-assignment:menu", 3),
-        ("education:student-material:menu", "学员资料配置", "BUTTON", None, None, "settings:crm-lead-rule", 20),
+        ("education:student-material:menu", "学员资料", "MENU", "/settings?tab=student-material", "StudentMaterialSettings", "settings:crm-lead-rule", 20),
         ("education:student-material-field:manage", "资料字段管理", "BUTTON", None, None, "education:student-material:menu", 1),
         ("education:work-material-template:manage", "工种资料模板管理", "BUTTON", None, None, "education:student-material:menu", 2),
-        ("education:exam-rule:menu", "考试规则配置", "BUTTON", None, None, "settings:crm-lead-rule", 30),
-        ("education:exam-rule:detail", "查看考试规则", "BUTTON", None, None, "education:exam-rule:menu", 1),
-        ("education:exam-rule:create", "新增考试规则", "BUTTON", None, None, "education:exam-rule:menu", 2),
-        ("education:exam-rule:update", "编辑考试规则", "BUTTON", None, None, "education:exam-rule:menu", 3),
+        ("education:exam-rule:menu", "考试规则", "MENU", "/settings?tab=exam-rule", "ExamRuleSettings", "settings:crm-lead-rule", 30),
+        ("education:exam-rule:view", "查看考试规则", "BUTTON", None, None, "education:exam-rule:menu", 1),
+        ("education:exam-rule:detail", "查看考试规则详情", "BUTTON", None, None, "education:exam-rule:menu", 2),
+        ("education:exam-rule:create", "新增考试规则", "BUTTON", None, None, "education:exam-rule:menu", 3),
+        ("education:exam-rule:update", "编辑考试规则", "BUTTON", None, None, "education:exam-rule:menu", 4),
         ("education:lifecycle:detail", "查看生命周期详情", "BUTTON", None, None, "education:lifecycle:menu", 1),
         ("education:lifecycle:advance", "推进生命周期节点", "BUTTON", None, None, "education:lifecycle:menu", 2),
         ("education:lifecycle:material:update", "编辑生命周期资料", "BUTTON", None, None, "education:lifecycle:menu", 3),

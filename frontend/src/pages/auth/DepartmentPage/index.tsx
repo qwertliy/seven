@@ -137,9 +137,11 @@ function CompanyFormModal({
       footer={
         <div className="d-flex gap-2 justify-content-end">
           <Button onClick={onClose}>取消</Button>
-          <Button type="primary" loading={isSaving} onClick={handleSubmit}>
-            确认保存
-          </Button>
+          <PermissionControl permission={mode === "create" ? "auth:department:create" : "auth:department:update"}>
+            <Button type="primary" loading={isSaving} onClick={handleSubmit}>
+              确认保存
+            </Button>
+          </PermissionControl>
         </div>
       }
     >
@@ -280,9 +282,11 @@ function SiteFormModal({
       footer={
         <div className="d-flex gap-2 justify-content-end">
           <Button onClick={onClose}>取消</Button>
-          <Button type="primary" loading={isSaving} onClick={handleSubmit}>
-            确认保存
-          </Button>
+          <PermissionControl anyOf={mode === "create" ? ["auth:site:create", "settings:site:create"] : ["auth:site:update", "settings:site:update"]}>
+            <Button type="primary" loading={isSaving} onClick={handleSubmit}>
+              确认保存
+            </Button>
+          </PermissionControl>
         </div>
       }
     >
@@ -440,9 +444,11 @@ function DepartmentFormModal({
       footer={
         <div className="d-flex gap-2 justify-content-end">
           <Button onClick={onClose}>取消</Button>
-          <Button type="primary" loading={isSaving} onClick={handleSubmit}>
-            确认保存
-          </Button>
+          <PermissionControl permission={mode === "create" ? "auth:department:create" : "auth:department:update"}>
+            <Button type="primary" loading={isSaving} onClick={handleSubmit}>
+              确认保存
+            </Button>
+          </PermissionControl>
         </div>
       }
     >
@@ -1179,14 +1185,16 @@ function DepartmentPage() {
             <Button onClick={() => setCompanyModal({ type: "none" })}>
               取消
             </Button>
-            <Button
-              danger
-              type="primary"
-              loading={isDeleting}
-              onClick={handleDeleteCompany}
-            >
-              确认删除
-            </Button>
+            <PermissionControl permission="auth:department:delete">
+              <Button
+                danger
+                type="primary"
+                loading={isDeleting}
+                onClick={handleDeleteCompany}
+              >
+                确认删除
+              </Button>
+            </PermissionControl>
           </div>
         }
       >
@@ -1208,14 +1216,16 @@ function DepartmentPage() {
             <Button onClick={() => setDepartmentModal({ type: "none" })}>
               取消
             </Button>
-            <Button
-              danger
-              type="primary"
-              loading={isDeleting}
-              onClick={handleDeleteDepartment}
-            >
-              确认删除
-            </Button>
+            <PermissionControl permission="auth:department:delete">
+              <Button
+                danger
+                type="primary"
+                loading={isDeleting}
+                onClick={handleDeleteDepartment}
+              >
+                确认删除
+              </Button>
+            </PermissionControl>
           </div>
         }
       >
@@ -1235,9 +1245,11 @@ function DepartmentPage() {
         footer={
           <div className="d-flex gap-2 justify-content-end">
             <Button onClick={() => setSiteModal({ type: "none" })}>取消</Button>
-            <Button danger type="primary" loading={isDeleting} onClick={handleDeleteSite}>
-              确认删除
-            </Button>
+            <PermissionControl anyOf={["auth:site:delete", "settings:site:delete"]}>
+              <Button danger type="primary" loading={isDeleting} onClick={handleDeleteSite}>
+                确认删除
+              </Button>
+            </PermissionControl>
           </div>
         }
       >

@@ -13,6 +13,7 @@ from app.core.request_context import get_request_id
 from app.db.session import get_db
 from app.models.auth import UnifiedPermission, UnifiedRolePermission, UnifiedUser, UnifiedUserRole
 from app.models.business import Student
+from app.services.data_scope import resolve_operation_data_scope
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -149,3 +150,26 @@ class _RequireAnyPermission:
 def require_any_permission(*permission_codes: str) -> _RequireAnyPermission:
     """Build a dependency that requires at least one permission code."""
     return _RequireAnyPermission(tuple(permission_codes))
+
+
+class _RequireOperationDataScope:
+    """Dependency callable that resolves one action permission's data scope."""
+
+    def __init__(self, permission_code: str, fallback_module: str | None = None) -> None:
+        self._permission_code = permission_code
+        self._fallback_module = fallback_module
+
+    def __call__(
+        self,
+        current_user: UnifiedUser = Depends(get_current_user),
+        db: Session = Depends(db_dependency),
+    ) -> dict:
+        codes = _get_user_permission_codes(db, current_user)
+        if self._permission_code not in codes:
+            raise AppError("AUTH-FORBIDDEN-002", f"缺少权限：{self._permission_code}", 403)
+        return resolve_operation_data_scope(db, current_user, self._permission_code, self._fallback_module)
+
+
+def require_operation_data_scope(permission_code: str, fallback_module: str | None = None) -> _RequireOperationDataScope:
+    """Build a dependency that requires an action permission and returns its data scope."""
+    return _RequireOperationDataScope(permission_code, fallback_module)

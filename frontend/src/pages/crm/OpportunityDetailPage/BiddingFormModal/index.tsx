@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { Button, Form, Input, InputNumber, Modal, Switch } from "antd";
+import PermissionControl from "@/components/auth/PermissionControl";
 import Select from "@/components/Select";
 import { submitOnEnter } from "@/utils/form";
 import FileUploader from "@/components/FileUploader";
@@ -179,9 +180,11 @@ function BiddingFormModal({
                 <span className="text-sm font-medium text-slate-700">
                   竞争对手
                 </span>
-                <Button size="small" onClick={() => add({})}>
-                  添加竞对
-                </Button>
+                <PermissionControl permission={initialValues ? "crm:bidding:update" : "crm:bidding:create"}>
+                  <Button size="small" onClick={() => add({})}>
+                    添加竞对
+                  </Button>
+                </PermissionControl>
               </div>
               <div className="space-y-3">
                 {fields.map((field) => (
@@ -212,13 +215,15 @@ function BiddingFormModal({
                         <Input.TextArea rows={2} />
                       </Form.Item>
                     </div>
-                    <Button
-                      danger
-                      size="small"
-                      onClick={() => remove(field.name)}
-                    >
-                      删除竞对
-                    </Button>
+                    <PermissionControl permission={initialValues ? "crm:bidding:update" : "crm:bidding:create"}>
+                      <Button
+                        danger
+                        size="small"
+                        onClick={() => remove(field.name)}
+                      >
+                        删除竞对
+                      </Button>
+                    </PermissionControl>
                   </div>
                 ))}
               </div>

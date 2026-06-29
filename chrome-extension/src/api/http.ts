@@ -45,7 +45,7 @@ function buildApiError(error: unknown) {
 }
 
 export async function request<T>(config: {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "PUT";
   url: string;
   params?: Record<string, unknown>;
   data?: unknown;
@@ -68,4 +68,3 @@ export async function request<T>(config: {
     throw buildApiError(error);
   }
 }
-

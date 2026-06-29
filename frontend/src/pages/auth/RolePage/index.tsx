@@ -14,7 +14,7 @@ const dataScopeLabelMap: Record<string, string> = {
   DEPT: "本部门相关数据",
   DEPT_AND_CHILD: "本部门及子部门相关数据",
   SELF: "与本人相关数据",
-  CUSTOM: "自定义数据权限",
+  CUSTOM: "自定义部门",
   NONE: "无权限",
 };
 
@@ -106,11 +106,6 @@ function RolePage() {
           <PermissionControl permission="auth:role:assign-permissions">
             <Button size="small" color="default" variant="filled">
               分配权限
-            </Button>
-          </PermissionControl>
-          <PermissionControl permission="auth:role:set-data-permission">
-            <Button size="small" color="default" variant="filled">
-              数据权限
             </Button>
           </PermissionControl>
         </div>

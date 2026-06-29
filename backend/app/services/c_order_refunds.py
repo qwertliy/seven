@@ -735,6 +735,8 @@ def create_c_order_refund_application(
     if order is None:
         raise AppError("C-ORDER-REFUND-ORDER-404", "订单不存在", 404)
     _assert_c_order_access(db, current_user, order)
+    if order.order_effect_status == "INVALID":
+        raise AppError("C-ORDER-REFUND-EFFECT-001", "订单已失效，不能申请退费", 400)
     if order.status in {"PENDING_PAY", "CANCELLED", "CANCELED"} or _to_decimal(order.paid_amount) <= 0:
         raise AppError("C-ORDER-REFUND-STATUS-001", "当前订单不可申请退费", 400)
     existing = (

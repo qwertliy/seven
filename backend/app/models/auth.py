@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import AuditMixin, Base, TimestampMixin
@@ -161,6 +161,27 @@ class DataPermissionRule(AuditMixin, Base):
     created_by: Mapped[int | None] = mapped_column(Integer)
     updated_by: Mapped[int | None] = mapped_column(Integer)
     remark: Mapped[str | None] = mapped_column(Text)
+
+
+class OperationPermissionRule(AuditMixin, Base):
+    __tablename__ = "operation_permission_rules"
+    __table_args__ = (
+        UniqueConstraint("role_id", "permission_id", name="uq_operation_permission_rules_role_permission"),
+        {"comment": "操作权限范围规则表"},
+    )
+
+    role_id: Mapped[int] = mapped_column(ForeignKey("unified_roles.id"), nullable=False, comment="角色ID")
+    permission_id: Mapped[int] = mapped_column(ForeignKey("unified_permissions.id"), nullable=False, comment="权限ID")
+    scope_type: Mapped[str] = mapped_column(String(32), nullable=False, comment="权限范围类型")
+    scope_value: Mapped[str | None] = mapped_column(String(255), comment="权限范围值")
+    related_user_fields: Mapped[list[str] | None] = mapped_column(JSON, comment="相关用户ID字段列表")
+    default_user_field: Mapped[str | None] = mapped_column(String(64), comment="默认用户ID字段")
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False, comment="状态")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+    remark: Mapped[str | None] = mapped_column(Text, comment="备注")
+
+    permission: Mapped["UnifiedPermission"] = relationship("UnifiedPermission", foreign_keys=[permission_id])
 
 
 class UnifiedUserRole(Base):

@@ -28,6 +28,7 @@ import {
 } from "@/api/reminders";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
 import MetricCard from "@/components/crm/MetricCard";
+import PermissionControl from "@/components/auth/PermissionControl";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
@@ -298,32 +299,42 @@ function FollowReminderPage() {
         width: 230,
         render: (_, record) => (
           <div className="prototype-table-actions">
-            <Button
-              size="small"
-              type="primary"
-              onClick={() => setFollowTarget(record)}
-            >
-              {record.reminderType === "overdue" ? "立即跟进" : "跟进"}
-            </Button>
-            <Button
-              size="small"
-              onClick={() => {
-                setRescheduleTarget(record);
-                rescheduleForm.setFieldsValue({
-                  nextFollowTime: record.nextFollowTime
-                    ? dayjs(record.nextFollowTime)
-                    : undefined,
-                });
-              }}
-            >
-              改期
-            </Button>
-            <Button size="small" onClick={() => void markDone(record)}>
-              完成
-            </Button>
-            <Button size="small" danger onClick={() => void cancelTask(record)}>
-              取消
-            </Button>
+            <PermissionControl permission={record.bizType === "lead" ? "crm:c-lead:follow" : "crm:c-customer:follow"}>
+              <PermissionControl permission="reminder:task:done">
+                <Button
+                  size="small"
+                  type="primary"
+                  onClick={() => setFollowTarget(record)}
+                >
+                  {record.reminderType === "overdue" ? "立即跟进" : "跟进"}
+                </Button>
+              </PermissionControl>
+            </PermissionControl>
+            <PermissionControl permission="reminder:task:update">
+              <Button
+                size="small"
+                onClick={() => {
+                  setRescheduleTarget(record);
+                  rescheduleForm.setFieldsValue({
+                    nextFollowTime: record.nextFollowTime
+                      ? dayjs(record.nextFollowTime)
+                      : undefined,
+                  });
+                }}
+              >
+                改期
+              </Button>
+            </PermissionControl>
+            <PermissionControl permission="reminder:task:done">
+              <Button size="small" onClick={() => void markDone(record)}>
+                完成
+              </Button>
+            </PermissionControl>
+            <PermissionControl permission="reminder:task:cancel">
+              <Button size="small" danger onClick={() => void cancelTask(record)}>
+                取消
+              </Button>
+            </PermissionControl>
           </div>
         ),
       },
