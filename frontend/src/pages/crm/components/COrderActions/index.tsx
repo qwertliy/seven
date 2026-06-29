@@ -53,6 +53,7 @@ function COrderActions({
   const { user } = useAuth();
   const can = (permission: string) => hasPermission(user, permission);
   const canAsSuperAdmin = (permission: string) => can(permission) || Boolean(user?.roleCodes?.includes("SUPER_ADMIN"));
+  const canOperate = (permission: string) => order.operationScopes?.[permission] === true;
   const canAccessRow = canAccessCOrderRow(user, order);
   const moreItems: MenuProps["items"] = [];
 
@@ -75,10 +76,10 @@ function COrderActions({
   if (canAccessRow && onCancel && canCancelCOrder(order) && can("crm:c-deal:cancel")) {
     moreItems.push({ key: "cancel", label: "取消订单" });
   }
-  if (canAccessRow && onRefund && canApplyCOrderRefund(order) && can("crm:c-deal:refund-apply")) {
+  if (canOperate("crm:c-deal:refund-apply") && onRefund && canApplyCOrderRefund(order) && can("crm:c-deal:refund-apply")) {
     moreItems.push({ key: "refund", label: "申请退款" });
   }
-  if (canAccessRow && onProductChange && canApplyCOrderProductChange(order) && can("crm:c-order:product-change-apply")) {
+  if (canOperate("crm:c-order:product-change-apply") && onProductChange && canApplyCOrderProductChange(order) && can("crm:c-order:product-change-apply")) {
     moreItems.push({ key: "product-change", label: "变更产品" });
   }
   if (

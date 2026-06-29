@@ -30,7 +30,7 @@ from app.schemas.chinaums_pay import ChinaumsRefundRequest
 from app.schemas.crm import COrderRefundApplicationCreateRequest
 from app.services.chinaums_pay import refund_chinaums_payment
 from app.services.crm import _get_user_profile_map
-from app.services.crm_c import _apply_c_order_scope, _assert_c_order_access, _generate_biz_no, _money, _normalize_text, _now_iso, sync_customer_deal_status
+from app.services.crm_c import assert_c_order_operation_scope, _apply_c_order_scope, _assert_c_order_access, _generate_biz_no, _money, _normalize_text, _now_iso, sync_customer_deal_status
 from app.services.course_products import sync_order_fee_item_refunds
 from app.services.fund_ledger_allocation_release import release_order_fund_ledger_allocations_after_refund
 
@@ -729,12 +729,19 @@ def create_c_order_refund_application(
     order_id: int,
     payload: COrderRefundApplicationCreateRequest,
     current_user: UnifiedUser,
+    operation_scope: dict[str, Any] | None = None,
 ) -> dict:
     """Create a refund application and submit refund approval."""
     order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
     if order is None:
         raise AppError("C-ORDER-REFUND-ORDER-404", "订单不存在", 404)
-    _assert_c_order_access(db, current_user, order)
+    assert_c_order_operation_scope(
+        db,
+        current_user,
+        order,
+        "crm:c-deal:refund-apply",
+        operation_scope=operation_scope,
+    )
     if order.status in {"PENDING_PAY", "CANCELLED", "CANCELED"} or _to_decimal(order.paid_amount) <= 0:
         raise AppError("C-ORDER-REFUND-STATUS-001", "当前订单不可申请退费", 400)
     existing = (
@@ -859,6 +866,7 @@ def batch_create_c_order_refund_applications(
     convert_to_refund_student: bool,
     remark: str | None,
     current_user: UnifiedUser,
+    operation_scope: dict[str, Any] | None = None,
 ) -> dict:
     """Batch create full-refund applications for multiple orders."""
     success_items: list[dict] = []
@@ -870,7 +878,13 @@ def batch_create_c_order_refund_applications(
             order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
             if order is None:
                 raise AppError("C-ORDER-REFUND-ORDER-404", "订单不存在", 404)
-            _assert_c_order_access(db, current_user, order)
+            assert_c_order_operation_scope(
+                db,
+                current_user,
+                order,
+                "crm:c-deal:refund-apply",
+                operation_scope=operation_scope,
+            )
             payload = COrderRefundApplicationCreateRequest.model_validate(
                 {
                     "refundMethod": "FULL",
@@ -880,7 +894,7 @@ def batch_create_c_order_refund_applications(
                     "remark": remark,
                 }
             )
-            success_items.append(create_c_order_refund_application(db, order_id, payload, current_user))
+            success_items.append(create_c_order_refund_application(db, order_id, payload, current_user, operation_scope))
         except AppError as exc:
             failed_items.append({"orderId": order_id, "code": exc.code, "message": exc.message})
     return {

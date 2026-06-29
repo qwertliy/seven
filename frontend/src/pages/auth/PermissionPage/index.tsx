@@ -851,6 +851,13 @@ function AssignPermissionsPanel({
       operationScopeEditor.defaultUserField && relatedUserFields.includes(operationScopeEditor.defaultUserField)
         ? operationScopeEditor.defaultUserField
         : relatedUserFields[0];
+    if (operationScopeEditor.scopeType) {
+      setSelected((prev) => {
+        const next = new Set(prev);
+        next.add(operationScopeEditor.permissionId!);
+        return next;
+      });
+    }
     updateOperationScope(operationScopeEditor.permissionId, {
       scopeType: operationScopeEditor.scopeType,
       scopeValue: operationScopeEditor.scopeValue,

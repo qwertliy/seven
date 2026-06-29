@@ -42,7 +42,7 @@ from app.services.chinaums_pay import (
     refund_chinaums_payment,
 )
 from app.services.chinaums_pay_client import ChinaumsPayClient
-from app.services.crm_c import _assert_c_order_access, _generate_biz_no, _money, _normalize_text, _now_iso
+from app.services.crm_c import assert_c_order_operation_scope, _assert_c_order_access, _generate_biz_no, _money, _normalize_text, _now_iso
 from app.services.course_products import ensure_product_fee_snapshot
 
 
@@ -579,13 +579,25 @@ def sync_applied_product_change_to_hanlian_academy(db: Session, application_id: 
     sync_product_change_to_hanlian_academy(db, application_id, operator)
 
 
-def preview_c_order_product_change(db: Session, order_id: int, target_product_id: int, current_user: UnifiedUser) -> dict:
+def preview_c_order_product_change(
+    db: Session,
+    order_id: int,
+    target_product_id: int,
+    current_user: UnifiedUser,
+    operation_scope: dict[str, Any] | None = None,
+) -> dict:
     """Preview product change fee differences for one order."""
     order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
     if order is None:
         raise AppError("C-ORDER-PRODUCT-CHANGE-ORDER-404", "订单不存在", 404)
     _try_lock_product_change_order(db, order.id)
-    _assert_c_order_access(db, current_user, order)
+    assert_c_order_operation_scope(
+        db,
+        current_user,
+        order,
+        "crm:c-order:product-change-apply",
+        operation_scope=operation_scope,
+    )
     _assert_order_change_allowed(db, order)
     return _preview_payload(db, order, target_product_id)
 
@@ -704,6 +716,7 @@ def create_c_order_product_change_application(
     order_id: int,
     payload: COrderProductChangeApplicationCreateRequest,
     current_user: UnifiedUser,
+    operation_scope: dict[str, Any] | None = None,
 ) -> dict:
     """Create product change application and submit approval."""
     started_at = perf_counter()
@@ -712,7 +725,13 @@ def create_c_order_product_change_application(
     if order is None:
         raise AppError("C-ORDER-PRODUCT-CHANGE-ORDER-404", "订单不存在", 404)
     _try_lock_product_change_order(db, order.id)
-    _assert_c_order_access(db, current_user, order)
+    assert_c_order_operation_scope(
+        db,
+        current_user,
+        order,
+        "crm:c-order:product-change-apply",
+        operation_scope=operation_scope,
+    )
     _assert_order_change_allowed(db, order)
     timings["validateMs"] = int((perf_counter() - started_at) * 1000)
     if payload.internal_referrer_id is None:

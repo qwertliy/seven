@@ -489,6 +489,8 @@ export type COrderItem = {
   latestProductChangeStatus?: string;
   latestProductChangeApprovalStatus?: string;
   latestProductChangeApplicationNo?: string;
+  operationScopes?: Record<string, boolean>;
+  canApplyProductChangeByScope?: boolean;
   orderEffectStatus?: string;
   orderEffectReason?: string;
   sourceType?: string;
