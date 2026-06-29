@@ -198,6 +198,7 @@ from app.services.c_order_product_changes import (
 )
 from app.services.c_order_student_replacements import (
     create_c_order_student_replacement_application,
+    get_c_order_student_replacement_application_detail,
     list_c_order_student_replacement_applications,
     list_student_replacement_candidate_orders,
 )
@@ -1248,6 +1249,16 @@ def create_c_order_student_replacement_application_route(
 ):
     """Create one student replacement application for a C-end order."""
     return success_response(create_c_order_student_replacement_application(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.get("/crm/c-deals/student-replacement-applications/{application_id}")
+def get_c_order_student_replacement_application_detail_route(
+    application_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:student-replacement:list")),
+):
+    """Get one student replacement application detail."""
+    return success_response(get_c_order_student_replacement_application_detail(db, application_id, current_user), get_request_id())
 
 
 @router.get("/crm/c-deals/{order_id}/student-replacement-applications")

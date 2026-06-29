@@ -247,9 +247,15 @@ def save_exam_scores_route(
     payload: ExamScoreSaveRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:exam-score:update")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "education:exam-score:update",
+            fallback_module="education:exam-score:menu",
+        )
+    ),
 ):
     """Save one education exam score detail."""
-    return success_response(save_exam_scores(db, current_user, order_id, payload), get_request_id())
+    return success_response(save_exam_scores(db, current_user, order_id, payload, operation_scope=operation_scope), get_request_id())
 
 
 @router.post("/education/exam-scores/sync-tasks")

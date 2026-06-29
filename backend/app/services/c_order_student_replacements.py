@@ -635,6 +635,28 @@ def list_c_order_student_replacement_applications(db: Session, order_id: int, cu
     return {"orderId": order.id, "orderNo": order.order_no, "items": [serialize_student_replacement_application(row) for row in rows]}
 
 
+def get_c_order_student_replacement_application_detail(db: Session, application_id: int, current_user: UnifiedUser) -> dict[str, Any]:
+    """Return one C-order student replacement application detail with related orders."""
+    item = (
+        db.query(COrderStudentReplacementApplication)
+        .filter(COrderStudentReplacementApplication.id == application_id, COrderStudentReplacementApplication.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        raise AppError("C-ORDER-STUDENT-REPLACEMENT-404", "未找到订单换人申请", 404)
+    source_order = _get_c_order_or_404(db, item.source_order_id)
+    _assert_c_order_access(db, current_user, source_order)
+    target_order = None
+    if item.target_order_id:
+        target_order = _get_c_order_or_404(db, item.target_order_id)
+        _assert_c_order_access(db, current_user, target_order)
+    return {
+        "application": serialize_student_replacement_application(item),
+        "sourceOrder": serialize_c_order(source_order),
+        "targetOrder": serialize_c_order(target_order) if target_order else None,
+    }
+
+
 def serialize_student_replacement_application(item: COrderStudentReplacementApplication) -> dict[str, Any]:
     """Serialize one C-order student replacement application."""
     return {
