@@ -1809,6 +1809,288 @@ def _seed_product_change_application(db, user: UnifiedUser, order: COrder, targe
     return item
 
 
+def test_product_change_can_reuse_soft_deleted_fee_component_after_multiple_changes(monkeypatch) -> None:
+    """Verify product changes can switch back to a product whose fee item was soft-deleted before."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        monkeypatch.setattr(
+            "app.services.c_order_product_changes._prepare_hanlian_academy_product_change_snapshot",
+            lambda *_args, **_kwargs: None,
+        )
+        customer = Customer(
+            customer_name="产品变更客户",
+            phone="13800138000",
+            owner_id=user.id,
+            status="DEAL",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        work_type = WorkType(
+            name="产品变更工种",
+            code="CHANGE_WORK",
+            status="ACTIVE",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([customer, work_type])
+        db.flush()
+        source_certificate = Certificate(
+            certificate_name="产品A证书",
+            certificate_code="CHANGE_SOURCE_CERT",
+            work_type_id=work_type.id,
+            status="ACTIVE",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        target_certificate = Certificate(
+            certificate_name="产品B证书",
+            certificate_code="CHANGE_TARGET_CERT",
+            work_type_id=work_type.id,
+            status="ACTIVE",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([source_certificate, target_certificate])
+        db.flush()
+        source_product = CourseProduct(
+            product_code="CHANGE_SOURCE",
+            product_name="产品A",
+            certificate_id=source_certificate.id,
+            product_type="STANDARD",
+            sales_channel="C",
+            sale_price=1280,
+            status="ACTIVE",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        target_product = CourseProduct(
+            product_code="CHANGE_TARGET",
+            product_name="产品B",
+            certificate_id=target_certificate.id,
+            product_type="STANDARD",
+            sales_channel="C",
+            sale_price=1580,
+            status="ACTIVE",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([source_product, target_product])
+        db.flush()
+        source_component = CourseProductFeeComponent(
+            product_id=source_product.id,
+            component_code="CHANGE_SOURCE_APPRAISAL",
+            component_name="鉴定费",
+            component_type="APPRAISAL_FEE",
+            amount=295,
+            pricing_mode="MANUAL",
+            revenue_included=False,
+            commission_included=False,
+            refundable=True,
+            payable_required=True,
+            payable_type="APPRAISAL_FEE",
+            payout_limit=1,
+            status="ACTIVE",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        target_component = CourseProductFeeComponent(
+            product_id=target_product.id,
+            component_code="CHANGE_TARGET_APPRAISAL",
+            component_name="鉴定费",
+            component_type="APPRAISAL_FEE",
+            amount=395,
+            pricing_mode="MANUAL",
+            revenue_included=False,
+            commission_included=False,
+            refundable=True,
+            payable_required=True,
+            payable_type="APPRAISAL_FEE",
+            payout_limit=1,
+            status="ACTIVE",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([source_component, target_component])
+        db.flush()
+        order = COrder(
+            order_no="CO202606290004",
+            customer_id=customer.id,
+            owner_id=user.id,
+            customer_name=customer.customer_name,
+            phone=customer.phone,
+            product_id=source_product.id,
+            product_name=source_product.product_name,
+            certificate_id=source_certificate.id,
+            certificate_name=source_certificate.certificate_name,
+            amount=1280,
+            receivable_amount=1280,
+            paid_amount=1280,
+            payment_status="PAID",
+            status="PAID",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add(order)
+        db.flush()
+        db.add(
+            COrderFeeItem(
+                order_id=order.id,
+                product_id=source_product.id,
+                source_component_id=source_component.id,
+                component_code=source_component.component_code,
+                component_name=source_component.component_name,
+                component_type=source_component.component_type,
+                amount=295,
+                paid_amount=295,
+                refunded_amount=0,
+                revenue_included=False,
+                commission_included=False,
+                refundable=True,
+                payable_required=True,
+                payable_type="APPRAISAL_FEE",
+                payable_status="PENDING",
+                payout_limit=1,
+                payout_count=0,
+                payout_status="NONE",
+                owner_id=user.id,
+                is_deleted=False,
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        db.commit()
+
+        def fee_snapshot(component: CourseProductFeeComponent) -> list[dict[str, object]]:
+            """Build a product-change target fee snapshot from one fee component."""
+            return [
+                {
+                    "sourceComponentId": component.id,
+                    "componentCode": component.component_code,
+                    "componentName": component.component_name,
+                    "componentType": component.component_type,
+                    "amount": str(component.amount),
+                    "revenueIncluded": component.revenue_included,
+                    "commissionIncluded": component.commission_included,
+                    "refundable": component.refundable,
+                    "payableRequired": component.payable_required,
+                    "payableType": component.payable_type,
+                    "payeeType": None,
+                    "payeeId": None,
+                    "payeeName": None,
+                    "payeeSnapshot": {},
+                    "snapshotJson": {"sourceComponentId": component.id},
+                }
+            ]
+
+        from app.services.c_order_product_changes import _apply_product_change
+
+        first_change = COrderProductChangeApplication(
+            application_no="PC202606300001",
+            order_id=order.id,
+            order_no=order.order_no,
+            customer_id=customer.id,
+            source_product_id=source_product.id,
+            source_product_name=source_product.product_name,
+            source_certificate_id=source_certificate.id,
+            source_certificate_name=source_certificate.certificate_name,
+            target_product_id=target_product.id,
+            target_product_name=target_product.product_name,
+            target_certificate_id=target_certificate.id,
+            target_certificate_name=target_certificate.certificate_name,
+            target_fee_items_snapshot=fee_snapshot(target_component),
+            source_total_amount=1280,
+            target_total_amount=1580,
+            deal_price=1580,
+            total_diff_amount=300,
+            revenue_diff_amount=300,
+            commission_diff_amount=300,
+            refundable_diff_amount=0,
+            extra_payment_before_discount=300,
+            discount_amount=0,
+            extra_payment_amount=300,
+            refund_amount=0,
+            actual_refundable_amount=0,
+            blocked_refund_amount=0,
+            performance_base_amount=300,
+            approval_status="APPROVED",
+            change_status="READY_TO_APPLY",
+            change_reason="测试第一次产品变更",
+            owner_id=user.id,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add(first_change)
+        db.flush()
+        _apply_product_change(db, first_change, user)
+        db.commit()
+
+        second_change = COrderProductChangeApplication(
+            application_no="PC202606300002",
+            order_id=order.id,
+            order_no=order.order_no,
+            customer_id=customer.id,
+            source_product_id=target_product.id,
+            source_product_name=target_product.product_name,
+            source_certificate_id=target_certificate.id,
+            source_certificate_name=target_certificate.certificate_name,
+            target_product_id=source_product.id,
+            target_product_name=source_product.product_name,
+            target_certificate_id=source_certificate.id,
+            target_certificate_name=source_certificate.certificate_name,
+            target_fee_items_snapshot=fee_snapshot(source_component),
+            source_total_amount=1580,
+            target_total_amount=1280,
+            deal_price=1280,
+            total_diff_amount=-300,
+            revenue_diff_amount=0,
+            commission_diff_amount=0,
+            refundable_diff_amount=300,
+            extra_payment_before_discount=0,
+            discount_amount=0,
+            extra_payment_amount=0,
+            refund_amount=300,
+            actual_refundable_amount=300,
+            blocked_refund_amount=0,
+            performance_base_amount=0,
+            approval_status="APPROVED",
+            change_status="READY_TO_APPLY",
+            change_reason="测试第二次产品变更",
+            owner_id=user.id,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add(second_change)
+        db.flush()
+        _apply_product_change(db, second_change, user)
+        db.commit()
+
+        active_rows = db.query(COrderFeeItem).filter(COrderFeeItem.order_id == order.id, COrderFeeItem.is_deleted.is_(False)).all()
+        deleted_source_rows = (
+            db.query(COrderFeeItem)
+            .filter(
+                COrderFeeItem.order_id == order.id,
+                COrderFeeItem.source_component_id == source_component.id,
+                COrderFeeItem.is_deleted.is_(True),
+            )
+            .all()
+        )
+        assert len(active_rows) == 1
+        assert active_rows[0].source_component_id == source_component.id
+        assert len(deleted_source_rows) == 1
+    finally:
+        db.close()
+
+
 def test_product_change_special_sync_uses_certificate_dimension_operation(monkeypatch) -> None:
     """Verify product-change special sync routes operation type by certificate dimensions."""
     monkeypatch.setenv("HANLIAN_ACADEMY_SYNC_ENABLED", "true")

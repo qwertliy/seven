@@ -619,7 +619,16 @@ class SystemOrderChannelProductPrice(AuditMixin, Base):
 
 class COrderFeeItem(AuditMixin, Base):
     __tablename__ = "c_order_fee_items"
-    __table_args__ = (UniqueConstraint("order_id", "source_component_id", name="uq_c_order_fee_items_order_component"),)
+    __table_args__ = (
+        Index(
+            "uq_c_order_fee_items_order_component",
+            "order_id",
+            "source_component_id",
+            unique=True,
+            postgresql_where=text("is_deleted IS FALSE AND source_component_id IS NOT NULL"),
+            sqlite_where=text("is_deleted = 0 AND source_component_id IS NOT NULL"),
+        ),
+    )
 
     order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False)
     product_id: Mapped[int | None] = mapped_column(ForeignKey("course_products.id"), index=True)
