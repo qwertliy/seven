@@ -75,6 +75,7 @@ const HIDDEN_DEAL_STATUS_FILTERS = new Set(["CANCELLED", "CANCELED"]);
 const DEAL_STATUS_SHORTCUTS = [
   { value: "PENDING_PAY", label: "待支付" },
   { value: "PARTIAL_PAID", label: "部分支付" },
+  { value: "PENDING_EXTRA_PAYMENT", label: "产品变更待补款" },
   { value: "PAID", label: "已支付" },
   { value: "PARTIAL_REFUNDED", label: "部分退款" },
   { value: "REFUNDED", label: "已退款" },
@@ -83,6 +84,7 @@ const DEAL_STATUS_SHORTCUTS = [
 const DEAL_STATUS_COUNT_COLOR: Record<string, string> = {
   PENDING_PAY: "text-amber-600",
   PARTIAL_PAID: "text-orange-600",
+  PENDING_EXTRA_PAYMENT: "text-orange-600",
   PAID: "text-emerald-600",
   PARTIAL_REFUNDED: "text-violet-600",
   REFUNDED: "text-rose-600",

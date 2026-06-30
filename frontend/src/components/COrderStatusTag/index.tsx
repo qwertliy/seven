@@ -19,6 +19,7 @@ function orderStatusVariant(status?: string | null, refundedAmount?: number | nu
   if (status === "PARTIAL_PAID") return "warning" as const;
   if (status === "FREE_SERVICE") return "info" as const;
   if (status === "EFFECTIVE_PENDING_PAYMENT") return "warning" as const;
+  if (status === "PENDING_EXTRA_PAYMENT") return "warning" as const;
   if (status === "PARTIAL_REFUNDED") return "warning" as const;
   if (status === "REFUNDED") return "danger" as const;
   if (status === "CANCELLED" || status === "CANCELED") return "danger" as const;

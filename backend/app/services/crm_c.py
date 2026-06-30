@@ -2347,6 +2347,9 @@ def _c_order_product_change_summary_map(db: Session, order_ids: list[int]) -> di
         )
         if row.change_status in ACTIVE_PRODUCT_CHANGE_STATUSES:
             item["hasActiveProductChange"] = True
+        if row.change_status in {"PENDING_EXTRA_PAYMENT", "EXTRA_PAYMENT_PENDING_CONFIRM"}:
+            item["status"] = "PENDING_EXTRA_PAYMENT"
+            item["paymentStatus"] = "PARTIAL"
     return summary
 
 

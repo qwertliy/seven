@@ -2147,6 +2147,27 @@ def _receipt_account_candidates_for_ledger(db: Session, ledger: FinanceFundLedge
             .first()
         )
         return [account] if account is not None else []
+    if ledger.biz_type == "PRODUCT_CHANGE_EXTRA_PAYMENT" and ledger.order_id:
+        order_receipt_account_id = (
+            db.query(COrder.receipt_account_id)
+            .filter(
+                COrder.id == ledger.order_id,
+                COrder.is_deleted.is_(False),
+            )
+            .scalar()
+        )
+        if order_receipt_account_id:
+            account = (
+                db.query(SystemReceiptAccount)
+                .filter(
+                    SystemReceiptAccount.id == order_receipt_account_id,
+                    SystemReceiptAccount.is_deleted.is_(False),
+                    SystemReceiptAccount.status == "ACTIVE",
+                )
+                .first()
+            )
+            if account is not None:
+                return [account]
     account_name = _normalize_text(ledger.account_name)
     if not account_name:
         return []

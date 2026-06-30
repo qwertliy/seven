@@ -75,6 +75,27 @@ def _order_snapshot(order: COrder, channel: SystemOrderChannel | None = None) ->
     }
 
 
+def _replacement_target_needs_extra_payment(order: COrder) -> bool:
+    """Return whether the replacement target order should wait for extra payment."""
+    if order.status == "FREE_SERVICE" or order.payment_status == "FREE_SERVICE":
+        return False
+    return _money(order.paid_amount) < _money(order.amount)
+
+
+def _replacement_target_payment_status(order: COrder) -> str:
+    """Return the payment status for a replacement target order."""
+    if not _replacement_target_needs_extra_payment(order):
+        return order.payment_status
+    return "PARTIAL" if _money(order.paid_amount) > 0 else "UNPAID"
+
+
+def _replacement_target_order_status(order: COrder) -> str:
+    """Return the order status for a replacement target order."""
+    if _replacement_target_needs_extra_payment(order):
+        return "PENDING_EXTRA_PAYMENT"
+    return order.status
+
+
 def _target_student_payload(payload: COrderStudentReplacementApplicationCreateRequest) -> StudentSaveRequest:
     """Convert replacement target fields to the common student validator payload."""
     return StudentSaveRequest(
@@ -366,8 +387,8 @@ def _clone_order_for_target(order: COrder, item: COrderStudentReplacementApplica
         paid_amount=order.paid_amount,
         revenue_amount=order.revenue_amount,
         commission_base_amount=order.commission_base_amount,
-        payment_status=order.payment_status,
-        status=order.status,
+        payment_status=_replacement_target_payment_status(order),
+        status=_replacement_target_order_status(order),
         deal_pay_method=order.deal_pay_method,
         receipt_account_id=order.receipt_account_id,
         receipt_account_snapshot=order.receipt_account_snapshot,
