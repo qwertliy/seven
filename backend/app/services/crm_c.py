@@ -18,7 +18,7 @@ from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.ai_phone import AiPhoneEmployee
-from app.models.auth import UnifiedUser, UnifiedUserWechatProfile
+from app.models.auth import OperationPermissionRule, UnifiedPermission, UnifiedUser, UnifiedUserRole, UnifiedUserWechatProfile
 from app.models.booking import EducationClass
 from app.models.business import (
     CContract,
@@ -6476,6 +6476,104 @@ def c_order_operation_scoped_ids(
     }
 
 
+def _scope_cache_key(scope: dict[str, Any]) -> tuple[Any, ...]:
+    """Return a hashable key for one runtime data-scope payload."""
+    return (
+        scope.get("type"),
+        tuple(scope.get("deptIds") or []),
+        scope.get("userId"),
+        tuple(scope.get("relatedUserFields") or []),
+        scope.get("defaultUserField"),
+    )
+
+
+def _scope_payload_from_operation_rule(row: OperationPermissionRule, current_user: UnifiedUser) -> dict[str, Any]:
+    """Convert one operation-scope rule into the same payload shape as data-scope resolution."""
+    payload: dict[str, Any]
+    if row.scope_type == "ALL":
+        payload = {"type": "ALL"}
+    elif row.scope_type == "NONE":
+        payload = {"type": "NONE"}
+    elif row.scope_type == "SELF":
+        payload = {"type": "SELF", "userId": current_user.id}
+    elif row.scope_type in {"DEPT", "DEPT_AND_CHILD", "CUSTOM"}:
+        dept_ids = [int(x) for x in (row.scope_value or "").split(",") if x.strip().isdigit()]
+        payload = {"type": row.scope_type, "deptIds": dept_ids}
+    else:
+        payload = {"type": "SELF", "userId": current_user.id}
+    if row.related_user_fields:
+        payload["relatedUserFields"] = row.related_user_fields
+    if row.default_user_field:
+        payload["defaultUserField"] = row.default_user_field
+    return payload
+
+
+def c_order_operation_scoped_id_map(
+    db: Session,
+    current_user: UnifiedUser,
+    order_ids: list[int],
+    permission_codes: tuple[str, ...],
+    fallback_module: str = "crm:c-deal:list",
+) -> dict[str, set[int]]:
+    """Return C-order ids allowed by each operation permission using batched scope resolution."""
+    normalized_order_ids = [order_id for order_id in dict.fromkeys(order_ids) if order_id]
+    if not normalized_order_ids:
+        return {permission_code: set() for permission_code in permission_codes}
+    role_ids = [row.role_id for row in db.query(UnifiedUserRole.role_id).filter(UnifiedUserRole.user_id == current_user.id).all()]
+    fallback_scope, _ = _get_scope_user_ids(db, current_user, fallback_module)
+    if not role_ids:
+        permission_scope_map = {permission_code: fallback_scope for permission_code in permission_codes}
+    else:
+        permissions = {
+            item.code: item
+            for item in db.query(UnifiedPermission)
+            .filter(
+                UnifiedPermission.code.in_(permission_codes),
+                UnifiedPermission.is_deleted.is_(False),
+            )
+            .all()
+        }
+        permission_ids = [item.id for item in permissions.values()]
+        rule_rows = (
+            db.query(OperationPermissionRule, UnifiedPermission.code)
+            .join(UnifiedPermission, UnifiedPermission.id == OperationPermissionRule.permission_id)
+            .filter(
+                OperationPermissionRule.role_id.in_(role_ids),
+                OperationPermissionRule.permission_id.in_(permission_ids or [-1]),
+                OperationPermissionRule.status == "ACTIVE",
+            )
+            .all()
+        )
+        scope_rank = {"ALL": 0, "DEPT_AND_CHILD": 1, "DEPT": 2, "CUSTOM": 3, "SELF": 4, "NONE": 5}
+        best_rule_by_code: dict[str, OperationPermissionRule] = {}
+        for rule, permission_code in rule_rows:
+            current = best_rule_by_code.get(permission_code)
+            if current is None or scope_rank.get(rule.scope_type, 99) < scope_rank.get(current.scope_type, 99):
+                best_rule_by_code[permission_code] = rule
+        permission_scope_map = {
+            permission_code: (
+                _scope_payload_from_operation_rule(best_rule_by_code[permission_code], current_user)
+                if permission_code in best_rule_by_code
+                else fallback_scope
+            )
+            for permission_code in permission_codes
+        }
+
+    scoped_ids_by_key: dict[tuple[Any, ...], set[int]] = {}
+    result: dict[str, set[int]] = {}
+    for permission_code, scope in permission_scope_map.items():
+        key = _scope_cache_key(scope)
+        if key not in scoped_ids_by_key:
+            visible_user_ids = _scope_visible_user_ids_from_payload(db, current_user, scope)
+            query = db.query(COrder.id).filter(COrder.id.in_(normalized_order_ids), COrder.is_deleted.is_(False))
+            scoped_ids_by_key[key] = {
+                row[0]
+                for row in _apply_related_scope(query, COrder.owner_id, COrder.created_by, visible_user_ids).all()
+            }
+        result[permission_code] = scoped_ids_by_key[key]
+    return result
+
+
 def assert_c_order_operation_scope(
     db: Session,
     current_user: UnifiedUser,
@@ -7259,16 +7357,13 @@ def list_c_orders(
     payment_subject_map = _c_order_payment_subject_map(db, rows)
     head_teacher_map = _c_order_head_teacher_map(db, rows)
     row_order_ids = [row.id for row in rows]
-    operation_scoped_id_map = {
-        permission_code: c_order_operation_scoped_ids(
-            db,
-            current_user,
-            row_order_ids,
-            permission_code,
-            CRM_C_SCOPE_MODULES["deal"],
-        )
-        for permission_code in C_ORDER_ROW_OPERATION_SCOPE_PERMISSIONS
-    }
+    operation_scoped_id_map = c_order_operation_scoped_id_map(
+        db,
+        current_user,
+        row_order_ids,
+        C_ORDER_ROW_OPERATION_SCOPE_PERMISSIONS,
+        CRM_C_SCOPE_MODULES["deal"],
+    )
     student_id_card_map = {
         row.id: row.id_card_no
         for row in db.query(Student.id, Student.id_card_no)

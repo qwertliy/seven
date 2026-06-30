@@ -993,7 +993,7 @@ def match_c_deal_student_route(
 def list_c_deal_product_options_route(
     keyword: str | None = Query(default=None),
     student_id: int | None = Query(default=None, alias="studentId"),
-    limit: int = Query(default=50, ge=1, le=100),
+    limit: int = Query(default=500, ge=1, le=1000),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_any_permission("crm:c-deal:create", "crm:c-deal:list", "crm:c-contract:list")),
 ):
