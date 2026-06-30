@@ -110,6 +110,27 @@ def _get_user_permission_codes(db: Session, user: UnifiedUser) -> set[str]:
     return {row[1].code for row in rows}
 
 
+def _get_permission_by_code(db: Session, permission_code: str) -> UnifiedPermission | None:
+    """Return one active permission by code."""
+    return (
+        db.query(UnifiedPermission)
+        .filter(
+            UnifiedPermission.code == permission_code,
+            UnifiedPermission.is_deleted.is_(False),
+        )
+        .first()
+    )
+
+
+def _operation_scope_blocks_permission(db: Session, user: UnifiedUser, permission_code: str) -> bool:
+    """Return whether one action permission is explicitly blocked by operation scope."""
+    permission = _get_permission_by_code(db, permission_code)
+    if permission is None or permission.type not in {"BUTTON", "ACTION"}:
+        return False
+    scope = resolve_operation_data_scope(db, user, permission_code)
+    return scope.get("type") == "NONE"
+
+
 class _RequirePermission:
     def __init__(self, permission_code: str) -> None:
         self._permission_code = permission_code
@@ -122,6 +143,8 @@ class _RequirePermission:
         codes = _get_user_permission_codes(db, current_user)
         if self._permission_code not in codes:
             raise AppError("AUTH-FORBIDDEN-002", f"缺少权限：{self._permission_code}", 403)
+        if _operation_scope_blocks_permission(db, current_user, self._permission_code):
+            raise AppError("AUTH-FORBIDDEN-003", "当前操作无权限", 403)
         return current_user
 
 
@@ -142,9 +165,17 @@ class _RequireAnyPermission:
         db: Session = Depends(db_dependency),
     ) -> UnifiedUser:
         codes = _get_user_permission_codes(db, current_user)
-        if not any(permission_code in codes for permission_code in self._permission_codes):
-            raise AppError("AUTH-FORBIDDEN-002", f"缺少权限：{' / '.join(self._permission_codes)}", 403)
-        return current_user
+        denied_codes: list[str] = []
+        for permission_code in self._permission_codes:
+            if permission_code not in codes:
+                continue
+            if _operation_scope_blocks_permission(db, current_user, permission_code):
+                denied_codes.append(permission_code)
+                continue
+            return current_user
+        if denied_codes:
+            raise AppError("AUTH-FORBIDDEN-003", f"当前操作无权限：{' / '.join(denied_codes)}", 403)
+        raise AppError("AUTH-FORBIDDEN-002", f"缺少权限：{' / '.join(self._permission_codes)}", 403)
 
 
 def require_any_permission(*permission_codes: str) -> _RequireAnyPermission:

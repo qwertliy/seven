@@ -70,7 +70,7 @@ function COrderActions({
       label: "合同预览",
     });
   }
-  if (canAccessRow && onPay && canShowCOrderOnlinePay(order) && can("crm:c-deal:pay")) {
+  if (canOperate("crm:c-deal:pay") && onPay && canShowCOrderOnlinePay(order) && can("crm:c-deal:pay")) {
     moreItems.push({ key: "pay", label: "在线支付" });
   }
   if (canOperate("crm:c-deal:cancel") && onCancel && canCancelCOrder(order) && can("crm:c-deal:cancel")) {
@@ -83,7 +83,7 @@ function COrderActions({
     moreItems.push({ key: "product-change", label: "变更产品" });
   }
   if (
-    canAccessRow &&
+    canOperate("crm:c-order:student-replacement-apply") &&
     onStudentReplacement &&
     canApplyCOrderStudentReplacement(order) &&
     canAsSuperAdmin("crm:c-order:student-replacement-apply")
@@ -93,7 +93,14 @@ function COrderActions({
   if (canOperate("crm:c-deal:ledger-records") && onLedger && can("crm:c-deal:ledger-records")) {
     moreItems.push({ key: "ledger", label: "订单流水" });
   }
-  if (canAccessRow && onMaterial && Boolean(order.studentId) && (can("crm:c-deal:material:update") || can("education:student:material:update"))) {
+  if (
+    onMaterial &&
+    Boolean(order.studentId) &&
+    (
+      (canOperate("crm:c-deal:material:update") && can("crm:c-deal:material:update")) ||
+      (canOperate("education:student:material:update") && can("education:student:material:update"))
+    )
+  ) {
     moreItems.push({ key: "material", label: "资料填写" });
   }
   if (canOperate("crm:c-deal:invoice-apply") && onInvoice && canApplyCOrderAnyInvoice(order) && can("crm:c-deal:invoice-apply")) {

@@ -94,8 +94,8 @@ function COrderDetailDrawer({
   const [signInitiation, setSignInitiation] = useState<CContractSignInitiation | null>(null);
   const product = detailOrder?.productDetail;
   const visibleProductChangeApplications = productChangeApplications.filter((item) => !HIDDEN_PRODUCT_CHANGE_STATUSES.has(item.changeStatus));
-  const canPay = canShowCOrderOnlinePay(detailOrder);
-  const canCancel = canCancelCOrder(detailOrder);
+  const canPay = canShowCOrderOnlinePay(detailOrder) && detailOrder?.operationScopes?.["crm:c-deal:pay"] === true;
+  const canCancel = canCancelCOrder(detailOrder) && detailOrder?.operationScopes?.["crm:c-deal:cancel"] === true;
   const isFreeServiceOrder = detailOrder?.status === "FREE_SERVICE" || detailOrder?.paymentStatus === "FREE_SERVICE";
   const isServiceFirstOrder = Boolean(detailOrder?.serviceFirst);
   const hasRefundHistory = Number(detailOrder?.refundedAmount || 0) > 0 || detailOrder?.refundStatus === "REFUNDED" || detailOrder?.refundStatus === "PARTIAL_REFUNDED";

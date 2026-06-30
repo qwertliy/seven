@@ -165,6 +165,17 @@ def resolve_operation_data_scope(db: Session, user: UnifiedUser, permission_code
         )
         .all()
     )
+    explicit_none_rule = next((row for row in rows if row.scope_type == "NONE"), None)
+    if explicit_none_rule is not None:
+        return _scope_payload(
+            "NONE",
+            None,
+            user,
+            db,
+            related_user_fields=explicit_none_rule.related_user_fields,
+            default_user_field=explicit_none_rule.default_user_field,
+        )
+
     for row in rows:
         if best_scope_type is None or SCOPE_RANK.get(row.scope_type, 99) < SCOPE_RANK.get(best_scope_type, 99):
             best_scope_type = row.scope_type

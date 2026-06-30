@@ -978,7 +978,7 @@ function CDealListPage() {
       selectedOrders.every(
         (order) =>
           canApplyCOrderInvoice(order) &&
-          order.operationScopes?.["crm:c-deal:invoice-apply"] === true,
+          order.operationScopes?.["crm:c-deal:invoice-apply-batch"] === true,
       ),
     [selectedOrders],
   );

@@ -6,6 +6,8 @@ from pathlib import Path
 CRM_ROUTE_SOURCE = Path("app/api/admin/crm.py")
 
 C_ORDER_OPERATION_PERMISSIONS = [
+    "crm:c-deal:pay",
+    "crm:c-deal:pay-sync",
     "crm:c-deal:cancel",
     "crm:c-deal:hanlian-sync",
     "crm:c-deal:hanlian-sync-log",
@@ -13,6 +15,7 @@ C_ORDER_OPERATION_PERMISSIONS = [
     "crm:c-deal:refund-apply",
     "crm:c-deal:refund-apply-batch",
     "crm:c-order:product-change-apply",
+    "crm:c-order:student-replacement-apply",
 ]
 
 
