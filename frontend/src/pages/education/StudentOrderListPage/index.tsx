@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button, Card, DatePicker, Drawer, Form, Input, Modal, Space, Spin, Statistic, message, type TableColumnsType } from "antd";
+import { Button, Card, DatePicker, Drawer, Form, Input, Modal, Space, Spin, Statistic, Tooltip, message, type TableColumnsType } from "antd";
 import { Download, RefreshCw, Search, Send, Truck } from "lucide-react";
 import type { CContractItem, CContractSignInitiation, COrderItem, OptionItem } from "@/api/crm";
 import { cancelCDealOrder, fetchCCrmMetaOptions, fetchCContractDetail } from "@/api/crm";
@@ -247,6 +247,25 @@ function StudentOrderListPage() {
       ),
     },
     {
+      title: "班级名称",
+      dataIndex: "className",
+      width: 180,
+      render: (value?: string) =>
+        value ? (
+          <Tooltip title={value}>
+            <span className="block max-w-[180px] truncate text-slate-800">{value}</span>
+          </Tooltip>
+        ) : (
+          "-"
+        ),
+    },
+    {
+      title: "班主任",
+      dataIndex: "teacherName",
+      width: 150,
+      render: (_, record) => <UserProfilePopover userId={record.teacherId} name={record.teacherName} fallback="未分配" />,
+    },
+    {
       title: "订单金额",
       dataIndex: "amount",
       width: 130,
@@ -347,12 +366,6 @@ function StudentOrderListPage() {
       dataIndex: "ownerName",
       width: 150,
       render: (_, record) => <UserProfilePopover userId={record.ownerId} name={record.ownerName} fallback="-" />,
-    },
-    {
-      title: "班主任",
-      dataIndex: "teacherName",
-      width: 150,
-      render: (_, record) => <UserProfilePopover userId={record.teacherId} name={record.teacherName} fallback="未分配" />,
     },
     {
       title: "生效时间",
