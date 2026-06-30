@@ -943,7 +943,13 @@ function CDealListPage() {
     [selectedOrders],
   );
   const selectedOrdersCanInvoice = useMemo(
-    () => selectedOrders.length > 0 && selectedOrders.every(canApplyCOrderInvoice),
+    () =>
+      selectedOrders.length > 0 &&
+      selectedOrders.every(
+        (order) =>
+          canApplyCOrderInvoice(order) &&
+          order.operationScopes?.["crm:c-deal:invoice-apply"] === true,
+      ),
     [selectedOrders],
   );
 

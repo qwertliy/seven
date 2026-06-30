@@ -96,7 +96,7 @@ function COrderActions({
   if (canAccessRow && onMaterial && Boolean(order.studentId) && (can("crm:c-deal:material:update") || can("education:student:material:update"))) {
     moreItems.push({ key: "material", label: "资料填写" });
   }
-  if (canAccessRow && onInvoice && canApplyCOrderAnyInvoice(order) && can("crm:c-deal:invoice-apply")) {
+  if (canOperate("crm:c-deal:invoice-apply") && onInvoice && canApplyCOrderAnyInvoice(order) && can("crm:c-deal:invoice-apply")) {
     moreItems.push({ key: "invoice", label: "开票" });
   }
   if (onHanlianSync && can("crm:c-deal:hanlian-sync")) {
