@@ -158,7 +158,6 @@ C_ORDER_SORT_FIELDS = {"createdAt"}
 C_ORDER_SORT_ORDERS = {"ascend", "descend"}
 C_ORDER_ROW_OPERATION_SCOPE_PERMISSIONS = (
     "crm:c-deal:pay",
-    "crm:c-deal:pay-sync",
     "crm:c-deal:cancel",
     "crm:c-deal:refund-apply",
     "crm:c-deal:refund-apply-batch",
@@ -170,7 +169,6 @@ C_ORDER_ROW_OPERATION_SCOPE_PERMISSIONS = (
     "crm:c-deal:hanlian-sync",
     "crm:c-deal:hanlian-sync-log",
     "crm:c-deal:invoice-apply",
-    "crm:c-deal:invoice-apply-batch",
 )
 C_ORDER_CANCELLED_STATUSES = {"CANCELLED", "CANCELED"}
 CRM_C_EXPORT_LIMIT = 10000
@@ -7812,24 +7810,12 @@ def create_c_payment_record(db: Session, payload: CPaymentRecordCreateRequest, c
     return serialize_c_payment_record(item, order, db.query(Customer).filter(Customer.id == order.customer_id).first(), current_user.real_name)
 
 
-def simulate_c_order_payment(
-    db: Session,
-    order_id: int,
-    current_user: UnifiedUser,
-    operation_scope: dict[str, Any] | None = None,
-) -> dict:
+def simulate_c_order_payment(db: Session, order_id: int, current_user: UnifiedUser) -> dict:
     """Temporarily mark one C-end order as paid and create the related student."""
     order = _get_c_order_or_404(db, order_id)
     if order.product_id is None:
         raise AppError("CRM-C-DEAL-PAY-LEGACY-001", "非产品订单不能按成交订单支付", 400)
     _assert_c_order_access(db, current_user, order)
-    assert_c_order_operation_scope(
-        db,
-        current_user,
-        order,
-        "crm:c-deal:pay",
-        operation_scope=operation_scope,
-    )
     if order.payment_status == "PAID":
         raise AppError("CRM-C-DEAL-PAY-001", "订单已支付，无需重复支付", 409)
     if not _normalize_text(order.deal_pay_method):

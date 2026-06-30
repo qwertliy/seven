@@ -61,8 +61,6 @@ function ChinaumsPaymentModal({
   const paid = payment?.status === "PAID" || payment?.order?.paymentStatus === "PAID";
   const signed = order?.signStatus === "SIGNED";
   const canViewSignedContract = Boolean(signed && order?.contractId && onViewSignedContract);
-  const canPayByScope = order?.operationScopes?.["crm:c-deal:pay"] === true;
-  const canSyncByScope = order?.operationScopes?.["crm:c-deal:pay-sync"] === true;
   const isChannelDeal = Boolean(order?.channelId);
   const hasContract = Boolean(order?.contractId);
   const paymentStepItems = useMemo(
@@ -147,7 +145,7 @@ function ChinaumsPaymentModal({
   }
 
   useEffect(() => {
-    if (!open || !order || !subjectLoaded || payment || !selectedBusinessSubjectId || !canPayByScope) {
+    if (!open || !order || !subjectLoaded || payment || !selectedBusinessSubjectId) {
       return;
     }
     let ignore = false;
@@ -181,7 +179,7 @@ function ChinaumsPaymentModal({
     return () => {
       ignore = true;
     };
-  }, [open, order?.id, onPaid, payment, selectedBusinessSubjectId, subjectLoaded, canPayByScope]);
+  }, [open, order?.id, onPaid, payment, selectedBusinessSubjectId, subjectLoaded]);
 
   useEffect(() => {
     if (!open || !order || paid) return;
@@ -200,7 +198,7 @@ function ChinaumsPaymentModal({
   }, [open, order?.id, paid]);
 
   async function handleSync() {
-    if (!order || !canSyncByScope) return;
+    if (!order) return;
     setSyncing(true);
     try {
       const result = await syncCDealPaymentStatus(order.id);
@@ -219,7 +217,7 @@ function ChinaumsPaymentModal({
   }
 
   async function handleSimulatePayment() {
-    if (!order || !canPayByScope) return;
+    if (!order) return;
     setSimulating(true);
     try {
       const result = await simulateCDealPayment(order.id);
@@ -343,21 +341,17 @@ function ChinaumsPaymentModal({
               <Button icon={<Copy size={15} />} disabled={!paymentUrl} onClick={copyPaymentUrl}>
                 复制链接
               </Button>
-              {canSyncByScope ? (
-                <PermissionControl permission="crm:c-deal:pay-sync">
-                  <Button icon={<RefreshCw size={15} />} loading={syncing} onClick={handleSync}>
-                    同步状态
+              <PermissionControl permission="crm:c-deal:pay-sync">
+                <Button icon={<RefreshCw size={15} />} loading={syncing} onClick={handleSync}>
+                  同步状态
+                </Button>
+              </PermissionControl>
+              {isDev && !paid ? (
+                <PermissionControl permission="crm:c-deal:pay">
+                  <Button type="primary" loading={simulating} onClick={handleSimulatePayment}>
+                    模拟支付
                   </Button>
                 </PermissionControl>
-              ) : null}
-              {isDev && !paid ? (
-                canPayByScope ? (
-                  <PermissionControl permission="crm:c-deal:pay">
-                    <Button type="primary" loading={simulating} onClick={handleSimulatePayment}>
-                      模拟支付
-                    </Button>
-                  </PermissionControl>
-                ) : null
               ) : null}
             </div>
           </div>

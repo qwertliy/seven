@@ -31,7 +31,6 @@ from app.models.business import (
 from app.schemas.crm import COrderStudentReplacementApplicationCreateRequest
 from app.schemas.students import StudentSaveRequest
 from app.services.crm_c import (
-    assert_c_order_operation_scope,
     _assert_c_order_access,
     _create_or_update_student_from_paid_order,
     _generate_biz_no,
@@ -272,22 +271,10 @@ def _candidate_order_query(db: Session, student_id: int):
     )
 
 
-def list_student_replacement_candidate_orders(
-    db: Session,
-    order_id: int,
-    current_user: UnifiedUser,
-    operation_scope: dict[str, Any] | None = None,
-) -> dict[str, Any]:
+def list_student_replacement_candidate_orders(db: Session, order_id: int, current_user: UnifiedUser) -> dict[str, Any]:
     """List replaceable orders for the student bound to one deal order."""
     source_order = _get_c_order_or_404(db, order_id)
     _assert_c_order_access(db, current_user, source_order)
-    assert_c_order_operation_scope(
-        db,
-        current_user,
-        source_order,
-        "crm:c-order:student-replacement-apply",
-        operation_scope=operation_scope,
-    )
     if source_order.student_id is None:
         raise AppError("C-ORDER-STUDENT-REPLACEMENT-STUDENT-001", "当前订单未绑定学员，不能发起换人", 400)
     student = db.query(Student).filter(Student.id == source_order.student_id, Student.is_deleted.is_(False)).first()
@@ -343,18 +330,10 @@ def create_c_order_student_replacement_application(
     db: Session,
     payload: COrderStudentReplacementApplicationCreateRequest,
     current_user: UnifiedUser,
-    operation_scope: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Create one C-order student replacement application."""
     order = _get_c_order_or_404(db, payload.source_order_id)
     _assert_c_order_access(db, current_user, order)
-    assert_c_order_operation_scope(
-        db,
-        current_user,
-        order,
-        "crm:c-order:student-replacement-apply",
-        operation_scope=operation_scope,
-    )
     block_reason = _replacement_block_reason(db, order)
     if block_reason:
         raise AppError("C-ORDER-STUDENT-REPLACEMENT-BLOCKED", block_reason, 400)

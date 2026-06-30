@@ -18,7 +18,6 @@ from app.models.product import CourseProduct
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentNotifyPayload, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.services.chinaums_pay_client import ChinaumsPayClient
 from app.services.crm_c import (
-    assert_c_order_operation_scope,
     _assert_c_order_access,
     _generate_biz_no,
     _money,
@@ -912,24 +911,12 @@ def finalize_paid_order(
     }
 
 
-def create_chinaums_payment_qrcode(
-    db: Session,
-    payload: ChinaumsBillQrCodeCreateRequest,
-    current_user: UnifiedUser,
-    operation_scope: dict | None = None,
-) -> dict:
+def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreateRequest, current_user: UnifiedUser) -> dict:
     """Create or reuse one Chinaums QR payment order for a C-end order."""
     if payload.order_id is None:
         raise AppError("CHINAUMS-PAY-PARAM-001", "订单ID不能为空", 400)
     order = _get_c_order_or_404(db, payload.order_id)
     _assert_payment_order_access(db, current_user, order)
-    assert_c_order_operation_scope(
-        db,
-        current_user,
-        order,
-        "crm:c-deal:pay",
-        operation_scope=operation_scope,
-    )
     if order.payment_status == "FREE_SERVICE":
         raise AppError("CHINAUMS-PAY-003", "免费服务订单无需生成支付码", 409)
     if order.payment_status == "PAID":
@@ -1178,24 +1165,12 @@ def get_appraisal_fee_advance_payment_status(db: Session, advance_payment_id: in
     return _serialize_advance_payment_status(advance, payment_order)
 
 
-def sync_chinaums_payment_status(
-    db: Session,
-    payload: ChinaumsPaymentSyncRequest,
-    current_user: UnifiedUser,
-    operation_scope: dict | None = None,
-) -> dict:
+def sync_chinaums_payment_status(db: Session, payload: ChinaumsPaymentSyncRequest, current_user: UnifiedUser) -> dict:
     """Synchronize one order payment status by calling Chinaums bill query."""
     if payload.order_id is None:
         raise AppError("CHINAUMS-PAY-PARAM-002", "订单ID不能为空", 400)
     order = _get_c_order_or_404(db, payload.order_id)
     _assert_payment_order_access(db, current_user, order)
-    assert_c_order_operation_scope(
-        db,
-        current_user,
-        order,
-        "crm:c-deal:pay-sync",
-        operation_scope=operation_scope,
-    )
     payment_order = _active_payment_order(db, order.id) or _latest_payment_order(db, order.id)
     if payment_order is None:
         raise AppError("CHINAUMS-PAY-ORDER-404", "该订单尚未生成支付单", 404)

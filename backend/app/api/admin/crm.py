@@ -1126,15 +1126,9 @@ def simulate_c_order_payment_route(
     order_id: int,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_any_permission("crm:c-deal:pay", "education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
-    operation_scope: dict = Depends(
-        require_operation_data_scope(
-            "crm:c-deal:pay",
-            fallback_module="crm:c-deal:list",
-        )
-    ),
 ):
     """Temporarily mark one C-end deal order as paid."""
-    return success_response(simulate_c_order_payment(db, order_id, current_user, operation_scope), get_request_id())
+    return success_response(simulate_c_order_payment(db, order_id, current_user), get_request_id())
 
 
 @router.post("/crm/c-deals/{order_id}/cancel")
@@ -1162,12 +1156,6 @@ def create_c_deal_payment_qrcode_route(
     payload: ChinaumsBillQrCodeCreateRequest | None = None,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_any_permission("crm:c-deal:pay", "education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
-    operation_scope: dict = Depends(
-        require_operation_data_scope(
-            "crm:c-deal:pay",
-            fallback_module="crm:c-deal:list",
-        )
-    ),
 ):
     """Create one Chinaums payment QR code for a C-end deal order."""
     payload = payload or ChinaumsBillQrCodeCreateRequest.model_validate({})
@@ -1179,7 +1167,7 @@ def create_c_deal_payment_qrcode_route(
             "remark": payload.remark,
         }
     )
-    return success_response(create_chinaums_payment_qrcode(db, payload, current_user, operation_scope), get_request_id())
+    return success_response(create_chinaums_payment_qrcode(db, payload, current_user), get_request_id())
 
 
 @router.get("/crm/c-deals/{order_id}/payment/status")
@@ -1351,15 +1339,9 @@ def list_student_replacement_candidate_orders_route(
     order_id: int,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-order:student-replacement-apply")),
-    operation_scope: dict = Depends(
-        require_operation_data_scope(
-            "crm:c-order:student-replacement-apply",
-            fallback_module="crm:c-deal:list",
-        )
-    ),
 ):
     """List candidate orders for a C-order student replacement application."""
-    return success_response(list_student_replacement_candidate_orders(db, order_id, current_user, operation_scope), get_request_id())
+    return success_response(list_student_replacement_candidate_orders(db, order_id, current_user), get_request_id())
 
 
 @router.post("/crm/c-deals/student-replacement-applications")
@@ -1368,15 +1350,9 @@ def create_c_order_student_replacement_application_route(
     payload: COrderStudentReplacementApplicationCreateRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-order:student-replacement-apply")),
-    operation_scope: dict = Depends(
-        require_operation_data_scope(
-            "crm:c-order:student-replacement-apply",
-            fallback_module="crm:c-deal:list",
-        )
-    ),
 ):
     """Create one student replacement application for a C-end order."""
-    return success_response(create_c_order_student_replacement_application(db, payload, current_user, operation_scope), get_request_id(), status_code=201)
+    return success_response(create_c_order_student_replacement_application(db, payload, current_user), get_request_id(), status_code=201)
 
 
 @router.get("/crm/c-deals/student-replacement-applications/{application_id}")
@@ -1488,17 +1464,11 @@ def sync_c_deal_payment_status_route(
     payload: ChinaumsPaymentSyncRequest | None = None,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_any_permission("crm:c-deal:pay-sync", "education:lifecycle:fire-operator:appraisal-fee:advance-payment")),
-    operation_scope: dict = Depends(
-        require_operation_data_scope(
-            "crm:c-deal:pay-sync",
-            fallback_module="crm:c-deal:list",
-        )
-    ),
 ):
     """Synchronize one Chinaums payment status for a C-end deal order."""
     payload = payload or ChinaumsPaymentSyncRequest.model_validate({})
     payload = ChinaumsPaymentSyncRequest.model_validate({"orderId": order_id, "remark": payload.remark})
-    return success_response(sync_chinaums_payment_status(db, payload, current_user, operation_scope), get_request_id())
+    return success_response(sync_chinaums_payment_status(db, payload, current_user), get_request_id())
 
 
 @router.post("/finance/appraisal-fee-advance-payments/{advance_payment_id}/payment/qrcode")
