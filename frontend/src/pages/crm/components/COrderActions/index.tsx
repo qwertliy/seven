@@ -73,7 +73,7 @@ function COrderActions({
   if (canAccessRow && onPay && canShowCOrderOnlinePay(order) && can("crm:c-deal:pay")) {
     moreItems.push({ key: "pay", label: "在线支付" });
   }
-  if (canAccessRow && onCancel && canCancelCOrder(order) && can("crm:c-deal:cancel")) {
+  if (canOperate("crm:c-deal:cancel") && onCancel && canCancelCOrder(order) && can("crm:c-deal:cancel")) {
     moreItems.push({ key: "cancel", label: "取消订单" });
   }
   if (canOperate("crm:c-deal:refund-apply") && onRefund && canApplyCOrderRefund(order) && can("crm:c-deal:refund-apply")) {
@@ -90,7 +90,7 @@ function COrderActions({
   ) {
     moreItems.push({ key: "student-replacement", label: "换人申请" });
   }
-  if (canAccessRow && onLedger && can("crm:c-deal:ledger-records")) {
+  if (canOperate("crm:c-deal:ledger-records") && onLedger && can("crm:c-deal:ledger-records")) {
     moreItems.push({ key: "ledger", label: "订单流水" });
   }
   if (canAccessRow && onMaterial && Boolean(order.studentId) && (can("crm:c-deal:material:update") || can("education:student:material:update"))) {
@@ -99,10 +99,10 @@ function COrderActions({
   if (canOperate("crm:c-deal:invoice-apply") && onInvoice && canApplyCOrderAnyInvoice(order) && can("crm:c-deal:invoice-apply")) {
     moreItems.push({ key: "invoice", label: "开票" });
   }
-  if (onHanlianSync && can("crm:c-deal:hanlian-sync")) {
+  if (canOperate("crm:c-deal:hanlian-sync") && onHanlianSync && can("crm:c-deal:hanlian-sync")) {
     moreItems.push({ key: "hanlian-sync", label: "推送学苑" });
   }
-  if (onHanlianSyncLog && can("crm:c-deal:hanlian-sync-log")) {
+  if (canOperate("crm:c-deal:hanlian-sync-log") && onHanlianSyncLog && can("crm:c-deal:hanlian-sync-log")) {
     moreItems.push({ key: "hanlian-sync-log", label: "查看同步日志" });
   }
 

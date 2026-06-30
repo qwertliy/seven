@@ -166,6 +166,8 @@ C_ORDER_ROW_OPERATION_SCOPE_PERMISSIONS = (
     "crm:c-deal:ledger-records",
     "crm:c-deal:material:update",
     "education:student:material:update",
+    "crm:c-deal:hanlian-sync",
+    "crm:c-deal:hanlian-sync-log",
     "crm:c-deal:invoice-apply",
 )
 C_ORDER_CANCELLED_STATUSES = {"CANCELLED", "CANCELED"}
@@ -2594,10 +2596,25 @@ def _is_order_ledger_suppressed(
     return bool(ref_bucket and ref_type and ref_id and (ref_type, int(ref_id)) in suppression[ref_bucket])
 
 
-def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id: int) -> dict:
+def list_c_order_ledger_records(
+    db: Session,
+    current_user: UnifiedUser,
+    order_id: int,
+    operation_scope: dict[str, Any] | None = None,
+) -> dict:
     """List finance-ledger-centric order records for one C-end order."""
     order = _get_c_order_or_404(db, order_id)
-    _assert_c_order_access(db, current_user, order)
+    if operation_scope is None:
+        _assert_c_order_access(db, current_user, order)
+    else:
+        assert_c_order_operation_scope(
+            db,
+            current_user,
+            order,
+            "crm:c-deal:ledger-records",
+            CRM_C_SCOPE_MODULES["deal"],
+            operation_scope,
+        )
     advance_payments = _advance_payment_orders_for_order(db, order.id)
     advance_ids = [item.id for item in advance_payments]
     order_ids = [order.id]
@@ -6866,9 +6883,27 @@ def _cancel_c_order_internal(
     }
 
 
-def cancel_c_order(db: Session, order_id: int, reason: str, current_user: UnifiedUser) -> dict:
+def cancel_c_order(
+    db: Session,
+    order_id: int,
+    reason: str,
+    current_user: UnifiedUser,
+    operation_scope: dict[str, Any] | None = None,
+) -> dict:
     """Cancel one unpaid C-end order."""
-    return _cancel_c_order_internal(db, order_id, reason, current_user, assert_access=True)
+    order = _get_c_order_or_404(db, order_id)
+    if operation_scope is None:
+        _assert_c_order_access(db, current_user, order)
+    else:
+        assert_c_order_operation_scope(
+            db,
+            current_user,
+            order,
+            "crm:c-deal:cancel",
+            CRM_C_SCOPE_MODULES["deal"],
+            operation_scope,
+        )
+    return _cancel_c_order_internal(db, order_id, reason, current_user, assert_access=False)
 
 
 def list_c_orders(
@@ -7459,10 +7494,21 @@ def refresh_c_order_hanlian_sync(
     order_id: int,
     current_user: UnifiedUser,
     payment_record: CPaymentRecord | None = None,
+    operation_scope: dict[str, Any] | None = None,
 ) -> dict:
     """Retry Hanlian Academy sync for one C-end deal order."""
     order = _get_c_order_or_404(db, order_id)
-    _assert_c_order_access(db, current_user, order)
+    if operation_scope is None:
+        _assert_c_order_access(db, current_user, order)
+    else:
+        assert_c_order_operation_scope(
+            db,
+            current_user,
+            order,
+            "crm:c-deal:hanlian-sync",
+            CRM_C_SCOPE_MODULES["deal"],
+            operation_scope,
+        )
     if payment_record is None:
         payment_record = (
             db.query(CPaymentRecord)
@@ -7516,10 +7562,21 @@ def list_c_order_hanlian_sync_logs(
     current_user: UnifiedUser,
     page: int = 1,
     page_size: int = 10,
+    operation_scope: dict[str, Any] | None = None,
 ) -> dict:
     """Return paginated Hanlian Academy sync logs for one C-end deal order."""
     order = _get_c_order_or_404(db, order_id)
-    _assert_c_order_access(db, current_user, order)
+    if operation_scope is None:
+        _assert_c_order_access(db, current_user, order)
+    else:
+        assert_c_order_operation_scope(
+            db,
+            current_user,
+            order,
+            "crm:c-deal:hanlian-sync-log",
+            CRM_C_SCOPE_MODULES["deal"],
+            operation_scope,
+        )
     query = (
         db.query(HanlianAcademyStudentSyncRecord)
         .filter(
@@ -7549,10 +7606,21 @@ def get_c_order_hanlian_sync_log_detail(
     order_id: int,
     sync_record_id: int,
     current_user: UnifiedUser,
+    operation_scope: dict[str, Any] | None = None,
 ) -> dict:
     """Return one Hanlian Academy sync log detail for a C-end deal order."""
     order = _get_c_order_or_404(db, order_id)
-    _assert_c_order_access(db, current_user, order)
+    if operation_scope is None:
+        _assert_c_order_access(db, current_user, order)
+    else:
+        assert_c_order_operation_scope(
+            db,
+            current_user,
+            order,
+            "crm:c-deal:hanlian-sync-log",
+            CRM_C_SCOPE_MODULES["deal"],
+            operation_scope,
+        )
     record = (
         db.query(HanlianAcademyStudentSyncRecord)
         .filter(
