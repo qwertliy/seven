@@ -83,7 +83,7 @@ function COrderActions({
     moreItems.push({ key: "product-change", label: "变更产品" });
   }
   if (
-    canAccessRow &&
+    canOperate("crm:c-order:student-replacement-apply") &&
     onStudentReplacement &&
     canApplyCOrderStudentReplacement(order) &&
     canAsSuperAdmin("crm:c-order:student-replacement-apply")

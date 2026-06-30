@@ -25,6 +25,7 @@ from app.schemas.admin_manage import (
     FinanceProcessRequest,
     FinanceRebateApplicationCreateRequest,
     FinanceRebateApplicationSubmitRequest,
+    FinanceReceivableBatchConfirmOrderTailRequest,
     FinanceReceivableConfirmIncomeRequest,
     FinanceSupplierExpenseApplicationSubmitRequest,
     FinanceSupplierExpensePayRequest,
@@ -39,6 +40,7 @@ from app.services.c_order_refunds import (
 )
 from app.services.finance import (
     allocate_fund_ledger,
+    batch_confirm_order_tail_receivables,
     create_finance_rebate_application,
     create_income_fund_ledger,
     export_finance_appraisal_fee_application_detail,
@@ -455,6 +457,7 @@ def list_finance_receivables_route(
     keyword: str | None = Query(default=None),
     receivable_type: str | None = Query(default=None, alias="receivableType"),
     status: str | None = Query(default=None),
+    order_id: int | None = Query(default=None, alias="orderId"),
     created_from: str | None = Query(default=None, alias="createdFrom"),
     created_to: str | None = Query(default=None, alias="createdTo"),
     created_at_start: str | None = Query(default=None, alias="createdAtStart"),
@@ -471,6 +474,7 @@ def list_finance_receivables_route(
         keyword=keyword,
         receivable_type=receivable_type,
         status=status,
+        order_id=order_id,
         created_from=created_from or created_at_start,
         created_to=created_to or created_at_end,
         page=page,
@@ -518,6 +522,26 @@ def confirm_receivable_income_route(
             receivable_id,
             fund_ledger_id=payload.fund_ledger_id,
             settled_amount=payload.settled_amount,
+            remark=payload.remark,
+            current_user=current_user,
+        ),
+        get_request_id(),
+    )
+
+
+@router.post("/finance/receivables/batch-confirm-order-tail")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:receivable:confirm-income", default_content="批量关联订单尾款流水", is_sensitive=True)
+def batch_confirm_order_tail_receivables_route(
+    payload: FinanceReceivableBatchConfirmOrderTailRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:receivable:confirm-income")),
+):
+    """Confirm multiple partial order tail receivables with one fund ledger."""
+    return success_response(
+        batch_confirm_order_tail_receivables(
+            db,
+            order_ids=payload.order_ids,
+            fund_ledger_id=payload.fund_ledger_id,
             remark=payload.remark,
             current_user=current_user,
         ),

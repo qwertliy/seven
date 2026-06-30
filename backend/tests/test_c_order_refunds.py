@@ -348,3 +348,65 @@ def test_red_flushed_order_serializes_invoice_status_as_red_flushed() -> None:
         assert result["issuedInvoiceAmount"] == 0.0
     finally:
         db.close()
+
+
+def test_serialize_c_order_derives_invoice_status_from_invoice_items() -> None:
+    """Ensure invoice display status uses live invoice items when cached status is stale."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_paid_order(db, order_amount=300.0)
+        order.order_no = "CO202606300004"
+        order.invoice_status = "NOT_INVOICED"
+        application = FinanceInvoiceApplication(
+            application_no="FIA202606300004",
+            request_id=1,
+            application_mode="SINGLE",
+            source_type="C_ORDER",
+            source_table="c_orders",
+            source_id=order.id,
+            source_no=order.order_no,
+            order_id=order.id,
+            customer_id=order.customer_id,
+            invoice_title=order.customer_name,
+            title_type="PERSONAL",
+            invoice_type="NORMAL",
+            invoice_amount=300,
+            issued_amount=300,
+            red_flushed_amount=0,
+            status="ISSUED",
+            external_status="SUCCEEDED",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add(application)
+        db.flush()
+        db.add(
+            FinanceInvoiceApplicationItem(
+                application_id=application.id,
+                item_type="C_ORDER",
+                source_table="c_orders",
+                source_id=order.id,
+                source_no=order.order_no,
+                order_id=order.id,
+                order_no=order.order_no,
+                invoice_amount=300,
+                issued_amount=300,
+                red_flushed_amount=0,
+                is_deleted=False,
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        db.commit()
+
+        db.refresh(order)
+        result = serialize_c_order(order, db=db)
+
+        assert order.invoice_status == "NOT_INVOICED"
+        assert result["invoiceStatus"] == "INVOICED"
+        assert result["issuedInvoiceAmount"] == 300.0
+        assert result["availableInvoiceAmount"] == 0.0
+    finally:
+        db.close()

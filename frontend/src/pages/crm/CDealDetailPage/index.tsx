@@ -188,6 +188,7 @@ function CDealDetailPage() {
                             orderEffectReason={order.orderEffectReason}
                             paidAmount={order.paidAmount}
                             refundedAmount={order.refundedAmount}
+                            depositEnabled={order.depositEnabled}
                           />
                         ),
                       },

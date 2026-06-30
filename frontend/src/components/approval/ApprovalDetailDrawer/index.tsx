@@ -2238,7 +2238,7 @@ function ApprovalDetailDrawer({
                 </Button>
                 <Button
                   type="primary"
-                  className="h-9 min-w-[82px] rounded-[4px]"
+                  className="approval-detail-approve-btn h-9 min-w-[82px] rounded-[4px]"
                   loading={actionLoading}
                   onClick={handleTaskApprove}
                 >
@@ -2867,6 +2867,11 @@ function ApprovalDetailDrawer({
           border-color: #d0d7e2;
           color: #101828;
           font-weight: 500;
+        }
+        .approval-detail-modal .ant-modal-footer .approval-detail-approve-btn,
+        .approval-detail-modal .ant-modal-footer .approval-detail-approve-btn:hover,
+        .approval-detail-modal .ant-modal-footer .approval-detail-approve-btn:focus {
+          color: #ffffff;
         }
         .approval-detail-modal .ant-table-wrapper .ant-table {
           color: #101828;
