@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from app.api.deps import db_dependency, get_current_user, require_any_permission, require_permission
+from app.api.deps import db_dependency, get_current_user, require_any_permission, require_operation_data_scope, require_permission
 from app.core.exceptions import AppError
 from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
@@ -1076,9 +1076,15 @@ def cancel_c_order_route(
     payload: COrderCancelRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-deal:cancel")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-deal:cancel",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
 ):
     """Cancel one C-end deal order."""
-    return success_response(cancel_c_order(db, order_id, payload.reason, current_user), get_request_id())
+    return success_response(cancel_c_order(db, order_id, payload.reason, current_user, operation_scope), get_request_id())
 
 
 @router.post("/crm/c-deals/{order_id}/payment/qrcode")
@@ -1139,9 +1145,15 @@ def refresh_c_order_hanlian_sync_route(
     order_id: int,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-deal:hanlian-sync")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-deal:hanlian-sync",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
 ):
     """Retry Hanlian Academy sync for one C-end deal order."""
-    return success_response(refresh_c_order_hanlian_sync(db, order_id, current_user), get_request_id())
+    return success_response(refresh_c_order_hanlian_sync(db, order_id, current_user, operation_scope=operation_scope), get_request_id())
 
 
 @router.get("/crm/c-deals/{order_id}/hanlian-sync")
@@ -1151,9 +1163,15 @@ def get_c_order_hanlian_sync_log_route(
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-deal:hanlian-sync-log")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-deal:hanlian-sync-log",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
 ):
     """Get the Hanlian Academy sync log list for one C-end deal order."""
-    return success_response(list_c_order_hanlian_sync_logs(db, order_id, current_user, page=page, page_size=page_size), get_request_id())
+    return success_response(list_c_order_hanlian_sync_logs(db, order_id, current_user, page=page, page_size=page_size, operation_scope=operation_scope), get_request_id())
 
 
 @router.get("/crm/c-deals/{order_id}/hanlian-sync/{sync_record_id}")
@@ -1162,9 +1180,15 @@ def get_c_order_hanlian_sync_log_detail_route(
     sync_record_id: int,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-deal:hanlian-sync-log")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-deal:hanlian-sync-log",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
 ):
     """Get one Hanlian Academy sync log detail for a C-end deal order."""
-    return success_response(get_c_order_hanlian_sync_log_detail(db, order_id, sync_record_id, current_user), get_request_id())
+    return success_response(get_c_order_hanlian_sync_log_detail(db, order_id, sync_record_id, current_user, operation_scope), get_request_id())
 
 
 @router.get("/crm/c-deals/{order_id}/refund-history")
@@ -1192,9 +1216,15 @@ def get_c_order_ledger_records_route(
     order_id: int,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-deal:ledger-records")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-deal:ledger-records",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
 ):
     """Get all order-related ledger records for one C-end order."""
-    return success_response(list_c_order_ledger_records(db, current_user, order_id), get_request_id())
+    return success_response(list_c_order_ledger_records(db, current_user, order_id, operation_scope), get_request_id())
 
 
 @router.get("/crm/c-deals/{order_id}/product-change/preview")
@@ -1203,9 +1233,15 @@ def preview_c_order_product_change_route(
     target_product_id: int = Query(alias="targetProductId"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change-apply")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-order:product-change-apply",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
 ):
     """Preview product change fee differences for one C-end order."""
-    return success_response(preview_c_order_product_change(db, order_id, target_product_id, current_user), get_request_id())
+    return success_response(preview_c_order_product_change(db, order_id, target_product_id, current_user, operation_scope), get_request_id())
 
 
 @router.post("/crm/c-deals/{order_id}/product-change-applications")
@@ -1215,9 +1251,15 @@ def create_c_order_product_change_application_route(
     payload: COrderProductChangeApplicationCreateRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change-apply")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-order:product-change-apply",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
 ):
     """Create one product change application for a C-end order."""
-    return success_response(create_c_order_product_change_application(db, order_id, payload, current_user), get_request_id(), status_code=201)
+    return success_response(create_c_order_product_change_application(db, order_id, payload, current_user, operation_scope), get_request_id(), status_code=201)
 
 
 @router.get("/crm/c-deals/{order_id}/product-change-applications")
@@ -1313,9 +1355,15 @@ def create_c_order_refund_application_route(
     payload: COrderRefundApplicationCreateRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-deal:refund-apply")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-deal:refund-apply",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
 ):
     """Create one refund application and submit approval."""
-    return success_response(create_c_order_refund_application(db, order_id, payload, current_user), get_request_id(), status_code=201)
+    return success_response(create_c_order_refund_application(db, order_id, payload, current_user, operation_scope), get_request_id(), status_code=201)
 
 
 @router.post("/crm/c-deals/refund-applications/batch")
@@ -1324,6 +1372,12 @@ def batch_create_c_order_refund_application_route(
     payload: COrderRefundApplicationBatchCreateRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-deal:refund-apply-batch")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-deal:refund-apply-batch",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
 ):
     """Batch create full-refund applications for multiple orders."""
     return success_response(
@@ -1334,6 +1388,7 @@ def batch_create_c_order_refund_application_route(
             payload.convert_to_refund_student,
             payload.remark,
             current_user,
+            operation_scope,
         ),
         get_request_id(),
         status_code=201,

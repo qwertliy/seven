@@ -280,6 +280,56 @@ function createEmptyBusinessSubject(): BusinessSubjectItem {
   };
 }
 
+function trimBusinessSubjectText(value?: string | null) {
+  return value?.trim() || "";
+}
+
+function buildBusinessSubjectPayload(base: BusinessSubjectItem, values: BusinessSubjectItem): BusinessSubjectItem {
+  return {
+    ...base,
+    ...values,
+    subjectName: trimBusinessSubjectText(values.subjectName),
+    shortName: trimBusinessSubjectText(values.shortName),
+    legalPerson: trimBusinessSubjectText(values.legalPerson),
+    registeredPhone: trimBusinessSubjectText(values.registeredPhone),
+    sellerTaxNo: trimBusinessSubjectText(values.sellerTaxNo),
+    goodsCode: trimBusinessSubjectText(values.goodsCode),
+    registeredAddress: trimBusinessSubjectText(values.registeredAddress),
+    bankName: trimBusinessSubjectText(values.bankName),
+    bankAccount: trimBusinessSubjectText(values.bankAccount),
+    normalInvoiceTypeCode: trimBusinessSubjectText(values.normalInvoiceTypeCode) || "02",
+    specialInvoiceTypeCode: trimBusinessSubjectText(values.specialInvoiceTypeCode) || "01",
+    paperInvoiceFlag: trimBusinessSubjectText(values.paperInvoiceFlag) || "N",
+    status: trimBusinessSubjectText(values.status) || "ACTIVE",
+    isDefault: Boolean(values.isDefault),
+    autoSendPdfToStudent: Boolean(values.autoSendPdfToStudent),
+    sortOrder: values.sortOrder || 0,
+    remark: trimBusinessSubjectText(values.remark),
+  };
+}
+
+function buildBusinessSubjectInvoicePayload(base: BusinessSubjectItem, values: BusinessSubjectItem): BusinessSubjectItem {
+  return {
+    ...base,
+    ...values,
+    sellerTaxNo: trimBusinessSubjectText(values.sellerTaxNo),
+    goodsCode: trimBusinessSubjectText(values.goodsCode),
+    defaultTaxRate: values.defaultTaxRate ?? 0,
+    drawer: trimBusinessSubjectText(values.drawer),
+    checker: trimBusinessSubjectText(values.checker),
+    payee: trimBusinessSubjectText(values.payee),
+    sellerAddress: trimBusinessSubjectText(values.sellerAddress),
+    sellerPhone: trimBusinessSubjectText(values.sellerPhone),
+    sellerBankName: trimBusinessSubjectText(values.sellerBankName),
+    sellerBankAccount: trimBusinessSubjectText(values.sellerBankAccount),
+    taxUserName: trimBusinessSubjectText(values.taxUserName),
+    orgCode: trimBusinessSubjectText(values.orgCode),
+    businessCode: trimBusinessSubjectText(values.businessCode),
+    invoiceTerminalCode: trimBusinessSubjectText(values.invoiceTerminalCode),
+    taxDiskNo: trimBusinessSubjectText(values.taxDiskNo),
+  };
+}
+
 /**
  * Render the business subject management table and editor modal.
  */
@@ -368,32 +418,7 @@ function BusinessSubjectPanel() {
     setLoading(true);
     try {
       const basePayload = editing ? { ...editing } : createEmptyBusinessSubject();
-      const payload: BusinessSubjectItem = {
-        ...basePayload,
-        ...values,
-        subjectName: values.subjectName.trim(),
-        shortName: values.shortName?.trim() || "",
-        legalPerson: values.legalPerson?.trim() || "",
-        registeredPhone: values.registeredPhone?.trim() || "",
-        sellerTaxNo: values.sellerTaxNo?.trim() || "",
-        goodsCode: values.goodsCode?.trim() || "",
-        registeredAddress: values.registeredAddress?.trim() || "",
-        bankName: values.bankName?.trim() || "",
-        bankAccount: values.bankAccount?.trim() || "",
-        taxUserName: values.taxUserName?.trim() || "",
-        orgCode: values.orgCode?.trim() || "",
-        businessCode: values.businessCode?.trim() || "",
-        invoiceTerminalCode: values.invoiceTerminalCode?.trim() || "",
-        taxDiskNo: values.taxDiskNo?.trim() || "",
-        drawer: values.drawer?.trim() || "",
-        checker: values.checker?.trim() || "",
-        payee: values.payee?.trim() || "",
-        sellerAddress: values.sellerAddress?.trim() || "",
-        sellerPhone: values.sellerPhone?.trim() || "",
-        sellerBankName: values.sellerBankName?.trim() || "",
-        sellerBankAccount: values.sellerBankAccount?.trim() || "",
-        remark: values.remark?.trim() || "",
-      };
+      const payload = buildBusinessSubjectPayload(basePayload, values);
       if (editing?.id) {
         await updateBusinessSubject(editing.id, payload);
       } else {
@@ -417,10 +442,7 @@ function BusinessSubjectPanel() {
     const values = await advancedForm.validateFields();
     setLoading(true);
     try {
-      await updateBusinessSubject(editing.id, {
-        ...editing,
-        ...values,
-      });
+      await updateBusinessSubject(editing.id, buildBusinessSubjectInvoicePayload(editing, values));
       messageApi.success("开票配置已保存");
       setAdvancedModalOpen(false);
       advancedForm.resetFields();

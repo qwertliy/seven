@@ -922,11 +922,23 @@ function CDealListPage() {
     [items, selectedOrderIdSet],
   );
   const selectedOrdersCanRefund = useMemo(
-    () => selectedOrders.length > 0 && selectedOrders.every(canApplyCOrderRefund),
+    () =>
+      selectedOrders.length > 0 &&
+      selectedOrders.every(
+        (order) =>
+          canApplyCOrderRefund(order) &&
+          order.operationScopes?.["crm:c-deal:refund-apply-batch"] === true,
+      ),
     [selectedOrders],
   );
   const selectedOrdersCanInvoice = useMemo(
-    () => selectedOrders.length > 0 && selectedOrders.every(canApplyCOrderInvoice),
+    () =>
+      selectedOrders.length > 0 &&
+      selectedOrders.every(
+        (order) =>
+          canApplyCOrderInvoice(order) &&
+          order.operationScopes?.["crm:c-deal:invoice-apply"] === true,
+      ),
     [selectedOrders],
   );
 
