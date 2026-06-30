@@ -12,6 +12,7 @@ import {
   Tag,
   message,
   type TableColumnsType,
+  type TableProps,
 } from "antd";
 import {
   createCourseProduct,
@@ -25,6 +26,7 @@ import {
   type CourseProductStats,
   type DeliveryPreviewResponse,
   type ProductStatus,
+  updateCourseProductSortOrder,
 } from "@/api/courseProduct";
 import {
   fetchCertificateOptions,
@@ -35,6 +37,8 @@ import {
   type ProductSkuOption,
 } from "@/api/productSku";
 import PermissionControl from "@/components/auth/PermissionControl";
+import { hasPermission } from "@/components/auth/permission";
+import useAuth from "@/components/auth/useAuth";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
@@ -59,6 +63,9 @@ type FilterValues = {
   salesChannel?: string;
   status?: ProductStatus;
 };
+
+type ProductSortField = "orderCount" | "sortOrder";
+type ProductSortOrder = "ascend" | "descend";
 
 type ProductFormValues = {
   productName: string;
@@ -515,6 +522,7 @@ function ProductCreateModal({
 
 function CourseProductPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [filterForm] = Form.useForm<FilterValues>();
   const [filters, setFilters] = useState<FilterValues>({});
   const [records, setRecords] = useState<CourseProductItem[]>([]);
@@ -524,19 +532,29 @@ function CourseProductPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
+  const [sortField, setSortField] = useState<ProductSortField>();
+  const [sortOrder, setSortOrder] = useState<ProductSortOrder>();
   const [createOpen, setCreateOpen] = useState(false);
   const [preview, setPreview] = useState<DeliveryPreviewResponse | null>(null);
+  const [editingSortId, setEditingSortId] = useState<number | null>(null);
+  const [editingSortValue, setEditingSortValue] = useState<number>(0);
+  const [editingSortSavingId, setEditingSortSavingId] = useState<number | null>(null);
+  const canSortProduct = hasPermission(user, "product:package:sort");
 
   async function loadData(
     nextPage = page,
     nextPageSize = pageSize,
-    nextFilters = filters
+    nextFilters = filters,
+    nextSortField = sortField,
+    nextSortOrder = sortOrder,
   ) {
     setLoading(true);
     try {
       const [list, stat] = await Promise.all([
         fetchCourseProducts({
           ...nextFilters,
+          sortBy: nextSortField,
+          sortOrder: nextSortOrder,
           page: nextPage,
           pageSize: nextPageSize,
         }),
@@ -566,6 +584,49 @@ function CourseProductPage() {
     loadData(1, pageSize, filters);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters]);
+
+  const handleTableChange: TableProps<CourseProductItem>["onChange"] = (
+    _pagination,
+    _filters,
+    sorter,
+    extra,
+  ) => {
+    if (extra.action !== "sort") return;
+    const nextSorter = Array.isArray(sorter) ? sorter[0] : sorter;
+    const field = typeof nextSorter?.field === "string" ? nextSorter.field : undefined;
+    const order =
+      nextSorter?.order === "ascend" || nextSorter?.order === "descend"
+        ? nextSorter.order
+        : undefined;
+    if ((field === "orderCount" || field === "sortOrder") && order) {
+      setSortField(field);
+      setSortOrder(order);
+      loadData(1, pageSize, filters, field, order);
+      return;
+    }
+    setSortField(undefined);
+    setSortOrder(undefined);
+    loadData(1, pageSize, filters, undefined, undefined);
+  };
+
+  async function handleSaveInlineSortOrder(record: CourseProductItem) {
+    const normalizedSortValue = Number(editingSortValue ?? 0);
+    if (Number.isNaN(normalizedSortValue) || normalizedSortValue < 0) {
+      message.warning("请输入不小于0的排序值");
+      return;
+    }
+    setEditingSortSavingId(record.id);
+    try {
+      await updateCourseProductSortOrder(record.id, normalizedSortValue);
+      message.success("排序已更新");
+      setEditingSortId(null);
+      loadData();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "排序更新失败");
+    } finally {
+      setEditingSortSavingId(null);
+    }
+  }
 
   const columns: TableColumnsType<CourseProductItem> = [
     {
@@ -631,6 +692,69 @@ function CourseProductPage() {
       ),
     },
     {
+      title: "订单数量",
+      dataIndex: "orderCount",
+      width: 110,
+      align: "right",
+      sorter: true,
+      sortOrder: sortField === "orderCount" ? sortOrder : null,
+      render: (value: number) => <span className="font-semibold text-slate-900">{value ?? 0}</span>,
+    },
+    {
+      title: "排序",
+      dataIndex: "sortOrder",
+      width: 90,
+      align: "right",
+      sorter: true,
+      sortOrder: sortField === "sortOrder" ? sortOrder : null,
+      render: (value: number, record) => {
+        const displayValue = value ?? 0;
+        if (editingSortId === record.id) {
+          return (
+            <InputNumber
+              autoFocus
+              className="w-20"
+              min={0}
+              max={999999}
+              precision={0}
+              controls={false}
+              value={editingSortValue}
+              disabled={editingSortSavingId === record.id}
+              onClick={(event) => event.stopPropagation()}
+              onChange={(nextValue) => setEditingSortValue(nextValue === null ? 0 : Number(nextValue))}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  handleSaveInlineSortOrder(record);
+                }
+                if (event.key === "Escape") {
+                  setEditingSortId(null);
+                }
+              }}
+              onBlur={() => {
+                if (editingSortSavingId !== record.id) {
+                  setEditingSortId(null);
+                }
+              }}
+            />
+          );
+        }
+        if (!canSortProduct) return displayValue;
+        return (
+          <button
+            className="font-semibold text-blue-600 hover:text-blue-700"
+            title="点击编辑排序，数值越大越靠前"
+            onClick={() => {
+              setEditingSortId(record.id);
+              setEditingSortValue(displayValue);
+            }}
+          >
+            {displayValue}
+          </button>
+        );
+      },
+    },
+    {
       title: "底价",
       width: 110,
       render: (_, record) => (
@@ -661,7 +785,7 @@ function CourseProductPage() {
     },
     {
       title: "操作",
-      width: 210,
+      width: 170,
       fixed: "right",
       render: (_, record) => (
         <div className="prototype-table-actions">
@@ -825,11 +949,12 @@ function CourseProductPage() {
 
       <div className="prototype-table-card min-w-0">
         <DataTable
-        rowKey="id"
+          rowKey="id"
           loading={loading}
           columns={columns}
           dataSource={records}
-          scroll={{ x: 1500 }}
+          scroll={{ x: 1700 }}
+          onChange={handleTableChange}
           pagination={{
             current: page,
             pageSize,
