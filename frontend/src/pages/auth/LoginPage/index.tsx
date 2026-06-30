@@ -59,7 +59,7 @@ function LoginPage() {
           <div className="prototype-login-logo">
             <i className="bi bi-mortarboard-fill" />
           </div>
-          <div className="login-title">瀚联教育</div>
+          <div className="login-title">锦辉教育平台</div>
           <div className="login-subtitle">统一权限中心登录</div>
         </div>
 
