@@ -1,7 +1,7 @@
 import type { CConfirmDealPayload, COrderItem } from "@/api/crm";
 
 const ACTIVE_REFUND_STATUSES = ["PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"];
-const PAYABLE_ORDER_STATUSES = new Set(["PENDING_PAY", "PARTIAL_PAID", "EFFECTIVE_PENDING_PAYMENT"]);
+const PAYABLE_ORDER_STATUSES = new Set(["PENDING_PAY", "PARTIAL_PAID", "EFFECTIVE_PENDING_PAYMENT", "PENDING_EXTRA_PAYMENT"]);
 const SIGNABLE_CONTRACT_STATUSES = new Set(["APPROVED", "ACTIVE"]);
 const CANCELLED_ORDER_STATUSES = new Set(["CANCELLED", "CANCELED"]);
 
@@ -63,7 +63,7 @@ export function isEffectiveCOrder(order?: COrderItem | null) {
   if (order.paymentStatus === "FREE_SERVICE" && order.freeServiceApprovalStatus === "APPROVED") return true;
   if (order.status === "FREE_SERVICE" && order.freeServiceApprovalStatus === "APPROVED") return true;
   if (order.serviceFirst && order.serviceFirstApprovalStatus === "APPROVED") return true;
-  if (order.status === "EFFECTIVE_PENDING_PAYMENT") return true;
+  if (order.status === "EFFECTIVE_PENDING_PAYMENT" || order.status === "PENDING_EXTRA_PAYMENT") return true;
   return false;
 }
 

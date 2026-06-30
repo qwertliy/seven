@@ -11,6 +11,7 @@ import {
   type COrderFeeItem,
   type COrderItem,
   type COrderProductChangeApplication,
+  type COrderStudentReplacementSummary,
 } from "@/api/crm";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
@@ -86,6 +87,7 @@ function COrderDetailDrawer({
   const [detailOrder, setDetailOrder] = useState<COrderItem | null>(order);
   const [feeItems, setFeeItems] = useState<COrderFeeItem[]>(order?.feeItems || []);
   const [advancePaymentOrders, setAdvancePaymentOrders] = useState<AppraisalFeeAdvancePaymentItem[]>([]);
+  const [studentReplacement, setStudentReplacement] = useState<COrderStudentReplacementSummary | null>(null);
   const [productChangeApplications, setProductChangeApplications] = useState<COrderProductChangeApplication[]>([]);
   const [productChangeListOpen, setProductChangeListOpen] = useState(false);
   const [contractSigning, setContractSigning] = useState(false);
@@ -105,6 +107,7 @@ function COrderDetailDrawer({
       setDetailOrder(order);
       setFeeItems(order?.feeItems || []);
       setAdvancePaymentOrders([]);
+      setStudentReplacement(null);
       setProductChangeApplications([]);
       return;
     }
@@ -118,6 +121,7 @@ function COrderDetailDrawer({
         setDetailOrder(response.order);
         setFeeItems(response.feeItems || response.order.feeItems || []);
         setAdvancePaymentOrders(response.advancePayments || response.advancePaymentOrders || []);
+        setStudentReplacement(response.studentReplacement || null);
         setProductChangeApplications(productChangeResponse.items || []);
       })
       .catch((error) => {
@@ -126,6 +130,7 @@ function COrderDetailDrawer({
         setDetailOrder(order);
         setFeeItems(order?.feeItems || []);
         setAdvancePaymentOrders([]);
+        setStudentReplacement(null);
         setProductChangeApplications([]);
       });
     return () => {
@@ -142,6 +147,7 @@ function COrderDetailDrawer({
           setDetailOrder(response.order);
           setFeeItems(response.feeItems || response.order.feeItems || []);
           setAdvancePaymentOrders(response.advancePayments || response.advancePaymentOrders || []);
+          setStudentReplacement(response.studentReplacement || null);
           if (response.order.signStatus === "SIGNED") {
             setSignInitiation((current) => current ? { ...current, contract: { ...current.contract, signStatus: "SIGNED" } } : current);
             messageApi.success("合同已签署");
@@ -175,6 +181,7 @@ function COrderDetailDrawer({
       setDetailOrder(latest.order);
       setFeeItems(latest.feeItems || latest.order.feeItems || []);
       setAdvancePaymentOrders(latest.advancePayments || latest.advancePaymentOrders || []);
+      setStudentReplacement(latest.studentReplacement || null);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "发起签署失败");
     } finally {
@@ -212,6 +219,7 @@ function COrderDetailDrawer({
         setDetailOrder(latest.order);
         setFeeItems(latest.feeItems || latest.order.feeItems || []);
         setAdvancePaymentOrders(latest.advancePayments || latest.advancePaymentOrders || []);
+        setStudentReplacement(latest.studentReplacement || null);
       },
     });
   }
@@ -344,6 +352,57 @@ function COrderDetailDrawer({
             <Descriptions.Item label="备注" span={2}>{textOrDash(detailOrder?.remark)}</Descriptions.Item>
           </Descriptions>
         </section>
+
+        {detailOrder?.orderEffectStatus === "INVALID" && detailOrder?.orderEffectReason === "STUDENT_REPLACED" && studentReplacement ? (
+          <section className="rounded-[8px] border border-rose-100 bg-rose-50/40 p-4">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-semibold text-slate-900">换人后的新订单</div>
+                <div className="mt-1 text-xs text-slate-500">
+                  原订单已失效，业务已承接到新订单。
+                </div>
+              </div>
+              {studentReplacement.targetOrder?.id ? (
+                <Button
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  onClick={() => {
+                    onClose();
+                    navigate(`/crm/deals/${studentReplacement.targetOrder?.id}`);
+                  }}
+                >
+                  查看新订单
+                </Button>
+              ) : null}
+            </div>
+            <Descriptions column={2} size="small">
+              <Descriptions.Item label="换人申请">{textOrDash(studentReplacement.applicationNo)}</Descriptions.Item>
+              <Descriptions.Item label="申请状态">{enumLabel({}, "STUDENT_REPLACEMENT_STATUS", studentReplacement.applicationStatus)}</Descriptions.Item>
+              <Descriptions.Item label="原学员">{textOrDash(studentReplacement.sourceStudentName)}</Descriptions.Item>
+              <Descriptions.Item label="原手机号">{textOrDash(studentReplacement.sourcePhone)}</Descriptions.Item>
+              <Descriptions.Item label="新订单编号">{textOrDash(studentReplacement.targetOrder?.orderNo)}</Descriptions.Item>
+              <Descriptions.Item label="新订单状态">
+                {studentReplacement.targetOrder ? (
+                  <COrderStatusTag
+                    status={studentReplacement.targetOrder.status}
+                    refundStatus={studentReplacement.targetOrder.refundStatus}
+                    orderEffectStatus={studentReplacement.targetOrder.orderEffectStatus}
+                    orderEffectReason={studentReplacement.targetOrder.orderEffectReason}
+                    paidAmount={studentReplacement.targetOrder.paidAmount}
+                    refundedAmount={studentReplacement.targetOrder.refundedAmount}
+                  />
+                ) : "-"}
+              </Descriptions.Item>
+              <Descriptions.Item label="新学员">{textOrDash(studentReplacement.targetOrder?.customerName || studentReplacement.targetStudentName)}</Descriptions.Item>
+              <Descriptions.Item label="新手机号">{textOrDash(studentReplacement.targetOrder?.phone || studentReplacement.targetPhone)}</Descriptions.Item>
+              <Descriptions.Item label="成交金额">{formatCurrency(studentReplacement.targetOrder?.amount)}</Descriptions.Item>
+              <Descriptions.Item label="已收金额">{formatCurrency(studentReplacement.targetOrder?.paidAmount)}</Descriptions.Item>
+              <Descriptions.Item label="生效时间">{dateTimeOrDash(studentReplacement.appliedAt)}</Descriptions.Item>
+              <Descriptions.Item label="换人原因" span={2}>{textOrDash(studentReplacement.replacementReason)}</Descriptions.Item>
+            </Descriptions>
+          </section>
+        ) : null}
 
         <section className="rounded-[8px] border border-slate-100 bg-white p-4">
           <div className="mb-3 text-sm font-semibold text-slate-900">客户信息</div>
@@ -715,6 +774,7 @@ function COrderDetailDrawer({
               setDetailOrder(response.order);
               setFeeItems(response.feeItems || response.order.feeItems || []);
               setAdvancePaymentOrders(response.advancePayments || response.advancePaymentOrders || []);
+              setStudentReplacement(response.studentReplacement || null);
             });
           }
         }}

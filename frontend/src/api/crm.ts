@@ -489,6 +489,8 @@ export type COrderItem = {
   latestProductChangeStatus?: string;
   latestProductChangeApprovalStatus?: string;
   latestProductChangeApplicationNo?: string;
+  operationScopes?: Record<string, boolean>;
+  canApplyProductChangeByScope?: boolean;
   orderEffectStatus?: string;
   orderEffectReason?: string;
   sourceType?: string;
@@ -1323,6 +1325,21 @@ export type COrderStudentReplacementApplicationDetail = {
   application: COrderStudentReplacementApplication;
   sourceOrder?: COrderItem | null;
   targetOrder?: COrderItem | null;
+};
+
+export type COrderStudentReplacementSummary = {
+  applicationId: number;
+  applicationNo: string;
+  applicationStatus: string;
+  approvalInstanceId?: number;
+  replacementReason?: string;
+  sourceStudentName?: string;
+  sourcePhone?: string;
+  targetStudentName?: string;
+  targetPhone?: string;
+  targetOrder?: COrderItem | null;
+  approvedAt?: string;
+  appliedAt?: string;
 };
 
 export type COrderStudentReplacementCandidateResponse = {
@@ -3095,6 +3112,7 @@ export async function fetchCDealDetail(id: number) {
     productDetail?: CDealProductDetail;
     advancePayments?: AppraisalFeeAdvancePaymentItem[];
     advancePaymentOrders?: AppraisalFeeAdvancePaymentItem[];
+    studentReplacement?: COrderStudentReplacementSummary | null;
   }>>(`/api/admin/crm/c-deals/${id}`);
   return response.data.data;
 }

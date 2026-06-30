@@ -57,6 +57,7 @@ from app.models.business import (
     LeadAssignmentRecord,
     Student,
     SystemInvoiceSubject,
+    SystemPaymentChannelConfig,
     SystemReceiptAccount,
     SystemTag,
     SystemTagGroup,
@@ -77,6 +78,7 @@ from app.services.course_products import (
     serialize_product,
 )
 from app.services.booking import resolve_order_site
+from app.services.data_scope import resolve_operation_data_scope
 from app.schemas.crm import (
     CCrmAiPhoneSyncRequest,
     CCustomerCreateRequest,
@@ -140,6 +142,7 @@ ACTIVE_PRODUCT_CHANGE_STATUSES = {
     "FINANCE_PENDING",
     "READY_TO_APPLY",
 }
+_C_ORDER_COLUMN_CACHE: dict[str, tuple[str, ...]] = {}
 DEFAULT_C_CONTRACT_VALIDITY_YEARS = 1
 C_ORDER_RELATED_APPROVAL_LABELS = {
     "crm_c_contract": "C端合同审批",
@@ -155,6 +158,20 @@ C_ORDER_RELATED_APPROVAL_LABELS = {
 DEAL_PAY_METHODS = {"ONLINE", "BANK_TRANSFER", "FREE_SERVICE"}
 C_ORDER_SORT_FIELDS = {"createdAt"}
 C_ORDER_SORT_ORDERS = {"ascend", "descend"}
+C_ORDER_ROW_OPERATION_SCOPE_PERMISSIONS = (
+    "crm:c-deal:pay",
+    "crm:c-deal:cancel",
+    "crm:c-deal:refund-apply",
+    "crm:c-deal:refund-apply-batch",
+    "crm:c-order:product-change-apply",
+    "crm:c-order:student-replacement-apply",
+    "crm:c-deal:ledger-records",
+    "crm:c-deal:material:update",
+    "education:student:material:update",
+    "crm:c-deal:hanlian-sync",
+    "crm:c-deal:hanlian-sync-log",
+    "crm:c-deal:invoice-apply",
+)
 C_ORDER_CANCELLED_STATUSES = {"CANCELLED", "CANCELED"}
 CRM_C_EXPORT_LIMIT = 10000
 
@@ -476,6 +493,216 @@ def _order_approving_invoice_amount(db: Session | None, order_id: int | None) ->
         .scalar()
     )
     return _decimal_money(value)
+
+
+def _c_order_existing_columns(db: Session) -> list[Any]:
+    """Return cached C-order ORM columns that exist in the current database."""
+    bind = db.get_bind()
+    if bind is None:
+        return []
+    cache_key = str(id(bind))
+    if cache_key not in _C_ORDER_COLUMN_CACHE:
+        try:
+            inspector = inspect(bind)
+            _C_ORDER_COLUMN_CACHE[cache_key] = tuple(sorted(column["name"] for column in inspector.get_columns("c_orders", schema="public")))
+        except Exception:
+            _C_ORDER_COLUMN_CACHE[cache_key] = ()
+    column_names = _C_ORDER_COLUMN_CACHE[cache_key]
+    return [getattr(COrder, column_name) for column_name in column_names if hasattr(COrder, column_name)]
+
+
+def _c_order_invoice_summary_map(db: Session, order_ids: list[int]) -> dict[int, dict[str, Decimal | bool]]:
+    """Return invoice occupancy summaries keyed by C-end order id."""
+    normalized_order_ids = [int(order_id) for order_id in dict.fromkeys(order_ids) if order_id]
+    if not normalized_order_ids:
+        return {}
+    summary_map: dict[int, dict[str, Decimal | bool]] = {
+        order_id: {
+            "issuedInvoiceAmount": Decimal("0.00"),
+            "approvingInvoiceAmount": Decimal("0.00"),
+            "hasRedFlushedInvoice": False,
+        }
+        for order_id in normalized_order_ids
+    }
+    active_statuses = ["PENDING_ISSUE", "ISSUED", "PENDING_RED_FLUSH", "PARTIAL_RED_FLUSHED", "EXCEPTION"]
+    item_rows = (
+        db.query(
+            FinanceInvoiceApplicationItem.order_id,
+            func.coalesce(func.sum(FinanceInvoiceApplicationItem.invoice_amount - FinanceInvoiceApplicationItem.red_flushed_amount), 0),
+        )
+        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
+        .filter(
+            FinanceInvoiceApplicationItem.is_deleted.is_(False),
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.status.in_(active_statuses),
+            FinanceInvoiceApplicationItem.order_id.in_(normalized_order_ids),
+        )
+        .group_by(FinanceInvoiceApplicationItem.order_id)
+        .all()
+    )
+    for order_id, amount in item_rows:
+        summary_map[order_id]["issuedInvoiceAmount"] = _decimal_money(summary_map[order_id]["issuedInvoiceAmount"]) + _decimal_money(amount)
+
+    direct_rows = (
+        db.query(
+            FinanceInvoiceApplication.source_id,
+            func.coalesce(func.sum(FinanceInvoiceApplication.invoice_amount - FinanceInvoiceApplication.red_flushed_amount), 0),
+        )
+        .filter(
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.source_table == "c_orders",
+            FinanceInvoiceApplication.source_id.in_(normalized_order_ids),
+            FinanceInvoiceApplication.status.in_(active_statuses),
+            ~exists()
+            .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
+            .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
+        )
+        .group_by(FinanceInvoiceApplication.source_id)
+        .all()
+    )
+    for order_id, amount in direct_rows:
+        summary_map[order_id]["issuedInvoiceAmount"] = _decimal_money(summary_map[order_id]["issuedInvoiceAmount"]) + _decimal_money(amount)
+
+    approving_rows = (
+        db.query(
+            FinanceInvoiceApprovalRequestItem.order_id,
+            func.coalesce(func.sum(FinanceInvoiceApprovalRequestItem.requested_amount), 0),
+        )
+        .join(FinanceInvoiceApprovalRequest, FinanceInvoiceApprovalRequest.id == FinanceInvoiceApprovalRequestItem.request_id)
+        .filter(
+            FinanceInvoiceApprovalRequestItem.is_deleted.is_(False),
+            FinanceInvoiceApprovalRequest.is_deleted.is_(False),
+            FinanceInvoiceApprovalRequest.approval_status.in_(["PENDING_APPROVAL", "APPROVING"]),
+            FinanceInvoiceApprovalRequestItem.order_id.in_(normalized_order_ids),
+        )
+        .group_by(FinanceInvoiceApprovalRequestItem.order_id)
+        .all()
+    )
+    for order_id, amount in approving_rows:
+        summary_map[order_id]["approvingInvoiceAmount"] = _decimal_money(amount)
+
+    red_item_order_ids = {
+        row[0]
+        for row in db.query(FinanceInvoiceApplicationItem.order_id)
+        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
+        .filter(
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplicationItem.is_deleted.is_(False),
+            FinanceInvoiceApplicationItem.order_id.in_(normalized_order_ids),
+            FinanceInvoiceApplication.status == "RED_FLUSHED",
+        )
+        .distinct()
+        .all()
+    }
+    direct_red_order_ids = {
+        row[0]
+        for row in db.query(FinanceInvoiceApplication.source_id)
+        .filter(
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.source_table == "c_orders",
+            FinanceInvoiceApplication.source_id.in_(normalized_order_ids),
+            FinanceInvoiceApplication.status == "RED_FLUSHED",
+            ~exists()
+            .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
+            .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
+        )
+        .distinct()
+        .all()
+    }
+    for order_id in red_item_order_ids | direct_red_order_ids:
+        summary_map[order_id]["hasRedFlushedInvoice"] = True
+    return summary_map
+
+
+def _c_order_payment_subject_map(db: Session, rows: list[COrder]) -> dict[int, dict[str, Any]]:
+    """Return fallback payment subject data keyed by order id."""
+    order_ids = [
+        row.id
+        for row in rows
+        if row.id and (row.payment_business_subject_id is None or row.payment_business_subject_name is None or row.payment_business_subject_snapshot is None)
+    ]
+    normalized_order_ids = [int(order_id) for order_id in dict.fromkeys(order_ids)]
+    if not normalized_order_ids:
+        return {}
+    payment_orders = (
+        db.query(CPaymentOrder)
+        .filter(CPaymentOrder.order_id.in_(normalized_order_ids))
+        .order_by(CPaymentOrder.order_id.asc(), CPaymentOrder.paid_at.desc().nullslast(), CPaymentOrder.id.desc())
+        .all()
+    )
+    latest_map: dict[int, CPaymentOrder] = {}
+    config_ids = {item.payment_config_id for item in payment_orders if item.payment_config_id}
+    config_subject_map = {
+        config_id: subject_id
+        for config_id, subject_id in db.query(SystemPaymentChannelConfig.id, SystemPaymentChannelConfig.business_subject_id)
+        .filter(SystemPaymentChannelConfig.id.in_(config_ids or {-1}), SystemPaymentChannelConfig.is_deleted.is_(False))
+        .all()
+    }
+    for payment_order in payment_orders:
+        if payment_order.order_id in latest_map:
+            continue
+        latest_map[payment_order.order_id] = payment_order
+    result: dict[int, dict[str, Any]] = {}
+    for order_id, payment_order in latest_map.items():
+        snapshot = payment_order.payment_config_snapshot if isinstance(payment_order.payment_config_snapshot, dict) else {}
+        result[order_id] = {
+            "paymentBusinessSubjectId": payment_order.business_subject_id
+            or config_subject_map.get(payment_order.payment_config_id)
+            or snapshot.get("businessSubjectId"),
+            "paymentBusinessSubjectName": payment_order.business_subject_name,
+            "paymentBusinessSubjectSnapshot": payment_order.business_subject_snapshot,
+        }
+    return result
+
+
+def _c_order_head_teacher_map(db: Session, rows: list[COrder]) -> dict[int, dict[str, Any] | None]:
+    """Return assigned class head-teacher contacts keyed by order id."""
+    class_ids = {row.teaching_class_id for row in rows if row.teaching_class_id}
+    class_map = {
+        item.id: item
+        for item in db.query(EducationClass)
+        .filter(EducationClass.id.in_(class_ids or {-1}), EducationClass.is_deleted.is_(False))
+        .all()
+    }
+    teacher_ids: set[int] = set()
+    teacher_seed: dict[int, tuple[int | None, str | None]] = {}
+    for row in rows:
+        teacher_id = row.teacher_id
+        teacher_name: str | None = None
+        education_class = class_map.get(row.teaching_class_id)
+        if education_class is not None:
+            teacher_id = teacher_id or education_class.head_teacher_id
+            teacher_name = education_class.head_teacher_name
+        teacher_seed[row.id] = (teacher_id, teacher_name)
+        if teacher_id is not None:
+            teacher_ids.add(teacher_id)
+    user_map = {
+        item.id: item
+        for item in db.query(UnifiedUser)
+        .filter(UnifiedUser.id.in_(teacher_ids or {-1}), UnifiedUser.is_deleted.is_(False), UnifiedUser.status == "ACTIVE")
+        .all()
+    }
+    profile_map = {
+        item.user_id: item
+        for item in db.query(UnifiedUserWechatProfile)
+        .filter(UnifiedUserWechatProfile.user_id.in_(teacher_ids or {-1}))
+        .all()
+    }
+    result: dict[int, dict[str, Any] | None] = {}
+    for order_id, (teacher_id, teacher_name) in teacher_seed.items():
+        if teacher_id is None:
+            result[order_id] = None
+            continue
+        teacher = user_map.get(teacher_id)
+        profile = profile_map.get(teacher_id)
+        result[order_id] = {
+            "id": teacher_id,
+            "name": teacher_name or (teacher.real_name if teacher else None) or (teacher.username if teacher else None),
+            "phone": teacher.phone if teacher else None,
+            "wechat": profile.wechat if profile else None,
+            "wechatQrCodeUrl": profile.wechat_qr_code_url if profile else None,
+        }
+    return result
 
 
 def _safe_float(value: object | None) -> float:
@@ -1572,18 +1799,7 @@ def _get_c_order_or_404(db: Session, order_id: int) -> COrder:
 
 def _c_order_query(db: Session):
     """Return a C-end order query limited to columns that exist in the current database."""
-    inspector = inspect(db.get_bind()) if db.get_bind() is not None else None
-    existing_columns = set()
-    if inspector is not None:
-        try:
-            existing_columns = {column["name"] for column in inspector.get_columns("c_orders", schema="public")}
-        except Exception:
-            existing_columns = set()
-    columns = [
-        getattr(COrder, column_name)
-        for column_name in existing_columns
-        if hasattr(COrder, column_name)
-    ]
+    columns = _c_order_existing_columns(db)
     if columns:
         return db.query(COrder).options(load_only(*columns))
     return db.query(COrder)
@@ -1926,12 +2142,18 @@ def serialize_c_order(
     fee_items: list[dict] | None = None,
     channel: SystemOrderChannel | None = None,
     db: Session | None = None,
+    invoice_summary: dict[str, Decimal | bool] | None = None,
+    payment_subject: dict[str, Any] | None = None,
+    use_preloaded_payment_subject: bool = False,
+    head_teacher: dict[str, Any] | None = None,
+    use_preloaded_head_teacher: bool = False,
 ) -> dict:
     """Serialize one C-end deal order."""
-    issued_invoice_amount = _order_effective_invoice_amount(db, item.id)
-    approving_invoice_amount = _order_approving_invoice_amount(db, item.id)
+    issued_invoice_amount = _decimal_money(invoice_summary.get("issuedInvoiceAmount")) if invoice_summary else _order_effective_invoice_amount(db, item.id)
+    approving_invoice_amount = _decimal_money(invoice_summary.get("approvingInvoiceAmount")) if invoice_summary else _order_approving_invoice_amount(db, item.id)
     invoice_status = item.invoice_status if item.invoice_status not in {None, "", "NONE"} else "NOT_INVOICED"
-    if issued_invoice_amount <= Decimal("0.00") and approving_invoice_amount <= Decimal("0.00") and _order_has_red_flushed_invoice(db, item.id):
+    has_red_flushed_invoice = bool(invoice_summary.get("hasRedFlushedInvoice")) if invoice_summary else _order_has_red_flushed_invoice(db, item.id)
+    if issued_invoice_amount <= Decimal("0.00") and approving_invoice_amount <= Decimal("0.00") and has_red_flushed_invoice:
         invoice_status = "RED_FLUSHED"
     available_invoice_amount = max(
         _decimal_money(item.paid_amount) - issued_invoice_amount - approving_invoice_amount,
@@ -1941,7 +2163,11 @@ def serialize_c_order(
     payment_subject_id = item.payment_business_subject_id
     payment_subject_name = item.payment_business_subject_name
     payment_subject_snapshot = item.payment_business_subject_snapshot
-    if (payment_subject_id is None or payment_subject_name is None or payment_subject_snapshot is None) and db is not None:
+    if payment_subject:
+        payment_subject_id = payment_subject_id or payment_subject.get("paymentBusinessSubjectId")
+        payment_subject_name = payment_subject_name or payment_subject.get("paymentBusinessSubjectName")
+        payment_subject_snapshot = payment_subject_snapshot or payment_subject.get("paymentBusinessSubjectSnapshot")
+    elif not use_preloaded_payment_subject and (payment_subject_id is None or payment_subject_name is None or payment_subject_snapshot is None) and db is not None:
         payment_order = (
             db.query(CPaymentOrder)
             .filter(CPaymentOrder.order_id == item.id)
@@ -1952,7 +2178,8 @@ def serialize_c_order(
             payment_subject_id = payment_subject_id or _payment_order_subject_id(db, payment_order)
             payment_subject_name = payment_subject_name or payment_order.business_subject_name
             payment_subject_snapshot = payment_subject_snapshot or payment_order.business_subject_snapshot
-    head_teacher = _c_order_head_teacher(db, item)
+    if not use_preloaded_head_teacher:
+        head_teacher = _c_order_head_teacher(db, item)
     return {
         "id": item.id,
         "orderNo": item.order_no,
@@ -2347,6 +2574,9 @@ def _c_order_product_change_summary_map(db: Session, order_ids: list[int]) -> di
         )
         if row.change_status in ACTIVE_PRODUCT_CHANGE_STATUSES:
             item["hasActiveProductChange"] = True
+        if row.change_status in {"PENDING_EXTRA_PAYMENT", "EXTRA_PAYMENT_PENDING_CONFIRM"}:
+            item["status"] = "PENDING_EXTRA_PAYMENT"
+            item["paymentStatus"] = "PARTIAL"
     return summary
 
 
@@ -2581,10 +2811,25 @@ def _is_order_ledger_suppressed(
     return bool(ref_bucket and ref_type and ref_id and (ref_type, int(ref_id)) in suppression[ref_bucket])
 
 
-def list_c_order_ledger_records(db: Session, current_user: UnifiedUser, order_id: int) -> dict:
+def list_c_order_ledger_records(
+    db: Session,
+    current_user: UnifiedUser,
+    order_id: int,
+    operation_scope: dict[str, Any] | None = None,
+) -> dict:
     """List finance-ledger-centric order records for one C-end order."""
     order = _get_c_order_or_404(db, order_id)
-    _assert_c_order_access(db, current_user, order)
+    if operation_scope is None:
+        _assert_c_order_access(db, current_user, order)
+    else:
+        assert_c_order_operation_scope(
+            db,
+            current_user,
+            order,
+            "crm:c-deal:ledger-records",
+            CRM_C_SCOPE_MODULES["deal"],
+            operation_scope,
+        )
     advance_payments = _advance_payment_orders_for_order(db, order.id)
     advance_ids = [item.id for item in advance_payments]
     order_ids = [order.id]
@@ -5886,7 +6131,11 @@ def list_c_deal_product_options(db: Session, keyword: str | None = None, limit: 
     if normalized:
         like = f"%{normalized}%"
         query = query.filter(or_(CourseProduct.product_name.ilike(like), CourseProduct.product_code.ilike(like)))
-    rows = query.order_by(CourseProduct.created_at.desc(), CourseProduct.id.desc()).limit(limit).all()
+    rows = (
+        query.order_by(CourseProduct.sort_order.desc(), CourseProduct.created_at.desc(), CourseProduct.id.desc())
+        .limit(limit)
+        .all()
+    )
     certificate_names = {
         row.id: row.name
         for row in db.query(Certificate.id, Certificate.certificate_name.label("name"))
@@ -6182,6 +6431,71 @@ def _assert_c_order_access(db: Session, current_user: UnifiedUser, order: COrder
     )
 
 
+def _scope_visible_user_ids_from_payload(db: Session, current_user: UnifiedUser, scope: dict[str, Any]) -> set[int] | None:
+    """Convert one resolved operation scope into related user IDs."""
+    scope_type = scope.get("type")
+    if scope_type == "ALL":
+        return None
+    if scope_type == "NONE":
+        return set()
+    if scope_type == "SELF":
+        return {current_user.id}
+    dept_ids = scope.get("deptIds") or []
+    if not dept_ids:
+        return set()
+    return {
+        row[0]
+        for row in db.query(UnifiedUser.id)
+        .filter(
+            UnifiedUser.department_id.in_(dept_ids),
+            UnifiedUser.is_deleted.is_(False),
+            UnifiedUser.status == "ACTIVE",
+        )
+        .all()
+    }
+
+
+def c_order_operation_scoped_ids(
+    db: Session,
+    current_user: UnifiedUser,
+    order_ids: list[int],
+    permission_code: str,
+    fallback_module: str = "crm:c-deal:list",
+    operation_scope: dict[str, Any] | None = None,
+) -> set[int]:
+    """Return C-order ids allowed by one operation data scope."""
+    normalized_order_ids = [order_id for order_id in dict.fromkeys(order_ids) if order_id]
+    if not normalized_order_ids:
+        return set()
+    scope = operation_scope or resolve_operation_data_scope(db, current_user, permission_code, fallback_module)
+    visible_user_ids = _scope_visible_user_ids_from_payload(db, current_user, scope)
+    query = db.query(COrder.id).filter(COrder.id.in_(normalized_order_ids), COrder.is_deleted.is_(False))
+    return {
+        row[0]
+        for row in _apply_related_scope(query, COrder.owner_id, COrder.created_by, visible_user_ids).all()
+    }
+
+
+def assert_c_order_operation_scope(
+    db: Session,
+    current_user: UnifiedUser,
+    order: COrder,
+    permission_code: str,
+    fallback_module: str = "crm:c-deal:list",
+    operation_scope: dict[str, Any] | None = None,
+) -> None:
+    """Raise when one C-order is outside an operation data scope."""
+    if order.id not in c_order_operation_scoped_ids(
+        db,
+        current_user,
+        [order.id],
+        permission_code,
+        fallback_module,
+        operation_scope,
+    ):
+        raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限操作", 403)
+
+
 def _assert_c_contract_access(db: Session, current_user: UnifiedUser, contract: CContract) -> None:
     """Ensure the current user can access one C-end contract."""
     _assert_related_access(
@@ -6226,6 +6540,19 @@ def sync_customer_deal_status(db: Session, customer_id: int | None, operator_id:
     customer.status = next_status
     customer.updated_by = operator_id or customer.updated_by
     db.add(customer)
+
+
+def _sync_customer_basic_info_from_deal(customer: Customer, payload: CConfirmDealRequest, operator_id: int) -> None:
+    """Apply the editable basic deal fields back to the customer record."""
+    customer.customer_name = payload.customer_name or customer.customer_name
+    customer.phone = payload.phone or customer.phone
+    customer.sex = payload.sex or customer.sex
+    customer.wechat = _normalize_text(payload.wechat) or customer.wechat
+    customer.city = _normalize_region_codes(payload.city) or customer.city
+    customer.address = _normalize_text(payload.address) or customer.address
+    customer.education = _normalize_text(payload.education) or customer.education
+    customer.lifecycle_stage = "deal"
+    customer.updated_by = operator_id
 
 
 def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: UnifiedUser) -> dict:
@@ -6383,6 +6710,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     _check_student_certificate_conflict(db, phone, product.certificate_id)
 
     lead: Lead | None = None
+    source_customer: Customer | None = None
     if payload.source_type == "lead":
         lead = _get_lead_or_404(db, payload.source_id)
         _assert_related_access(
@@ -6404,7 +6732,17 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
 
     site = resolve_order_site(db, payload.site_id, current_user)
     deal_owner_id = lead.owner_id if lead and lead.owner_id else current_user.id
-    customer = db.query(Customer).filter(Customer.phone == phone, Customer.is_deleted.is_(False)).first()
+    if source_customer is not None:
+        duplicated_phone = (
+            db.query(Customer.id)
+            .filter(Customer.phone == phone, Customer.id != source_customer.id, Customer.is_deleted.is_(False))
+            .first()
+        )
+        if duplicated_phone:
+            raise AppError("CRM-C-DEAL-CUSTOMER-PHONE-CONFLICT-001", "手机号已存在客户，不能同步到当前客户", 409)
+        customer = source_customer
+    else:
+        customer = db.query(Customer).filter(Customer.phone == phone, Customer.is_deleted.is_(False)).first()
     if customer is None:
         customer = Customer(
             customer_name=customer_name,
@@ -6412,10 +6750,10 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             owner_id=deal_owner_id,
             customer_type=lead.customer_type if lead else None,
             sex=sex,
-            wechat=payload.wechat,
+            wechat=_normalize_text(payload.wechat),
             city=_normalize_region_codes(payload.city),
-            address=payload.address,
-            education=payload.education,
+            address=_normalize_text(payload.address),
+            education=_normalize_text(payload.education),
             lifecycle_stage="deal",
             source_code=lead.source_code if lead else "manual_deal",
             status="ACTIVE",
@@ -6426,16 +6764,8 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         db.add(customer)
         db.flush()
     else:
-        customer.customer_name = customer_name
-        customer.phone = phone
-        customer.sex = sex
-        customer.wechat = payload.wechat or customer.wechat
-        customer.city = _normalize_region_codes(payload.city) or customer.city
-        customer.address = payload.address or customer.address
-        customer.education = payload.education or customer.education
-        customer.lifecycle_stage = "deal"
+        _sync_customer_basic_info_from_deal(customer, payload, current_user.id)
         customer.owner_id = customer.owner_id or deal_owner_id
-        customer.updated_by = current_user.id
         db.add(customer)
         db.flush()
 
@@ -6772,9 +7102,27 @@ def _cancel_c_order_internal(
     }
 
 
-def cancel_c_order(db: Session, order_id: int, reason: str, current_user: UnifiedUser) -> dict:
+def cancel_c_order(
+    db: Session,
+    order_id: int,
+    reason: str,
+    current_user: UnifiedUser,
+    operation_scope: dict[str, Any] | None = None,
+) -> dict:
     """Cancel one unpaid C-end order."""
-    return _cancel_c_order_internal(db, order_id, reason, current_user, assert_access=True)
+    order = _get_c_order_or_404(db, order_id)
+    if operation_scope is None:
+        _assert_c_order_access(db, current_user, order)
+    else:
+        assert_c_order_operation_scope(
+            db,
+            current_user,
+            order,
+            "crm:c-deal:cancel",
+            CRM_C_SCOPE_MODULES["deal"],
+            operation_scope,
+        )
+    return _cancel_c_order_internal(db, order_id, reason, current_user, assert_access=False)
 
 
 def list_c_orders(
@@ -6818,9 +7166,6 @@ def list_c_orders(
         keyword_condition = _c_order_keyword_condition(db, normalized_keyword)
         query = query.filter(keyword_condition)
         summary_query = summary_query.filter(keyword_condition)
-    if status:
-        query = query.filter(display_status_expr == status)
-        summary_query = summary_query.filter(display_status_expr == status)
     if payment_status:
         query = query.filter(COrder.payment_status == payment_status)
         summary_query = summary_query.filter(COrder.payment_status == payment_status)
@@ -6882,6 +7227,10 @@ def list_c_orders(
     if paid_end:
         query = query.filter(COrder.paid_at <= paid_end)
         summary_query = summary_query.filter(COrder.paid_at <= paid_end)
+    status_summary_query = summary_query
+    if status:
+        query = query.filter(display_status_expr == status)
+        summary_query = summary_query.filter(display_status_expr == status)
     total = query.count()
     normalized_sort_field, normalized_sort_order = _normalize_c_order_sort(sort_field, sort_order)
     if normalized_sort_field == "createdAt" and normalized_sort_order == "ascend":
@@ -6906,21 +7255,42 @@ def list_c_orders(
     channel_map = _c_order_channel_map(db, rows)
     approval_summary_map = _c_order_latest_approval_summary_map(db, [row.id for row in rows])
     product_change_summary_map = _c_order_product_change_summary_map(db, [row.id for row in rows])
+    invoice_summary_map = _c_order_invoice_summary_map(db, [row.id for row in rows])
+    payment_subject_map = _c_order_payment_subject_map(db, rows)
+    head_teacher_map = _c_order_head_teacher_map(db, rows)
+    row_order_ids = [row.id for row in rows]
+    operation_scoped_id_map = {
+        permission_code: c_order_operation_scoped_ids(
+            db,
+            current_user,
+            row_order_ids,
+            permission_code,
+            CRM_C_SCOPE_MODULES["deal"],
+        )
+        for permission_code in C_ORDER_ROW_OPERATION_SCOPE_PERMISSIONS
+    }
     student_id_card_map = {
         row.id: row.id_card_no
         for row in db.query(Student.id, Student.id_card_no)
         .filter(Student.id.in_([item.student_id for item in rows if item.student_id] or [-1]), Student.is_deleted.is_(False))
         .all()
     }
+    summary_total, paid_count, unpaid_count, total_amount, paid_amount = summary_query.with_entities(
+        func.count(COrder.id),
+        func.coalesce(func.sum(case((COrder.payment_status == "PAID", 1), else_=0)), 0),
+        func.coalesce(func.sum(case((COrder.payment_status == "UNPAID", 1), else_=0)), 0),
+        func.coalesce(func.sum(COrder.amount), 0),
+        func.coalesce(func.sum(COrder.paid_amount), 0),
+    ).one()
     stats = {
-        "total": summary_query.count(),
-        "paidCount": summary_query.filter(COrder.payment_status == "PAID").count(),
-        "unpaidCount": summary_query.filter(COrder.payment_status == "UNPAID").count(),
-        "totalAmount": _money(summary_query.with_entities(func.coalesce(func.sum(COrder.amount), 0)).scalar()),
-        "paidAmount": _money(summary_query.with_entities(func.coalesce(func.sum(COrder.paid_amount), 0)).scalar()),
+        "total": int(summary_total or total),
+        "paidCount": int(paid_count or 0),
+        "unpaidCount": int(unpaid_count or 0),
+        "totalAmount": _money(total_amount),
+        "paidAmount": _money(paid_amount),
         "statusCounts": {
             status_value: count
-            for status_value, count in summary_query.with_entities(display_status_expr.label("status"), func.count(COrder.id))
+            for status_value, count in status_summary_query.with_entities(display_status_expr.label("status"), func.count(COrder.id))
             .group_by(display_status_expr)
             .all()
         },
@@ -6934,10 +7304,20 @@ def list_c_orders(
             fee_item_map.get(row.id),
             channel_map.get(row.channel_id),
             db=db,
+            invoice_summary=invoice_summary_map.get(row.id),
+            payment_subject=payment_subject_map.get(row.id),
+            use_preloaded_payment_subject=True,
+            head_teacher=head_teacher_map.get(row.id),
+            use_preloaded_head_teacher=True,
         ) | {
             "paidAt": row.paid_at or latest_payment_map.get(row.id).paid_at if latest_payment_map.get(row.id) else row.paid_at,
             "idCardNo": _c_order_student_id_card_no(row, student_id_card_map),
             "latestApproval": approval_summary_map.get(row.id),
+            "operationScopes": {
+                permission_code: row.id in scoped_ids
+                for permission_code, scoped_ids in operation_scoped_id_map.items()
+            },
+            "canApplyProductChangeByScope": row.id in operation_scoped_id_map["crm:c-order:product-change-apply"],
         } | product_change_summary_map.get(row.id, {"hasActiveProductChange": False})
         for row in rows
     ], total, stats
@@ -7349,10 +7729,21 @@ def refresh_c_order_hanlian_sync(
     order_id: int,
     current_user: UnifiedUser,
     payment_record: CPaymentRecord | None = None,
+    operation_scope: dict[str, Any] | None = None,
 ) -> dict:
     """Retry Hanlian Academy sync for one C-end deal order."""
     order = _get_c_order_or_404(db, order_id)
-    _assert_c_order_access(db, current_user, order)
+    if operation_scope is None:
+        _assert_c_order_access(db, current_user, order)
+    else:
+        assert_c_order_operation_scope(
+            db,
+            current_user,
+            order,
+            "crm:c-deal:hanlian-sync",
+            CRM_C_SCOPE_MODULES["deal"],
+            operation_scope,
+        )
     if payment_record is None:
         payment_record = (
             db.query(CPaymentRecord)
@@ -7406,10 +7797,21 @@ def list_c_order_hanlian_sync_logs(
     current_user: UnifiedUser,
     page: int = 1,
     page_size: int = 10,
+    operation_scope: dict[str, Any] | None = None,
 ) -> dict:
     """Return paginated Hanlian Academy sync logs for one C-end deal order."""
     order = _get_c_order_or_404(db, order_id)
-    _assert_c_order_access(db, current_user, order)
+    if operation_scope is None:
+        _assert_c_order_access(db, current_user, order)
+    else:
+        assert_c_order_operation_scope(
+            db,
+            current_user,
+            order,
+            "crm:c-deal:hanlian-sync-log",
+            CRM_C_SCOPE_MODULES["deal"],
+            operation_scope,
+        )
     query = (
         db.query(HanlianAcademyStudentSyncRecord)
         .filter(
@@ -7439,10 +7841,21 @@ def get_c_order_hanlian_sync_log_detail(
     order_id: int,
     sync_record_id: int,
     current_user: UnifiedUser,
+    operation_scope: dict[str, Any] | None = None,
 ) -> dict:
     """Return one Hanlian Academy sync log detail for a C-end deal order."""
     order = _get_c_order_or_404(db, order_id)
-    _assert_c_order_access(db, current_user, order)
+    if operation_scope is None:
+        _assert_c_order_access(db, current_user, order)
+    else:
+        assert_c_order_operation_scope(
+            db,
+            current_user,
+            order,
+            "crm:c-deal:hanlian-sync-log",
+            CRM_C_SCOPE_MODULES["deal"],
+            operation_scope,
+        )
     record = (
         db.query(HanlianAcademyStudentSyncRecord)
         .filter(
@@ -7605,6 +8018,7 @@ def get_c_order_detail(db: Session, current_user: UnifiedUser, order_id: int) ->
     product_map = _c_order_product_detail_map(db, [order])
     fee_item_map = order_fee_item_map(db, [order.id])
     advance_payment_orders = _advance_payment_orders_for_order(db, order.id)
+    student_replacement = _c_order_student_replacement_detail(db, current_user, order)
     return {
         "order": serialize_c_order(
             order,
@@ -7619,6 +8033,50 @@ def get_c_order_detail(db: Session, current_user: UnifiedUser, order_id: int) ->
         "productDetail": product_map.get(order.product_id),
         "advancePayments": [_serialize_advance_payment_document(item) for item in advance_payment_orders],
         "advancePaymentOrders": [_serialize_advance_payment_document(item) for item in advance_payment_orders],
+        "studentReplacement": student_replacement,
+    }
+
+
+def _c_order_student_replacement_detail(db: Session, current_user: UnifiedUser, order: COrder) -> dict[str, Any] | None:
+    """Return replacement application and new order info for an invalidated source order."""
+    if order.order_effect_status != "INVALID" or order.order_effect_reason != "STUDENT_REPLACED":
+        return None
+    item = (
+        db.query(COrderStudentReplacementApplication)
+        .filter(
+            COrderStudentReplacementApplication.source_order_id == order.id,
+            COrderStudentReplacementApplication.is_deleted.is_(False),
+        )
+        .order_by(COrderStudentReplacementApplication.applied_at.desc().nullslast(), COrderStudentReplacementApplication.id.desc())
+        .first()
+    )
+    if item is None:
+        return None
+    target_order = None
+    if item.target_order_id:
+        target_order = db.query(COrder).filter(COrder.id == item.target_order_id, COrder.is_deleted.is_(False)).first()
+        if target_order is not None:
+            _assert_c_order_access(db, current_user, target_order)
+    target_contract = db.query(CContract).filter(CContract.order_id == target_order.id, CContract.is_deleted.is_(False)).first() if target_order else None
+    target_channel_map = _c_order_channel_map(db, [target_order]) if target_order else {}
+    return {
+        "applicationId": item.id,
+        "applicationNo": item.application_no,
+        "applicationStatus": item.application_status,
+        "approvalInstanceId": item.approval_instance_id,
+        "replacementReason": item.replacement_reason,
+        "sourceStudentName": item.source_student_name_snapshot,
+        "sourcePhone": item.source_phone_snapshot,
+        "targetStudentName": item.target_student_name,
+        "targetPhone": item.target_phone,
+        "targetOrder": serialize_c_order(
+            target_order,
+            contract=target_contract,
+            channel=target_channel_map.get(target_order.channel_id) if target_order else None,
+            db=db,
+        ) if target_order else None,
+        "approvedAt": item.approved_at,
+        "appliedAt": item.applied_at,
     }
 
 

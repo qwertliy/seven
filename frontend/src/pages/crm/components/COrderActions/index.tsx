@@ -1,7 +1,7 @@
 import { Button, Dropdown, type MenuProps } from "antd";
 import type { COrderItem } from "@/api/crm";
 import useAuth from "@/components/auth/useAuth";
-import { hasPermission } from "@/components/auth/permission";
+import { canAccessCOrderRow, hasPermission } from "@/components/auth/permission";
 import {
   canApplyCOrderAnyInvoice,
   canApplyCOrderProductChange,
@@ -53,53 +53,56 @@ function COrderActions({
   const { user } = useAuth();
   const can = (permission: string) => hasPermission(user, permission);
   const canAsSuperAdmin = (permission: string) => can(permission) || Boolean(user?.roleCodes?.includes("SUPER_ADMIN"));
+  const canOperate = (permission: string) => order.operationScopes?.[permission] === true;
+  const canAccessRow = canAccessCOrderRow(user, order);
   const moreItems: MenuProps["items"] = [];
 
-  if (onSign && canStartCOrderContractSign(order) && can("crm:c-contract:sign")) {
+  if (canAccessRow && onSign && canStartCOrderContractSign(order) && can("crm:c-contract:sign")) {
     moreItems.push({
       key: "sign",
       label: "签署合同",
       disabled: contractSigningOrderId === order.id,
     });
   }
-  if (onContractPreview && order.contractId && can("crm:c-contract:list")) {
+  if (canAccessRow && onContractPreview && order.contractId && can("crm:c-contract:list")) {
     moreItems.push({
       key: "contract-preview",
       label: "合同预览",
     });
   }
-  if (onPay && canShowCOrderOnlinePay(order) && can("crm:c-deal:pay")) {
+  if (canAccessRow && onPay && canShowCOrderOnlinePay(order) && can("crm:c-deal:pay")) {
     moreItems.push({ key: "pay", label: "在线支付" });
   }
-  if (onCancel && canCancelCOrder(order) && can("crm:c-deal:cancel")) {
+  if (canOperate("crm:c-deal:cancel") && onCancel && canCancelCOrder(order) && can("crm:c-deal:cancel")) {
     moreItems.push({ key: "cancel", label: "取消订单" });
   }
-  if (onRefund && canApplyCOrderRefund(order) && can("crm:c-deal:refund-apply")) {
+  if (canOperate("crm:c-deal:refund-apply") && onRefund && canApplyCOrderRefund(order) && can("crm:c-deal:refund-apply")) {
     moreItems.push({ key: "refund", label: "申请退款" });
   }
-  if (onProductChange && canApplyCOrderProductChange(order) && can("crm:c-order:product-change-apply")) {
+  if (canOperate("crm:c-order:product-change-apply") && onProductChange && canApplyCOrderProductChange(order) && can("crm:c-order:product-change-apply")) {
     moreItems.push({ key: "product-change", label: "变更产品" });
   }
   if (
+    canAccessRow &&
     onStudentReplacement &&
     canApplyCOrderStudentReplacement(order) &&
     canAsSuperAdmin("crm:c-order:student-replacement-apply")
   ) {
     moreItems.push({ key: "student-replacement", label: "换人申请" });
   }
-  if (onLedger && can("crm:c-deal:ledger-records")) {
+  if (canOperate("crm:c-deal:ledger-records") && onLedger && can("crm:c-deal:ledger-records")) {
     moreItems.push({ key: "ledger", label: "订单流水" });
   }
-  if (onMaterial && Boolean(order.studentId) && (can("crm:c-deal:material:update") || can("education:student:material:update"))) {
+  if (canAccessRow && onMaterial && Boolean(order.studentId) && (can("crm:c-deal:material:update") || can("education:student:material:update"))) {
     moreItems.push({ key: "material", label: "资料填写" });
   }
-  if (onInvoice && canApplyCOrderAnyInvoice(order) && can("crm:c-deal:invoice-apply")) {
+  if (canOperate("crm:c-deal:invoice-apply") && onInvoice && canApplyCOrderAnyInvoice(order) && can("crm:c-deal:invoice-apply")) {
     moreItems.push({ key: "invoice", label: "开票" });
   }
-  if (onHanlianSync && can("crm:c-deal:hanlian-sync")) {
+  if (canOperate("crm:c-deal:hanlian-sync") && onHanlianSync && can("crm:c-deal:hanlian-sync")) {
     moreItems.push({ key: "hanlian-sync", label: "推送学苑" });
   }
-  if (onHanlianSyncLog && can("crm:c-deal:hanlian-sync-log")) {
+  if (canOperate("crm:c-deal:hanlian-sync-log") && onHanlianSyncLog && can("crm:c-deal:hanlian-sync-log")) {
     moreItems.push({ key: "hanlian-sync-log", label: "查看同步日志" });
   }
 

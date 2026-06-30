@@ -71,6 +71,8 @@ export type CourseProductItem = {
   saleScope: string[];
   deliverySummary?: string;
   status: ProductStatus;
+  sortOrder: number;
+  orderCount: number;
   ownerId?: number;
   remark?: string;
   skuItems: CourseProductSkuItem[];
@@ -108,6 +110,7 @@ export type CourseProductPayload = {
   saleScope?: string[];
   deliverySummary?: string;
   status: ProductStatus;
+  sortOrder?: number;
   remark?: string;
 };
 
@@ -122,6 +125,8 @@ export type CourseProductQuery = {
   productType?: string;
   salesChannel?: string;
   status?: ProductStatus;
+  sortBy?: "orderCount" | "sortOrder";
+  sortOrder?: "ascend" | "descend";
   page?: number;
   pageSize?: number;
 };
@@ -279,6 +284,14 @@ export async function onShelfCourseProduct(id: number) {
 export async function offShelfCourseProduct(id: number) {
   const response = await apiClient.put<ApiResponse<CourseProductItem>>(
     `/api/admin/course-products/${id}/off-shelf`,
+  );
+  return response.data.data;
+}
+
+export async function updateCourseProductSortOrder(id: number, sortOrder: number) {
+  const response = await apiClient.patch<ApiResponse<CourseProductItem>>(
+    `/api/admin/course-products/${id}/sort-order`,
+    { sortOrder },
   );
   return response.data.data;
 }

@@ -9,6 +9,7 @@ from app.models.auth import UnifiedUser
 from app.schemas.product import (
     CourseProductCreateRequest,
     CourseProductFeeComponentsReplaceRequest,
+    CourseProductSortUpdateRequest,
     CourseProductSkuReplaceRequest,
     CourseProductUpdateRequest,
 )
@@ -24,12 +25,14 @@ from app.services.course_products import (
     get_product_stats,
     list_products as list_products_service,
     list_fee_components,
+    product_order_count_map,
     product_sku_map,
     replace_product_skus,
     replace_fee_components,
     serialize_product,
     serialize_fee_component,
     update_product,
+    update_product_sort_order,
     update_product_status,
 )
 
@@ -43,6 +46,8 @@ def list_products(
     product_type: str | None = Query(default=None, alias="productType"),
     sales_channel: str | None = Query(default=None, alias="salesChannel"),
     status: str | None = Query(default=None),
+    sort_by: str | None = Query(default=None, alias="sortBy"),
+    sort_order: str | None = Query(default=None, alias="sortOrder"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
@@ -58,9 +63,12 @@ def list_products(
         status=status,
         page=page,
         page_size=page_size,
+        sort_by=sort_by,
+        sort_order=sort_order,
     )
     sku_map = product_sku_map(db, [item.id for item in rows])
     fee_component_map_result = fee_component_map(db, [item.id for item in rows])
+    order_count_map = product_order_count_map(db, [item.id for item in rows])
     name_map = certificate_name_map(db, {item.certificate_id for item in rows})
     return success_response(
         {
@@ -70,6 +78,7 @@ def list_products(
                     name_map.get(item.certificate_id),
                     sku_map.get(item.id, []),
                     fee_component_map_result.get(item.id, []),
+                    order_count_map.get(item.id, 0),
                 )
                 for item in rows
             ],
@@ -112,6 +121,38 @@ def get_product_detail_route(
     name_map = certificate_name_map(db, {item.certificate_id})
     return success_response(
         serialize_product(item, name_map.get(item.certificate_id), sku_map.get(item.id, []), fee_map.get(item.id, [])),
+        get_request_id(),
+    )
+
+
+@router.patch("/course-products/{product_id}/sort-order")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:course-product:sort",
+    default_content="修改产品排序",
+)
+def update_product_sort_order_route(
+    product_id: int,
+    payload: CourseProductSortUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("product:package:sort")),
+):
+    """Update one product display sort order."""
+    item = update_product_sort_order(db, product_id, payload, current_user.id)
+    sku_map = product_sku_map(db, [item.id])
+    fee_map = fee_component_map(db, [item.id])
+    order_count_map = product_order_count_map(db, [item.id])
+    name_map = certificate_name_map(db, {item.certificate_id})
+    return success_response(
+        serialize_product(
+            item,
+            name_map.get(item.certificate_id),
+            sku_map.get(item.id, []),
+            fee_map.get(item.id, []),
+            order_count_map.get(item.id, 0),
+        ),
         get_request_id(),
     )
 

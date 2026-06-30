@@ -1156,6 +1156,65 @@ def test_confirm_c_deal_accepts_existing_student_without_identity_payload(db_ses
     assert result["order"]["phone"] == student.phone
 
 
+def test_confirm_c_deal_updates_source_customer_basic_info(db_session) -> None:
+    """Verify deal form basic fields are synced back to the source customer."""
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+    customer = Customer(
+        customer_name="旧客户姓名",
+        phone="13500135010",
+        sex="2",
+        wechat="old_wechat",
+        city=["110000", "110100"],
+        address="旧地址",
+        education="HIGH_SCHOOL",
+        owner_id=user.id,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(customer)
+    db_session.commit()
+
+    result = confirm_c_deal(
+        db_session,
+        CConfirmDealRequest.model_validate(
+            {
+                "sourceType": "customer",
+                "sourceId": customer.id,
+                "studentDealMode": "NEW",
+                "customerName": "新成交姓名",
+                "phone": "13500135011",
+                "idCardNo": "110101199505053458",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "wechat": "new_wechat",
+                "education": "本科",
+                "city": ["310000", "310100"],
+                "address": "新成交地址",
+                "productId": product.id,
+                "dealPayMethod": "ONLINE",
+                "amount": 1280.0,
+            }
+        ),
+        user,
+    )
+
+    refreshed_customer = db_session.get(Customer, customer.id)
+    assert result["order"]["customerId"] == customer.id
+    assert db_session.query(Customer).count() == 1
+    assert refreshed_customer.customer_name == "新成交姓名"
+    assert refreshed_customer.phone == "13500135011"
+    assert refreshed_customer.sex == "1"
+    assert refreshed_customer.wechat == "new_wechat"
+    assert refreshed_customer.education == "本科"
+    assert refreshed_customer.city == ["310000", "310100"]
+    assert refreshed_customer.address == "新成交地址"
+    assert refreshed_customer.lifecycle_stage == "deal"
+
+
 def test_confirm_c_deal_allows_service_first_without_channel(db_session, monkeypatch) -> None:
     """Verify service-first applications are available even when no deal channel is selected."""
     monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)

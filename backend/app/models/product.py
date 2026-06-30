@@ -211,6 +211,7 @@ class CourseProduct(AuditMixin, Base):
     sale_scope: Mapped[list | None] = mapped_column(JSON)
     delivery_summary: Mapped[str | None] = mapped_column(String(255))
     status: Mapped[str] = mapped_column(String(32), default="DRAFT", nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="排序")
     owner_id: Mapped[int | None] = mapped_column(Integer)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_by: Mapped[int | None] = mapped_column(Integer)

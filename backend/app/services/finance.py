@@ -58,7 +58,15 @@ from app.services.approval_engine import (
     validate_approval_dsl,
 )
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map
-from app.services.crm_c import _apply_related_scope, ensure_c_order_effective_side_effects, _generate_biz_no, _money, _normalize_text
+from app.services.crm_c import (
+    _apply_related_scope,
+    _scope_visible_user_ids_from_payload,
+    ensure_c_order_effective_side_effects,
+    _generate_biz_no,
+    _money,
+    _normalize_text,
+)
+from app.services.data_scope import resolve_operation_data_scope
 from app.services.c_order_refunds import (
     confirm_finance_refund_application,
     count_pending_finance_refund_applications,
@@ -105,6 +113,8 @@ FUND_CONFIRM_STATUS_LABELS = {
     "CONFIRMED": "已确认",
     "VOIDED": "已作废",
 }
+
+C_ORDER_INVOICE_APPLY_PERMISSION = "crm:c-deal:invoice-apply"
 
 
 def _is_special_rebate_channel(channel: SystemOrderChannel | None) -> bool:
@@ -2147,6 +2157,27 @@ def _receipt_account_candidates_for_ledger(db: Session, ledger: FinanceFundLedge
             .first()
         )
         return [account] if account is not None else []
+    if ledger.biz_type == "PRODUCT_CHANGE_EXTRA_PAYMENT" and ledger.order_id:
+        order_receipt_account_id = (
+            db.query(COrder.receipt_account_id)
+            .filter(
+                COrder.id == ledger.order_id,
+                COrder.is_deleted.is_(False),
+            )
+            .scalar()
+        )
+        if order_receipt_account_id:
+            account = (
+                db.query(SystemReceiptAccount)
+                .filter(
+                    SystemReceiptAccount.id == order_receipt_account_id,
+                    SystemReceiptAccount.is_deleted.is_(False),
+                    SystemReceiptAccount.status == "ACTIVE",
+                )
+                .first()
+            )
+            if account is not None:
+                return [account]
     account_name = _normalize_text(ledger.account_name)
     if not account_name:
         return []
@@ -2559,7 +2590,7 @@ def list_finance_invoice_order_candidates(
     page_size: int = 10,
 ) -> tuple[list[dict[str, Any]], int]:
     """List order invoice candidates."""
-    query = _filter_visible_orders(db, current_user)
+    query = _filter_operation_scoped_orders(db, current_user, C_ORDER_INVOICE_APPLY_PERMISSION)
     if order_ids:
         query = query.filter(COrder.id.in_(order_ids))
     else:
@@ -2974,6 +3005,14 @@ def _filter_visible_orders(db: Session, current_user: UnifiedUser, module: str =
     return _apply_related_scope(query, COrder.owner_id, COrder.created_by, visible_user_ids)
 
 
+def _filter_operation_scoped_orders(db: Session, current_user: UnifiedUser, permission_code: str, fallback_module: str = "crm:c-deal:list"):
+    """Return a C-order query limited by one operation permission's data scope."""
+    query = db.query(COrder).filter(COrder.is_deleted.is_(False))
+    operation_scope = resolve_operation_data_scope(db, current_user, permission_code, fallback_module)
+    visible_user_ids = _scope_visible_user_ids_from_payload(db, current_user, operation_scope)
+    return _apply_related_scope(query, COrder.owner_id, COrder.created_by, visible_user_ids)
+
+
 def _serialize_supplier_account_snapshot(account: SystemSupplierPaymentAccount) -> dict[str, Any]:
     """Build a supplier payment account snapshot for approval and payable records."""
     return {
@@ -3360,7 +3399,7 @@ def submit_finance_invoice_order_approval_request(db: Session, payload, current_
         _validate_invoice_tax_fields(payload)
     order_ids = [int(item.order_id) for item in payload.items]
     unique_order_ids = sorted(set(order_ids))
-    orders = _filter_visible_orders(db, current_user).filter(COrder.id.in_(unique_order_ids)).all()
+    orders = _filter_operation_scoped_orders(db, current_user, C_ORDER_INVOICE_APPLY_PERMISSION).filter(COrder.id.in_(unique_order_ids)).all()
     order_map = {order.id: order for order in orders}
     if len(order_map) != len(unique_order_ids):
         raise AppError("FINANCE-INVOICE-ORDER-404", "存在不可访问或不存在的订单", 404)
