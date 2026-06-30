@@ -51,6 +51,8 @@ def test_order_correction_marks_paid_order_with_exam_unpaid_as_partial() -> None
     assert action["target"]["unpaidAmount"] == "500.00"
     assert action["target"]["paymentStatus"] == "PARTIAL"
     assert action["target"]["status"] == "PARTIAL_PAID"
+    assert action["target"]["serviceFirst"] is False
+    assert action["target"]["serviceFirstReason"] is None
 
 
 def test_grouped_order_correction_marks_paid_order_with_exam_unpaid_as_partial() -> None:
@@ -108,6 +110,8 @@ def test_grouped_order_correction_marks_paid_order_with_exam_unpaid_as_partial()
     assert action["target"]["unpaidAmount"] == "400.00"
     assert action["target"]["paymentStatus"] == "PARTIAL"
     assert action["target"]["status"] == "PARTIAL_PAID"
+    assert action["target"]["serviceFirst"] is False
+    assert action["target"]["serviceFirstReason"] is None
 
 
 def test_receivable_summary_row_combines_with_detail_payment_without_duplicate_income() -> None:
@@ -169,3 +173,44 @@ def test_receivable_summary_row_combines_with_detail_payment_without_duplicate_i
     assert action["target"]["unpaidAmount"] == "400.00"
     assert action["target"]["paymentStatus"] == "PARTIAL"
     assert action["target"]["status"] == "PARTIAL_PAID"
+    assert action["target"]["serviceFirst"] is False
+    assert action["target"]["serviceFirstReason"] is None
+
+
+def test_zero_paid_exam_unpaid_stays_service_first() -> None:
+    """Verify fully unpaid 已考未收 remains a service-first effective order."""
+    row = {
+        "sourceFile": "legacy.xlsx",
+        "sourceSheet": "收款汇总",
+        "row": 2,
+        "studentName": "王五",
+        "rawIdCard": "110101199001019999",
+        "baseIdCard": "110101199001019999",
+        "idCardSuffix": "",
+        "paymentProject": "消防设施操作员",
+        "salesperson": "业务员A",
+        "receiptAccount": "",
+        "courseFeeAmount": Decimal("0.00"),
+        "appraisalFeeAmount": Decimal("0.00"),
+        "otherAmount": Decimal("0.00"),
+        "totalAmount": Decimal("0.00"),
+        "examUnpaidAmount": Decimal("400.00"),
+    }
+    order = {
+        "id": 3,
+        "order_no": "CO202606290003",
+        "amount": Decimal("0.00"),
+        "paid_amount": Decimal("0.00"),
+        "payment_status": "UNPAID",
+        "status": "PENDING_PAY",
+    }
+
+    action = order_correction_action(row, order, "ZERO_SERVICE_FIRST_RECEIVABLE", "LEGACYPAY202606290001")
+
+    assert action["target"]["amount"] == "400.00"
+    assert action["target"]["paidAmount"] == "0.00"
+    assert action["target"]["unpaidAmount"] == "400.00"
+    assert action["target"]["paymentStatus"] == "UNPAID"
+    assert action["target"]["status"] == "EFFECTIVE_PENDING_PAYMENT"
+    assert action["target"]["serviceFirst"] is True
+    assert action["target"]["serviceFirstReason"] == "历史台账已考未收补录，批次 LEGACYPAY202606290001"

@@ -8,6 +8,7 @@ type COrderStatusTagProps = {
   orderEffectReason?: string | null;
   paidAmount?: number | null;
   refundedAmount?: number | null;
+  depositEnabled?: boolean | null;
 };
 
 function orderStatusVariant(status?: string | null, refundedAmount?: number | null, paidAmount?: number | null) {
@@ -48,6 +49,7 @@ function COrderStatusTag({
   orderEffectReason,
   paidAmount,
   refundedAmount,
+  depositEnabled,
 }: COrderStatusTagProps) {
   const isInvalidOrder = orderEffectStatus === "INVALID";
   const effectLabel = enumLabel({}, "ORDER_EFFECT_REASON", orderEffectReason) || "订单失效";
@@ -59,16 +61,17 @@ function COrderStatusTag({
       : paidAmount && refundedAmount !== null && refundedAmount !== undefined && Number(refundedAmount) >= Number(paidAmount)
       ? "REFUNDED"
       : status;
+  const isDepositPartialPaid = displayStatus === "PARTIAL_PAID" && Boolean(depositEnabled);
   const statusLabel =
     displayStatus === "INVALID"
       ? "已失效"
-      : displayStatus === "PARTIAL_PAID"
+      : isDepositPartialPaid
       ? "定金已付"
       : enumLabel({}, "C_ORDER_STATUS", displayStatus);
   const displayLabel =
     isInvalidOrder && effectLabel
       ? `${statusLabel}（${effectLabel}）`
-      : displayStatus === "PARTIAL_PAID"
+      : isDepositPartialPaid
         ? "定金已付，待付尾款"
         : statusLabel;
 
