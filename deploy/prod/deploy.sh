@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BRANCH="${1:-${BRANCH:-rb_mac}}"
+BRANCH="${1:-${BRANCH:-main}}"
 BASE_DIR="${BASE_DIR:-/edu/jh_edu}"
 REPO_URL="${REPO_URL:-}"
+GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -i /root/.ssh/id_ed25519 -o IdentitiesOnly=yes}"
+export GIT_SSH_COMMAND
 REPO_DIR="${REPO_DIR:-$BASE_DIR/repo}"
 RELEASES_DIR="${RELEASES_DIR:-$BASE_DIR/releases}"
 CURRENT_LINK="${CURRENT_LINK:-$BASE_DIR/current}"

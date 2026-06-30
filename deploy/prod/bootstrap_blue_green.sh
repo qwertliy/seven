@@ -52,4 +52,4 @@ fi
 
 "$NGINX_BIN" -t
 
-log "bootstrap complete. Confirm /edu/jh_edu/shared/*.env, then run: bash $BASE_DIR/scripts/deploy.sh <branch>"
+log "bootstrap complete. Confirm /edu/jh_edu/shared/*.env, then run: bash $BASE_DIR/scripts/deploy.sh main"
