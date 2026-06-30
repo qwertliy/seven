@@ -371,6 +371,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     PAID: "已支付",
     REFUNDED: "已退款",
     PARTIAL_REFUNDED: "部分退款",
+    PENDING_EXTRA_PAYMENT: "产品变更待补款",
     CANCELLED: "已取消",
     CANCELED: "已取消",
     FREE_SERVICE: "免费服务订单",

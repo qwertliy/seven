@@ -170,6 +170,7 @@ function orderStatusLabel(status?: string) {
     PAID: "已支付",
     FREE_SERVICE: "免费服务",
     EFFECTIVE_PENDING_PAYMENT: "先服务后收费",
+    PENDING_EXTRA_PAYMENT: "产品变更待补款",
     REJECTED: "已驳回",
     CANCELED: "已取消",
     REFUNDING: "退款中",
@@ -710,6 +711,5 @@ export function renderApprovalPrintWindow(
 export function printApprovalInstance(detail: ApprovalPrintDetailData) {
   renderApprovalPrintWindow(detail, openApprovalPrintWindow());
 }
-
 
 

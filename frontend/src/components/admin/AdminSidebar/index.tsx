@@ -130,9 +130,9 @@ function AdminSidebar({
       <div className="prototype-sidebar-header">
         <div>
           <h4>
-            <i className="bi bi-mortarboard-fill" /> 瀚联教育
+            <i className="bi bi-mortarboard-fill" /> 锦辉教育平台
           </h4>
-          <p>培训学校管理系统 v2.0</p>
+          <p>锦辉教育平台 v2.0</p>
         </div>
         <button
           type="button"

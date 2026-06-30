@@ -57,6 +57,7 @@ from app.models.business import (
     LeadAssignmentRecord,
     Student,
     SystemInvoiceSubject,
+    SystemPaymentChannelConfig,
     SystemReceiptAccount,
     SystemTag,
     SystemTagGroup,
@@ -141,6 +142,7 @@ ACTIVE_PRODUCT_CHANGE_STATUSES = {
     "FINANCE_PENDING",
     "READY_TO_APPLY",
 }
+_C_ORDER_COLUMN_CACHE: dict[str, tuple[str, ...]] = {}
 DEFAULT_C_CONTRACT_VALIDITY_YEARS = 1
 C_ORDER_RELATED_APPROVAL_LABELS = {
     "crm_c_contract": "C端合同审批",
@@ -510,6 +512,216 @@ def _derive_c_order_invoice_status(
     if stored_status == "RED_FLUSHED":
         return "RED_FLUSHED"
     return "PARTIAL_INVOICED"
+
+
+def _c_order_existing_columns(db: Session) -> list[Any]:
+    """Return cached C-order ORM columns that exist in the current database."""
+    bind = db.get_bind()
+    if bind is None:
+        return []
+    cache_key = str(id(bind))
+    if cache_key not in _C_ORDER_COLUMN_CACHE:
+        try:
+            inspector = inspect(bind)
+            _C_ORDER_COLUMN_CACHE[cache_key] = tuple(sorted(column["name"] for column in inspector.get_columns("c_orders", schema="public")))
+        except Exception:
+            _C_ORDER_COLUMN_CACHE[cache_key] = ()
+    column_names = _C_ORDER_COLUMN_CACHE[cache_key]
+    return [getattr(COrder, column_name) for column_name in column_names if hasattr(COrder, column_name)]
+
+
+def _c_order_invoice_summary_map(db: Session, order_ids: list[int]) -> dict[int, dict[str, Decimal | bool]]:
+    """Return invoice occupancy summaries keyed by C-end order id."""
+    normalized_order_ids = [int(order_id) for order_id in dict.fromkeys(order_ids) if order_id]
+    if not normalized_order_ids:
+        return {}
+    summary_map: dict[int, dict[str, Decimal | bool]] = {
+        order_id: {
+            "issuedInvoiceAmount": Decimal("0.00"),
+            "approvingInvoiceAmount": Decimal("0.00"),
+            "hasRedFlushedInvoice": False,
+        }
+        for order_id in normalized_order_ids
+    }
+    active_statuses = ["PENDING_ISSUE", "ISSUED", "PENDING_RED_FLUSH", "PARTIAL_RED_FLUSHED", "EXCEPTION"]
+    item_rows = (
+        db.query(
+            FinanceInvoiceApplicationItem.order_id,
+            func.coalesce(func.sum(FinanceInvoiceApplicationItem.invoice_amount - FinanceInvoiceApplicationItem.red_flushed_amount), 0),
+        )
+        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
+        .filter(
+            FinanceInvoiceApplicationItem.is_deleted.is_(False),
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.status.in_(active_statuses),
+            FinanceInvoiceApplicationItem.order_id.in_(normalized_order_ids),
+        )
+        .group_by(FinanceInvoiceApplicationItem.order_id)
+        .all()
+    )
+    for order_id, amount in item_rows:
+        summary_map[order_id]["issuedInvoiceAmount"] = _decimal_money(summary_map[order_id]["issuedInvoiceAmount"]) + _decimal_money(amount)
+
+    direct_rows = (
+        db.query(
+            FinanceInvoiceApplication.source_id,
+            func.coalesce(func.sum(FinanceInvoiceApplication.invoice_amount - FinanceInvoiceApplication.red_flushed_amount), 0),
+        )
+        .filter(
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.source_table == "c_orders",
+            FinanceInvoiceApplication.source_id.in_(normalized_order_ids),
+            FinanceInvoiceApplication.status.in_(active_statuses),
+            ~exists()
+            .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
+            .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
+        )
+        .group_by(FinanceInvoiceApplication.source_id)
+        .all()
+    )
+    for order_id, amount in direct_rows:
+        summary_map[order_id]["issuedInvoiceAmount"] = _decimal_money(summary_map[order_id]["issuedInvoiceAmount"]) + _decimal_money(amount)
+
+    approving_rows = (
+        db.query(
+            FinanceInvoiceApprovalRequestItem.order_id,
+            func.coalesce(func.sum(FinanceInvoiceApprovalRequestItem.requested_amount), 0),
+        )
+        .join(FinanceInvoiceApprovalRequest, FinanceInvoiceApprovalRequest.id == FinanceInvoiceApprovalRequestItem.request_id)
+        .filter(
+            FinanceInvoiceApprovalRequestItem.is_deleted.is_(False),
+            FinanceInvoiceApprovalRequest.is_deleted.is_(False),
+            FinanceInvoiceApprovalRequest.approval_status.in_(["PENDING_APPROVAL", "APPROVING"]),
+            FinanceInvoiceApprovalRequestItem.order_id.in_(normalized_order_ids),
+        )
+        .group_by(FinanceInvoiceApprovalRequestItem.order_id)
+        .all()
+    )
+    for order_id, amount in approving_rows:
+        summary_map[order_id]["approvingInvoiceAmount"] = _decimal_money(amount)
+
+    red_item_order_ids = {
+        row[0]
+        for row in db.query(FinanceInvoiceApplicationItem.order_id)
+        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
+        .filter(
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplicationItem.is_deleted.is_(False),
+            FinanceInvoiceApplicationItem.order_id.in_(normalized_order_ids),
+            FinanceInvoiceApplication.status == "RED_FLUSHED",
+        )
+        .distinct()
+        .all()
+    }
+    direct_red_order_ids = {
+        row[0]
+        for row in db.query(FinanceInvoiceApplication.source_id)
+        .filter(
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.source_table == "c_orders",
+            FinanceInvoiceApplication.source_id.in_(normalized_order_ids),
+            FinanceInvoiceApplication.status == "RED_FLUSHED",
+            ~exists()
+            .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
+            .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
+        )
+        .distinct()
+        .all()
+    }
+    for order_id in red_item_order_ids | direct_red_order_ids:
+        summary_map[order_id]["hasRedFlushedInvoice"] = True
+    return summary_map
+
+
+def _c_order_payment_subject_map(db: Session, rows: list[COrder]) -> dict[int, dict[str, Any]]:
+    """Return fallback payment subject data keyed by order id."""
+    order_ids = [
+        row.id
+        for row in rows
+        if row.id and (row.payment_business_subject_id is None or row.payment_business_subject_name is None or row.payment_business_subject_snapshot is None)
+    ]
+    normalized_order_ids = [int(order_id) for order_id in dict.fromkeys(order_ids)]
+    if not normalized_order_ids:
+        return {}
+    payment_orders = (
+        db.query(CPaymentOrder)
+        .filter(CPaymentOrder.order_id.in_(normalized_order_ids))
+        .order_by(CPaymentOrder.order_id.asc(), CPaymentOrder.paid_at.desc().nullslast(), CPaymentOrder.id.desc())
+        .all()
+    )
+    latest_map: dict[int, CPaymentOrder] = {}
+    config_ids = {item.payment_config_id for item in payment_orders if item.payment_config_id}
+    config_subject_map = {
+        config_id: subject_id
+        for config_id, subject_id in db.query(SystemPaymentChannelConfig.id, SystemPaymentChannelConfig.business_subject_id)
+        .filter(SystemPaymentChannelConfig.id.in_(config_ids or {-1}), SystemPaymentChannelConfig.is_deleted.is_(False))
+        .all()
+    }
+    for payment_order in payment_orders:
+        if payment_order.order_id in latest_map:
+            continue
+        latest_map[payment_order.order_id] = payment_order
+    result: dict[int, dict[str, Any]] = {}
+    for order_id, payment_order in latest_map.items():
+        snapshot = payment_order.payment_config_snapshot if isinstance(payment_order.payment_config_snapshot, dict) else {}
+        result[order_id] = {
+            "paymentBusinessSubjectId": payment_order.business_subject_id
+            or config_subject_map.get(payment_order.payment_config_id)
+            or snapshot.get("businessSubjectId"),
+            "paymentBusinessSubjectName": payment_order.business_subject_name,
+            "paymentBusinessSubjectSnapshot": payment_order.business_subject_snapshot,
+        }
+    return result
+
+
+def _c_order_head_teacher_map(db: Session, rows: list[COrder]) -> dict[int, dict[str, Any] | None]:
+    """Return assigned class head-teacher contacts keyed by order id."""
+    class_ids = {row.teaching_class_id for row in rows if row.teaching_class_id}
+    class_map = {
+        item.id: item
+        for item in db.query(EducationClass)
+        .filter(EducationClass.id.in_(class_ids or {-1}), EducationClass.is_deleted.is_(False))
+        .all()
+    }
+    teacher_ids: set[int] = set()
+    teacher_seed: dict[int, tuple[int | None, str | None]] = {}
+    for row in rows:
+        teacher_id = row.teacher_id
+        teacher_name: str | None = None
+        education_class = class_map.get(row.teaching_class_id)
+        if education_class is not None:
+            teacher_id = teacher_id or education_class.head_teacher_id
+            teacher_name = education_class.head_teacher_name
+        teacher_seed[row.id] = (teacher_id, teacher_name)
+        if teacher_id is not None:
+            teacher_ids.add(teacher_id)
+    user_map = {
+        item.id: item
+        for item in db.query(UnifiedUser)
+        .filter(UnifiedUser.id.in_(teacher_ids or {-1}), UnifiedUser.is_deleted.is_(False), UnifiedUser.status == "ACTIVE")
+        .all()
+    }
+    profile_map = {
+        item.user_id: item
+        for item in db.query(UnifiedUserWechatProfile)
+        .filter(UnifiedUserWechatProfile.user_id.in_(teacher_ids or {-1}))
+        .all()
+    }
+    result: dict[int, dict[str, Any] | None] = {}
+    for order_id, (teacher_id, teacher_name) in teacher_seed.items():
+        if teacher_id is None:
+            result[order_id] = None
+            continue
+        teacher = user_map.get(teacher_id)
+        profile = profile_map.get(teacher_id)
+        result[order_id] = {
+            "id": teacher_id,
+            "name": teacher_name or (teacher.real_name if teacher else None) or (teacher.username if teacher else None),
+            "phone": teacher.phone if teacher else None,
+            "wechat": profile.wechat if profile else None,
+            "wechatQrCodeUrl": profile.wechat_qr_code_url if profile else None,
+        }
+    return result
 
 
 def _safe_float(value: object | None) -> float:
@@ -1606,18 +1818,7 @@ def _get_c_order_or_404(db: Session, order_id: int) -> COrder:
 
 def _c_order_query(db: Session):
     """Return a C-end order query limited to columns that exist in the current database."""
-    inspector = inspect(db.get_bind()) if db.get_bind() is not None else None
-    existing_columns = set()
-    if inspector is not None:
-        try:
-            existing_columns = {column["name"] for column in inspector.get_columns("c_orders", schema="public")}
-        except Exception:
-            existing_columns = set()
-    columns = [
-        getattr(COrder, column_name)
-        for column_name in existing_columns
-        if hasattr(COrder, column_name)
-    ]
+    columns = _c_order_existing_columns(db)
     if columns:
         return db.query(COrder).options(load_only(*columns))
     return db.query(COrder)
@@ -1960,17 +2161,23 @@ def serialize_c_order(
     fee_items: list[dict] | None = None,
     channel: SystemOrderChannel | None = None,
     db: Session | None = None,
+    invoice_summary: dict[str, Decimal | bool] | None = None,
+    payment_subject: dict[str, Any] | None = None,
+    use_preloaded_payment_subject: bool = False,
+    head_teacher: dict[str, Any] | None = None,
+    use_preloaded_head_teacher: bool = False,
 ) -> dict:
     """Serialize one C-end deal order."""
-    issued_invoice_amount = _order_effective_invoice_amount(db, item.id)
-    approving_invoice_amount = _order_approving_invoice_amount(db, item.id)
+    issued_invoice_amount = _decimal_money(invoice_summary.get("issuedInvoiceAmount")) if invoice_summary else _order_effective_invoice_amount(db, item.id)
+    approving_invoice_amount = _decimal_money(invoice_summary.get("approvingInvoiceAmount")) if invoice_summary else _order_approving_invoice_amount(db, item.id)
     paid_amount = _decimal_money(item.paid_amount)
+    has_red_flushed_invoice = bool(invoice_summary.get("hasRedFlushedInvoice")) if invoice_summary else _order_has_red_flushed_invoice(db, item.id)
     invoice_status = _derive_c_order_invoice_status(
         item.invoice_status if item.invoice_status not in {None, "", "NONE"} else None,
         paid_amount,
         issued_invoice_amount,
         approving_invoice_amount,
-        _order_has_red_flushed_invoice(db, item.id),
+        has_red_flushed_invoice,
     )
     available_invoice_amount = max(
         paid_amount - issued_invoice_amount - approving_invoice_amount,
@@ -1980,7 +2187,11 @@ def serialize_c_order(
     payment_subject_id = item.payment_business_subject_id
     payment_subject_name = item.payment_business_subject_name
     payment_subject_snapshot = item.payment_business_subject_snapshot
-    if (payment_subject_id is None or payment_subject_name is None or payment_subject_snapshot is None) and db is not None:
+    if payment_subject:
+        payment_subject_id = payment_subject_id or payment_subject.get("paymentBusinessSubjectId")
+        payment_subject_name = payment_subject_name or payment_subject.get("paymentBusinessSubjectName")
+        payment_subject_snapshot = payment_subject_snapshot or payment_subject.get("paymentBusinessSubjectSnapshot")
+    elif not use_preloaded_payment_subject and (payment_subject_id is None or payment_subject_name is None or payment_subject_snapshot is None) and db is not None:
         payment_order = (
             db.query(CPaymentOrder)
             .filter(CPaymentOrder.order_id == item.id)
@@ -1991,7 +2202,8 @@ def serialize_c_order(
             payment_subject_id = payment_subject_id or _payment_order_subject_id(db, payment_order)
             payment_subject_name = payment_subject_name or payment_order.business_subject_name
             payment_subject_snapshot = payment_subject_snapshot or payment_order.business_subject_snapshot
-    head_teacher = _c_order_head_teacher(db, item)
+    if not use_preloaded_head_teacher:
+        head_teacher = _c_order_head_teacher(db, item)
     return {
         "id": item.id,
         "orderNo": item.order_no,
@@ -2386,6 +2598,9 @@ def _c_order_product_change_summary_map(db: Session, order_ids: list[int]) -> di
         )
         if row.change_status in ACTIVE_PRODUCT_CHANGE_STATUSES:
             item["hasActiveProductChange"] = True
+        if row.change_status in {"PENDING_EXTRA_PAYMENT", "EXTRA_PAYMENT_PENDING_CONFIRM"}:
+            item["status"] = "PENDING_EXTRA_PAYMENT"
+            item["paymentStatus"] = "PARTIAL"
     return summary
 
 
@@ -6975,9 +7190,6 @@ def list_c_orders(
         keyword_condition = _c_order_keyword_condition(db, normalized_keyword)
         query = query.filter(keyword_condition)
         summary_query = summary_query.filter(keyword_condition)
-    if status:
-        query = query.filter(display_status_expr == status)
-        summary_query = summary_query.filter(display_status_expr == status)
     if payment_status:
         query = query.filter(COrder.payment_status == payment_status)
         summary_query = summary_query.filter(COrder.payment_status == payment_status)
@@ -7039,6 +7251,10 @@ def list_c_orders(
     if paid_end:
         query = query.filter(COrder.paid_at <= paid_end)
         summary_query = summary_query.filter(COrder.paid_at <= paid_end)
+    status_summary_query = summary_query
+    if status:
+        query = query.filter(display_status_expr == status)
+        summary_query = summary_query.filter(display_status_expr == status)
     total = query.count()
     normalized_sort_field, normalized_sort_order = _normalize_c_order_sort(sort_field, sort_order)
     if normalized_sort_field == "createdAt" and normalized_sort_order == "ascend":
@@ -7063,6 +7279,9 @@ def list_c_orders(
     channel_map = _c_order_channel_map(db, rows)
     approval_summary_map = _c_order_latest_approval_summary_map(db, [row.id for row in rows])
     product_change_summary_map = _c_order_product_change_summary_map(db, [row.id for row in rows])
+    invoice_summary_map = _c_order_invoice_summary_map(db, [row.id for row in rows])
+    payment_subject_map = _c_order_payment_subject_map(db, rows)
+    head_teacher_map = _c_order_head_teacher_map(db, rows)
     row_order_ids = [row.id for row in rows]
     operation_scoped_id_map = {
         permission_code: c_order_operation_scoped_ids(
@@ -7080,15 +7299,22 @@ def list_c_orders(
         .filter(Student.id.in_([item.student_id for item in rows if item.student_id] or [-1]), Student.is_deleted.is_(False))
         .all()
     }
+    summary_total, paid_count, unpaid_count, total_amount, paid_amount = summary_query.with_entities(
+        func.count(COrder.id),
+        func.coalesce(func.sum(case((COrder.payment_status == "PAID", 1), else_=0)), 0),
+        func.coalesce(func.sum(case((COrder.payment_status == "UNPAID", 1), else_=0)), 0),
+        func.coalesce(func.sum(COrder.amount), 0),
+        func.coalesce(func.sum(COrder.paid_amount), 0),
+    ).one()
     stats = {
-        "total": summary_query.count(),
-        "paidCount": summary_query.filter(COrder.payment_status == "PAID").count(),
-        "unpaidCount": summary_query.filter(COrder.payment_status == "UNPAID").count(),
-        "totalAmount": _money(summary_query.with_entities(func.coalesce(func.sum(COrder.amount), 0)).scalar()),
-        "paidAmount": _money(summary_query.with_entities(func.coalesce(func.sum(COrder.paid_amount), 0)).scalar()),
+        "total": int(summary_total or total),
+        "paidCount": int(paid_count or 0),
+        "unpaidCount": int(unpaid_count or 0),
+        "totalAmount": _money(total_amount),
+        "paidAmount": _money(paid_amount),
         "statusCounts": {
             status_value: count
-            for status_value, count in summary_query.with_entities(display_status_expr.label("status"), func.count(COrder.id))
+            for status_value, count in status_summary_query.with_entities(display_status_expr.label("status"), func.count(COrder.id))
             .group_by(display_status_expr)
             .all()
         },
@@ -7102,6 +7328,11 @@ def list_c_orders(
             fee_item_map.get(row.id),
             channel_map.get(row.channel_id),
             db=db,
+            invoice_summary=invoice_summary_map.get(row.id),
+            payment_subject=payment_subject_map.get(row.id),
+            use_preloaded_payment_subject=True,
+            head_teacher=head_teacher_map.get(row.id),
+            use_preloaded_head_teacher=True,
         ) | {
             "paidAt": row.paid_at or latest_payment_map.get(row.id).paid_at if latest_payment_map.get(row.id) else row.paid_at,
             "idCardNo": _c_order_student_id_card_no(row, student_id_card_map),

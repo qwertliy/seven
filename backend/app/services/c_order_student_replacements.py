@@ -54,6 +54,8 @@ ORDER_CLONE_EXCLUDED_COLUMNS = {
     "student_id",
     "customer_name",
     "phone",
+    "payment_status",
+    "status",
     "source_type",
     "source_id",
     "source_owner_id",
@@ -127,6 +129,27 @@ def _copy_c_order_columns(order: COrder) -> dict[str, Any]:
         for column in mapper.columns
         if column.key not in ORDER_CLONE_EXCLUDED_COLUMNS
     }
+
+
+def _replacement_target_needs_extra_payment(order: COrder) -> bool:
+    """Return whether the replacement target order should wait for extra payment."""
+    if order.status == "FREE_SERVICE" or order.payment_status == "FREE_SERVICE":
+        return False
+    return _money(order.paid_amount) < _money(order.amount)
+
+
+def _replacement_target_payment_status(order: COrder) -> str:
+    """Return the payment status for a replacement target order."""
+    if not _replacement_target_needs_extra_payment(order):
+        return order.payment_status
+    return "PARTIAL" if _money(order.paid_amount) > 0 else "UNPAID"
+
+
+def _replacement_target_order_status(order: COrder) -> str:
+    """Return the order status for a replacement target order."""
+    if _replacement_target_needs_extra_payment(order):
+        return "PENDING_EXTRA_PAYMENT"
+    return order.status
 
 
 def _target_student_payload(payload: COrderStudentReplacementApplicationCreateRequest) -> StudentSaveRequest:
@@ -409,6 +432,8 @@ def _clone_order_for_target(order: COrder, item: COrderStudentReplacementApplica
         order_no="",  # filled by caller after db lookup is available
         customer_name=item.target_student_name,
         phone=item.target_phone,
+        payment_status=_replacement_target_payment_status(order),
+        status=_replacement_target_order_status(order),
         source_type="STUDENT_REPLACEMENT",
         source_id=item.id,
         order_effect_status="VALID",
