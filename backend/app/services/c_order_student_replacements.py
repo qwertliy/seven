@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import or_
+from sqlalchemy import inspect as sa_inspect, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
@@ -11,7 +11,23 @@ from app.core.operation_audit import set_audit_content, set_audit_diff, set_audi
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance
 from app.models.auth import UnifiedUser
 from app.models.booking import EducationClass, EducationClassStudent
-from app.models.business import COrder, COrderFeeItem, COrderStudentReplacementApplication, Student, SystemOrderChannel
+from app.models.business import (
+    COrder,
+    COrderFeeItem,
+    COrderPerformanceAttribution,
+    COrderStudentReplacementApplication,
+    CPaymentOrder,
+    CPaymentRecord,
+    FinanceFundLedger,
+    FinanceFundLedgerAllocation,
+    FinanceInvoiceApplication,
+    FinanceInvoiceApplicationItem,
+    FinanceInvoiceApprovalRequest,
+    FinanceInvoiceApprovalRequestItem,
+    FinanceReceivable,
+    Student,
+    SystemOrderChannel,
+)
 from app.schemas.crm import COrderStudentReplacementApplicationCreateRequest
 from app.schemas.students import StudentSaveRequest
 from app.services.crm_c import (
@@ -29,6 +45,30 @@ from app.services.students import _validate_student_payload
 
 
 ACTIVE_REPLACEMENT_STATUSES = {"PENDING_APPROVAL", "APPROVING", "APPROVED"}
+
+ORDER_CLONE_EXCLUDED_COLUMNS = {
+    "id",
+    "created_at",
+    "updated_at",
+    "order_no",
+    "student_id",
+    "customer_name",
+    "phone",
+    "source_type",
+    "source_id",
+    "source_owner_id",
+    "teacher_id",
+    "teaching_class_id",
+    "legacy_student_id",
+    "legacy_student_num",
+    "order_effect_status",
+    "order_effect_reason",
+    "student_material_snapshot",
+    "legacy_payload",
+    "created_by",
+    "updated_by",
+    "remark",
+}
 
 
 def _now_iso() -> str:
@@ -72,6 +112,20 @@ def _order_snapshot(order: COrder, channel: SystemOrderChannel | None = None) ->
         "channelId": order.channel_id,
         "channelName": channel.channel_name if channel else None,
         "ownerId": order.owner_id,
+        "companyId": order.company_id,
+        "companyName": order.company_name_snapshot,
+        "siteId": order.site_id,
+        "siteName": order.site_name_snapshot,
+    }
+
+
+def _copy_c_order_columns(order: COrder) -> dict[str, Any]:
+    """Copy all inherited C-order scalar columns for a replacement order."""
+    mapper = sa_inspect(COrder)
+    return {
+        column.key: getattr(order, column.key)
+        for column in mapper.columns
+        if column.key not in ORDER_CLONE_EXCLUDED_COLUMNS
     }
 
 
@@ -349,64 +403,16 @@ def _clone_order_for_target(order: COrder, item: COrderStudentReplacementApplica
             "sourceOrderNo": order.order_no,
         }
     )
+    inherited_values = _copy_c_order_columns(order)
     return COrder(
+        **inherited_values,
         order_no="",  # filled by caller after db lookup is available
-        customer_id=order.customer_id,
-        lead_id=order.lead_id,
-        owner_id=order.owner_id,
         customer_name=item.target_student_name,
         phone=item.target_phone,
-        product_id=order.product_id,
-        product_name=order.product_name,
-        course_name=order.course_name,
-        certificate_type=order.certificate_type,
-        certificate_id=order.certificate_id,
-        certificate_name=order.certificate_name,
-        amount=order.amount,
-        paid_amount=order.paid_amount,
-        revenue_amount=order.revenue_amount,
-        commission_base_amount=order.commission_base_amount,
-        payment_status=order.payment_status,
-        status=order.status,
-        deal_pay_method=order.deal_pay_method,
-        receipt_account_id=order.receipt_account_id,
-        receipt_account_snapshot=order.receipt_account_snapshot,
-        fund_ledger_id=order.fund_ledger_id,
-        fund_ledger_approval_status=order.fund_ledger_approval_status,
-        fund_ledger_snapshot=order.fund_ledger_snapshot,
-        free_service_approval_status=order.free_service_approval_status,
-        service_first=order.service_first,
-        service_first_approval_status=order.service_first_approval_status,
-        service_first_approved_at=order.service_first_approved_at,
-        service_first_reason=order.service_first_reason,
         source_type="STUDENT_REPLACEMENT",
         source_id=item.id,
-        legacy_class_id=order.legacy_class_id,
-        enrollment_status=order.enrollment_status,
-        student_order_type=order.student_order_type,
-        exam_status=order.exam_status,
-        exam_next_action=order.exam_next_action,
-        certificate_status=order.certificate_status,
-        receivable_amount=order.receivable_amount,
-        unpaid_amount=order.unpaid_amount,
-        paid_at=order.paid_at,
-        invoice_status=order.invoice_status,
-        refund_status=order.refund_status,
         order_effect_status="VALID",
-        channel_id=order.channel_id,
-        channel_assigned_at=order.channel_assigned_at,
-        channel_assigned_by=order.channel_assigned_by,
-        supplier_id=order.supplier_id,
-        supplier_product_price_id=order.supplier_product_price_id,
-        supplier_name_snapshot=order.supplier_name_snapshot,
-        supplier_product_name_snapshot=order.supplier_product_name_snapshot,
-        supplier_price_snapshot=order.supplier_price_snapshot,
-        supplier_price_unit_snapshot=order.supplier_price_unit_snapshot,
-        supplier_bound_at=order.supplier_bound_at,
-        supplier_bound_by=order.supplier_bound_by,
         source_owner_id=order.source_owner_id or order.owner_id,
-        recruiter_id=order.recruiter_id,
-        apply_time=order.apply_time,
         student_material_snapshot=target_snapshot,
         legacy_payload={"replacementSourceOrderId": order.id, "replacementApplicationId": item.id},
         created_by=operator_id,
@@ -496,6 +502,126 @@ def _copy_order_fee_items(db: Session, source_order: COrder, target_order: COrde
         )
 
 
+def _replacement_order_snapshot_patch(source_order: COrder, target_order: COrder, target_student: Student) -> dict[str, Any]:
+    """Build replacement order fields for related record snapshots."""
+    return {
+        "orderId": target_order.id,
+        "orderNo": target_order.order_no,
+        "studentId": target_student.id,
+        "studentName": target_student.student_name,
+        "customerName": target_order.customer_name,
+        "phone": target_order.phone,
+    }
+
+
+def _patch_snapshot_order_fields(value: Any, source_order: COrder, target_order: COrder, target_student: Student) -> Any:
+    """Patch common order fields in one JSON snapshot without changing unrelated data."""
+    if not isinstance(value, dict):
+        return value
+    patch = _replacement_order_snapshot_patch(source_order, target_order, target_student)
+    result = dict(value)
+    for key, patched_value in patch.items():
+        if key in result:
+            result[key] = patched_value
+    if result.get("sourceTable") == "c_orders" and result.get("sourceId") == source_order.id:
+        result["sourceId"] = target_order.id
+        if result.get("sourceNo") == source_order.order_no:
+            result["sourceNo"] = target_order.order_no
+    return result
+
+
+def _retarget_common_order_columns(row: Any, source_order: COrder, target_order: COrder, target_student: Student, operator_id: int) -> None:
+    """Point common order-related columns on one row to the replacement order."""
+    if hasattr(row, "order_id") and getattr(row, "order_id", None) == source_order.id:
+        row.order_id = target_order.id
+    if hasattr(row, "order_no") and getattr(row, "order_no", None) == source_order.order_no:
+        row.order_no = target_order.order_no
+    if hasattr(row, "student_id") and getattr(row, "student_id", None) == source_order.student_id:
+        row.student_id = target_student.id
+    if hasattr(row, "student_name_snapshot") and getattr(row, "student_name_snapshot", None) == source_order.customer_name:
+        row.student_name_snapshot = target_order.customer_name
+    if hasattr(row, "phone_snapshot") and getattr(row, "phone_snapshot", None) == source_order.phone:
+        row.phone_snapshot = target_order.phone
+    if hasattr(row, "customer_name_snapshot") and getattr(row, "customer_name_snapshot", None) == source_order.customer_name:
+        row.customer_name_snapshot = target_order.customer_name
+    if hasattr(row, "source_snapshot"):
+        row.source_snapshot = _patch_snapshot_order_fields(getattr(row, "source_snapshot", None), source_order, target_order, target_student)
+    row.updated_by = operator_id
+
+
+def _retarget_source_order_columns(row: Any, source_order: COrder, target_order: COrder) -> None:
+    """Point source columns at the replacement order only when the source is c_orders."""
+    if getattr(row, "source_table", None) == "c_orders" and getattr(row, "source_id", None) == source_order.id:
+        row.source_id = target_order.id
+        if getattr(row, "source_no", None) == source_order.order_no:
+            row.source_no = target_order.order_no
+
+
+def _retarget_order_finance_records(db: Session, source_order: COrder, target_order: COrder, target_student: Student, operator_id: int) -> None:
+    """Move current order finance/payment associations from the source order to the replacement order."""
+    for row in db.query(CPaymentOrder).filter(CPaymentOrder.order_id == source_order.id).all():
+        row.order_id = target_order.id
+        if row.target_type in {"C_ORDER", "ORDER"} and row.target_id == source_order.id:
+            row.target_id = target_order.id
+            row.target_no = target_order.order_no
+        row.updated_by = operator_id
+        db.add(row)
+    for row in db.query(CPaymentRecord).filter(CPaymentRecord.order_id == source_order.id, CPaymentRecord.is_deleted.is_(False)).all():
+        _retarget_common_order_columns(row, source_order, target_order, target_student, operator_id)
+        if row.target_type in {"C_ORDER", "ORDER"} and row.target_id == source_order.id:
+            row.target_id = target_order.id
+            row.target_no = target_order.order_no
+        db.add(row)
+    for row in db.query(FinanceFundLedger).filter(FinanceFundLedger.order_id == source_order.id, FinanceFundLedger.is_deleted.is_(False)).all():
+        _retarget_common_order_columns(row, source_order, target_order, target_student, operator_id)
+        _retarget_source_order_columns(row, source_order, target_order)
+        if row.counterparty_type == "CUSTOMER" and row.counterparty_name == source_order.customer_name:
+            row.counterparty_name = target_order.customer_name
+        db.add(row)
+    for row in db.query(FinanceFundLedgerAllocation).filter(FinanceFundLedgerAllocation.target_type == "C_ORDER", FinanceFundLedgerAllocation.target_id == source_order.id, FinanceFundLedgerAllocation.is_deleted.is_(False)).all():
+        row.target_id = target_order.id
+        if row.target_no == source_order.order_no:
+            row.target_no = target_order.order_no
+        row.source_snapshot = _patch_snapshot_order_fields(row.source_snapshot, source_order, target_order, target_student)
+        row.updated_by = operator_id
+        db.add(row)
+    for row in db.query(FinanceReceivable).filter(FinanceReceivable.order_id == source_order.id, FinanceReceivable.is_deleted.is_(False)).all():
+        _retarget_common_order_columns(row, source_order, target_order, target_student, operator_id)
+        _retarget_source_order_columns(row, source_order, target_order)
+        if row.payer_type == "STUDENT" and row.payer_id == source_order.student_id:
+            row.payer_id = target_student.id
+            row.payer_name = target_order.customer_name
+        db.add(row)
+    for row in db.query(FinanceInvoiceApprovalRequest).filter(FinanceInvoiceApprovalRequest.order_id == source_order.id, FinanceInvoiceApprovalRequest.is_deleted.is_(False)).all():
+        _retarget_common_order_columns(row, source_order, target_order, target_student, operator_id)
+        _retarget_source_order_columns(row, source_order, target_order)
+        db.add(row)
+    for row in db.query(FinanceInvoiceApprovalRequestItem).filter(FinanceInvoiceApprovalRequestItem.order_id == source_order.id, FinanceInvoiceApprovalRequestItem.is_deleted.is_(False)).all():
+        _retarget_common_order_columns(row, source_order, target_order, target_student, operator_id)
+        _retarget_source_order_columns(row, source_order, target_order)
+        db.add(row)
+    for row in db.query(FinanceInvoiceApplication).filter(FinanceInvoiceApplication.order_id == source_order.id, FinanceInvoiceApplication.is_deleted.is_(False)).all():
+        _retarget_common_order_columns(row, source_order, target_order, target_student, operator_id)
+        _retarget_source_order_columns(row, source_order, target_order)
+        db.add(row)
+    for row in db.query(FinanceInvoiceApplicationItem).filter(FinanceInvoiceApplicationItem.order_id == source_order.id, FinanceInvoiceApplicationItem.is_deleted.is_(False)).all():
+        _retarget_common_order_columns(row, source_order, target_order, target_student, operator_id)
+        _retarget_source_order_columns(row, source_order, target_order)
+        db.add(row)
+    for row in db.query(COrderPerformanceAttribution).filter(COrderPerformanceAttribution.order_id == source_order.id, COrderPerformanceAttribution.is_deleted.is_(False)).all():
+        _retarget_common_order_columns(row, source_order, target_order, target_student, operator_id)
+        if row.source_type == "ORDER_DEAL" and row.source_id == source_order.id:
+            row.source_id = target_order.id
+            if row.source_no == source_order.order_no:
+                row.source_no = target_order.order_no
+        db.add(row)
+
+    from app.services.finance import _sync_order_invoice_status
+
+    _sync_order_invoice_status(db, source_order.id, operator_id)
+    _sync_order_invoice_status(db, target_order.id, operator_id)
+
+
 def apply_c_order_student_replacement(db: Session, item: COrderStudentReplacementApplication, operator: UnifiedUser) -> None:
     """Apply an approved C-order student replacement."""
     if item.application_status not in {"APPROVED", "APPLIED"}:
@@ -519,6 +645,7 @@ def apply_c_order_student_replacement(db: Session, item: COrderStudentReplacemen
     target_student = _create_or_update_student_from_paid_order(db, new_order, operator)
     new_order.student_id = target_student.id
     db.add(new_order)
+    _retarget_order_finance_records(db, order, new_order, target_student, operator.id)
     order.order_effect_status = "INVALID"
     order.order_effect_reason = "STUDENT_REPLACED"
     order.updated_by = operator.id
