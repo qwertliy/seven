@@ -804,10 +804,8 @@ export function LeadFormModal({
   const submit = async () => {
     const values = await form.validateFields();
     const certificateIds = values.certificateIds ?? [];
-    const ownerId = values.ownerId ?? (initialValues ? undefined : currentUser?.id);
     await onSubmit({
       ...values,
-      ownerId,
       certificateId: certificateIds[0],
       certificateIds,
       tags: buildTagSnapshots(values.tags, tagOptionGroups),
@@ -829,7 +827,7 @@ export function LeadFormModal({
       channel: initialValues?.channel ?? defaultChannel,
       channelDetail: initialValues?.channelDetail,
       stage: initialValues?.stage,
-      ownerId: initialValues ? initialValues.ownerId : currentUser?.id,
+      ownerId: initialValues?.ownerId,
       clueLevel: initialValues?.clueLevel,
       mediaSource: initialValues?.mediaSource,
       certificateId: initialValues?.certificateId,
@@ -843,7 +841,7 @@ export function LeadFormModal({
       tags: initialValues?.tags?.map((item) => item.tagId) ?? [],
       remark: initialValues?.remark,
     });
-  }, [currentUser?.id, defaultChannel, fieldOptions, form, initialValues, open]);
+  }, [defaultChannel, fieldOptions, form, initialValues, open]);
   const showOwnerSelect = ownerScopeType !== "SELF";
 
   return (
@@ -947,7 +945,7 @@ export function LeadFormModal({
               <Select
                 allowClear
                 options={userOptions(users)}
-                placeholder="默认本人"
+                placeholder="不选则进入公海池"
               />
             </Form.Item>
           ) : (
