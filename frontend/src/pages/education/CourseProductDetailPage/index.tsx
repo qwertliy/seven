@@ -307,6 +307,7 @@ function CourseProductDetailPage() {
         saleScope: values.saleScope ?? product.saleScope,
         deliverySummary: values.deliverySummary ?? product.deliverySummary,
         status: product.status,
+        sortOrder: product.sortOrder,
         remark: values.remark,
       });
       setProduct(saved);

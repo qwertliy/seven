@@ -5899,7 +5899,11 @@ def list_c_deal_product_options(db: Session, keyword: str | None = None, limit: 
     if normalized:
         like = f"%{normalized}%"
         query = query.filter(or_(CourseProduct.product_name.ilike(like), CourseProduct.product_code.ilike(like)))
-    rows = query.order_by(CourseProduct.created_at.desc(), CourseProduct.id.desc()).limit(limit).all()
+    rows = (
+        query.order_by(CourseProduct.sort_order.desc(), CourseProduct.created_at.desc(), CourseProduct.id.desc())
+        .limit(limit)
+        .all()
+    )
     certificate_names = {
         row.id: row.name
         for row in db.query(Certificate.id, Certificate.certificate_name.label("name"))

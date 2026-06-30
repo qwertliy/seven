@@ -58,6 +58,7 @@ class CourseProductBaseRequest(BaseModel):
     sale_scope: list[str] | None = Field(default=None, alias="saleScope")
     delivery_summary: str | None = Field(default=None, alias="deliverySummary", max_length=255)
     status: str = Field(default="DRAFT", max_length=32)
+    sort_order: int | None = Field(default=None, alias="sortOrder", ge=0, le=999999)
     owner_id: int | None = Field(default=None, alias="ownerId")
     remark: str | None = None
 
@@ -98,3 +99,7 @@ class CourseProductUpdateRequest(CourseProductBaseRequest):
 
 class CourseProductSkuReplaceRequest(BaseModel):
     sku_items: list[ProductSkuItemRequest] = Field(default_factory=list, alias="skuItems")
+
+
+class CourseProductSortUpdateRequest(BaseModel):
+    sort_order: int = Field(alias="sortOrder", ge=0, le=999999)

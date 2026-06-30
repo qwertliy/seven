@@ -1886,6 +1886,7 @@ def seed_initial_data(db: Session) -> None:
         ("product:package:copy", "复制产品", "BUTTON", None, None, "product:package:menu", 5),
         ("product:package:export", "导出产品", "BUTTON", None, None, "product:package:menu", 6),
         ("product:package:preview", "交付预览", "BUTTON", None, None, "product:package:menu", 7),
+        ("product:package:sort", "产品排序", "BUTTON", None, None, "product:package:menu", 8),
         ("education:course:create", "新增课程", "BUTTON", None, None, "education:course:menu", 1),
         ("education:course:update", "编辑课程", "BUTTON", None, None, "education:course:menu", 2),
         ("education:course:on-shelf", "上架课程", "BUTTON", None, None, "education:course:menu", 3),
