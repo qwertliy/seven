@@ -545,28 +545,15 @@ function CDealListPage() {
         paidAtEnd: submittedFilters.paidAtRange?.[1]?.endOf("day").toISOString(),
         invoiceStatus: submittedFilters.invoiceStatus,
       };
-      const [response, statusCountResponse] = await Promise.all([
-        fetchCDeals({
-          ...baseParams,
-          status: submittedFilters.status,
-          sortField: createdAtSortOrder ? "createdAt" : undefined,
-          sortOrder: createdAtSortOrder,
-          page,
-          pageSize,
-        }),
-        submittedFilters.status
-          ? fetchCDeals({
-              ...baseParams,
-              page: 1,
-              pageSize: 1,
-            })
-          : Promise.resolve(null),
-      ]);
-      const statusCounts = (
-        statusCountResponse?.stats.statusCounts
-        ?? response.stats.statusCounts
-        ?? {}
-      );
+      const response = await fetchCDeals({
+        ...baseParams,
+        status: submittedFilters.status,
+        sortField: createdAtSortOrder ? "createdAt" : undefined,
+        sortOrder: createdAtSortOrder,
+        page,
+        pageSize,
+      });
+      const statusCounts = response.stats.statusCounts ?? {};
       setItems(response.items);
       setStats({
         ...response.stats,
