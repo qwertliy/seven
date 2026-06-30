@@ -477,6 +477,18 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     APPLIED: "已生效",
     FAILED: "处理失败",
   },
+  STUDENT_REPLACEMENT_STATUS: {
+    PENDING_APPROVAL: "待审批",
+    APPROVING: "审批中",
+    APPROVED: "审批通过",
+    APPLIED: "已生效",
+    APPLY_CONFLICT: "生效冲突",
+    APPROVAL_REJECTED: "审批驳回",
+    REJECTED: "已驳回",
+    CANCELLED: "已取消",
+    CANCELED: "已取消",
+    TERMINATED: "已终止",
+  },
   SUPPLIER_EXPENSE_PAYMENT_STATUS: {
     PENDING_PAYMENT: "待付款",
     PAID: "已付款",

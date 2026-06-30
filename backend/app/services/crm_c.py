@@ -7605,6 +7605,7 @@ def get_c_order_detail(db: Session, current_user: UnifiedUser, order_id: int) ->
     product_map = _c_order_product_detail_map(db, [order])
     fee_item_map = order_fee_item_map(db, [order.id])
     advance_payment_orders = _advance_payment_orders_for_order(db, order.id)
+    student_replacement = _c_order_student_replacement_detail(db, current_user, order)
     return {
         "order": serialize_c_order(
             order,
@@ -7619,6 +7620,50 @@ def get_c_order_detail(db: Session, current_user: UnifiedUser, order_id: int) ->
         "productDetail": product_map.get(order.product_id),
         "advancePayments": [_serialize_advance_payment_document(item) for item in advance_payment_orders],
         "advancePaymentOrders": [_serialize_advance_payment_document(item) for item in advance_payment_orders],
+        "studentReplacement": student_replacement,
+    }
+
+
+def _c_order_student_replacement_detail(db: Session, current_user: UnifiedUser, order: COrder) -> dict[str, Any] | None:
+    """Return replacement application and new order info for an invalidated source order."""
+    if order.order_effect_status != "INVALID" or order.order_effect_reason != "STUDENT_REPLACED":
+        return None
+    item = (
+        db.query(COrderStudentReplacementApplication)
+        .filter(
+            COrderStudentReplacementApplication.source_order_id == order.id,
+            COrderStudentReplacementApplication.is_deleted.is_(False),
+        )
+        .order_by(COrderStudentReplacementApplication.applied_at.desc().nullslast(), COrderStudentReplacementApplication.id.desc())
+        .first()
+    )
+    if item is None:
+        return None
+    target_order = None
+    if item.target_order_id:
+        target_order = db.query(COrder).filter(COrder.id == item.target_order_id, COrder.is_deleted.is_(False)).first()
+        if target_order is not None:
+            _assert_c_order_access(db, current_user, target_order)
+    target_contract = db.query(CContract).filter(CContract.order_id == target_order.id, CContract.is_deleted.is_(False)).first() if target_order else None
+    target_channel_map = _c_order_channel_map(db, [target_order]) if target_order else {}
+    return {
+        "applicationId": item.id,
+        "applicationNo": item.application_no,
+        "applicationStatus": item.application_status,
+        "approvalInstanceId": item.approval_instance_id,
+        "replacementReason": item.replacement_reason,
+        "sourceStudentName": item.source_student_name_snapshot,
+        "sourcePhone": item.source_phone_snapshot,
+        "targetStudentName": item.target_student_name,
+        "targetPhone": item.target_phone,
+        "targetOrder": serialize_c_order(
+            target_order,
+            contract=target_contract,
+            channel=target_channel_map.get(target_order.channel_id) if target_order else None,
+            db=db,
+        ) if target_order else None,
+        "approvedAt": item.approved_at,
+        "appliedAt": item.applied_at,
     }
 
 
