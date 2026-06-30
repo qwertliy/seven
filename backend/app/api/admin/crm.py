@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from app.api.deps import db_dependency, get_current_user, require_any_permission, require_permission
+from app.api.deps import db_dependency, get_current_user, require_any_permission, require_operation_data_scope, require_permission
 from app.core.exceptions import AppError
 from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
@@ -1203,9 +1203,15 @@ def preview_c_order_product_change_route(
     target_product_id: int = Query(alias="targetProductId"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change-apply")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-order:product-change-apply",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
 ):
     """Preview product change fee differences for one C-end order."""
-    return success_response(preview_c_order_product_change(db, order_id, target_product_id, current_user), get_request_id())
+    return success_response(preview_c_order_product_change(db, order_id, target_product_id, current_user, operation_scope), get_request_id())
 
 
 @router.post("/crm/c-deals/{order_id}/product-change-applications")
@@ -1215,9 +1221,15 @@ def create_c_order_product_change_application_route(
     payload: COrderProductChangeApplicationCreateRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change-apply")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-order:product-change-apply",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
 ):
     """Create one product change application for a C-end order."""
-    return success_response(create_c_order_product_change_application(db, order_id, payload, current_user), get_request_id(), status_code=201)
+    return success_response(create_c_order_product_change_application(db, order_id, payload, current_user, operation_scope), get_request_id(), status_code=201)
 
 
 @router.get("/crm/c-deals/{order_id}/product-change-applications")
@@ -1313,9 +1325,15 @@ def create_c_order_refund_application_route(
     payload: COrderRefundApplicationCreateRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-deal:refund-apply")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-deal:refund-apply",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
 ):
     """Create one refund application and submit approval."""
-    return success_response(create_c_order_refund_application(db, order_id, payload, current_user), get_request_id(), status_code=201)
+    return success_response(create_c_order_refund_application(db, order_id, payload, current_user, operation_scope), get_request_id(), status_code=201)
 
 
 @router.post("/crm/c-deals/refund-applications/batch")
@@ -1324,6 +1342,12 @@ def batch_create_c_order_refund_application_route(
     payload: COrderRefundApplicationBatchCreateRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-deal:refund-apply-batch")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-deal:refund-apply-batch",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
 ):
     """Batch create full-refund applications for multiple orders."""
     return success_response(
@@ -1334,6 +1358,7 @@ def batch_create_c_order_refund_application_route(
             payload.convert_to_refund_student,
             payload.remark,
             current_user,
+            operation_scope,
         ),
         get_request_id(),
         status_code=201,

@@ -77,6 +77,7 @@ from app.services.course_products import (
     serialize_product,
 )
 from app.services.booking import resolve_order_site
+from app.services.data_scope import resolve_operation_data_scope
 from app.schemas.crm import (
     CCrmAiPhoneSyncRequest,
     CCustomerCreateRequest,
@@ -155,6 +156,18 @@ C_ORDER_RELATED_APPROVAL_LABELS = {
 DEAL_PAY_METHODS = {"ONLINE", "BANK_TRANSFER", "FREE_SERVICE"}
 C_ORDER_SORT_FIELDS = {"createdAt"}
 C_ORDER_SORT_ORDERS = {"ascend", "descend"}
+C_ORDER_ROW_OPERATION_SCOPE_PERMISSIONS = (
+    "crm:c-deal:pay",
+    "crm:c-deal:cancel",
+    "crm:c-deal:refund-apply",
+    "crm:c-deal:refund-apply-batch",
+    "crm:c-order:product-change-apply",
+    "crm:c-order:student-replacement-apply",
+    "crm:c-deal:ledger-records",
+    "crm:c-deal:material:update",
+    "education:student:material:update",
+    "crm:c-deal:invoice-apply",
+)
 C_ORDER_CANCELLED_STATUSES = {"CANCELLED", "CANCELED"}
 CRM_C_EXPORT_LIMIT = 10000
 
@@ -6182,6 +6195,71 @@ def _assert_c_order_access(db: Session, current_user: UnifiedUser, order: COrder
     )
 
 
+def _scope_visible_user_ids_from_payload(db: Session, current_user: UnifiedUser, scope: dict[str, Any]) -> set[int] | None:
+    """Convert one resolved operation scope into related user IDs."""
+    scope_type = scope.get("type")
+    if scope_type == "ALL":
+        return None
+    if scope_type == "NONE":
+        return set()
+    if scope_type == "SELF":
+        return {current_user.id}
+    dept_ids = scope.get("deptIds") or []
+    if not dept_ids:
+        return set()
+    return {
+        row[0]
+        for row in db.query(UnifiedUser.id)
+        .filter(
+            UnifiedUser.department_id.in_(dept_ids),
+            UnifiedUser.is_deleted.is_(False),
+            UnifiedUser.status == "ACTIVE",
+        )
+        .all()
+    }
+
+
+def c_order_operation_scoped_ids(
+    db: Session,
+    current_user: UnifiedUser,
+    order_ids: list[int],
+    permission_code: str,
+    fallback_module: str = "crm:c-deal:list",
+    operation_scope: dict[str, Any] | None = None,
+) -> set[int]:
+    """Return C-order ids allowed by one operation data scope."""
+    normalized_order_ids = [order_id for order_id in dict.fromkeys(order_ids) if order_id]
+    if not normalized_order_ids:
+        return set()
+    scope = operation_scope or resolve_operation_data_scope(db, current_user, permission_code, fallback_module)
+    visible_user_ids = _scope_visible_user_ids_from_payload(db, current_user, scope)
+    query = db.query(COrder.id).filter(COrder.id.in_(normalized_order_ids), COrder.is_deleted.is_(False))
+    return {
+        row[0]
+        for row in _apply_related_scope(query, COrder.owner_id, COrder.created_by, visible_user_ids).all()
+    }
+
+
+def assert_c_order_operation_scope(
+    db: Session,
+    current_user: UnifiedUser,
+    order: COrder,
+    permission_code: str,
+    fallback_module: str = "crm:c-deal:list",
+    operation_scope: dict[str, Any] | None = None,
+) -> None:
+    """Raise when one C-order is outside an operation data scope."""
+    if order.id not in c_order_operation_scoped_ids(
+        db,
+        current_user,
+        [order.id],
+        permission_code,
+        fallback_module,
+        operation_scope,
+    ):
+        raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限操作", 403)
+
+
 def _assert_c_contract_access(db: Session, current_user: UnifiedUser, contract: CContract) -> None:
     """Ensure the current user can access one C-end contract."""
     _assert_related_access(
@@ -6922,6 +7000,17 @@ def list_c_orders(
     channel_map = _c_order_channel_map(db, rows)
     approval_summary_map = _c_order_latest_approval_summary_map(db, [row.id for row in rows])
     product_change_summary_map = _c_order_product_change_summary_map(db, [row.id for row in rows])
+    row_order_ids = [row.id for row in rows]
+    operation_scoped_id_map = {
+        permission_code: c_order_operation_scoped_ids(
+            db,
+            current_user,
+            row_order_ids,
+            permission_code,
+            CRM_C_SCOPE_MODULES["deal"],
+        )
+        for permission_code in C_ORDER_ROW_OPERATION_SCOPE_PERMISSIONS
+    }
     student_id_card_map = {
         row.id: row.id_card_no
         for row in db.query(Student.id, Student.id_card_no)
@@ -6954,6 +7043,11 @@ def list_c_orders(
             "paidAt": row.paid_at or latest_payment_map.get(row.id).paid_at if latest_payment_map.get(row.id) else row.paid_at,
             "idCardNo": _c_order_student_id_card_no(row, student_id_card_map),
             "latestApproval": approval_summary_map.get(row.id),
+            "operationScopes": {
+                permission_code: row.id in scoped_ids
+                for permission_code, scoped_ids in operation_scoped_id_map.items()
+            },
+            "canApplyProductChangeByScope": row.id in operation_scoped_id_map["crm:c-order:product-change-apply"],
         } | product_change_summary_map.get(row.id, {"hasActiveProductChange": False})
         for row in rows
     ], total, stats
