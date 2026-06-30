@@ -493,6 +493,25 @@ def _order_approving_invoice_amount(db: Session | None, order_id: int | None) ->
     return _decimal_money(value)
 
 
+def _derive_c_order_invoice_status(
+    stored_status: str | None,
+    paid_amount: Decimal,
+    issued_amount: Decimal,
+    approving_amount: Decimal,
+    has_red_flushed_invoice: bool,
+) -> str:
+    """Derive the C-order invoice display status from live invoice amounts."""
+    if approving_amount > Decimal("0.00"):
+        return "INVOICE_APPROVING"
+    if issued_amount <= Decimal("0.00"):
+        return "RED_FLUSHED" if has_red_flushed_invoice else "NOT_INVOICED"
+    if paid_amount > Decimal("0.00") and issued_amount >= paid_amount:
+        return "INVOICED"
+    if stored_status == "RED_FLUSHED":
+        return "RED_FLUSHED"
+    return "PARTIAL_INVOICED"
+
+
 def _safe_float(value: object | None) -> float:
     """Convert a nullable amount into float while preserving zero defaults."""
     return float(value or 0)
@@ -1945,11 +1964,16 @@ def serialize_c_order(
     """Serialize one C-end deal order."""
     issued_invoice_amount = _order_effective_invoice_amount(db, item.id)
     approving_invoice_amount = _order_approving_invoice_amount(db, item.id)
-    invoice_status = item.invoice_status if item.invoice_status not in {None, "", "NONE"} else "NOT_INVOICED"
-    if issued_invoice_amount <= Decimal("0.00") and approving_invoice_amount <= Decimal("0.00") and _order_has_red_flushed_invoice(db, item.id):
-        invoice_status = "RED_FLUSHED"
+    paid_amount = _decimal_money(item.paid_amount)
+    invoice_status = _derive_c_order_invoice_status(
+        item.invoice_status if item.invoice_status not in {None, "", "NONE"} else None,
+        paid_amount,
+        issued_invoice_amount,
+        approving_invoice_amount,
+        _order_has_red_flushed_invoice(db, item.id),
+    )
     available_invoice_amount = max(
-        _decimal_money(item.paid_amount) - issued_invoice_amount - approving_invoice_amount,
+        paid_amount - issued_invoice_amount - approving_invoice_amount,
         Decimal("0.00"),
     )
     student_snapshot = item.student_material_snapshot if isinstance(item.student_material_snapshot, dict) else {}
