@@ -348,6 +348,17 @@ def payment_status_for_amount(total_amount: Decimal, paid_amount: Decimal) -> st
     return "UNPAID"
 
 
+def order_status_for_amount(total_amount: Decimal, paid_amount: Decimal, *, service_first: bool = False) -> str:
+    """Return the target C-order lifecycle status for one amount pair."""
+    if total_amount <= 0:
+        return "FREE_SERVICE"
+    if paid_amount >= total_amount:
+        return "PAID"
+    if paid_amount > 0:
+        return "PARTIAL_PAID"
+    return "EFFECTIVE_PENDING_PAYMENT" if service_first else "PENDING_PAY"
+
+
 def order_correction_action(row: dict[str, Any], order: dict[str, Any], status: str, batch_no: str) -> dict[str, Any]:
     """Build one order correction action from a matched summary row."""
     if status == "ZERO_MARK_REFUNDED_ORDER" or has_refund_marker(row):
@@ -369,7 +380,7 @@ def order_correction_action(row: dict[str, Any], order: dict[str, Any], status: 
             "paidAmount": money_text(row.get("totalAmount")),
             "unpaidAmount": money_text(row.get("examUnpaidAmount")),
             "paymentStatus": payment_status_for_amount(target_amount, money(row.get("totalAmount"))),
-            "status": "PAID" if money(row.get("totalAmount")) >= target_amount else "EFFECTIVE_PENDING_PAYMENT",
+            "status": order_status_for_amount(target_amount, money(row.get("totalAmount")), service_first=True),
             "serviceFirst": True,
             "serviceFirstReason": f"历史台账已考未收补录，批次 {batch_no}",
         }
@@ -496,7 +507,7 @@ def grouped_order_correction_action(order: dict[str, Any], rows: list[dict[str, 
             "paidAmount": money_text(income_amount),
             "unpaidAmount": money_text(exam_unpaid_amount),
             "paymentStatus": payment_status_for_amount(target_amount, income_amount),
-            "status": "PAID" if income_amount >= target_amount else "EFFECTIVE_PENDING_PAYMENT",
+            "status": order_status_for_amount(target_amount, income_amount, service_first=True),
             "serviceFirst": True,
             "serviceFirstReason": f"历史台账已考未收补录，批次 {batch_no}",
         }
@@ -545,6 +556,19 @@ def grouped_order_correction_action(order: dict[str, Any], rows: list[dict[str, 
             "incomeAmount": money_text(income_amount),
             "examUnpaidAmount": money_text(exam_unpaid_amount),
         },
+    }
+
+
+def receivable_order_correction_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Build an order correction row that contributes 已考未收 without duplicating received income."""
+    return {
+        **row,
+        "courseFeeAmount": Decimal("0.00"),
+        "appraisalFeeAmount": Decimal("0.00"),
+        "otherAmount": Decimal("0.00"),
+        "totalAmount": Decimal("0.00"),
+        "orderIncomeAmount": "0.00",
+        "appraisalFeeOnly": False,
     }
 
 
@@ -756,6 +780,9 @@ def build_import_plan(paths: list[Path], batch_no: str) -> dict[str, Any]:
                 actions.append(appraisal_fee_payment_action(matched_row, order, batch_no)) if order else None
             if money(row.get("examUnpaidAmount")) > 0 and order is not None:
                 actions.append(receivable_action(matched_row, order, batch_no))
+                order_correction_groups.setdefault(int(order["id"]), {"order": order, "rows": []})["rows"].append(
+                    receivable_order_correction_row(matched_row)
+                )
             invoice = invoice_action(matched_row, order, batch_no) if order is not None else None
             if invoice:
                 actions.append(invoice)
