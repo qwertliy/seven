@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
 import {
   Button,
@@ -16,6 +16,7 @@ import {
   createCCustomer,
   createCCustomerFollowRecord,
   exportCCustomers,
+  fetchCCustomerDetail,
   fetchCCrmMetaOptions,
   fetchCCustomers,
   fetchCFieldOptions,
@@ -25,6 +26,7 @@ import {
   type CConfirmDealPayload,
   type COrderItem,
   type CCustomerFormPayload,
+  type CCustomerDetailResponse,
   type CCustomerItem,
   type FieldOptionGroups,
   type OptionItem,
@@ -52,7 +54,6 @@ import {
   enumLabel,
   renderCrmTags,
   regionOrDash,
-  textOrDash,
   userOptions,
 } from "../cCrmShared";
 import { orderForAutoOnlinePayment } from "../cOrderActions";
@@ -128,6 +129,9 @@ function CustomerListPage() {
     null
   );
   const [dealCustomer, setDealCustomer] = useState<CCustomerItem | null>(null);
+  const [dealCustomerDetail, setDealCustomerDetail] =
+    useState<CCustomerDetailResponse | null>(null);
+  const [dealPreparingCustomerId, setDealPreparingCustomerId] = useState<number>();
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<number[]>([]);
 
@@ -194,6 +198,21 @@ function CustomerListPage() {
   useEffect(() => {
     void loadData();
   }, [page, pageSize, queryKey, ownerScopeType]);
+
+  const openDealModal = useCallback(async (record: CCustomerItem) => {
+    setDealPreparingCustomerId(record.id);
+    setDealCustomer(null);
+    setDealCustomerDetail(null);
+    try {
+      const detail = await fetchCCustomerDetail(record.id);
+      setDealCustomerDetail(detail);
+      setDealCustomer(detail.customer || record);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载客户成交信息失败");
+    } finally {
+      setDealPreparingCustomerId(undefined);
+    }
+  }, [messageApi]);
 
   const columns: TableColumnsType<CCustomerItem> = useMemo(
     () => [
@@ -317,7 +336,8 @@ function CustomerListPage() {
                 size="small"
                 color="default"
                 variant="filled"
-                onClick={() => setDealCustomer(record)}
+                loading={dealPreparingCustomerId === record.id}
+                onClick={() => void openDealModal(record)}
               >
                 发起成交
               </Button>
@@ -326,23 +346,40 @@ function CustomerListPage() {
         ),
       },
     ],
-    [fieldOptions]
+    [dealPreparingCustomerId, fieldOptions, openDealModal]
   );
 
+  const latestStudentOrder =
+    dealCustomerDetail?.dealOrders?.find((order) => order.studentId) ?? null;
+  const dealCustomerSnapshot = dealCustomerDetail?.customer ?? dealCustomer;
+
   const dealInitialValues = useMemo<Partial<CConfirmDealPayload>>(
-    () =>
-      dealCustomer
-        ? {
-            customerName: dealCustomer.customerName,
-            phone: dealCustomer.phone,
-            sex: dealCustomer.sex,
-            wechat: dealCustomer.wechat,
-            education: dealCustomer.education,
-            city: dealCustomer.city,
-            address: dealCustomer.address,
-          }
-        : {},
-    [dealCustomer]
+    () => {
+      if (!dealCustomerSnapshot) return {};
+      if (latestStudentOrder?.studentId) {
+        return {
+          studentDealMode: "EXISTING",
+          studentId: latestStudentOrder.studentId,
+          customerName: latestStudentOrder.customerName || dealCustomerSnapshot.customerName,
+          phone: latestStudentOrder.phone || dealCustomerSnapshot.phone,
+          sex: dealCustomerSnapshot.sex,
+          wechat: dealCustomerSnapshot.wechat,
+          education: dealCustomerSnapshot.education,
+          city: dealCustomerSnapshot.city,
+          address: dealCustomerSnapshot.address,
+        };
+      }
+      return {
+        customerName: dealCustomerSnapshot.customerName,
+        phone: dealCustomerSnapshot.phone,
+        sex: dealCustomerSnapshot.sex,
+        wechat: dealCustomerSnapshot.wechat,
+        education: dealCustomerSnapshot.education,
+        city: dealCustomerSnapshot.city,
+        address: dealCustomerSnapshot.address,
+      };
+    },
+    [dealCustomerSnapshot, latestStudentOrder]
   );
 
   const submitForm = async (payload: CCustomerFormPayload) => {
@@ -629,8 +666,12 @@ function CustomerListPage() {
           sourceType="customer"
           sourceId={dealCustomer.id}
           fieldOptions={fieldOptions}
+          lockStudentBinding={Boolean(latestStudentOrder?.studentId)}
           initialValues={dealInitialValues}
-          onCancel={() => setDealCustomer(null)}
+          onCancel={() => {
+            setDealCustomer(null);
+            setDealCustomerDetail(null);
+          }}
           onSubmit={async (payload) => {
             setSubmitting(true);
             try {
@@ -641,6 +682,7 @@ function CustomerListPage() {
               showCOrderHeadTeacherWechatModal(result.order);
               messageApi.success(result.requiresApproval ? "成交已发起，待审批" : autoPaymentOrder ? "成交已发起，已进入在线支付" : "成交已发起");
               setDealCustomer(null);
+              setDealCustomerDetail(null);
               if (autoPaymentOrder) {
                 setPaymentOrder(autoPaymentOrder);
                 setQueryKey((previous) => previous + 1);
@@ -690,7 +732,4 @@ function CustomerListPage() {
 }
 
 export default CustomerListPage;
-
-
-
 
