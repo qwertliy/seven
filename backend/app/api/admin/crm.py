@@ -103,6 +103,7 @@ from app.services.crm_c import (
     create_lead_follow_record,
     export_c_customers,
     export_c_leads,
+    export_c_orders,
     get_c_customer_detail,
     get_c_contract_detail,
     get_c_lead_detail,
@@ -1057,6 +1058,67 @@ def list_c_orders_route(
         page_size=page_size,
     )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.get("/crm/c-deals/export")
+@audit_log(
+    module="crm",
+    module_name="成交管理",
+    operation_type="EXPORT",
+    action="crm:c-deal:export",
+    default_content="导出成交订单列表",
+    record_query=True,
+)
+def export_c_orders_route(
+    keyword: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    payment_status: str | None = Query(default=None, alias="paymentStatus"),
+    invoice_status: str | None = Query(default=None, alias="invoiceStatus"),
+    company_id: int | None = Query(default=None, alias="companyId"),
+    site_id: int | None = Query(default=None, alias="siteId"),
+    channel_id: int | None = Query(default=None, alias="channelId"),
+    product_id: int | None = Query(default=None, alias="productId"),
+    certificate_id: int | None = Query(default=None, alias="certificateId"),
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    work_level_id: int | None = Query(default=None, alias="workLevelId"),
+    work_direction_id: int | None = Query(default=None, alias="workDirectionId"),
+    owner_id: int | None = Query(default=None, alias="ownerId"),
+    has_invoice: bool | None = Query(default=None, alias="hasInvoice"),
+    created_at_start: str | None = Query(default=None, alias="createdAtStart"),
+    created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
+    paid_at_start: str | None = Query(default=None, alias="paidAtStart"),
+    paid_at_end: str | None = Query(default=None, alias="paidAtEnd"),
+    sort_field: str | None = Query(default=None, alias="sortField"),
+    sort_order: str | None = Query(default=None, alias="sortOrder"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:export")),
+):
+    """Export C-end deal orders by current filters."""
+    rows = export_c_orders(
+        db,
+        current_user=current_user,
+        keyword=keyword,
+        status=status,
+        payment_status=payment_status,
+        invoice_status=invoice_status,
+        company_id=company_id,
+        site_id=site_id,
+        channel_id=channel_id,
+        product_id=product_id,
+        certificate_id=certificate_id,
+        work_type_id=work_type_id,
+        work_level_id=work_level_id,
+        work_direction_id=work_direction_id,
+        owner_id=owner_id,
+        has_invoice=has_invoice,
+        created_at_start=created_at_start,
+        created_at_end=created_at_end,
+        paid_at_start=paid_at_start,
+        paid_at_end=paid_at_end,
+        sort_field=sort_field,
+        sort_order=sort_order,
+    )
+    return _csv_response("成交订单列表.csv", rows)
 
 
 @router.post("/crm/c-deals/{order_id}/simulate-payment")
