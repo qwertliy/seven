@@ -24,6 +24,7 @@ from app.models.business import (
     FinanceAppraisalFeeApplication,
     FinanceAppraisalFeeApplicationItem,
     FinanceSupplierExpense,
+    Student,
     SystemInvoiceSubject,
     SystemReceiptAccount,
 )
@@ -693,11 +694,22 @@ def preview_c_order_product_change(
     return _preview_payload(db, order, target_product_id)
 
 
-def _build_change_snapshot(item: COrderProductChangeApplication, applicant: UnifiedUser) -> dict[str, Any]:
+def _build_change_snapshot(db: Session, item: COrderProductChangeApplication, applicant: UnifiedUser) -> dict[str, Any]:
     """Build approval snapshot for product change."""
+    order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+    student = (
+        db.query(Student).filter(Student.id == item.student_id, Student.is_deleted.is_(False)).first()
+        if item.student_id
+        else None
+    )
     return {
         "applicationNo": item.application_no,
         "orderNo": item.order_no,
+        "studentId": student.id if student else item.student_id,
+        "studentNo": student.student_no if student else None,
+        "studentName": student.student_name if student else (order.customer_name if order else None),
+        "phone": student.phone if student else (order.phone if order else None),
+        "idCardNo": student.id_card_no if student else None,
         "sourceProductName": item.source_product_name,
         "targetProductName": item.target_product_name,
         "sourceTotalAmount": _money(item.source_total_amount),
@@ -772,7 +784,7 @@ def _submit_change_approval(db: Session, item: COrderProductChangeApplication, a
         applicant_id=applicant.id,
         applicant_department_id=applicant.department_id,
         submit_source="MANUAL",
-        snapshot_json=_build_change_snapshot(item, applicant),
+        snapshot_json=_build_change_snapshot(db, item, applicant),
         variables_json=_build_change_variables(item, applicant),
         latest_action="SUBMIT",
         latest_action_at=_now_iso(),
