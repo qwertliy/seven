@@ -1198,6 +1198,15 @@ function ApprovalDetailDrawer({
               "application_no",
               "orderNo",
               "order_no",
+              "studentId",
+              "student_id",
+              "studentNo",
+              "student_no",
+              "studentName",
+              "student_name",
+              "phone",
+              "idCardNo",
+              "id_card_no",
               "sourceProductName",
               "source_product_name",
               "targetProductName",
@@ -1309,6 +1318,25 @@ function ApprovalDetailDrawer({
     productChangeRefundAmount > 0
       ? productChangeRefundAmount
       : productChangeExtraPaymentAmount;
+  const productChangeStudentId = Number(
+    snapshotValue(productChangeSnapshot, "studentId", "student_id"),
+  );
+  const productChangeStudentName = snapshotText(
+    productChangeSnapshot,
+    "studentName",
+    "student_name",
+  );
+  const productChangeStudentPhone = snapshotText(productChangeSnapshot, "phone");
+  const productChangeStudentNo = snapshotText(
+    productChangeSnapshot,
+    "studentNo",
+    "student_no",
+  );
+  const productChangeStudentIdCardNo = snapshotText(
+    productChangeSnapshot,
+    "idCardNo",
+    "id_card_no",
+  );
   const rebateOrderItems = useMemo(() => {
     const value = instance?.snapshotJson?.rebateItems;
     return isRebateItemList(value) ? value : [];
@@ -2396,6 +2424,35 @@ function ApprovalDetailDrawer({
                     label={productChangeSettlementLabel}
                     amount={productChangeSettlementAmount}
                     tone={productChangeSettlementTone}
+                  />
+                </div>
+                <div className="mt-4 grid grid-cols-1 gap-x-8 gap-y-2 rounded-[6px] border border-slate-100 bg-slate-50 px-4 py-3 md:grid-cols-2 lg:grid-cols-4">
+                  <ApprovalInfoLine
+                    label="学员"
+                    value={
+                      <StudentProfilePopover
+                        studentId={
+                          Number.isFinite(productChangeStudentId)
+                            ? productChangeStudentId
+                            : undefined
+                        }
+                        name={productChangeStudentName}
+                        phone={productChangeStudentPhone}
+                      />
+                    }
+                    strong
+                  />
+                  <ApprovalInfoLine
+                    label="手机号"
+                    value={productChangeStudentPhone}
+                  />
+                  <ApprovalInfoLine
+                    label="学员编号"
+                    value={productChangeStudentNo}
+                  />
+                  <ApprovalInfoLine
+                    label="身份证号"
+                    value={productChangeStudentIdCardNo}
                   />
                 </div>
                 <div className="mt-4 border-t border-slate-100">
