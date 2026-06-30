@@ -92,6 +92,28 @@ class EducationTeachingPlanPullStudentsRequest(BaseModel):
     student_ids: list[int] = Field(alias="studentIds", min_length=1, max_length=500)
 
 
+class EducationTeachingPlanImportStudentRow(BaseModel):
+    row_no: int = Field(alias="rowNo", ge=2)
+    student_name: str | None = Field(default=None, alias="studentName", max_length=64)
+    id_card_no: str | None = Field(default=None, alias="idCardNo", max_length=32)
+    phone: str | None = Field(default=None, max_length=32)
+    student_no: str | None = Field(default=None, alias="studentNo", max_length=64)
+    certificate_info: str | None = Field(default=None, alias="certificateInfo", max_length=200)
+
+    @field_validator("student_name", "id_card_no", "phone", "student_no", "certificate_info")
+    @classmethod
+    def strip_optional_text(cls, value: str | None) -> str | None:
+        """Normalize imported teaching plan student text cells."""
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
+
+class EducationTeachingPlanImportStudentsRequest(BaseModel):
+    rows: list[EducationTeachingPlanImportStudentRow] = Field(min_length=1, max_length=1000)
+
+
 class EducationTeachingPlanAttendanceRequest(BaseModel):
     attendance_status: str = Field(alias="attendanceStatus", max_length=32)
     morning_sign_time: datetime | None = Field(default=None, alias="morningSignTime")
@@ -171,6 +193,7 @@ class EducationTeacherUpdateRequest(EducationTeacherBaseRequest):
 class EducationClassBaseRequest(BaseModel):
     class_name: str = Field(alias="className", min_length=1, max_length=128)
     generation_method: str = Field(default="MANUAL", alias="generationMethod", max_length=32)
+    rule_id: int | None = Field(default=None, alias="ruleId")
     head_teacher_id: int = Field(alias="headTeacherId")
     status: str = Field(default="ACTIVE", max_length=32)
     remark: str | None = Field(default=None, max_length=1000)
@@ -201,6 +224,41 @@ class EducationClassPullStudentsRequest(BaseModel):
     def normalize_order_ids(cls, value: list[int]) -> list[int]:
         """Normalize selected order IDs."""
         return list(dict.fromkeys(value))
+
+
+class EducationClassStudentImportRowRequest(BaseModel):
+    row_no: int = Field(alias="rowNo", ge=1)
+    student_name: str | None = Field(default=None, alias="studentName", max_length=64)
+    id_card_no: str | None = Field(default=None, alias="idCardNo", max_length=32)
+    phone: str | None = Field(default=None, max_length=32)
+    certificate_name: str | None = Field(default=None, alias="certificateName", max_length=200)
+
+    @field_validator("student_name", "id_card_no", "phone", "certificate_name")
+    @classmethod
+    def strip_optional_import_text(cls, value: str | None) -> str | None:
+        """Strip optional import text fields."""
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
+
+class EducationClassStudentImportRequest(BaseModel):
+    rows: list[EducationClassStudentImportRowRequest] = Field(min_length=1, max_length=1000)
+
+
+class EducationClassStudentImportConfirmRequest(BaseModel):
+    order_ids: list[int] = Field(alias="orderIds", min_length=1, max_length=1000)
+
+    @field_validator("order_ids")
+    @classmethod
+    def normalize_order_ids(cls, value: list[int]) -> list[int]:
+        """Normalize import-confirmed order IDs."""
+        return list(dict.fromkeys(value))
+
+
+class EducationClassTransferStudentRequest(BaseModel):
+    target_class_id: int = Field(alias="targetClassId", gt=0)
 
 
 class EducationClassRuleTeacherRequest(BaseModel):
@@ -253,6 +311,17 @@ class EducationClassAssignmentBatchRetryRequest(BaseModel):
 
 class EducationClassAssignmentIgnoreRequest(BaseModel):
     remark: str | None = Field(default=None, max_length=1000)
+
+
+class EducationClassAssignmentBatchAssignRequest(BaseModel):
+    record_ids: list[int] = Field(alias="recordIds", min_length=1, max_length=100)
+    class_id: int = Field(alias="classId", gt=0)
+
+    @field_validator("record_ids")
+    @classmethod
+    def normalize_record_ids(cls, value: list[int]) -> list[int]:
+        """Normalize selected automatic assignment record IDs."""
+        return list(dict.fromkeys(value))
 
 
 class EducationClassAssignmentBackfillRequest(BaseModel):

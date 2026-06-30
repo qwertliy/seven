@@ -1,7 +1,9 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { Button, Empty, Form, Input, Modal, Space, message } from "antd";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import PermissionControl from "@/components/auth/PermissionControl";
+import useAuth from "@/components/auth/useAuth";
+import { hasPermission } from "@/components/auth/permission";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
 import OperationTypeTag from "@/components/OperationTypeTag";
 import PageHeader from "@/components/PageHeader";
@@ -21,9 +23,11 @@ import {
   type COrderItem,
   type CLeadFormPayload,
   type CLeadDetailResponse,
+  fetchCContractDetail,
   fetchCLeadDetail,
   fetchCCrmMetaOptions,
   fetchSystemTagOptions,
+  type CContractSignInitiation,
   type FieldOptionGroups,
   type FollowRecordItem,
   type OptionItem,
@@ -32,6 +36,7 @@ import {
 import { fetchTargetOperationLogs, type OperationLogItem } from "@/api/operationLogs";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
 import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
+import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import { renderFollowMarkdown } from "../followMarkdown";
 import "@/styles/common.css";
 import "../detail.css";
@@ -48,6 +53,8 @@ import {
   userOptions,
 } from "../cCrmShared";
 import { formatCurrency } from "@/components/crm/crmShared";
+import { canShowCOrderOnlinePay, orderForAutoOnlinePayment } from "../cOrderActions";
+import { showCOrderHeadTeacherWechatModal } from "../cOrderEffectiveNotice";
 
 type InfoItem = {
   label: string;
@@ -376,6 +383,8 @@ function DealOrderList({
 
 function LeadDetailPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
+  const { user } = useAuth();
   const [messageApi, contextHolder] = message.useMessage();
   const [detail, setDetail] = useState<CLeadDetailResponse | null>(null);
   const [users, setUsers] = useState<OptionItem[]>([]);
@@ -395,6 +404,7 @@ function LeadDetailPage() {
     useState<FollowRecordItem | null>(null);
   const [orderDetail, setOrderDetail] = useState<COrderItem | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
+  const [signInitiation, setSignInitiation] = useState<CContractSignInitiation | null>(null);
   const [assignForm] = Form.useForm<{ ownerId: number; reason?: string }>();
   const lead = detail?.lead;
   const operationRecords = mergedOperationRecords(
@@ -437,6 +447,20 @@ function LeadDetailPage() {
       );
     } finally {
       setLoading(false);
+    }
+  };
+
+  const openSignedContractInitiation = async (order: COrderItem) => {
+    if (!order.contractId) return;
+    try {
+      const contract = await fetchCContractDetail(order.contractId);
+      setSignInitiation({
+        contract,
+        signUrl: "",
+        expiresAt: contract.signUrlExpiresAt,
+      });
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载合同签署信息失败");
     }
   };
 
@@ -841,18 +865,42 @@ function LeadDetailPage() {
         open={Boolean(orderDetail)}
         order={orderDetail}
         onClose={() => setOrderDetail(null)}
-        onPay={(order) => setPaymentOrder(order)}
+        onPay={(order) => canShowCOrderOnlinePay(order) && setPaymentOrder(order)}
       />
       <ChinaumsPaymentModal
         open={Boolean(paymentOrder)}
         order={paymentOrder}
+        paymentAmount={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? Number(paymentOrder.unpaidAmount || 0)
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? paymentOrder.depositAmount || undefined
+                : undefined
+            : undefined
+        }
+        paymentTitle={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? "尾款支付"
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? "定金支付"
+                : undefined
+            : undefined
+        }
         onClose={() => setPaymentOrder(null)}
+        onViewSignedContract={(order) => void openSignedContractInitiation(order)}
         onPaid={async () => {
           await loadData();
           setPaymentOrder(null);
           setOrderDetail(null);
           messageApi.success("订单支付成功");
         }}
+      />
+      <SignInitiationModal
+        value={signInitiation}
+        onClose={() => setSignInitiation(null)}
+        onNextPayment={() => setSignInitiation(null)}
       />
 
       <ReminderModal
@@ -905,13 +953,25 @@ function LeadDetailPage() {
             setSubmitting(true);
             try {
               const result = await confirmCDeal(payload);
-              messageApi.success(
-                result.requiresApproval
-                  ? "成交已确认，合同待审批"
-                  : "成交已确认，电子合同已生成"
-              );
+              const autoPaymentOrder = hasPermission(user, "crm:c-deal:pay")
+                ? orderForAutoOnlinePayment(result.order, payload, result.requiresApproval)
+                : null;
+              showCOrderHeadTeacherWechatModal(result.order);
+              messageApi.success(result.requiresApproval ? "成交已确认，待审批" : autoPaymentOrder ? "成交已确认，已进入在线支付" : "成交已确认");
               setDealOpen(false);
-              await loadData();
+              if (autoPaymentOrder) {
+                setPaymentOrder(autoPaymentOrder);
+                await loadData();
+              } else {
+                navigate("/crm/deals", {
+                  state: {
+                    openOrder: {
+                      ...result.order,
+                      paymentBusinessSubjectId: payload.dealPayMethod !== "BANK_TRANSFER" && payload.dealPayMethod !== "FREE_SERVICE" ? payload.businessSubjectId : undefined,
+                    },
+                  },
+                });
+              }
             } catch (error) {
               messageApi.error(
                 error instanceof Error ? error.message : "确认成交失败"

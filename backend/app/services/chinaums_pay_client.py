@@ -7,6 +7,7 @@ import json
 import time
 import uuid
 from collections.abc import Mapping
+from types import SimpleNamespace
 from urllib import request
 
 from app.core.config import get_settings
@@ -36,11 +37,20 @@ def _sorted_query_string(payload: Mapping[str, object]) -> str:
 class ChinaumsPayClient:
     """Minimal HTTP client for Chinaums bill payment APIs."""
 
-    def __init__(self) -> None:
+    def __init__(self, overrides: dict[str, object] | None = None) -> None:
         settings = get_settings()
-        self._settings = settings
+        if overrides:
+            values = settings.model_dump()
+            values.update({key: value for key, value in overrides.items() if value is not None and value != ""})
+            self._settings = SimpleNamespace(**values)
+        else:
+            self._settings = settings
         self._base_url = settings.chinaums_api_base.rstrip("/")
+        if overrides and overrides.get("chinaums_api_base"):
+            self._base_url = str(overrides["chinaums_api_base"]).rstrip("/")
         self._timeout = max(5, settings.chinaums_request_timeout_seconds)
+        if overrides and overrides.get("chinaums_request_timeout_seconds"):
+            self._timeout = max(5, int(overrides["chinaums_request_timeout_seconds"]))
 
     def _require_settings(self) -> None:
         """Ensure required payment credentials are configured."""

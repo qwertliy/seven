@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
@@ -11,13 +11,26 @@ from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance
 from app.models.auth import UnifiedUser
-from app.models.business import COrder, COrderRefundApplication, CPaymentOrder, CPaymentRecord, CPaymentRefund, FinanceFundLedger, Student
+from app.models.business import (
+    COrder,
+    COrderProductChangeApplication,
+    COrderRefundApplication,
+    CPaymentOrder,
+    CPaymentRecord,
+    CPaymentRefund,
+    FinanceFundLedger,
+    FinanceRebateApplication,
+    FinanceRebateApplicationItem,
+    FinanceReceivable,
+    FinanceInvoiceApplication,
+    Student,
+)
 from app.models.product import CourseProductSku, CourseSku
 from app.schemas.chinaums_pay import ChinaumsRefundRequest
 from app.schemas.crm import COrderRefundApplicationCreateRequest
 from app.services.chinaums_pay import refund_chinaums_payment
 from app.services.crm import _get_user_profile_map
-from app.services.crm_c import _apply_c_order_scope, _assert_c_order_access, _generate_biz_no, _money, _normalize_text, _now_iso
+from app.services.crm_c import assert_c_order_operation_scope, _apply_c_order_scope, _assert_c_order_access, _generate_biz_no, _money, _normalize_text, _now_iso, sync_customer_deal_status
 from app.services.course_products import sync_order_fee_item_refunds
 from app.services.fund_ledger_allocation_release import release_order_fund_ledger_allocations_after_refund
 
@@ -26,6 +39,8 @@ REFUND_METHODS = {"FULL", "BY_SKU", "PARTIAL"}
 ACTIVE_REFUND_STATUSES = {"PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING", "SUPPLIER_REFUND_PENDING"}
 FINAL_APPROVAL_STATUSES = {"APPROVED", "REJECTED", "CANCELED", "TERMINATED"}
 SUPPLIER_REFUND_WAITING_MESSAGE = "绑定供应商的订单需先确认供应商实际退款金额后才能完成学员退费"
+REBATE_RECOVERY_RECEIVABLE_TYPE = "REBATE_RECOVERY"
+REFUND_REBATE_SNAPSHOT_KEY = "rebateRecovery"
 
 
 def _to_decimal(value: object | None) -> Decimal:
@@ -41,6 +56,22 @@ def _to_cent(value: object | None) -> int:
 def _from_cent(value: int | None) -> Decimal:
     """Convert integer cents into Decimal yuan."""
     return (Decimal(str(value or 0)) / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _parse_optional_datetime(value: str | None, field_name: str = "时间") -> datetime | None:
+    """Parse one optional frontend datetime string."""
+    if value is None:
+        return None
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise AppError("FINANCE-REFUND-DATETIME-001", f"{field_name}格式不正确", 400) from exc
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed
 
 
 def _refund_source_type(order: COrder, payment_order: CPaymentOrder | None) -> str:
@@ -216,6 +247,174 @@ def _refundable_sku_items(db: Session, order: COrder) -> list[dict[str, Any]]:
     return items
 
 
+def _source_snapshot(item: COrderRefundApplication) -> dict[str, Any]:
+    """Return the refund application source snapshot as a mutable dict."""
+    return item.source_snapshot if isinstance(item.source_snapshot, dict) else {}
+
+
+def _latest_order_rebate_summary(db: Session, order_id: int) -> dict[str, Any] | None:
+    """Return the latest rebate summary for one order."""
+    row = (
+        db.query(FinanceRebateApplicationItem, FinanceRebateApplication)
+        .join(FinanceRebateApplication, FinanceRebateApplication.id == FinanceRebateApplicationItem.application_id)
+        .filter(
+            FinanceRebateApplicationItem.order_id == order_id,
+            FinanceRebateApplicationItem.is_deleted.is_(False),
+            FinanceRebateApplication.is_deleted.is_(False),
+            FinanceRebateApplication.approval_status.in_(["PENDING_APPROVAL", "APPROVING", "APPROVED"]),
+            FinanceRebateApplication.payment_status != "CANCELLED",
+        )
+        .order_by(FinanceRebateApplication.created_at.desc(), FinanceRebateApplication.id.desc())
+        .first()
+    )
+    if row is None:
+        return None
+    rebate_item, application = row
+    receivable = (
+        db.query(FinanceReceivable)
+        .filter(
+            FinanceReceivable.receivable_type == REBATE_RECOVERY_RECEIVABLE_TYPE,
+            FinanceReceivable.source_table == "finance_refund_applications",
+            FinanceReceivable.order_id == order_id,
+            FinanceReceivable.is_deleted.is_(False),
+        )
+        .order_by(FinanceReceivable.id.desc())
+        .first()
+    )
+    return {
+        "applicationId": application.id,
+        "applicationNo": application.application_no,
+        "rebateAmount": _money(rebate_item.rebate_amount),
+        "approvalStatus": application.approval_status,
+        "paymentStatus": application.payment_status,
+        "payeeId": application.payee_id,
+        "payeeName": application.payee_name,
+        "recoveryReceivableId": receivable.id if receivable else None,
+        "recoveryReceivableNo": receivable.receivable_no if receivable else None,
+        "recoveryReceivableAmount": _money(receivable.total_amount) if receivable else None,
+        "recoveryReceivableStatus": receivable.status if receivable else None,
+    }
+
+
+def _refund_rebate_snapshot(item: COrderRefundApplication) -> dict[str, Any]:
+    """Return refund rebate recovery metadata from the source snapshot."""
+    snapshot = _source_snapshot(item)
+    value = snapshot.get(REFUND_REBATE_SNAPSHOT_KEY)
+    return value if isinstance(value, dict) else {}
+
+
+def _set_refund_rebate_snapshot(item: COrderRefundApplication, data: dict[str, Any]) -> None:
+    """Persist refund rebate recovery metadata into the source snapshot."""
+    snapshot = _source_snapshot(item)
+    snapshot[REFUND_REBATE_SNAPSHOT_KEY] = data
+    item.source_snapshot = snapshot
+
+
+def _normalize_file_assets(files: object | None) -> list[dict[str, Any]]:
+    """Normalize uploaded file assets before storing them in JSON fields."""
+    if not isinstance(files, list):
+        return []
+    normalized: list[dict[str, Any]] = []
+    allowed_keys = {
+        "name",
+        "key",
+        "url",
+        "size",
+        "type",
+        "hash",
+        "provider",
+        "visibility",
+        "uploadedAt",
+        "uploadedBy",
+    }
+    for file_asset in files:
+        if not isinstance(file_asset, dict):
+            continue
+        key = _normalize_text(file_asset.get("key"))
+        if not key:
+            continue
+        payload = {name: file_asset.get(name) for name in allowed_keys if file_asset.get(name) is not None}
+        payload["key"] = key
+        normalized.append(payload)
+    return normalized
+
+
+def _create_rebate_recovery_receivable(
+    db: Session,
+    item: COrderRefundApplication,
+    order: COrder,
+    operator: UnifiedUser,
+) -> FinanceReceivable | None:
+    """Create a receivable used to recover paid rebate after refund approval."""
+    snapshot = _refund_rebate_snapshot(item)
+    if not snapshot or snapshot.get("unableRecoverRebate"):
+        return None
+    existing_id = snapshot.get("rebateRecoveryReceivableId")
+    if existing_id:
+        existing = db.query(FinanceReceivable).filter(FinanceReceivable.id == int(existing_id), FinanceReceivable.is_deleted.is_(False)).first()
+        if existing is not None:
+            return existing
+    rebate_amount = _to_decimal(snapshot.get("rebateAmount"))
+    if rebate_amount <= 0:
+        return None
+    receivable = FinanceReceivable(
+        receivable_no=_generate_biz_no(db, FinanceReceivable, "receivable_no", "FR"),
+        receivable_type=REBATE_RECOVERY_RECEIVABLE_TYPE,
+        source_table="finance_refund_applications",
+        source_id=item.id,
+        source_no=item.application_no,
+        payer_type="REBATE_PAYEE",
+        payer_id=snapshot.get("payeeId") or snapshot.get("rebatePayeeId"),
+        payer_name=snapshot.get("payeeName") or order.customer_name,
+        student_id=order.student_id,
+        customer_id=order.customer_id,
+        order_id=order.id,
+        total_amount=float(rebate_amount),
+        received_amount=0,
+        outstanding_amount=float(rebate_amount),
+        status="PENDING",
+        owner_id=order.owner_id,
+        source_snapshot={
+            "applicationNo": item.application_no,
+            "orderNo": order.order_no,
+            "rebateApplicationNo": snapshot.get("applicationNo"),
+            "rebateAmount": float(rebate_amount),
+            "refundAmount": _money(item.refund_amount),
+            "reason": "退款审批通过后追回反费",
+        },
+        payment_method="BANK_TRANSFER",
+        approval_instance_id=item.approval_instance_id,
+        created_by=operator.id,
+        updated_by=operator.id,
+        remark="退费审批通过后自动创建反费追回应收",
+    )
+    db.add(receivable)
+    db.flush()
+    snapshot.update(
+        {
+            "rebateRecoveryReceivableId": receivable.id,
+            "rebateRecoveryReceivableNo": receivable.receivable_no,
+            "rebateRecoveryReceivableAmount": _money(receivable.total_amount),
+            "rebateRecoveryReceivableStatus": receivable.status,
+        }
+    )
+    if hasattr(item, "rebate_recovery_receivable_id"):
+        item.rebate_recovery_receivable_id = receivable.id
+    _set_refund_rebate_snapshot(item, snapshot)
+    set_audit_target("finance_receivable", receivable.id, receivable.receivable_no)
+    set_audit_content(f"退费审批通过后为订单【{order.order_no}】创建反费追回应收【{receivable.receivable_no}】，金额：¥{_money(receivable.total_amount)}")
+    set_audit_diff(
+        {
+            "orderNo": order.order_no,
+            "applicationNo": item.application_no,
+            "rebateApplicationNo": snapshot.get("applicationNo"),
+            "receivableNo": receivable.receivable_no,
+            "amount": _money(receivable.total_amount),
+        }
+    )
+    return receivable
+
+
 def _serialize_refund_application(item: COrderRefundApplication, order: COrder | None = None, applicant_name: str | None = None) -> dict:
     """Serialize one refund application."""
     return {
@@ -236,7 +435,11 @@ def _serialize_refund_application(item: COrderRefundApplication, order: COrder |
         "paidAmount": _money(item.paid_amount),
         "refundSkuItems": item.refund_sku_items or [],
         "refundReason": item.refund_reason,
+        "originalInvoiceNo": getattr(item, "original_invoice_no", None),
         "convertToRefundStudent": item.convert_to_refund_student,
+        "unableRecoverRebate": bool(_refund_rebate_snapshot(item).get("unableRecoverRebate")),
+        "unableRecoverRebateFiles": _refund_rebate_snapshot(item).get("unableRecoverRebateFiles") or [],
+        "rebateSummary": _refund_rebate_snapshot(item) or None,
         "approvalStatus": item.approval_status,
         "refundStatus": item.refund_status,
         "approvalInstanceId": item.approval_instance_id,
@@ -255,6 +458,7 @@ def _serialize_refund_application(item: COrderRefundApplication, order: COrder |
         "supplierRefundActualAmount": _money(item.supplier_refund_actual_amount) if item.supplier_refund_actual_amount is not None else None,
         "supplierRefundConfirmedAt": item.supplier_refund_confirmed_at.isoformat() if item.supplier_refund_confirmed_at else None,
         "supplierRefundProcessorId": item.supplier_refund_processor_id,
+        "rebateRecoveryReceivableId": getattr(item, "rebate_recovery_receivable_id", None),
         "applicantName": applicant_name,
         "createdBy": item.created_by,
         "createdAt": item.created_at.isoformat() if item.created_at else None,
@@ -355,6 +559,23 @@ def get_c_order_refundable(db: Session, order_id: int, current_user: UnifiedUser
     refundable_amount = _current_refundable_amount(db, order)
     refunded_amount = max(Decimal("0.00"), paid_amount - refundable_amount)
     payment_order = _latest_paid_payment_order(db, order.id)
+    rebate_summary = _latest_order_rebate_summary(db, order.id)
+    latest_invoice = (
+        db.query(FinanceInvoiceApplication)
+        .filter(
+            FinanceInvoiceApplication.order_id == order.id,
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.status.in_(["PENDING_ISSUE", "ISSUED", "PENDING_RED_FLUSH", "RED_FLUSHED", "PARTIAL_RED_FLUSHED"]),
+        )
+        .order_by(FinanceInvoiceApplication.created_at.desc(), FinanceInvoiceApplication.id.desc())
+        .first()
+    )
+    latest_invoice_no = _normalize_text(latest_invoice.invoice_no) if latest_invoice else None
+    needs_original_invoice_no = (
+        bool(latest_invoice)
+        and not latest_invoice_no
+        and not (order.source_type == "legacy_student" and bool(latest_invoice.e_invoice_url))
+    )
     return {
         "orderId": order.id,
         "orderNo": order.order_no,
@@ -362,7 +583,11 @@ def get_c_order_refundable(db: Session, order_id: int, current_user: UnifiedUser
         "refundedAmount": float(refunded_amount),
         "refundableAmount": float(refundable_amount),
         "refundSourceType": _refund_source_type(order, payment_order),
+        "needsOriginalInvoiceNo": needs_original_invoice_no,
+        "originalInvoiceNo": latest_invoice_no,
         "skuItems": _refundable_sku_items(db, order),
+        "hasRebate": rebate_summary is not None,
+        "rebateSummary": rebate_summary,
     }
 
 
@@ -381,10 +606,27 @@ def _build_refund_snapshot(db: Session, item: COrderRefundApplication, applicant
         "refundMethod": item.refund_method,
         "refundSkuItems": item.refund_sku_items or [],
         "refundReason": item.refund_reason,
+        "originalInvoiceNo": getattr(item, "original_invoice_no", None),
         "convertToRefundStudent": item.convert_to_refund_student,
         "refundSourceType": item.refund_source_type,
         "applicantName": applicant.real_name,
     }
+    rebate_snapshot = _refund_rebate_snapshot(item)
+    if rebate_snapshot:
+        snapshot.update(
+            {
+                "rebateApplicationNo": rebate_snapshot.get("applicationNo"),
+                "rebateAmount": rebate_snapshot.get("rebateAmount"),
+                "rebateApprovalStatus": rebate_snapshot.get("approvalStatus"),
+                "rebatePaymentStatus": rebate_snapshot.get("paymentStatus"),
+                "rebatePayeeName": rebate_snapshot.get("payeeName"),
+                "unableRecoverRebate": bool(rebate_snapshot.get("unableRecoverRebate")),
+                "unableRecoverRebateFiles": rebate_snapshot.get("unableRecoverRebateFiles") or [],
+                "rebateRecoveryReceivableNo": rebate_snapshot.get("rebateRecoveryReceivableNo"),
+                "rebateRecoveryReceivableAmount": rebate_snapshot.get("rebateRecoveryReceivableAmount"),
+                "rebateRecoveryReceivableStatus": rebate_snapshot.get("rebateRecoveryReceivableStatus"),
+            }
+        )
     if order is not None and order.supplier_id and order.supplier_price_snapshot:
         snapshot.update(
             {
@@ -487,12 +729,21 @@ def create_c_order_refund_application(
     order_id: int,
     payload: COrderRefundApplicationCreateRequest,
     current_user: UnifiedUser,
+    operation_scope: dict[str, Any] | None = None,
 ) -> dict:
     """Create a refund application and submit refund approval."""
     order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
     if order is None:
         raise AppError("C-ORDER-REFUND-ORDER-404", "订单不存在", 404)
-    _assert_c_order_access(db, current_user, order)
+    assert_c_order_operation_scope(
+        db,
+        current_user,
+        order,
+        "crm:c-deal:refund-apply",
+        operation_scope=operation_scope,
+    )
+    if order.order_effect_status == "INVALID":
+        raise AppError("C-ORDER-REFUND-EFFECT-001", "订单已失效，不能申请退费", 400)
     if order.status in {"PENDING_PAY", "CANCELLED", "CANCELED"} or _to_decimal(order.paid_amount) <= 0:
         raise AppError("C-ORDER-REFUND-STATUS-001", "当前订单不可申请退费", 400)
     existing = (
@@ -532,9 +783,22 @@ def create_c_order_refund_application(
     else:
         refund_amount = _to_decimal(payload.refund_amount)
         _assert_refund_amount_available(refund_amount, refundable_amount)
+    original_invoice_no = _normalize_text(payload.original_invoice_no) or _normalize_text(refundable.get("originalInvoiceNo"))
+    if refundable.get("needsOriginalInvoiceNo") and not original_invoice_no:
+        raise AppError("C-ORDER-REFUND-ORIGINAL-001", "当前订单已开票，请填写原始发票号码", 400)
 
     latest_refundable_amount = _current_refundable_amount(db, order)
     _assert_refund_amount_available(refund_amount, latest_refundable_amount)
+    rebate_summary = refundable.get("rebateSummary") if isinstance(refundable.get("rebateSummary"), dict) else None
+    if payload.unable_recover_rebate and not rebate_summary:
+        raise AppError("C-ORDER-REFUND-REBATE-001", "当前订单没有反费记录，无需填写无法追回", 400)
+    unable_recover_files = _normalize_file_assets(payload.unable_recover_rebate_files)
+    if payload.unable_recover_rebate and not unable_recover_files:
+        raise AppError("C-ORDER-REFUND-REBATE-002", "请上传无法追回反费的特殊说明文件", 400)
+    if len(unable_recover_files) > 5:
+        raise AppError("C-ORDER-REFUND-REBATE-003", "特殊说明文件最多上传5个", 400)
+    if not payload.unable_recover_rebate:
+        unable_recover_files = []
 
     payment_order = _latest_paid_payment_order(db, order.id)
     item = COrderRefundApplication(
@@ -550,6 +814,7 @@ def create_c_order_refund_application(
         paid_amount=_to_decimal(order.paid_amount),
         refund_sku_items=selected_skus,
         refund_reason=_normalize_text(payload.refund_reason) or "",
+        original_invoice_no=original_invoice_no,
         convert_to_refund_student=payload.convert_to_refund_student,
         approval_status="PENDING_APPROVAL",
         refund_status="PENDING_APPROVAL",
@@ -559,6 +824,17 @@ def create_c_order_refund_application(
         updated_by=current_user.id,
         remark=_normalize_text(payload.remark),
     )
+    if rebate_summary:
+        rebate_snapshot = {
+            **rebate_summary,
+            "unableRecoverRebate": bool(payload.unable_recover_rebate),
+            "unableRecoverRebateFiles": unable_recover_files,
+        }
+        _set_refund_rebate_snapshot(item, rebate_snapshot)
+        if hasattr(item, "unable_recover_rebate"):
+            item.unable_recover_rebate = bool(payload.unable_recover_rebate)
+        if hasattr(item, "unable_recover_rebate_files"):
+            item.unable_recover_rebate_files = unable_recover_files
     db.add(item)
     db.flush()
     _submit_refund_approval(db, item, current_user)
@@ -575,7 +851,11 @@ def create_c_order_refund_application(
             "applicationNo": item.application_no,
             "refundMethod": item.refund_method,
             "refundAmount": _money(item.refund_amount),
+            "originalInvoiceNo": item.original_invoice_no,
             "convertToRefundStudent": item.convert_to_refund_student,
+            "unableRecoverRebate": bool(_refund_rebate_snapshot(item).get("unableRecoverRebate")),
+            "unableRecoverRebateFileCount": len(_refund_rebate_snapshot(item).get("unableRecoverRebateFiles") or []),
+            "rebateApplicationNo": _refund_rebate_snapshot(item).get("applicationNo"),
         }
     )
     return _serialize_refund_application(item, order, current_user.real_name)
@@ -583,31 +863,40 @@ def create_c_order_refund_application(
 
 def batch_create_c_order_refund_applications(
     db: Session,
-    order_ids: list[int],
+    items: list[dict[str, Any]],
     refund_reason: str,
     convert_to_refund_student: bool,
     remark: str | None,
     current_user: UnifiedUser,
+    operation_scope: dict[str, Any] | None = None,
 ) -> dict:
     """Batch create full-refund applications for multiple orders."""
-    unique_ids = list(dict.fromkeys(order_ids))
     success_items: list[dict] = []
     failed_items: list[dict[str, Any]] = []
-    for order_id in unique_ids:
+    for batch_item in items:
+        order_id = None
         try:
+            order_id = int(batch_item["order_id"])
             order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
             if order is None:
                 raise AppError("C-ORDER-REFUND-ORDER-404", "订单不存在", 404)
-            _assert_c_order_access(db, current_user, order)
+            assert_c_order_operation_scope(
+                db,
+                current_user,
+                order,
+                "crm:c-deal:refund-apply",
+                operation_scope=operation_scope,
+            )
             payload = COrderRefundApplicationCreateRequest.model_validate(
                 {
                     "refundMethod": "FULL",
                     "refundReason": refund_reason,
+                    "originalInvoiceNo": batch_item.get("original_invoice_no"),
                     "convertToRefundStudent": convert_to_refund_student,
                     "remark": remark,
                 }
             )
-            success_items.append(create_c_order_refund_application(db, order_id, payload, current_user))
+            success_items.append(create_c_order_refund_application(db, order_id, payload, current_user, operation_scope))
         except AppError as exc:
             failed_items.append({"orderId": order_id, "code": exc.code, "message": exc.message})
     return {
@@ -650,6 +939,12 @@ def handle_refund_approval_finished(db: Session, instance: ApprovalInstance, tar
     item.approval_status = "APPROVED"
     item.updated_by = operator.id
     order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+    if order is not None:
+        rebate_recovery_receivable = _create_rebate_recovery_receivable(db, item, order, operator)
+        if rebate_recovery_receivable is not None:
+            instance.snapshot_json = _build_refund_snapshot(db, item, operator)
+            instance.updated_by = operator.id
+            db.add(instance)
     if order is not None and order.supplier_id and order.supplier_price_snapshot and not item.supplier_refund_receivable_id:
         from app.services.supplier_finance import create_supplier_refund_receivable_for_application
 
@@ -771,6 +1066,7 @@ def _mark_order_after_refund(db: Session, order: COrder, item: COrderRefundAppli
     _sync_order_refund_state(db, order, operator_id=operator_id)
     release_order_fund_ledger_allocations_after_refund(db, order, item.refund_amount, operator_id)
     sync_order_fee_item_refunds(db, order)
+    sync_customer_deal_status(db, order.customer_id, operator_id)
 
 
 def _create_refund_fund_ledger(db: Session, order: COrder, item: COrderRefundApplication, operator_id: int) -> FinanceFundLedger:
@@ -819,6 +1115,8 @@ def list_finance_refund_applications(
     approval_status: str | None,
     refund_status: str | None,
     only_approved: bool = True,
+    created_from: str | None = None,
+    created_to: str | None = None,
     page: int,
     page_size: int,
 ) -> tuple[list[dict], int]:
@@ -838,6 +1136,15 @@ def list_finance_refund_applications(
         query = query.filter(COrderRefundApplication.approval_status == approval_status)
     if refund_status:
         query = query.filter(COrderRefundApplication.refund_status == refund_status)
+    created_start = _parse_optional_datetime(created_from, "申请开始时间")
+    if created_start:
+        query = query.filter(COrderRefundApplication.created_at >= created_start)
+    created_end = _parse_optional_datetime(created_to, "申请结束时间")
+    if created_end:
+        if len(created_to or "") <= 10:
+            query = query.filter(COrderRefundApplication.created_at < created_end + timedelta(days=1))
+        else:
+            query = query.filter(COrderRefundApplication.created_at <= created_end)
     total = query.count()
     rows = query.order_by(COrderRefundApplication.created_at.desc(), COrderRefundApplication.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     instance_ids = [item.approval_instance_id for item, _ in rows if item.approval_instance_id]
@@ -968,6 +1275,19 @@ def confirm_finance_refund_application(db: Session, application_id: int, remark:
     item.fund_ledger_id = ledger.id
     db.add(item)
     db.commit()
+    if item.refund_biz_type == "PRODUCT_CHANGE":
+        from app.services.c_order_product_changes import sync_applied_product_change_to_hanlian_academy
+
+        product_change = (
+            db.query(COrderProductChangeApplication)
+            .filter(
+                COrderProductChangeApplication.refund_application_id == item.id,
+                COrderProductChangeApplication.is_deleted.is_(False),
+            )
+            .first()
+        )
+        if product_change is not None:
+            sync_applied_product_change_to_hanlian_academy(db, product_change.id, current_user)
     db.refresh(item)
     set_audit_target("c_order_refund_application", item.id, item.application_no)
     set_audit_content(f"财务确认订单【{order.order_no}】已完成手动退费，退费金额：¥{_money(item.refund_amount)}")

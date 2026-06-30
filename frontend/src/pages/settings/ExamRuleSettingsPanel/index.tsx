@@ -18,6 +18,7 @@ import {
 import dayjs from "dayjs";
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import DataTable from "@/components/DataTable";
+import PermissionControl from "@/components/auth/PermissionControl";
 import StatusTag from "@/components/StatusTag";
 import { fetchWorkTypes, type WorkTypeItem } from "@/api/certificates";
 import {
@@ -153,6 +154,7 @@ function ExamRuleSettingsPanel() {
             subjectMode: record.subjectMode,
             timeNodes: record.timeNodes,
             subjects: record.subjects,
+            sites: record.sites,
             freeMakeupCount: record.freeMakeupCount,
             freeMakeupValidDays: record.freeMakeupValidDays,
             status: record.status,
@@ -164,6 +166,7 @@ function ExamRuleSettingsPanel() {
             subjectMode: "SINGLE",
             timeNodes: DEFAULT_TIME_NODES,
             subjects: [{ subjectCode: "DEFAULT", subjectName: "考试科目", passScore: 60, sort: 1, required: true }],
+            sites: [],
             freeMakeupCount: 0,
             freeMakeupValidDays: 365,
             status: "ACTIVE",
@@ -183,6 +186,11 @@ function ExamRuleSettingsPanel() {
         subjectName: item.subjectName?.trim() || "考试科目",
         sort: item.sort ?? index + 1,
         required: item.required !== false,
+      })),
+      sites: (values.sites || []).map((item, index) => ({
+        ...item,
+        siteName: item.siteName?.trim() || "",
+        sort: item.sort ?? index + 1,
       })),
     };
     if (editing) {
@@ -213,7 +221,7 @@ function ExamRuleSettingsPanel() {
     },
     {
       title: "科目",
-      width: 260,
+      width: 250,
       render: (_, record) => (
         <Space size={4} wrap>
           {(record.rule?.subjects || []).map((item) => (
@@ -224,6 +232,20 @@ function ExamRuleSettingsPanel() {
           {!record.rule ? <span className="text-slate-400">-</span> : null}
         </Space>
       ),
+    },
+    {
+      title: "考试站点",
+      width: 240,
+      render: (_, record) => record.rule ? (
+        <Space size={4} wrap>
+          {(record.rule.sites || []).map((item) => (
+            <Tag key={item.id || item.siteName} color="cyan">
+              {item.siteName}
+            </Tag>
+          ))}
+          {!record.rule.sites?.length ? <span className="text-slate-400">-</span> : null}
+        </Space>
+      ) : "-",
     },
     {
       title: "免费补考",
@@ -237,9 +259,11 @@ function ExamRuleSettingsPanel() {
       width: 90,
       render: (_, record) => (
         <div className="prototype-table-actions">
-          <Button size="small" color="default" variant="filled" onClick={() => openDrawer(record)}>
-            配置规则
-          </Button>
+          <PermissionControl permission={record.rule ? "education:exam-rule:update" : "education:exam-rule:create"}>
+            <Button size="small" color="default" variant="filled" onClick={() => openDrawer(record)}>
+              配置规则
+            </Button>
+          </PermissionControl>
         </div>
       ),
     },
@@ -301,7 +325,11 @@ function ExamRuleSettingsPanel() {
         title={editingWorkType ? `配置${editingWorkType.name}考试规则` : "配置考试规则"}
         destroyOnClose
         onClose={() => setDrawerOpen(false)}
-        extra={<Button type="primary" onClick={submit}>保存</Button>}
+        extra={(
+          <PermissionControl permission={editing ? "education:exam-rule:update" : "education:exam-rule:create"}>
+            <Button type="primary" onClick={submit}>保存</Button>
+          </PermissionControl>
+        )}
       >
         <Form form={form} layout="vertical">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -362,18 +390,62 @@ function ExamRuleSettingsPanel() {
                         <Switch />
                       </Form.Item>
                       <Form.Item label="操作" className="mb-0">
-                        <Button danger disabled={fields.length <= 1} onClick={() => remove(field.name)}>
-                          删除
-                        </Button>
+                        <PermissionControl permission={editing ? "education:exam-rule:update" : "education:exam-rule:create"}>
+                          <Button danger disabled={fields.length <= 1} onClick={() => remove(field.name)}>
+                            删除
+                          </Button>
+                        </PermissionControl>
                       </Form.Item>
                       <Form.Item {...listFieldProps(field)} name={[field.name, "sort"]} hidden initialValue={index + 1}>
                         <InputNumber />
                       </Form.Item>
                     </div>
                   ))}
-                  <Button icon={<PlusOutlined />} onClick={() => add({ examMonthDay: "", required: true, sort: fields.length + 1 })}>
-                    添加考试日期
-                  </Button>
+                  <PermissionControl permission={editing ? "education:exam-rule:update" : "education:exam-rule:create"}>
+                    <Button icon={<PlusOutlined />} onClick={() => add({ examMonthDay: "", required: true, sort: fields.length + 1 })}>
+                      添加考试日期
+                    </Button>
+                  </PermissionControl>
+                </div>
+              </Card>
+            )}
+          </Form.List>
+
+          <Form.List name="sites">
+            {(fields, { add, remove }) => (
+              <Card size="small" title="考试站点" className="mb-4">
+                <div className="space-y-3">
+                  {fields.map((field, index) => (
+                    <div key={field.key} className="grid grid-cols-1 gap-3 rounded-[8px] bg-slate-50 p-3 md:grid-cols-[1fr_96px]">
+                      <Form.Item
+                        {...listFieldProps(field)}
+                        name={[field.name, "siteName"]}
+                        label="站点名称"
+                        rules={[
+                          { required: true, message: "请输入站点名称" },
+                          { max: 255, message: "站点名称不能超过255个字符" },
+                        ]}
+                        className="mb-0"
+                      >
+                        <Input placeholder="请输入考试站点名称" />
+                      </Form.Item>
+                      <Form.Item label="操作" className="mb-0">
+                        <PermissionControl permission={editing ? "education:exam-rule:update" : "education:exam-rule:create"}>
+                          <Button danger onClick={() => remove(field.name)}>
+                            删除
+                          </Button>
+                        </PermissionControl>
+                      </Form.Item>
+                      <Form.Item {...listFieldProps(field)} name={[field.name, "sort"]} hidden initialValue={index + 1}>
+                        <InputNumber />
+                      </Form.Item>
+                    </div>
+                  ))}
+                  <PermissionControl permission={editing ? "education:exam-rule:update" : "education:exam-rule:create"}>
+                    <Button icon={<PlusOutlined />} onClick={() => add({ siteName: "", sort: fields.length + 1 })}>
+                      添加考试站点
+                    </Button>
+                  </PermissionControl>
                 </div>
               </Card>
             )}
@@ -398,9 +470,11 @@ function ExamRuleSettingsPanel() {
                         <Switch />
                       </Form.Item>
                       <Form.Item label="操作" className="mb-0">
-                        <Button danger disabled={subjectMode === "SINGLE" || fields.length <= 1} onClick={() => remove(field.name)}>
-                          删除
-                        </Button>
+                        <PermissionControl permission={editing ? "education:exam-rule:update" : "education:exam-rule:create"}>
+                          <Button danger disabled={subjectMode === "SINGLE" || fields.length <= 1} onClick={() => remove(field.name)}>
+                            删除
+                          </Button>
+                        </PermissionControl>
                       </Form.Item>
                       <Form.Item {...listFieldProps(field)} name={[field.name, "sort"]} hidden initialValue={index + 1}>
                         <InputNumber />
@@ -408,9 +482,11 @@ function ExamRuleSettingsPanel() {
                     </div>
                   ))}
                   {subjectMode === "MULTI" ? (
-                    <Button icon={<PlusOutlined />} onClick={() => add({ subjectCode: "", subjectName: "", passScore: 60, required: true, sort: fields.length + 1 })}>
-                      添加科目
-                    </Button>
+                    <PermissionControl permission={editing ? "education:exam-rule:update" : "education:exam-rule:create"}>
+                      <Button icon={<PlusOutlined />} onClick={() => add({ subjectCode: "", subjectName: "", passScore: 60, required: true, sort: fields.length + 1 })}>
+                        添加科目
+                      </Button>
+                    </PermissionControl>
                   ) : null}
                 </div>
               </Card>

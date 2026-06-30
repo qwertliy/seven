@@ -21,6 +21,7 @@ import {
 } from "antd";
 import { CalendarDays, CheckCircle2, CloudDownload, Download, FileText, ImageOff, MapPin, Mic2, Pause, Play, Plus, RefreshCcw, RotateCcw, Search, Volume2, X } from "lucide-react";
 import DataTable from "@/components/DataTable";
+import PermissionControl from "@/components/auth/PermissionControl";
 import PageHeader from "@/components/PageHeader";
 import { formatDateTime } from "@/utils/date";
 import {
@@ -135,7 +136,15 @@ function formatAudioTime(value?: number) {
   return `${String(minutes).padStart(2, "0")}:${String(restSeconds).padStart(2, "0")}`;
 }
 
-function AiMessageAudioPlayer({ url, durationSeconds }: { url?: string | null; durationSeconds?: number | null }) {
+function AiMessageAudioPlayer({
+  url,
+  durationSeconds,
+  downloadPermission,
+}: {
+  url?: string | null;
+  durationSeconds?: number | null;
+  downloadPermission: string;
+}) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [duration, setDuration] = useState(durationSeconds || 0);
@@ -218,21 +227,23 @@ function AiMessageAudioPlayer({ url, durationSeconds }: { url?: string | null; d
       <Button type="text" size="small" className="px-1 text-xs" onClick={changeRate}>
         {rate}x
       </Button>
-      <Button
-        type="text"
-        size="small"
-        className="px-1"
-        icon={<CloudDownload size={14} />}
-        href={url}
-        target="_blank"
-      />
+      <PermissionControl permission={downloadPermission}>
+        <Button
+          type="text"
+          size="small"
+          className="px-1"
+          icon={<CloudDownload size={14} />}
+          href={url}
+          target="_blank"
+        />
+      </PermissionControl>
     </div>
   );
 }
 
-function renderAudioPlayer(url?: string | null, durationSeconds?: number | null) {
+function renderAudioPlayer(url?: string | null, durationSeconds?: number | null, downloadPermission = "ai-phone:message:call:detail") {
   if (!url) return "-";
-  return <AiMessageAudioPlayer url={url} durationSeconds={durationSeconds} />;
+  return <AiMessageAudioPlayer url={url} durationSeconds={durationSeconds} downloadPermission={downloadPermission} />;
 }
 
 function renderFaceImage(url?: string | null, size = 56) {
@@ -409,7 +420,7 @@ function renderVisitAudioPanel(record?: AiPhoneVisitRecordItem | null) {
                       <Mic2 size={15} className="text-emerald-500" />
                       音频
                     </div>
-                    {renderAudioPlayer(url, duration)}
+                    {renderAudioPlayer(url, duration, "ai-phone:message:visit:detail")}
                   </div>
                 );
               })}
@@ -1045,20 +1056,22 @@ function AiMessageManagementPage({ mode }: { mode: Mode }) {
           key: "actions",
           width: 100,
           render: (_: unknown, record: AiPhoneCallRecordItem) => (
-            <Button
-              size="small"
-              onClick={async () => {
-                if (!record.id) return;
-                setLoading(true);
-                try {
-                  setCallDetail(await fetchAiPhoneCallRecordDetail(record.id));
-                } finally {
-                  setLoading(false);
-                }
-              }}
-            >
-              详情
-            </Button>
+            <PermissionControl permission="ai-phone:message:call:detail">
+              <Button
+                size="small"
+                onClick={async () => {
+                  if (!record.id) return;
+                  setLoading(true);
+                  try {
+                    setCallDetail(await fetchAiPhoneCallRecordDetail(record.id));
+                  } finally {
+                    setLoading(false);
+                  }
+                }}
+              >
+                详情
+              </Button>
+            </PermissionControl>
           ),
         },
       ];
@@ -1097,15 +1110,17 @@ function AiMessageManagementPage({ mode }: { mode: Mode }) {
         { title: "开始地点", dataIndex: "startLocation", width: 220, render: displayText },
         { title: "结束时间", dataIndex: "endedAt", width: 170, render: (value?: string) => formatDateTime(value) },
         { title: "结束地点", dataIndex: "endLocation", width: 220, render: displayText },
-        { title: "录音内容", key: "audioItems", width: 340, render: (_: unknown, record: AiPhoneVisitRecordItem) => renderAudioPlayer(getVisitAudioUrl(record), getVisitAudioDuration(record)) },
+        { title: "录音内容", key: "audioItems", width: 340, render: (_: unknown, record: AiPhoneVisitRecordItem) => renderAudioPlayer(getVisitAudioUrl(record), getVisitAudioDuration(record), "ai-phone:message:visit:detail") },
         {
           title: "操作",
           key: "actions",
           width: 100,
           render: (_: unknown, record: AiPhoneVisitRecordItem) => (
-            <Button size="small" color="default" variant="filled" onClick={() => void openVisitDetail(record)}>
-              详情
-            </Button>
+            <PermissionControl permission="ai-phone:message:visit:detail">
+              <Button size="small" color="default" variant="filled" onClick={() => void openVisitDetail(record)}>
+                详情
+              </Button>
+            </PermissionControl>
           ),
         },
       ];
@@ -1136,32 +1151,38 @@ function AiMessageManagementPage({ mode }: { mode: Mode }) {
             <Button size="small" color="default" variant="filled" onClick={() => void openJobDetailDrawer(record)}>
               详情
             </Button>
-            <Button size="small" onClick={() => void openJobDrawer(record)}>
-              编辑
-            </Button>
-            <Popconfirm
-              title={record.enabled ? "确认停用该任务？" : "确认启用该任务？"}
-              description={record.enabled ? "停用后定时调度不会自动执行该任务。" : "启用后任务会按配置参与定时调度。"}
-              okText="确认"
-              cancelText="取消"
-              onConfirm={() => void toggleJobEnabled(record)}
-            >
-              <Button size="small" color={record.enabled ? "danger" : "default"} variant="filled">
-                {record.enabled ? "停用" : "启用"}
+            <PermissionControl permission="ai-phone:message:sync-job:update">
+              <Button size="small" onClick={() => void openJobDrawer(record)}>
+                编辑
               </Button>
-            </Popconfirm>
-            <Button
-              size="small"
-              icon={<RefreshCcw size={14} />}
-              onClick={async () => {
-                if (!record.id) return;
-                await runAiPhoneSyncJob(record.id);
-                messageApi.success("已执行");
-                await loadData();
-              }}
-            >
-              执行
-            </Button>
+            </PermissionControl>
+            <PermissionControl permission="ai-phone:message:sync-job:update">
+              <Popconfirm
+                title={record.enabled ? "确认停用该任务？" : "确认启用该任务？"}
+                description={record.enabled ? "停用后定时调度不会自动执行该任务。" : "启用后任务会按配置参与定时调度。"}
+                okText="确认"
+                cancelText="取消"
+                onConfirm={() => void toggleJobEnabled(record)}
+              >
+                <Button size="small" color={record.enabled ? "danger" : "default"} variant="filled">
+                  {record.enabled ? "停用" : "启用"}
+                </Button>
+              </Popconfirm>
+            </PermissionControl>
+            <PermissionControl permission="ai-phone:message:sync-job:run">
+              <Button
+                size="small"
+                icon={<RefreshCcw size={14} />}
+                onClick={async () => {
+                  if (!record.id) return;
+                  await runAiPhoneSyncJob(record.id);
+                  messageApi.success("已执行");
+                  await loadData();
+                }}
+              >
+                执行
+              </Button>
+            </PermissionControl>
           </Space>
         ),
       },
@@ -1209,15 +1230,19 @@ function AiMessageManagementPage({ mode }: { mode: Mode }) {
               <Button color="default" variant="filled" icon={<RotateCcw size={16} />} onClick={resetFilters}>
                 重置筛选
               </Button>
-              <Button color="primary" variant="filled" icon={<Download size={16} />} disabled={selectedRowKeys.length === 0} onClick={exportSelectedRows}>
-                批量导出
-              </Button>
+              <PermissionControl permission="ai-phone:message:export">
+                <Button color="primary" variant="filled" icon={<Download size={16} />} disabled={selectedRowKeys.length === 0} onClick={exportSelectedRows}>
+                  批量导出
+                </Button>
+              </PermissionControl>
             </>
           ) : null}
           {mode === "sync-jobs" ? (
-            <Button type="primary" icon={<Plus size={16} />} onClick={() => void openJobDrawer()}>
-              新增任务
-            </Button>
+            <PermissionControl permission="ai-phone:message:sync-job:create">
+              <Button type="primary" icon={<Plus size={16} />} onClick={() => void openJobDrawer()}>
+                新增任务
+              </Button>
+            </PermissionControl>
           ) : null}
         </Space>
       </div>
@@ -1359,7 +1384,11 @@ function AiMessageManagementPage({ mode }: { mode: Mode }) {
         onClose={() => setJobDrawerOpen(false)}
         width={820}
         title={editingJob?.id ? "编辑任务" : "新增任务"}
-        extra={<Button type="primary" onClick={() => void saveJob()}>保存</Button>}
+        extra={
+          <PermissionControl permission={editingJob?.id ? "ai-phone:message:sync-job:update" : "ai-phone:message:sync-job:create"}>
+            <Button type="primary" onClick={() => void saveJob()}>保存</Button>
+          </PermissionControl>
+        }
       >
         <Form form={form} layout="vertical">
           <div className="grid grid-cols-2 gap-4">

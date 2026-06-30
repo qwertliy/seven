@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from datetime import UTC, datetime
 from sqlalchemy import create_engine
@@ -5,9 +7,30 @@ from sqlalchemy.orm import sessionmaker
 
 import app.models.approval  # noqa: F401
 from app.core.exceptions import AppError
+from app.core.config import get_settings
 from app.db.base import Base
-from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import BiddingLibrary, CContractTemplate, COrder, Contract, Customer, FinanceFundLedger, FinanceFundLedgerAllocation, FinanceInvoiceApplication, FinanceInvoiceApplicationItem, OpportunityBidding, Student, SystemOrderChannel, SystemOrderChannelProductPrice
+from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance, ApprovalTask
+from app.models.auth import UnifiedCompany, UnifiedRole, UnifiedUser, UnifiedUserRole
+from app.models.booking import EducationSite
+from app.models.business import (
+    BiddingLibrary,
+    CContract,
+    CContractTemplate,
+    COrder,
+    Contract,
+    Customer,
+    FeishuDealSuccessNotification,
+    FinanceFundLedger,
+    FinanceFundLedgerAllocation,
+    FinanceInvoiceApprovalRequest,
+    FinanceInvoiceApplication,
+    FinanceInvoiceApplicationItem,
+    OpportunityBidding,
+    Student,
+    SystemOrderChannel,
+    SystemOrderChannelProductPrice,
+    SystemReceiptAccount,
+)
 from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.schemas.crm import (
@@ -36,6 +59,8 @@ from app.services.crm import (
     sync_b_contract_channel,
 )
 from app.services.crm_c import confirm_c_deal, list_c_orders
+from app.services.crm_c import initiate_c_contract_signing
+from app.services.approval_engine import approve_task
 from app.services.finance import bind_fund_ledger_to_channel, list_channel_fund_ledgers, list_contract_fund_allocations, list_finance_invoice_channel_ledger_candidates, list_finance_invoice_contract_ledger_candidates
 from app.services.fund_ledger_allocation_release import release_order_fund_ledger_allocations_after_refund
 from app.services.students import list_student_orders
@@ -66,7 +91,28 @@ def _seed_user(db_session) -> UnifiedUser:
         token_version=0,
         is_deleted=False,
     )
-    db_session.add_all([role, user, UnifiedUserRole(user_id=1, role_id=1)])
+    company = UnifiedCompany(
+        id=1,
+        code="COMP001",
+        name="默认公司",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    site = EducationSite(
+        id=1,
+        company_id=1,
+        company_name_snapshot="默认公司",
+        site_code="SITE001",
+        site_name="默认站点",
+        status="ACTIVE",
+        is_default=True,
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db_session.add_all([company, role, user, UnifiedUserRole(user_id=1, role_id=1), site])
     db_session.commit()
     return user
 
@@ -211,6 +257,110 @@ def _seed_certificate_product(db_session):
     return certificate, product
 
 
+def _seed_c_contract_approval_definition(db_session) -> None:
+    """Seed the minimal C-end contract approval definition for deal confirmation tests."""
+    dsl_json = {
+        "meta": {
+            "definitionCode": "CRM_C_CONTRACT_APPROVAL",
+            "version": 1,
+            "bizType": "crm_c_contract",
+        },
+        "nodes": [
+            {"key": "start_1", "type": "start", "name": "开始"},
+            {
+                "key": "approve_1",
+                "type": "approval",
+                "name": "主管审批",
+                "assigneeRule": {"type": "USER", "userIds": [1]},
+            },
+            {"key": "end_1", "type": "end", "name": "结束"},
+        ],
+        "edges": [
+            {"source": "start_1", "target": "approve_1"},
+            {"source": "approve_1", "target": "end_1"},
+        ],
+        "variables": [{"field": "amount", "label": "合同金额", "type": "number", "required": True}],
+        "settings": {"allowCancelByApplicant": True},
+    }
+    definition = ApprovalDefinition(
+        id=5002,
+        code="CRM_C_CONTRACT_APPROVAL",
+        name="C端合同审批",
+        biz_type="crm_c_contract",
+        category="crm",
+        status="ACTIVE",
+        current_version_id=5002,
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    version = ApprovalDefinitionVersion(
+        id=5002,
+        definition_id=5002,
+        version_no=1,
+        status="PUBLISHED",
+        dsl_json=dsl_json,
+        variables_schema=dsl_json["variables"],
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db_session.add_all([definition, version])
+    db_session.flush()
+
+
+def _seed_service_first_approval_definition(db_session) -> None:
+    """Seed the minimal service-first approval definition for deal confirmation tests."""
+    dsl_json = {
+        "meta": {
+            "definitionCode": "CRM_C_SERVICE_FIRST_APPROVAL",
+            "version": 1,
+            "bizType": "crm_c_service_first",
+        },
+        "nodes": [
+            {"key": "start_1", "type": "start", "name": "开始"},
+            {
+                "key": "approve_1",
+                "type": "approval",
+                "name": "主管审批",
+                "assigneeRule": {"type": "USER", "userIds": [1]},
+            },
+            {"key": "end_1", "type": "end", "name": "结束"},
+        ],
+        "edges": [
+            {"source": "start_1", "target": "approve_1"},
+            {"source": "approve_1", "target": "end_1"},
+        ],
+        "variables": [{"field": "amount", "label": "订单金额", "type": "number", "required": True}],
+        "settings": {"allowCancelByApplicant": True},
+    }
+    definition = ApprovalDefinition(
+        id=5001,
+        code="CRM_C_SERVICE_FIRST_APPROVAL",
+        name="先服务后收费审批",
+        biz_type="crm_c_service_first",
+        category="crm",
+        status="ACTIVE",
+        current_version_id=5001,
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    version = ApprovalDefinitionVersion(
+        id=5001,
+        definition_id=5001,
+        version_no=1,
+        status="PUBLISHED",
+        dsl_json=dsl_json,
+        variables_schema=dsl_json["variables"],
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db_session.add_all([definition, version])
+    db_session.flush()
+
+
 def _seed_extra_course_product(db_session, product_id: int, name: str) -> CourseProduct:
     """Seed an extra on-shelf course product for contract channel tests."""
     product = CourseProduct(
@@ -316,6 +466,60 @@ def test_channel_contract_prices_accumulate_across_contracts(db_session) -> None
     assert second_channel.id == first_channel.id
     assert {price.product_id for price in active_prices} == {product.id, other_product.id}
     assert {price.contract_id for price in active_prices} == {first_contract.id, second_contract.id}
+
+
+def test_c_contract_signing_url_uses_online_frontend_domain(db_session) -> None:
+    """Verify C-end contract signing links point to the public online frontend."""
+    os.environ.pop("CONTRACT_SIGN_BASE_URL", None)
+    os.environ["PUBLIC_FRONTEND_BASE_URL"] = "https://fns.hlxfjy.cn"
+    get_settings.cache_clear()
+    _seed_c_contract_approval_definition(db_session)
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+    template = CContractTemplate(
+        id=1,
+        template_code="CCT202606160001",
+        template_name="C端合同测试模板",
+        content="<p>{{customerName}} {{phone}} {{idCardNo}}</p>",
+        variables_schema=[],
+        version_no="v1.0",
+        is_default=True,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(template)
+    db_session.commit()
+
+    result = confirm_c_deal(
+        db_session,
+        CConfirmDealRequest.model_validate(
+            {
+                "sourceType": "manual",
+                "studentDealMode": "NEW",
+                "customerName": "线上签署客户",
+                "phone": "19112306408",
+                "idCardNo": "110101199001011239",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "productId": product.id,
+                "contractTemplateId": template.id,
+                "dealPayMethod": "ONLINE",
+                "amount": 500.0,
+                "serviceFirst": False,
+            }
+        ),
+        user,
+    )
+    contract = db_session.query(CContract).filter(CContract.order_id == result["order"]["id"]).one()
+
+    result = initiate_c_contract_signing(db_session, contract.id, user)
+
+    assert result["signUrl"].startswith("https://fns.hlxfjy.cn/public/contracts/sign?")
+    os.environ.pop("PUBLIC_FRONTEND_BASE_URL", None)
+    get_settings.cache_clear()
 
 
 def test_refund_releases_order_fund_ledger_allocation(db_session) -> None:
@@ -652,7 +856,7 @@ def test_b_end_flow_with_bidding_contract_project_delivery(db_session) -> None:
         match_status="MATCHED",
         confirm_status="CONFIRMED",
         settled_amount=300,
-        unsettled_amount=0,
+        unsettled_amount=1280,
         pay_method="FULL",
         account_name="测试收款账户",
         owner_id=user.id,
@@ -952,6 +1156,384 @@ def test_confirm_c_deal_accepts_existing_student_without_identity_payload(db_ses
     assert result["order"]["phone"] == student.phone
 
 
+def test_confirm_c_deal_updates_source_customer_basic_info(db_session) -> None:
+    """Verify deal form basic fields are synced back to the source customer."""
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+    customer = Customer(
+        customer_name="旧客户姓名",
+        phone="13500135010",
+        sex="2",
+        wechat="old_wechat",
+        city=["110000", "110100"],
+        address="旧地址",
+        education="HIGH_SCHOOL",
+        owner_id=user.id,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(customer)
+    db_session.commit()
+
+    result = confirm_c_deal(
+        db_session,
+        CConfirmDealRequest.model_validate(
+            {
+                "sourceType": "customer",
+                "sourceId": customer.id,
+                "studentDealMode": "NEW",
+                "customerName": "新成交姓名",
+                "phone": "13500135011",
+                "idCardNo": "110101199505053458",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "wechat": "new_wechat",
+                "education": "本科",
+                "city": ["310000", "310100"],
+                "address": "新成交地址",
+                "productId": product.id,
+                "dealPayMethod": "ONLINE",
+                "amount": 1280.0,
+            }
+        ),
+        user,
+    )
+
+    refreshed_customer = db_session.get(Customer, customer.id)
+    assert result["order"]["customerId"] == customer.id
+    assert db_session.query(Customer).count() == 1
+    assert refreshed_customer.customer_name == "新成交姓名"
+    assert refreshed_customer.phone == "13500135011"
+    assert refreshed_customer.sex == "1"
+    assert refreshed_customer.wechat == "new_wechat"
+    assert refreshed_customer.education == "本科"
+    assert refreshed_customer.city == ["310000", "310100"]
+    assert refreshed_customer.address == "新成交地址"
+    assert refreshed_customer.lifecycle_stage == "deal"
+
+
+def test_confirm_c_deal_allows_service_first_without_channel(db_session, monkeypatch) -> None:
+    """Verify service-first applications are available even when no deal channel is selected."""
+    monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+    _seed_service_first_approval_definition(db_session)
+    template = CContractTemplate(
+        id=1,
+        template_code="CCT202606110001",
+        template_name="C端合同测试模板",
+        content="<p>{{customerName}} {{phone}} {{idCardNo}}</p>",
+        variables_schema=[],
+        version_no="v1.0",
+        is_default=True,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(template)
+    db_session.commit()
+
+    result = confirm_c_deal(
+        db_session,
+        CConfirmDealRequest.model_validate(
+            {
+                "sourceType": "manual",
+                "studentDealMode": "NEW",
+                "customerName": "先服务客户",
+                "phone": "13500135000",
+                "idCardNo": "110101199505053456",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "productId": product.id,
+                "contractTemplateId": template.id,
+                "dealPayMethod": "ONLINE",
+                "amount": 1280.0,
+                "serviceFirst": True,
+                "serviceFirstReason": "客户需要先培训后付款",
+            }
+        ),
+        user,
+    )
+
+    assert result["requiresApproval"] is False
+    assert result["order"]["channelId"] is None
+    assert result["order"]["serviceFirst"] is True
+    assert result["order"]["serviceFirstApprovalStatus"] == "APPROVING"
+    assert result["order"]["serviceFirstApprovalInstanceId"] is not None
+
+
+def test_service_first_approval_sends_feishu_deal_success_card(db_session, monkeypatch) -> None:
+    """Verify service-first approval success sends one Feishu deal success card."""
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+    monkeypatch.setattr("app.services.feishu_deal_success.is_feishu_approval_enabled", lambda: True)
+    monkeypatch.setattr(
+        "app.services.feishu_deal_success._send_feishu_group_interactive_message",
+        lambda **kwargs: calls.append(kwargs) or {"messageId": "msg-service-first"},
+    )
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+    _seed_service_first_approval_definition(db_session)
+    template = CContractTemplate(
+        id=1,
+        template_code="CCT202606250001",
+        template_name="C端合同测试模板",
+        content="<p>{{customerName}} {{phone}} {{idCardNo}}</p>",
+        variables_schema=[],
+        version_no="v1.0",
+        is_default=True,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(template)
+    db_session.commit()
+
+    result = confirm_c_deal(
+        db_session,
+        CConfirmDealRequest.model_validate(
+            {
+                "sourceType": "manual",
+                "studentDealMode": "NEW",
+                "customerName": "先服务客户",
+                "phone": "13500135000",
+                "idCardNo": "110101199505053456",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "productId": product.id,
+                "contractTemplateId": template.id,
+                "dealPayMethod": "ONLINE",
+                "amount": 1280.0,
+                "serviceFirst": True,
+                "serviceFirstReason": "客户需要先培训后付款",
+            }
+        ),
+        user,
+    )
+    task = (
+        db_session.query(ApprovalTask)
+        .filter(
+            ApprovalTask.instance_id == result["order"]["serviceFirstApprovalInstanceId"],
+            ApprovalTask.status == "PENDING",
+            ApprovalTask.is_deleted.is_(False),
+        )
+        .one()
+    )
+
+    approve_task(db_session, task_id=task.id, comment="同意", operator=user)
+
+    log = db_session.query(FeishuDealSuccessNotification).filter(FeishuDealSuccessNotification.order_id == result["order"]["id"]).one()
+    order = db_session.query(COrder).filter(COrder.id == result["order"]["id"]).one()
+    assert len(calls) == 1
+    assert order.service_first_approval_status == "APPROVED"
+    assert log.send_status == "SUCCESS"
+    assert log.trigger_scene == "SERVICE_FIRST_APPROVED"
+
+
+def test_confirm_c_deal_bank_transfer_with_fund_ledger_sends_feishu_deal_success_card(db_session, monkeypatch) -> None:
+    """Verify bank-transfer deals that become effective immediately send one Feishu deal success card."""
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr("app.services.feishu_deal_success.is_feishu_approval_enabled", lambda: True)
+    monkeypatch.setattr(
+        "app.services.feishu_deal_success._send_feishu_group_interactive_message",
+        lambda **kwargs: calls.append(kwargs) or {"messageId": "msg-bank-transfer"},
+    )
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+    _seed_c_contract_approval_definition(db_session)
+    channel = SystemOrderChannel(
+        channel_name="对公转账成交渠道",
+        channel_code="BANK_TRANSFER_CHANNEL",
+        status="ACTIVE",
+        approval_status="APPROVED",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(channel)
+    db_session.flush()
+    receipt_account = SystemReceiptAccount(
+        business_subject_id=1,
+        business_subject_name="测试主体",
+        business_subject_snapshot={"id": 1, "subjectName": "测试主体"},
+        account_name="测试到账账户",
+        bank_name="测试银行",
+        account_no="6222020202020202",
+        account_no_masked="6222****0202",
+        account_type="BANK",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(receipt_account)
+    db_session.flush()
+    template = CContractTemplate(
+        id=1,
+        template_code="CCT202606290001",
+        template_name="C端合同测试模板",
+        content="<p>{{customerName}} {{phone}} {{idCardNo}}</p>",
+        variables_schema=[],
+        version_no="v1.0",
+        is_default=True,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(template)
+    db_session.commit()
+
+    ledger = FinanceFundLedger(
+        ledger_no="FL202606290001",
+        direction="INCOME",
+        amount=1280,
+        occurred_at=datetime.now(UTC),
+        biz_type="C_ORDER_PAYMENT",
+        source_table="legacy_payment_ledger",
+        source_no="R202606290001",
+        counterparty_name="客户A",
+        pay_method="BANK_TRANSFER",
+        pay_channel="对公转账",
+        account_name="收款账户A",
+        account_no_masked="A001",
+        match_status="MATCHED",
+        confirm_status="CONFIRMED",
+        settled_amount=1280,
+        unsettled_amount=0,
+        owner_id=user.id,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(ledger)
+    db_session.commit()
+
+    result = confirm_c_deal(
+        db_session,
+        CConfirmDealRequest.model_validate(
+            {
+                "sourceType": "manual",
+                "studentDealMode": "NEW",
+                "customerName": "对公转账客户",
+                "phone": "13500135000",
+                "idCardNo": "110101199505053456",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "productId": product.id,
+                "channelId": channel.id,
+                "receiptAccountId": receipt_account.id,
+                "contractTemplateId": template.id,
+                "dealPayMethod": "BANK_TRANSFER",
+                "fundLedgerId": ledger.id,
+                "amount": 1280.0,
+            }
+        ),
+        user,
+    )
+
+    order = db_session.query(COrder).filter(COrder.id == result["order"]["id"]).one()
+    log = db_session.query(FeishuDealSuccessNotification).filter(FeishuDealSuccessNotification.order_id == order.id).one()
+    assert len(calls) == 1
+    assert order.payment_status == "PAID"
+    assert log.send_status == "SUCCESS"
+    assert log.trigger_scene == "BANK_TRANSFER_PAID"
+
+
+def test_confirm_c_deal_creates_contract_approval_instance_when_required(db_session, monkeypatch) -> None:
+    """Verify a low-price deal creates a real C-end contract approval instance."""
+    monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+    product.base_price = 1000.0
+    _seed_c_contract_approval_definition(db_session)
+    template = CContractTemplate(
+        id=1,
+        template_code="CCT202606110002",
+        template_name="C端合同测试模板",
+        content="<p>{{customerName}} {{phone}} {{idCardNo}}</p>",
+        variables_schema=[],
+        version_no="v1.0",
+        is_default=True,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(template)
+    db_session.commit()
+
+    result = confirm_c_deal(
+        db_session,
+        CConfirmDealRequest.model_validate(
+            {
+                "sourceType": "manual",
+                "studentDealMode": "NEW",
+                "customerName": "需审批客户",
+                "phone": "13500135001",
+                "idCardNo": "110101199505053457",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "productId": product.id,
+                "contractTemplateId": template.id,
+                "dealPayMethod": "ONLINE",
+                "amount": 500.0,
+                "serviceFirst": False,
+            }
+        ),
+        user,
+    )
+
+    contract = db_session.query(CContract).filter(CContract.order_id == result["order"]["id"]).one()
+    instance = db_session.query(ApprovalInstance).filter(ApprovalInstance.biz_type == "crm_c_contract", ApprovalInstance.biz_id == contract.id).one()
+    assert result["requiresApproval"] is True
+    assert contract.status == "PENDING_REVIEW"
+    assert instance.status == "RUNNING"
+    assert result["contract"]["status"] == "PENDING_REVIEW"
+    assert result["contract"]["id"] == contract.id
+
+
+def test_confirm_c_deal_allows_direct_payment_without_contract_when_no_channel(db_session, monkeypatch) -> None:
+    """Verify a no-channel deal can skip contract creation and still complete."""
+    monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+
+    result = confirm_c_deal(
+        db_session,
+        CConfirmDealRequest.model_validate(
+            {
+                "sourceType": "manual",
+                "studentDealMode": "NEW",
+                "customerName": "直付客户",
+                "phone": "13500135002",
+                "idCardNo": "110101199505053458",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "productId": product.id,
+                "dealPayMethod": "ONLINE",
+                "amount": 1280.0,
+                "serviceFirst": False,
+            }
+        ),
+        user,
+    )
+
+    assert result["requiresApproval"] is False
+    assert result["contract"] is None
+    assert result["order"]["channelId"] is None
+    assert result["order"]["contractId"] is None
+
+
 def test_manual_existing_student_deal_owner_uses_current_user(db_session) -> None:
     """Verify a manual deal for an existing student is owned by the operator, not the reused customer owner."""
     previous_owner = UnifiedUser(
@@ -1101,6 +1683,136 @@ def test_c_deal_list_keyword_matches_student_id_card(db_session) -> None:
     assert [item["orderNo"] for item in items] == [matched_order.order_no]
 
 
+def test_c_order_list_filters_by_channel_and_invoice_state(db_session) -> None:
+    """Verify C-deal list can filter by channel and invoice occupancy."""
+    user = _seed_user(db_session)
+    certificate, product = _seed_certificate_product(db_session)
+    channel = SystemOrderChannel(
+        id=1,
+        channel_code="CH-001",
+        channel_name="测试渠道",
+        channel_type="DIRECT",
+        status="ACTIVE",
+        approval_status="APPROVED",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    invoiced_order = COrder(
+        order_no="CO202606150001",
+        owner_id=user.id,
+        customer_name="已开票学员",
+        phone="13800138001",
+        product_id=product.id,
+        product_name=product.product_name,
+        certificate_id=certificate.id,
+        certificate_name=certificate.certificate_name,
+        channel_id=channel.id,
+        amount=1280.0,
+        paid_amount=1280.0,
+        payment_status="PAID",
+        status="PAID",
+        invoice_status="NOT_INVOICED",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    uninvoiced_order = COrder(
+        order_no="CO202606150002",
+        owner_id=user.id,
+        customer_name="未开票学员",
+        phone="13800138002",
+        product_id=product.id,
+        product_name=product.product_name,
+        certificate_id=certificate.id,
+        certificate_name=certificate.certificate_name,
+        amount=1280.0,
+        paid_amount=1280.0,
+        payment_status="PAID",
+        status="PAID",
+        invoice_status="NOT_INVOICED",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add_all([channel, invoiced_order, uninvoiced_order])
+    db_session.flush()
+    invoice_request = FinanceInvoiceApprovalRequest(
+        request_no="IR202606150001",
+        application_mode="SINGLE",
+        source_type="C_ORDER",
+        invoice_title="已开票学员",
+        title_type="PERSONAL",
+        invoice_type="NORMAL",
+        received_amount=1280.0,
+        issued_amount=1280.0,
+        approving_amount=0.0,
+        available_amount=0.0,
+        requested_amount=1280.0,
+        advance_invoice=False,
+        advance_amount=0.0,
+        approval_status="APPROVED",
+        order_id=invoiced_order.id,
+        owner_id=user.id,
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    invoice_application = FinanceInvoiceApplication(
+        application_no="FA202606150001",
+        request_id=1,
+        application_mode="SINGLE",
+        source_type="C_ORDER",
+        source_table="c_orders",
+        source_id=invoiced_order.id,
+        source_no=invoiced_order.order_no,
+        order_id=invoiced_order.id,
+        invoice_title="已开票学员",
+        title_type="PERSONAL",
+        person_id_no="110101199001011234",
+        invoice_type="NORMAL",
+        invoice_amount=1280.0,
+        issued_amount=1280.0,
+        status="ISSUED",
+        owner_id=user.id,
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add_all([invoice_request, invoice_application])
+    db_session.flush()
+    db_session.add(
+        FinanceInvoiceApplicationItem(
+            application_id=invoice_application.id,
+            item_type="C_ORDER",
+            source_table="c_orders",
+            source_id=invoiced_order.id,
+            source_no=invoiced_order.order_no,
+            order_id=invoiced_order.id,
+            order_no=invoiced_order.order_no,
+            invoice_amount=1280.0,
+            issued_amount=1280.0,
+            red_flushed_amount=0.0,
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+    )
+    db_session.commit()
+
+    channel_items, channel_total, _ = list_c_orders(db_session, user, channel_id=channel.id)
+    assert channel_total == 1
+    assert [item["orderNo"] for item in channel_items] == [invoiced_order.order_no]
+
+    has_invoice_items, has_invoice_total, _ = list_c_orders(db_session, user, has_invoice=True)
+    assert has_invoice_total == 1
+    assert [item["orderNo"] for item in has_invoice_items] == [invoiced_order.order_no]
+
+    no_invoice_items, no_invoice_total, _ = list_c_orders(db_session, user, has_invoice=False)
+    assert no_invoice_total == 1
+    assert [item["orderNo"] for item in no_invoice_items] == [uninvoiced_order.order_no]
+
+
 def test_student_order_list_excludes_pending_pay_and_includes_effective_statuses(db_session) -> None:
     """Verify the education order list only includes orders that have taken effect."""
     user = _seed_user(db_session)
@@ -1235,6 +1947,11 @@ def test_student_order_list_excludes_pending_pay_and_includes_effective_statuses
     assert legacy_paid_order.order_no in order_nos
     legacy_paid_item = next(item for item in items if item["orderNo"] == legacy_paid_order.order_no)
     assert legacy_paid_item["effectiveAt"].startswith("2026-05-23")
+    assert legacy_paid_item["customerName"] == legacy_paid_order.customer_name
+    assert legacy_paid_item["refundedAmount"] == 0
+    assert legacy_paid_item["availableInvoiceAmount"] == legacy_paid_item["paidAmount"]
+    assert legacy_paid_item["hasActiveProductChange"] is False
+    assert legacy_paid_item["latestApproval"] is None
 
     filtered_items, filtered_total, _ = list_student_orders(db_session, user, effective_start="2026-05-21")
     filtered_order_nos = {item["orderNo"] for item in filtered_items}
@@ -1244,3 +1961,11 @@ def test_student_order_list_excludes_pending_pay_and_includes_effective_statuses
     paid_time_items, paid_time_total, _ = list_student_orders(db_session, user, effective_end="2026-05-21")
     assert paid_time_total == 1
     assert paid_time_items[0]["orderNo"] == effective_order.order_no
+
+    teacher_filtered_items, teacher_filtered_total, _ = list_student_orders(db_session, user, teacher_id=user.id)
+    assert teacher_filtered_total == 3
+    assert {item["orderNo"] for item in teacher_filtered_items} == {
+        effective_order.order_no,
+        legacy_free_service_order.order_no,
+        legacy_paid_order.order_no,
+    }

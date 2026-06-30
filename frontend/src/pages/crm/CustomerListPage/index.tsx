@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
 import {
   Button,
@@ -10,43 +10,54 @@ import {
   type TableColumnsType,
 } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
+  confirmCDeal,
   createCCustomer,
   createCCustomerFollowRecord,
+  exportCCustomers,
+  fetchCCustomerDetail,
   fetchCCrmMetaOptions,
   fetchCCustomers,
   fetchCFieldOptions,
   fetchSystemTagOptions,
   syncCCustomersToAiPhone,
   updateCCustomer,
+  type CConfirmDealPayload,
+  type COrderItem,
   type CCustomerFormPayload,
+  type CCustomerDetailResponse,
   type CCustomerItem,
   type FieldOptionGroups,
   type OptionItem,
   type SystemTagOptionGroup,
 } from "@/api/crm";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import useAuth from "@/components/auth/useAuth";
 import PermissionControl from "@/components/auth/PermissionControl";
+import { hasPermission } from "@/components/auth/permission";
 import CityCascader from "@/components/CityCascader";
 import FollowRecordModal from "@/components/crm/FollowRecordModal";
 import MetricCard from "@/components/crm/MetricCard";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import UserProfilePopover from "@/components/UserProfilePopover";
+import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
 import { submitOnEnter } from "@/utils/form";
 import { type RegionCodePath } from "@/utils/region";
 import "@/styles/common.css";
 import {
+  ConfirmDealModal,
   CustomerFormModal,
   TagChecklistPicker,
   dateTimeOrDash,
   enumLabel,
   renderCrmTags,
   regionOrDash,
-  textOrDash,
   userOptions,
 } from "../cCrmShared";
+import { orderForAutoOnlinePayment } from "../cOrderActions";
+import { showCOrderHeadTeacherWechatModal } from "../cOrderEffectiveNotice";
 
 type DateRangeValue = [Dayjs, Dayjs] | null;
 
@@ -59,6 +70,12 @@ const CREATED_RANGE_OPTIONS = [
 ] as const;
 type CreatedRangeShortcutKey = (typeof CREATED_RANGE_OPTIONS)[number]["key"];
 type CreatedRangeKey = "all" | CreatedRangeShortcutKey | undefined;
+
+function maskWechat(value: string) {
+  if (value.length <= 3) return "***";
+  if (value.length <= 6) return `${value.slice(0, 1)}***${value.slice(-1)}`;
+  return `${value.slice(0, 3)}***${value.slice(-2)}`;
+}
 
 function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
   const now = dayjs();
@@ -77,8 +94,9 @@ function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
 }
 
 function CustomerListPage() {
+  const navigate = useNavigate();
   const [messageApi, contextHolder] = message.useMessage();
-  const { permissionCodes } = useAuth();
+  const { permissionCodes, user } = useAuth();
   const canSyncAiPhone = permissionCodes.includes("crm:c-customer:sync-ai-phone");
   const [items, setItems] = useState<CCustomerItem[]>([]);
   const [users, setUsers] = useState<OptionItem[]>([]);
@@ -92,6 +110,7 @@ function CustomerListPage() {
     pendingFollow: 0,
   });
   const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -109,6 +128,11 @@ function CustomerListPage() {
   const [followCustomer, setFollowCustomer] = useState<CCustomerItem | null>(
     null
   );
+  const [dealCustomer, setDealCustomer] = useState<CCustomerItem | null>(null);
+  const [dealCustomerDetail, setDealCustomerDetail] =
+    useState<CCustomerDetailResponse | null>(null);
+  const [dealPreparingCustomerId, setDealPreparingCustomerId] = useState<number>();
+  const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<number[]>([]);
 
   const loadMeta = async () => {
@@ -130,17 +154,30 @@ function CustomerListPage() {
     }
   };
 
+  const buildQueryParams = () => ({
+    keyword: keyword || undefined,
+    status,
+    ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
+    city: city?.at(-1),
+    tagIds: tagIds.length ? tagIds.join(",") : undefined,
+    createdFrom: createdRange?.[0]?.startOf("day").toISOString(),
+    createdTo: createdRange?.[1]?.endOf("day").toISOString(),
+  });
+
+  const downloadBlob = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   const loadData = async () => {
     setLoading(true);
     try {
       const response = await fetchCCustomers({
-        keyword: keyword || undefined,
-        status,
-        ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
-        city: city?.at(-1),
-        tagIds: tagIds.length ? tagIds.join(",") : undefined,
-        createdFrom: createdRange?.[0]?.startOf("day").toISOString(),
-        createdTo: createdRange?.[1]?.endOf("day").toISOString(),
+        ...buildQueryParams(),
         page,
         pageSize,
       });
@@ -162,6 +199,21 @@ function CustomerListPage() {
     void loadData();
   }, [page, pageSize, queryKey, ownerScopeType]);
 
+  const openDealModal = useCallback(async (record: CCustomerItem) => {
+    setDealPreparingCustomerId(record.id);
+    setDealCustomer(null);
+    setDealCustomerDetail(null);
+    try {
+      const detail = await fetchCCustomerDetail(record.id);
+      setDealCustomerDetail(detail);
+      setDealCustomer(detail.customer || record);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载客户成交信息失败");
+    } finally {
+      setDealPreparingCustomerId(undefined);
+    }
+  }, [messageApi]);
+
   const columns: TableColumnsType<CCustomerItem> = useMemo(
     () => [
       {
@@ -175,8 +227,36 @@ function CustomerListPage() {
           </Link>
         ),
       },
-      { title: "手机号", dataIndex: "phone", width: 140, render: textOrDash },
-      { title: "微信", dataIndex: "wechat", width: 140, render: textOrDash },
+      {
+        title: "手机号",
+        dataIndex: "phone",
+        width: 140,
+        render: (value?: string) => (
+          <MaskedCopyText
+            value={value}
+            masked
+            maskType="phone"
+            tooltipTitle="点击复制手机号"
+            copySuccessMessage="手机号已复制"
+            copyErrorMessage="复制手机号失败"
+          />
+        ),
+      },
+      {
+        title: "微信",
+        dataIndex: "wechat",
+        width: 140,
+        render: (value?: string) => (
+          <MaskedCopyText
+            value={value}
+            masked
+            maskText={maskWechat}
+            tooltipTitle="点击复制微信"
+            copySuccessMessage="微信已复制"
+            copyErrorMessage="复制微信失败"
+          />
+        ),
+      },
       {
         title: "学历",
         dataIndex: "education",
@@ -220,7 +300,7 @@ function CustomerListPage() {
       {
         title: "操作",
         key: "actions",
-        width: 220,
+        width: 300,
         fixed: "right",
         render: (_, record) => (
           <div className="prototype-table-actions">
@@ -251,11 +331,55 @@ function CustomerListPage() {
                 编辑
               </Button>
             </PermissionControl>
+            <PermissionControl permission="crm:c-deal:create">
+              <Button
+                size="small"
+                color="default"
+                variant="filled"
+                loading={dealPreparingCustomerId === record.id}
+                onClick={() => void openDealModal(record)}
+              >
+                发起成交
+              </Button>
+            </PermissionControl>
           </div>
         ),
       },
     ],
-    [fieldOptions]
+    [dealPreparingCustomerId, fieldOptions, openDealModal]
+  );
+
+  const latestStudentOrder =
+    dealCustomerDetail?.dealOrders?.find((order) => order.studentId) ?? null;
+  const dealCustomerSnapshot = dealCustomerDetail?.customer ?? dealCustomer;
+
+  const dealInitialValues = useMemo<Partial<CConfirmDealPayload>>(
+    () => {
+      if (!dealCustomerSnapshot) return {};
+      if (latestStudentOrder?.studentId) {
+        return {
+          studentDealMode: "EXISTING",
+          studentId: latestStudentOrder.studentId,
+          customerName: latestStudentOrder.customerName || dealCustomerSnapshot.customerName,
+          phone: latestStudentOrder.phone || dealCustomerSnapshot.phone,
+          sex: dealCustomerSnapshot.sex,
+          wechat: dealCustomerSnapshot.wechat,
+          education: dealCustomerSnapshot.education,
+          city: dealCustomerSnapshot.city,
+          address: dealCustomerSnapshot.address,
+        };
+      }
+      return {
+        customerName: dealCustomerSnapshot.customerName,
+        phone: dealCustomerSnapshot.phone,
+        sex: dealCustomerSnapshot.sex,
+        wechat: dealCustomerSnapshot.wechat,
+        education: dealCustomerSnapshot.education,
+        city: dealCustomerSnapshot.city,
+        address: dealCustomerSnapshot.address,
+      };
+    },
+    [dealCustomerSnapshot, latestStudentOrder]
   );
 
   const submitForm = async (payload: CCustomerFormPayload) => {
@@ -304,6 +428,18 @@ function CustomerListPage() {
     setPage(1);
     setQueryKey((previous) => previous + 1);
   };
+  const exportData = async () => {
+    setExporting(true);
+    try {
+      const blob = await exportCCustomers(buildQueryParams());
+      downloadBlob(blob, `客户列表-${new Date().toISOString().slice(0, 10)}.csv`);
+      messageApi.success("客户列表已导出");
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "导出客户列表失败");
+    } finally {
+      setExporting(false);
+    }
+  };
   const handleSyncAiPhone = () => {
     if (!selectedCustomerIds.length) {
       messageApi.warning("请先选择要同步的客户");
@@ -333,7 +469,9 @@ function CustomerListPage() {
         actions={
           <Space wrap>
             <PermissionControl permission="crm:c-customer:export">
-              <Button icon={<i className="bi bi-download" />}>导出</Button>
+              <Button icon={<i className="bi bi-download" />} loading={exporting} onClick={exportData}>
+                导出
+              </Button>
             </PermissionControl>
             <PermissionControl permission="crm:c-customer:create">
               <Button
@@ -364,7 +502,7 @@ function CustomerListPage() {
         <MetricCard value={`${stats.total}`} label="客户总数" />
         <MetricCard
           value={`${stats.activeCount}`}
-          label="活跃客户"
+          label="待成交客户"
           accent="text-emerald-600"
         />
         <MetricCard
@@ -392,8 +530,8 @@ function CustomerListPage() {
               onChange={setStatus}
               placeholder="全部客户状态"
               options={[
+                { label: "待成交", value: "ACTIVE" },
                 { label: "已成交", value: "DEAL" },
-                { label: "待成交", value: "PENDING_DEAL" },
               ]}
             />
           </div>
@@ -481,7 +619,7 @@ function CustomerListPage() {
                 }
               : undefined
           }
-          scroll={{ x: 1280 }}
+          scroll={{ x: 1360 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);
             setPageSize(pagination.pageSize || 10);
@@ -520,8 +658,78 @@ function CustomerListPage() {
           }
         }}
       />
+      {dealCustomer ? (
+        <ConfirmDealModal
+          open={Boolean(dealCustomer)}
+          loading={submitting}
+          title="发起成交"
+          sourceType="customer"
+          sourceId={dealCustomer.id}
+          fieldOptions={fieldOptions}
+          lockStudentBinding={Boolean(latestStudentOrder?.studentId)}
+          initialValues={dealInitialValues}
+          onCancel={() => {
+            setDealCustomer(null);
+            setDealCustomerDetail(null);
+          }}
+          onSubmit={async (payload) => {
+            setSubmitting(true);
+            try {
+              const result = await confirmCDeal(payload);
+              const autoPaymentOrder = hasPermission(user, "crm:c-deal:pay")
+                ? orderForAutoOnlinePayment(result.order, payload, result.requiresApproval)
+                : null;
+              showCOrderHeadTeacherWechatModal(result.order);
+              messageApi.success(result.requiresApproval ? "成交已发起，待审批" : autoPaymentOrder ? "成交已发起，已进入在线支付" : "成交已发起");
+              setDealCustomer(null);
+              setDealCustomerDetail(null);
+              if (autoPaymentOrder) {
+                setPaymentOrder(autoPaymentOrder);
+                setQueryKey((previous) => previous + 1);
+              } else {
+                navigate("/crm/deals", {
+                  state: { openOrder: result.order },
+                });
+              }
+            } catch (error) {
+              messageApi.error(error instanceof Error ? error.message : "发起成交失败");
+            } finally {
+              setSubmitting(false);
+            }
+          }}
+        />
+      ) : null}
+      <ChinaumsPaymentModal
+        open={Boolean(paymentOrder)}
+        order={paymentOrder}
+        paymentAmount={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? Number(paymentOrder.unpaidAmount || 0)
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? paymentOrder.depositAmount || undefined
+                : undefined
+            : undefined
+        }
+        paymentTitle={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? "尾款支付"
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? "定金支付"
+                : undefined
+            : undefined
+        }
+        onClose={() => setPaymentOrder(null)}
+        onPaid={() => {
+          setPaymentOrder(null);
+          setQueryKey((previous) => previous + 1);
+          messageApi.success("订单支付成功");
+        }}
+      />
     </div>
   );
 }
 
 export default CustomerListPage;
+

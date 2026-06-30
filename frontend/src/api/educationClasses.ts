@@ -23,6 +23,7 @@ export type EducationClassItem = {
   productId?: number;
   headTeacherId: number;
   headTeacherName: string;
+  headTeacherWechatQrCodeUrl?: string;
   studentCount: number;
   capacity?: number;
   autoAssignEnabled?: boolean;
@@ -59,6 +60,7 @@ export type EducationClassDetail = EducationClassItem & {
 
 export type EducationClassPayload = {
   className: string;
+  ruleId?: number;
   generationMethod: EducationClassGenerationMethod;
   headTeacherId: number;
   status: EducationClassStatus;
@@ -162,6 +164,65 @@ export type EducationClassAssignmentBackfillResult = {
   skippedCount: number;
 };
 
+export type EducationClassAssignmentStats = {
+  pendingCount: number;
+  autoAssignedCount: number;
+  manualAssignedCount: number;
+  totalCount: number;
+};
+
+export type EducationClassAssignmentBatchAssignResult = {
+  items: {
+    orderId: number;
+    orderNo?: string;
+    recordId?: number;
+    classId?: number;
+    className?: string;
+    headTeacherId?: number;
+    headTeacherName?: string;
+    status: string;
+    failureReason?: string;
+  }[];
+  totalCount: number;
+  successCount: number;
+  failedCount: number;
+  skippedCount: number;
+};
+
+export type EducationClassStudentImportRowPayload = {
+  rowNo: number;
+  studentName?: string;
+  idCardNo?: string;
+  certificateName?: string;
+};
+
+export type EducationClassStudentImportPreviewRow = EducationClassStudentImportRowPayload & {
+  status: "SUCCESS" | "FAILED";
+  reason: string;
+  orderId?: number;
+  orderNo?: string;
+  studentId?: number;
+  productName?: string;
+  matchedStudentName?: string;
+  matchedIdCardNo?: string;
+  matchedPhone?: string;
+  matchedCertificateName?: string;
+};
+
+export type EducationClassStudentImportPreviewResult = {
+  total: number;
+  successCount: number;
+  failedCount: number;
+  items: EducationClassStudentImportPreviewRow[];
+};
+
+export type EducationClassStudentImportConfirmResult = {
+  total: number;
+  successCount: number;
+  failedCount: number;
+  detail: EducationClassDetail;
+};
+
 export type SystemUserOption = {
   id: number;
   realName?: string;
@@ -247,9 +308,52 @@ export async function pullEducationClassStudents(classId: number, orderIds: numb
   return response.data.data;
 }
 
+export async function downloadEducationClassStudentImportTemplate() {
+  const response = await apiClient.get<Blob>(
+    "/api/admin/education/classes/students/import-template",
+    { responseType: "blob" },
+  );
+  return response.data;
+}
+
+export async function previewEducationClassStudentImport(
+  classId: number,
+  rows: EducationClassStudentImportRowPayload[],
+) {
+  const response = await apiClient.post<ApiResponse<EducationClassStudentImportPreviewResult>>(
+    `/api/admin/education/classes/${classId}/students/import-preview`,
+    { rows },
+  );
+  return response.data.data;
+}
+
+export async function confirmEducationClassStudentImport(classId: number, orderIds: number[]) {
+  const response = await apiClient.post<ApiResponse<EducationClassStudentImportConfirmResult>>(
+    `/api/admin/education/classes/${classId}/students/import-confirm`,
+    { orderIds },
+  );
+  return response.data.data;
+}
+
+export async function exportEducationClassStudents(classId: number) {
+  const response = await apiClient.get<Blob>(
+    `/api/admin/education/classes/${classId}/students/export`,
+    { responseType: "blob" },
+  );
+  return response.data;
+}
+
 export async function removeEducationClassStudent(classId: number, classStudentId: number) {
   const response = await apiClient.delete<ApiResponse<EducationClassDetail>>(
     `/api/admin/education/classes/${classId}/students/${classStudentId}`,
+  );
+  return response.data.data;
+}
+
+export async function transferEducationClassStudent(classId: number, classStudentId: number, targetClassId: number) {
+  const response = await apiClient.post<ApiResponse<EducationClassDetail>>(
+    `/api/admin/education/classes/${classId}/students/${classStudentId}/transfer`,
+    { targetClassId },
   );
   return response.data.data;
 }
@@ -319,12 +423,20 @@ export async function fetchEducationClassAssignments(params?: {
   productId?: number;
   ruleId?: number;
   status?: EducationClassAssignmentStatus;
+  assignmentScope?: "PENDING" | "ASSIGNED";
   page?: number;
   pageSize?: number;
 }) {
   const response = await apiClient.get<ApiResponse<ListResponse<EducationClassAssignmentRecord>>>(
     "/api/admin/education/class-assignments",
     { params: cleanParams(params) },
+  );
+  return response.data.data;
+}
+
+export async function fetchEducationClassAssignmentStats() {
+  const response = await apiClient.get<ApiResponse<EducationClassAssignmentStats>>(
+    "/api/admin/education/class-assignments/stats",
   );
   return response.data.data;
 }
@@ -352,10 +464,13 @@ export async function backfillEducationClassAssignments(limit = 100) {
   return response.data.data;
 }
 
-export async function ignoreEducationClassAssignment(recordId: number, remark?: string) {
-  const response = await apiClient.post<ApiResponse<EducationClassAssignmentRecord>>(
-    `/api/admin/education/class-assignments/${recordId}/ignore`,
-    { remark },
+export async function batchAssignEducationClassStudents(payload: {
+  classId: number;
+  recordIds: number[];
+}) {
+  const response = await apiClient.post<ApiResponse<EducationClassAssignmentBatchAssignResult>>(
+    "/api/admin/education/class-assignments/batch-assign",
+    payload,
   );
   return response.data.data;
 }

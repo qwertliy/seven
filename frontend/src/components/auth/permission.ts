@@ -23,13 +23,15 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/crm/leads", permission: "crm:c-lead:list" },
   { path: "/crm/lead-pool", permission: "crm:c-lead:pool" },
   { path: "/crm/lead-assignments", permission: "crm:c-lead:assign-manage" },
-  { path: "/crm/ai-phone/customer-leads", permission: "crm:ai-phone-customer-lead:menu" },
+  { path: "/crm/ai-phone/customer-leads", permission: "crm:ai-customer-lead:menu" },
   { path: "/crm/customers", permission: "crm:c-customer:list" },
   { path: "/crm/follow-records", permission: "crm:c-customer:follow-record" },
   { path: "/crm/follow-reminders", permission: "crm:c-customer:follow-remind" },
   { path: "/crm/deals", permission: "crm:c-deal:list" },
   { path: "/crm/c-contracts", permission: "crm:c-contract:list" },
   { path: "/crm/c-payments", permission: "crm:c-payment:list" },
+  { path: "/crm/business-reports", permission: "crm:business-report:menu" },
+  { path: "/crm/recruitment-targets", permission: "crm:recruitment-target:menu" },
   { path: "/crm/enterprises", permission: "crm:enterprise" },
   { path: "/crm/opportunities", permission: "crm:opportunity" },
   { path: "/crm/projects", permission: "crm:project" },
@@ -58,10 +60,10 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/system/scheduled-jobs", permission: "system:scheduled-job" },
   { path: "/system/order-channels", permission: "system:order-channel:menu" },
   { path: "/system/suppliers", permission: "system:supplier:menu" },
-  { path: "/finance/payables/supplier-expenses", permission: "finance:supplier-expense:menu" },
+  { path: "/finance/payables/supplier-expenses", permission: "finance:supplier-expense:view" },
   {
     path: "/finance/payables/supplier-expense-applications",
-    permission: "finance:supplier-expense-application:menu",
+    permission: "finance:supplier-expense-application:view",
   },
   {
     path: "/settings",
@@ -70,24 +72,24 @@ const pathPermissionRules: PathPermissionRule[] = [
       "settings:field",
       "settings:site:menu",
       "settings:receipt-account",
-      "settings:invoice-subject",
+      "settings:business-subject",
       "education:student-material:menu",
       "education:exam-rule:menu",
     ],
   },
-  { path: "/finance/payables/refund-applications", permission: "finance:refund-application:menu" },
-  { path: "/finance/special/refund-applications", permission: "finance:refund-application:menu" },
-  { path: "/finance/payables/rebate-applications", permission: "finance:rebate-application:menu" },
+  { path: "/finance/payables/refund-applications", permission: "finance:refund-application:view" },
+  { path: "/finance/special/refund-applications", permission: "finance:refund-application:view" },
+  { path: "/finance/payables/rebate-applications", permission: "finance:rebate-application:view" },
   {
     path: "/finance/payables/appraisal-fee-applications",
-    permission: "finance:appraisal-fee-application:menu",
+    permission: "finance:appraisal-fee-application:view",
   },
-  { path: "/finance/funds/ledgers", permission: "finance:fund-ledger:menu" },
-  { path: "/finance/funds/receivables", permission: "finance:receivable:menu" },
-  { path: "/finance/invoice-applications", permission: "finance:invoice-application:menu" },
+  { path: "/finance/funds/ledgers", permission: "finance:fund-ledger:view" },
+  { path: "/finance/funds/receivables", permission: "finance:receivable:view" },
+  { path: "/finance/invoice-applications", permission: "finance:invoice-application:view" },
   { path: "/notifications", permission: "notification:view" },
   { path: "/approval/definitions", permission: "approval:definition" },
-  { path: "/approval/instances", permission: "approval:instance" },
+  { path: "/approval/instances", permission: "approval:instance:view" },
   { path: "/approval/todo", permission: "approval:todo" },
   { path: "/approval/done", permission: "approval:done" },
   { path: "/approval/cc", permission: "approval:cc" },
@@ -104,11 +106,11 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/education/question-banks", permission: "education:question-bank:menu" },
   {
     path: "/education/question-bank-subjects",
-    permission: "education:question-bank:menu",
+    permission: "education:question-bank-subject:menu",
   },
   {
     path: "/education/question-bank-chapters",
-    permission: "education:question-bank:menu",
+    permission: "education:question-bank-chapter:menu",
   },
   { path: "/education/exam-papers", permission: "education:exam-paper:menu" },
   {
@@ -121,6 +123,14 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/education/schedules", permission: "education:schedule:menu" },
   { path: "/education/teaching-plans", permission: "education:teaching-plan:menu" },
   { path: "/education/checkins", permission: "education:checkin:menu" },
+  {
+    path: "/education/teaching-service/teaching-plans",
+    permission: "education:teaching-service-plan:menu",
+  },
+  {
+    path: "/education/teaching-service/checkins",
+    permission: "education:teaching-service-checkin:menu",
+  },
   { path: "/education/auto-schedules", permission: "education:auto-schedule:menu" },
   { path: "/education/classes", permission: "education:class:menu" },
   { path: "/education/class-rules", permission: "education:class-rule:menu" },
@@ -221,4 +231,24 @@ export function canResetUserPassword(
     !(row.roleCodes ?? []).includes("SUPER_ADMIN") ||
     (user?.roleCodes ?? []).includes("SUPER_ADMIN")
   );
+}
+
+/** 判断当前用户是否可操作指定订单行。 */
+export function canAccessCOrderRow(
+  user: AuthUser | null,
+  row: { ownerId?: number | null; teacherId?: number | null; createdBy?: number | null; recruiterId?: number | null; sourceOwnerId?: number | null }
+) {
+  if (!user) {
+    return false;
+  }
+
+  const relatedIds = [
+    row.ownerId,
+    row.teacherId,
+    row.createdBy,
+    row.recruiterId,
+    row.sourceOwnerId,
+  ].filter((value): value is number => typeof value === "number" && value > 0);
+
+  return relatedIds.includes(user.id);
 }

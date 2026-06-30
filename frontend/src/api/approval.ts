@@ -67,6 +67,7 @@ export type ApprovalTaskItem = {
   assigneeType: string;
   assigneeId?: number;
   assigneeName?: string;
+  assigneeAvatar?: string;
   status: string;
   sequenceNo: number;
   transferFromUserId?: number;
@@ -74,6 +75,7 @@ export type ApprovalTaskItem = {
   actedAt?: string;
   createdAt?: string;
   updatedAt?: string;
+  previewOnly?: boolean;
   instance?: ApprovalInstanceItem;
 };
 
@@ -115,6 +117,9 @@ export type ApprovalInstanceItem = {
   currentNodeName?: string;
   applicantId: number;
   applicantName?: string;
+  applicantAvatar?: string;
+  applicantDepartmentId?: number;
+  applicantDepartmentName?: string;
   submitSource: string;
   snapshotJson: Record<string, unknown>;
   variablesJson: Record<string, unknown>;
@@ -132,6 +137,7 @@ export type ApprovalInstanceItem = {
 
 export type ApprovalTimelineItem = {
   id: number;
+  taskId?: number;
   instanceId: number;
   instanceNo: string;
   action: string;

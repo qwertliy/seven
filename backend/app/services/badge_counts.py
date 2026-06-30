@@ -23,7 +23,7 @@ def get_admin_badge_counts(db: Session, current_user: UnifiedUser) -> dict[str, 
         approval_todo_count = count_my_pending_approval_tasks(db, current_user=current_user)
 
     finance_refund_pending_count = 0
-    if "finance:refund-application:menu" in permission_codes:
+    if "finance:refund-application:view" in permission_codes:
         finance_refund_pending_count = count_pending_finance_refund_applications(db, current_user)
 
     ai_phone_employee_unbound_count = 0
@@ -31,15 +31,15 @@ def get_admin_badge_counts(db: Session, current_user: UnifiedUser) -> dict[str, 
         ai_phone_employee_unbound_count = count_unbound_ai_phone_employees(db)
 
     finance_rebate_pending_count = 0
-    if "finance:rebate-application:menu" in permission_codes:
+    if "finance:rebate-application:view" in permission_codes:
         finance_rebate_pending_count = count_pending_finance_rebate_applications(db, current_user)
 
     finance_appraisal_fee_pending_count = 0
-    if "finance:appraisal-fee-application:menu" in permission_codes:
+    if "finance:appraisal-fee-application:view" in permission_codes:
         finance_appraisal_fee_pending_count = count_pending_finance_appraisal_fee_applications(db, current_user)
 
     finance_invoice_pending_count = 0
-    if "finance:invoice-application:menu" in permission_codes:
+    if "finance:invoice-application:view" in permission_codes:
         finance_invoice_pending_count = count_pending_finance_invoice_applications(db, current_user)
 
     supplier_refund_receivable_pending_count = 0

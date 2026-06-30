@@ -2,6 +2,8 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { Spin } from "antd";
 import { Navigate, useRoutes } from "react-router-dom";
 import RouteGuard from "@/components/auth/RouteGuard";
+import { findFirstAccessiblePath } from "@/components/auth/defaultRoute";
+import useAuth from "@/components/auth/useAuth";
 import AdminLayout from "@/layouts/AdminLayout";
 
 const LoginPage = lazy(() => import("@/pages/auth/LoginPage"));
@@ -40,6 +42,7 @@ const FeishuApprovalDetailPage = lazy(
 );
 const ScheduleSignPage = lazy(() => import("@/pages/public/ScheduleSignPage"));
 const DashboardPage = lazy(() => import("@/pages/dashboard/DashboardPage"));
+const ProfilePage = lazy(() => import("@/pages/profile/ProfilePage"));
 const DepartmentPage = lazy(() => import("@/pages/auth/DepartmentPage"));
 const PermissionPage = lazy(() => import("@/pages/auth/PermissionPage"));
 const PostPage = lazy(() => import("@/pages/auth/PostPage"));
@@ -59,7 +62,9 @@ const ApprovalTodoPage = lazy(() => import("@/pages/approval/ApprovalTodoPage"))
 const BiddingDetailPage = lazy(() => import("@/pages/crm/BiddingDetailPage"));
 const BiddingLibraryPage = lazy(() => import("@/pages/crm/BiddingLibraryPage"));
 const BiddingListPage = lazy(() => import("@/pages/crm/BiddingListPage"));
+const BusinessReportPage = lazy(() => import("@/pages/crm/BusinessReportPage"));
 const CContractListPage = lazy(() => import("@/pages/crm/CContractListPage"));
+const CDealDetailPage = lazy(() => import("@/pages/crm/CDealDetailPage"));
 const CDealListPage = lazy(() => import("@/pages/crm/CDealListPage"));
 const CPaymentListPage = lazy(() => import("@/pages/crm/CPaymentListPage"));
 const ContractDetailPage = lazy(() => import("@/pages/crm/ContractDetailPage"));
@@ -84,6 +89,7 @@ const OpportunityDetailPage = lazy(
 const OpportunityListPage = lazy(() => import("@/pages/crm/OpportunityListPage"));
 const ProjectDetailPage = lazy(() => import("@/pages/crm/ProjectDetailPage"));
 const ProjectListPage = lazy(() => import("@/pages/crm/ProjectListPage"));
+const RecruitmentTargetPage = lazy(() => import("@/pages/crm/RecruitmentTargetPage"));
 const CertificateBasicConfigPage = lazy(
   () => import("@/pages/education/CertificateBasicConfigPage")
 );
@@ -203,12 +209,26 @@ const renderPage = (page: ReactNode) => (
   <Suspense fallback={pageLoadingFallback}>{page}</Suspense>
 );
 
+function DefaultHomeRedirect() {
+  const { accessToken, isBootstrapping, user } = useAuth();
+
+  if (isBootstrapping) {
+    return pageLoadingFallback;
+  }
+
+  if (!accessToken) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return <Navigate to={findFirstAccessiblePath(user)} replace />;
+}
+
 /** 注册前端页面路由，页面组件使用懒加载降低首屏和构建压力。 */
 function AppRouter() {
   return useRoutes([
     {
       path: "/",
-      element: <Navigate to="/dashboard" replace />,
+      element: <DefaultHomeRedirect />,
     },
     {
       element: <RouteGuard requireAuth={false} />,
@@ -247,6 +267,10 @@ function AppRouter() {
               element: renderPage(<DashboardPage />),
             },
             {
+              path: "profile",
+              element: renderPage(<ProfilePage />),
+            },
+            {
               path: "crm/leads",
               element: renderPage(<LeadListPage />),
             },
@@ -283,12 +307,24 @@ function AppRouter() {
               element: renderPage(<CDealListPage />),
             },
             {
+              path: "crm/deals/:id",
+              element: renderPage(<CDealDetailPage />),
+            },
+            {
               path: "crm/c-contracts",
               element: renderPage(<CContractListPage />),
             },
             {
               path: "crm/c-payments",
               element: renderPage(<CPaymentListPage />),
+            },
+            {
+              path: "crm/business-reports",
+              element: renderPage(<BusinessReportPage />),
+            },
+            {
+              path: "crm/recruitment-targets",
+              element: renderPage(<RecruitmentTargetPage />),
             },
             {
               path: "crm/enterprises",
@@ -575,7 +611,15 @@ function AppRouter() {
               element: renderPage(<TeachingPlanPage />),
             },
             {
+              path: "education/teaching-service/teaching-plans",
+              element: renderPage(<TeachingPlanPage />),
+            },
+            {
               path: "education/checkins",
+              element: renderPage(<CheckinRecordPage />),
+            },
+            {
+              path: "education/teaching-service/checkins",
               element: renderPage(<CheckinRecordPage />),
             },
             {

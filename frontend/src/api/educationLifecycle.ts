@@ -1,6 +1,6 @@
 import { apiClient } from "./client";
 import type { FileAsset } from "./storage";
-import type { AppraisalFeeAdvancePaymentItem, AppraisalFeePreviewResponse, FinanceAppraisalFeeApplicationItem } from "./crm";
+import type { AppraisalFeeAdvancePaymentItem, AppraisalFeeCreateResponse, AppraisalFeePreviewResponse } from "./crm";
 
 type ApiResponse<T> = {
   code: string;
@@ -130,6 +130,12 @@ export type ExamRuleSubjectPayload = {
   remark?: string;
 };
 
+export type ExamRuleSitePayload = {
+  siteName: string;
+  sort: number;
+  remark?: string;
+};
+
 export type ExamRule = {
   id: number;
   workTypeId: number;
@@ -138,6 +144,7 @@ export type ExamRule = {
   subjectMode: "SINGLE" | "MULTI";
   timeNodes: Array<ExamRuleTimeNodePayload & { id: number }>;
   subjects: Array<ExamRuleSubjectPayload & { id: number }>;
+  sites: Array<ExamRuleSitePayload & { id: number }>;
   freeMakeupCount: number;
   freeMakeupValidDays?: number;
   status: "ACTIVE" | "DISABLED";
@@ -152,6 +159,7 @@ export type ExamRulePayload = {
   subjectMode: "SINGLE" | "MULTI";
   timeNodes: ExamRuleTimeNodePayload[];
   subjects: ExamRuleSubjectPayload[];
+  sites: ExamRuleSitePayload[];
   freeMakeupCount: number;
   freeMakeupValidDays?: number;
   status: "ACTIVE" | "DISABLED";
@@ -209,8 +217,18 @@ export type ExamScoreRow = {
 
 export type ExamScoreDetail = {
   id: number;
+  canUpdate?: boolean;
   student: { id: number; name: string; phone?: string; idCardNo?: string };
-  order: { id: number; orderNo: string; productName: string };
+  order: {
+    id: number;
+    orderNo: string;
+    productName: string;
+    ownerId?: number;
+    sourceOwnerId?: number;
+    recruiterId?: number;
+    teacherId?: number;
+    createdBy?: number;
+  };
   certificate: {
     id?: number;
     certificateName?: string;
@@ -374,6 +392,14 @@ export type LifecycleStudent = {
   examArrangementRemark?: string | null;
   timeMismatch?: boolean;
   preRegistrationNo?: string;
+  canAdvanceLifecycle?: boolean;
+  canUpdateMaterial?: boolean;
+  canRegisterPreRegistration?: boolean;
+  canUpdateExamTime?: boolean;
+  canSyncStation?: boolean;
+  canApplyAppraisalFee?: boolean;
+  canCreateAppraisalFeeAdvancePayment?: boolean;
+  canReceiveCertificate?: boolean;
   roundNo: number;
   stayDays: number;
   latestExamTime?: string | null;
@@ -573,7 +599,7 @@ export async function fetchFireOperatorLifecycles(params: {
   materialStatus?: string;
   teacherId?: number;
   workTypeId?: number;
-  sortField?: "stayDays" | "lastSyncedAt";
+  sortField?: "stayDays" | "lastSyncedAt" | "preselectedExamTime" | "admissionExamTime";
   sortOrder?: "ascend" | "descend";
   page?: number;
   pageSize?: number;
@@ -663,6 +689,33 @@ export async function updateFireOperatorExamArrangement(
     admissionTicketNo?: string | null;
     remark?: string | null;
   }>>(`/api/admin/education/lifecycle/fire-operator/students/${id}/exam-arrangements`, payload);
+  return response.data.data;
+}
+
+export type FireOperatorPreRegistrationPayload = {
+  preRegistrationNo: string;
+  roundNo?: number;
+  paymentNo?: number;
+  attemptNo?: number;
+  remark?: string;
+};
+
+/** Register one fire-operator pre-registration number. */
+export async function registerFireOperatorPreRegistration(
+  id: number,
+  payload: FireOperatorPreRegistrationPayload,
+) {
+  const response = await apiClient.post<ApiResponse<{
+    id: number;
+    orderId: number;
+    studentId: number;
+    roundNo: number;
+    paymentNo: number;
+    attemptNo: number;
+    preRegistrationNo: string;
+    isShortlisted: boolean;
+    shortlistedAt?: string | null;
+  }>>(`/api/admin/education/lifecycle/fire-operator/students/${id}/pre-registration`, payload);
   return response.data.data;
 }
 
@@ -777,10 +830,80 @@ export type FireOperatorExamTimeImportResult = {
   resultRows: FireOperatorExamTimeImportResultRow[];
 };
 
+export type LifecycleScoreImportSubjectPayload = {
+  subjectCode: string;
+  subjectName: string;
+  score?: number | null;
+};
+
+export type LifecycleScoreImportRowPayload = {
+  rowNo: number;
+  studentName?: string;
+  idCardNo?: string;
+  examTime?: string;
+  subjects: LifecycleScoreImportSubjectPayload[];
+};
+
+export type LifecycleScoreImportResultRow = {
+  rowNo: number;
+  studentName?: string;
+  idCardNo?: string;
+  examTime?: string;
+  status: "SUCCESS" | "FAILED";
+  reason: string;
+  orderId?: number;
+  orderNo?: string;
+  subjects: Array<LifecycleScoreImportSubjectPayload & {
+    passStatus?: string;
+    passStatusName?: string;
+  }>;
+};
+
+export type LifecycleScoreImportResult = {
+  total: number;
+  successCount: number;
+  failedCount: number;
+  successOrderIds: number[];
+  items: LifecycleScoreImportResultRow[];
+};
+
+export type LifecycleScoreImportTemplate = {
+  workTypeId: number;
+  workTypeName: string;
+  subjectMode: "SINGLE" | "MULTI";
+  subjects: Array<{
+    subjectCode: string;
+    subjectName: string;
+    passScore?: number | null;
+    sort: number;
+  }>;
+  columns: string[];
+};
+
 export async function importFireOperatorExamTimeShortlist(items: Array<Record<string, unknown>>) {
   const response = await apiClient.post<ApiResponse<FireOperatorExamTimeImportResult>>(
     "/api/admin/education/lifecycle/fire-operator/exam-time/import",
     { items },
+    { timeout: 120000 },
+  );
+  return response.data.data;
+}
+
+export async function fetchLifecycleScoreImportTemplate(workTypeId: number) {
+  const response = await apiClient.get<ApiResponse<LifecycleScoreImportTemplate>>(
+    "/api/admin/education/lifecycle/exam-scores/import-template",
+    { params: { workTypeId } },
+  );
+  return response.data.data;
+}
+
+export async function importLifecycleExamScores(payload: {
+  workTypeId: number;
+  rows: LifecycleScoreImportRowPayload[];
+}) {
+  const response = await apiClient.post<ApiResponse<LifecycleScoreImportResult>>(
+    "/api/admin/education/lifecycle/exam-scores/import",
+    payload,
     { timeout: 120000 },
   );
   return response.data.data;
@@ -795,7 +918,7 @@ export async function previewFireOperatorAppraisalFeeApplication(payload: { orde
 }
 
 export async function createFireOperatorAppraisalFeeApplication(payload: { orderIds: number[]; appraisalOrgName?: string; applyReason?: string }) {
-  const response = await apiClient.post<ApiResponse<FinanceAppraisalFeeApplicationItem>>(
+  const response = await apiClient.post<ApiResponse<AppraisalFeeCreateResponse>>(
     "/api/admin/education/lifecycle/fire-operator/appraisal-fee-applications",
     payload,
   );

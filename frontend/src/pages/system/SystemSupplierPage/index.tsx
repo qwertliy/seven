@@ -236,7 +236,11 @@ function SystemSupplierPage() {
         width={760}
         title="新增供应商"
         onClose={() => setDrawerOpen(false)}
-        extra={<Button type="primary" onClick={() => void submitForm()}>保存</Button>}
+        extra={
+          <PermissionControl permission="system:supplier:create">
+            <Button type="primary" onClick={() => void submitForm()}>保存</Button>
+          </PermissionControl>
+        }
       >
         <Form form={form} layout="vertical">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -325,11 +329,15 @@ function SystemSupplierPage() {
                       </Form.Item>
                     </div>
                     <div className="flex justify-end">
-                      <Button danger onClick={() => remove(field.name)}>删除价格</Button>
+                      <PermissionControl permission="system:supplier:create">
+                        <Button danger onClick={() => remove(field.name)}>删除价格</Button>
+                      </PermissionControl>
                     </div>
                   </div>
                 ))}
-                <Button onClick={() => add({ priceUnit: "人", status: "ACTIVE" })}>添加供应产品价格</Button>
+                <PermissionControl permission="system:supplier:create">
+                  <Button onClick={() => add({ priceUnit: "人", status: "ACTIVE" })}>添加供应产品价格</Button>
+                </PermissionControl>
               </div>
             )}
           </Form.List>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import dayjs, { type Dayjs } from "dayjs";
 import {
@@ -8,13 +8,13 @@ import {
   Form,
   Input,
   Modal,
-  Select,
   Spin,
   Tabs,
   Tag,
   message,
 } from "antd";
 import type { MenuProps, TableColumnsType } from "antd";
+import { useNavigate } from "react-router-dom";
 import {
   Edit,
   Eye,
@@ -35,16 +35,25 @@ import {
 import { fetchUsers, type UserListItem } from "@/api/auth";
 import {
   confirmCDeal,
+  fetchAiPhoneCustomerLeadOwnerOptions,
   fetchCFieldOptions,
+  createCCustomer,
+  fetchCCrmMetaOptions,
   type CConfirmDealPayload,
+  type COrderItem,
+  type CCustomerFormPayload,
+  type CCustomerItem,
   type FieldOptionGroups,
+  fetchSystemTagOptions,
+  type SystemTagOptionGroup,
+  type CCrmMetaOptions,
 } from "@/api/crm";
 import {
   assignAiPhoneCustomerLeads,
   claimAiPhoneCustomerLeads,
+  checkAiPhoneCustomerLeadConsistency,
   createAiPhonePendingCustomer,
   deleteAiPhoneCustomerLeads,
-  fetchAiPhoneEmployees,
   fetchAiPhoneCustomerDetail,
   fetchAiPhoneCustomerLeadDepartments,
   fetchAiPhoneCustomerLeads,
@@ -59,7 +68,6 @@ import {
   syncAiPhoneCustomerDetailsForLeads,
   updateAiPhoneCustomerLead,
   type AiPhoneCustomerDetail,
-  type AiPhoneEmployeeItem,
   type AiPhoneCustomerLeadItem,
   type AiPhoneCustomerSyncLogItem,
   type AiPhoneDepartmentItem,
@@ -70,15 +78,22 @@ import {
 import type { FileAsset } from "@/api/storage";
 import DataTable from "@/components/DataTable";
 import FileUploader from "@/components/FileUploader";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import PageHeader from "@/components/PageHeader";
 import PrototypeTabs from "@/components/PrototypeTabs";
+import Select from "@/components/Select";
 import PermissionControl from "@/components/auth/PermissionControl";
 import useAuth from "@/components/auth/useAuth";
 import { hasPermission } from "@/components/auth/permission";
 import MetricCard from "@/components/crm/MetricCard";
 import UserProfilePopover from "@/components/UserProfilePopover";
+import { buildSearchText } from "@/components/Select/search";
 import { formatDateTime } from "@/utils/date";
 import { ConfirmDealModal } from "@/pages/crm/cCrmShared";
+import { CustomerFormModal } from "@/pages/crm/cCrmShared";
+import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
+import { orderForAutoOnlinePayment } from "@/pages/crm/cOrderActions";
+import { showCOrderHeadTeacherWechatModal } from "@/pages/crm/cOrderEffectiveNotice";
 import AiCustomerDetailView from "../components/AiCustomerDetailView";
 import "@/styles/common.css";
 
@@ -127,6 +142,7 @@ const SOURCE_LABELS: Record<string, string> = {
 
 const SYNC_TYPE_LABELS: Record<string, string> = {
   INCREMENTAL: "增量同步",
+  CONSISTENCY_CHECK: "数量校验同步",
   HISTORY_REPAIR: "历史补齐",
   DETAIL_REPAIR: "详情补齐",
 };
@@ -149,6 +165,76 @@ function statusLabel(value?: string | null) {
 function sourceLabel(value?: string | null) {
   if (!value) return "-";
   return SOURCE_LABELS[value] || value;
+}
+
+function optionText(value?: string | number | null) {
+  return value === undefined || value === null ? "" : String(value).trim();
+}
+
+function optionFieldText(source: Record<string, unknown>, keys: string[]) {
+  for (const key of keys) {
+    const value = source[key];
+    if (typeof value === "string" || typeof value === "number") {
+      const text = optionText(value);
+      if (text) return text;
+    }
+  }
+  return "";
+}
+
+function normalizeInterestOption(item: unknown) {
+  if (typeof item === "string" || typeof item === "number") {
+    const text = optionText(item);
+    return text ? { value: text, label: text, searchText: buildSearchText(text, text) } : null;
+  }
+
+  if (!item || typeof item !== "object") {
+    return null;
+  }
+
+  const source = item as Record<string, unknown>;
+  const label = optionFieldText(source, [
+    "label",
+    "name",
+    "text",
+    "title",
+    "optionName",
+    "itemName",
+    "dictLabel",
+    "projectName",
+    "value",
+    "id",
+    "autoId",
+  ]);
+  const value = optionFieldText(source, [
+    "value",
+    "id",
+    "autoId",
+    "optionValue",
+    "code",
+    "key",
+    "optionName",
+    "name",
+    "label",
+  ]) || label;
+
+  if (!value || !label) return null;
+
+  const searchText = buildSearchText(
+    [
+      label,
+      value,
+      optionFieldText(source, ["pinyin", "py", "shortName", "projectCode", "code"]),
+    ].filter(Boolean).join(" "),
+    value,
+  );
+  return { value, label, searchText };
+}
+
+function preferReadableStatusValue(currentValue: string, nextValue: string, label: string) {
+  if (nextValue === label && currentValue !== label) return nextValue;
+  if (/^[\u4e00-\u9fa5]+$/.test(nextValue) && !/^[\u4e00-\u9fa5]+$/.test(currentValue)) return nextValue;
+  return currentValue;
 }
 
 function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
@@ -262,6 +348,7 @@ export default function AiPhoneCustomerLeadPage({
 }: {
   defaultView?: LeadView;
 }) {
+  const navigate = useNavigate();
   const [messageApi, contextHolder] = message.useMessage();
   const { user } = useAuth();
   const [createForm] = Form.useForm();
@@ -270,6 +357,9 @@ export default function AiPhoneCustomerLeadPage({
   const [items, setItems] = useState<AiPhoneCustomerLeadItem[]>([]);
   const [departments, setDepartments] = useState<AiPhoneDepartmentItem[]>([]);
   const [users, setUsers] = useState<UserListItem[]>([]);
+  const [customerUsers, setCustomerUsers] = useState<CCrmMetaOptions["customerUsers"]>([]);
+  const [customerCurrentUser, setCustomerCurrentUser] = useState<CCrmMetaOptions["currentUser"] | null>(null);
+  const [customerOwnerScopeType, setCustomerOwnerScopeType] = useState("SELF");
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [detail, setDetail] = useState<AiPhoneCustomerDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -277,6 +367,7 @@ export default function AiPhoneCustomerLeadPage({
   const [loading, setLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [consistencyChecking, setConsistencyChecking] = useState(false);
   const [repairSyncing, setRepairSyncing] = useState(false);
   const [detailRepairSyncing, setDetailRepairSyncing] = useState(false);
   const [syncLogOpen, setSyncLogOpen] = useState(false);
@@ -330,11 +421,26 @@ export default function AiPhoneCustomerLeadPage({
   const [editRecord, setEditRecord] = useState<AiPhoneCustomerLeadItem | null>(null);
   const [editSubmitting, setEditSubmitting] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
-  const [aiPhoneEmployees, setAiPhoneEmployees] = useState<AiPhoneEmployeeItem[]>([]);
+  const [ownerEmployeeItems, setOwnerEmployeeItems] = useState<
+    Array<{
+      employeeId?: string | number;
+      employeeName?: string;
+      appNickName?: string;
+      appAccount?: string;
+      mobile?: string;
+      department?: string;
+    }>
+  >([]);
   const [dealOpen, setDealOpen] = useState(false);
   const [dealRecord, setDealRecord] = useState<AiPhoneCustomerLeadItem | null>(null);
+  const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [dealSubmitting, setDealSubmitting] = useState(false);
   const [dealFieldOptions, setDealFieldOptions] = useState<FieldOptionGroups>({});
+  const [customerTagGroups, setCustomerTagGroups] = useState<SystemTagOptionGroup[]>([]);
+  const [convertOpen, setConvertOpen] = useState(false);
+  const [convertSubmitting, setConvertSubmitting] = useState(false);
+  const [convertRecord, setConvertRecord] = useState<AiPhoneCustomerLeadItem | null>(null);
+  const consistencyCheckedRef = useRef(false);
   const can = (permission: string) => hasPermission(user, permission);
 
   const departmentOptions = useMemo(
@@ -386,29 +492,97 @@ export default function AiPhoneCustomerLeadPage({
     [formOptions.tags],
   );
 
+  const customerStatusOptions = useMemo(() => {
+    const optionMap = new Map<string, { value: string; label: string; searchText: string }>();
+    Object.entries(STATUS_LABELS).forEach(([rawValue, rawLabel]) => {
+      const value = optionText(rawValue);
+      const label = optionText(rawLabel || rawValue);
+      if (!value || !label) return;
+
+      const existing = optionMap.get(label);
+      const resolvedValue = existing
+        ? preferReadableStatusValue(existing.value, value, label)
+        : value;
+      optionMap.set(label, {
+        value: resolvedValue,
+        label,
+        searchText: buildSearchText([label, value].filter(Boolean).join(" "), resolvedValue),
+      });
+    });
+    return Array.from(optionMap.values());
+  }, []);
+
   const followStatusOptions = useMemo(
-    () =>
-      formOptions.followStatuses.map((item) => ({
-        value: item.id,
-        label: item.groupName ? `${item.groupName} / ${item.name || item.id}` : item.name || String(item.id),
-      })),
+    () => {
+      const seen = new Set<string>();
+      return formOptions.followStatuses
+        .map((item) => {
+          const value = item.id;
+          const valueKey = optionText(value);
+          const name = optionText(item.name);
+          const groupName = optionText(item.groupName);
+          return {
+            value,
+            label: name || valueKey,
+            searchText: buildSearchText([name, groupName, valueKey].filter(Boolean).join(" "), valueKey),
+          };
+        })
+        .filter((item) => {
+          const key = optionText(item.value);
+          if (!key || seen.has(key)) {
+            return false;
+          }
+          seen.add(key);
+          return true;
+        });
+    },
     [formOptions.followStatuses],
   );
 
   const interestField = formOptions.interestFields[0];
   const interestOptions = useMemo(
-    () =>
-      (interestField?.options || []).map((item) => ({
-        value: item.value || item.label || "",
-        label: item.label || item.value || "",
-      })),
+    () => {
+      const seen = new Set<string>();
+      return (interestField?.options || [])
+        .map(normalizeInterestOption)
+        .filter((item): item is { value: string; label: string; searchText: string } => {
+          if (!item) return false;
+          if (!item.value || seen.has(item.value)) {
+            return false;
+          }
+          seen.add(item.value);
+          return true;
+        });
+    },
     [interestField],
+  );
+  const interestFilterOptions = useMemo(
+    () => {
+      const seen = new Set<string>();
+      return interestOptions
+        .map((item) => {
+          const value = item.label || item.value;
+          return {
+            ...item,
+            value,
+            searchText: buildSearchText([item.label, item.value].filter(Boolean).join(" "), value),
+          };
+        })
+        .filter((item) => {
+          if (!item.value || seen.has(item.value)) {
+            return false;
+          }
+          seen.add(item.value);
+          return true;
+        });
+    },
+    [interestOptions],
   );
 
   const ownerEmployeeOptions = useMemo(
     () => {
       const seen = new Set<string>();
-      return aiPhoneEmployees
+      return ownerEmployeeItems
         .filter((item) => item.employeeId !== undefined && item.employeeId !== null)
         .map((item) => {
           const value = String(item.employeeId);
@@ -425,19 +599,22 @@ export default function AiPhoneCustomerLeadPage({
           return true;
         });
     },
-    [aiPhoneEmployees],
+    [ownerEmployeeItems],
   );
 
   async function loadAiPhoneEmployeeOptions() {
     const pageSizeForOptions = 100;
-    const firstPage = await fetchAiPhoneEmployees({ page: 1, pageSize: pageSizeForOptions });
+    const firstPage = await fetchAiPhoneCustomerLeadOwnerOptions({ page: 1, pageSize: pageSizeForOptions });
     const mergedItems = [...(firstPage.items || [])];
     const totalPages = Math.ceil((firstPage.total || mergedItems.length) / pageSizeForOptions);
     for (let nextPage = 2; nextPage <= totalPages; nextPage += 1) {
-      const response = await fetchAiPhoneEmployees({ page: nextPage, pageSize: pageSizeForOptions });
+      const response = await fetchAiPhoneCustomerLeadOwnerOptions({
+        page: nextPage,
+        pageSize: pageSizeForOptions,
+      });
       mergedItems.push(...(response.items || []));
     }
-    setAiPhoneEmployees(mergedItems);
+    setOwnerEmployeeItems(mergedItems);
   }
 
   async function loadData(nextPage = page, nextPageSize = pageSize) {
@@ -525,6 +702,39 @@ export default function AiPhoneCustomerLeadPage({
   function openDeal(record: AiPhoneCustomerLeadItem) {
     setDealRecord(record);
     setDealOpen(true);
+  }
+
+  function openConvertCustomer(record: AiPhoneCustomerLeadItem) {
+    setConvertRecord(record);
+    setConvertOpen(true);
+  }
+
+  function buildCustomerInitialValues(record: AiPhoneCustomerLeadItem): CCustomerItem {
+    return {
+      id: record.id,
+      customerName: record.customerName || "",
+      phone: record.customerPhone || undefined,
+      customerType: undefined,
+      ownerId: record.ownerId || undefined,
+      ownerName: record.ownerName || undefined,
+      sex: undefined,
+      age: undefined,
+      wechat: undefined,
+      city: undefined,
+      address: undefined,
+      email: undefined,
+      companyName: undefined,
+      education: undefined,
+      lifecycleStage: undefined,
+      sourceCode: record.source || undefined,
+      status: "ACTIVE",
+      tags: [],
+      lastFollowTime: record.lastFollowAt || undefined,
+      nextFollowTime: undefined,
+      remark: record.remark || undefined,
+      createdAt: record.thirdCreatedAt || undefined,
+      updatedAt: record.lastSyncedAt || undefined,
+    };
   }
 
   async function submitAction() {
@@ -671,6 +881,36 @@ export default function AiPhoneCustomerLeadPage({
     }
   }
 
+  async function checkCustomerMenuConsistency() {
+    if (consistencyCheckedRef.current || !can("crm:ai-customer-lead:sync")) {
+      return;
+    }
+    consistencyCheckedRef.current = true;
+    setConsistencyChecking(true);
+    try {
+      const result = await checkAiPhoneCustomerLeadConsistency({
+        views: ["pending", "assigned", "pool"],
+        pageSize: 100,
+        maxPages: 200,
+        pageConcurrency: 5,
+        detailConcurrency: 3,
+      });
+      if (result.syncedCount > 0) {
+        const syncedLabels = result.items
+          .filter((item) => item.synced)
+          .map((item) => (item.view === "assigned" ? "已分配客户" : item.view === "pool" ? "公海池" : "待分配客户"));
+        messageApi.success(`客户数量不一致，已同步：${syncedLabels.join("、")}`);
+        setPage(1);
+        void loadData(1, pageSize);
+      }
+    } catch (error) {
+      consistencyCheckedRef.current = false;
+      messageApi.error(error instanceof Error ? error.message : "校验客户数量失败");
+    } finally {
+      setConsistencyChecking(false);
+    }
+  }
+
   async function repairAllCustomers() {
     Modal.confirm({
       title: "历史补齐",
@@ -681,7 +921,6 @@ export default function AiPhoneCustomerLeadPage({
         setRepairSyncing(true);
         try {
           const result = await syncAiPhoneAllCustomersFullRepair({
-            view,
             pageSize: 100,
             maxPages: 200,
             pageConcurrency: 5,
@@ -882,14 +1121,39 @@ export default function AiPhoneCustomerLeadPage({
     setDealSubmitting(true);
     try {
       const result = await confirmCDeal(payload);
-      messageApi.success(result.requiresApproval ? "成交已添加，合同待审批" : "成交已添加，电子合同已生成");
+      const autoPaymentOrder = can("crm:c-deal:pay")
+        ? orderForAutoOnlinePayment(result.order, payload, result.requiresApproval)
+        : null;
+      showCOrderHeadTeacherWechatModal(result.order);
+      messageApi.success(result.requiresApproval ? "成交已添加，合同待审批" : autoPaymentOrder ? "成交已添加，已进入在线支付" : "成交已添加，电子合同已生成");
       setDealOpen(false);
       setDealRecord(null);
-      void loadData(page, pageSize);
+      if (autoPaymentOrder) {
+        setPaymentOrder(autoPaymentOrder);
+      } else {
+        navigate("/crm/deals", {
+          state: { openOrder: result.order },
+        });
+      }
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "发起成交失败");
     } finally {
       setDealSubmitting(false);
+    }
+  }
+
+  async function submitConvertCustomer(payload: CCustomerFormPayload) {
+    setConvertSubmitting(true);
+    try {
+      const result = await createCCustomer(payload);
+      messageApi.success(result.customerName ? `已转客户：${result.customerName}` : "已转客户");
+      setConvertOpen(false);
+      setConvertRecord(null);
+      void loadData(page, pageSize);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "转客户失败");
+    } finally {
+      setConvertSubmitting(false);
     }
   }
 
@@ -898,10 +1162,26 @@ export default function AiPhoneCustomerLeadPage({
   }, [view, page, pageSize, queryKey]);
 
   useEffect(() => {
+    void checkCustomerMenuConsistency();
+  }, [user]);
+
+  useEffect(() => {
     fetchAiPhoneCustomerLeadDepartments().then(setDepartments).catch(() => setDepartments([]));
-    loadAiPhoneEmployeeOptions().catch(() => setAiPhoneEmployees([]));
+    loadAiPhoneEmployeeOptions().catch(() => setOwnerEmployeeItems([]));
     fetchUsers().then((response) => setUsers(response.items || [])).catch(() => setUsers([]));
     fetchCFieldOptions().then(setDealFieldOptions).catch(() => setDealFieldOptions({}));
+    fetchCCrmMetaOptions()
+      .then((meta) => {
+        setCustomerUsers(meta.customerUsers || []);
+        setCustomerCurrentUser(meta.currentUser || null);
+        setCustomerOwnerScopeType(meta.customerOwnerScopeType || "SELF");
+      })
+      .catch(() => {
+        setCustomerUsers([]);
+        setCustomerCurrentUser(null);
+        setCustomerOwnerScopeType("SELF");
+      });
+    fetchSystemTagOptions("CUSTOMER").then(setCustomerTagGroups).catch(() => setCustomerTagGroups([]));
     void loadPendingFormOptions();
   }, []);
 
@@ -924,6 +1204,9 @@ export default function AiPhoneCustomerLeadPage({
       remark: editRecord.remark || "",
     });
   }, [editForm, editOpen, editRecord]);
+
+  const actionColumnWidth = view === "assigned" ? 260 : view === "pool" ? 360 : 430;
+  const tableScrollX = 1770 + actionColumnWidth;
 
   const columns: TableColumnsType<AiPhoneCustomerLeadItem> = [
     {
@@ -951,7 +1234,21 @@ export default function AiPhoneCustomerLeadPage({
         );
       },
     },
-    { title: "联系方式", dataIndex: "customerPhone", width: 140, render: displayText },
+    {
+      title: "联系方式",
+      dataIndex: "customerPhone",
+      width: 140,
+      render: (value?: string) => (
+        <MaskedCopyText
+          value={value}
+          masked
+          maskType="phone"
+          tooltipTitle="点击复制联系方式"
+          copySuccessMessage="联系方式已复制"
+          copyErrorMessage="复制联系方式失败"
+        />
+      ),
+    },
     {
       title: "负责人",
       dataIndex: "ownerName",
@@ -977,19 +1274,23 @@ export default function AiPhoneCustomerLeadPage({
     {
       title: "操作",
       key: "actions",
-      width: view === "assigned" ? 180 : 230,
+      width: actionColumnWidth,
       render: (_value, record) => {
-        const assignedMoreItems: MenuProps["items"] = [];
-        if (view === "assigned" && can("crm:ai-phone-customer-lead:update")) {
-          assignedMoreItems.push({ key: "edit", label: "编辑", icon: <Edit size={14} /> });
+        const moreItems: MenuProps["items"] = [];
+        if (can("crm:c-customer:create")) {
+          moreItems.push({ key: "convert-customer", label: "转客户", icon: <UserCheck size={14} /> });
         }
-        if (view === "assigned" && can("crm:ai-phone-customer-lead:assign")) {
-          assignedMoreItems.push({ key: "assign", label: "分配", icon: <Send size={14} /> });
+        if (view === "assigned" && can("crm:ai-customer-lead:update")) {
+          moreItems.push({ key: "edit", label: "编辑", icon: <Edit size={14} /> });
         }
-        if (view === "assigned" && can("crm:ai-phone-customer-lead:recycle")) {
-          assignedMoreItems.push({ key: "recycle", label: "回收", icon: <RotateCcw size={14} /> });
+        if (view === "assigned" && can("crm:ai-customer-lead:assign")) {
+          moreItems.push({ key: "assign", label: "分配", icon: <Send size={14} /> });
         }
-        const onAssignedMoreClick: MenuProps["onClick"] = ({ key }) => {
+        if (view === "assigned" && can("crm:ai-customer-lead:recycle")) {
+          moreItems.push({ key: "recycle", label: "回收", icon: <RotateCcw size={14} /> });
+        }
+        const onMoreClick: MenuProps["onClick"] = ({ key }) => {
+          if (key === "convert-customer") openConvertCustomer(record);
           if (key === "edit") openEdit(record);
           if (key === "assign") openAction("assign", record);
           if (key === "recycle") openAction("recycle", record);
@@ -1007,7 +1308,7 @@ export default function AiPhoneCustomerLeadPage({
               详情
             </Button>
             {view !== "assigned" ? (
-              <PermissionControl permission="crm:ai-phone-customer-lead:update">
+              <PermissionControl permission="crm:ai-customer-lead:update">
                 <Button
                   size="small"
                   color="default"
@@ -1020,7 +1321,7 @@ export default function AiPhoneCustomerLeadPage({
               </PermissionControl>
             ) : null}
             {view === "pool" ? (
-              <PermissionControl permission="crm:ai-phone-customer-lead:claim">
+              <PermissionControl permission="crm:ai-customer-lead:claim">
                 <Button
                   size="small"
                   color="default"
@@ -1035,7 +1336,7 @@ export default function AiPhoneCustomerLeadPage({
             ) : null}
             {view === "pending" ? (
               <>
-                <PermissionControl permission="crm:ai-phone-customer-lead:assign">
+                <PermissionControl permission="crm:ai-customer-lead:assign">
                   <Button
                     size="small"
                     color="default"
@@ -1046,7 +1347,7 @@ export default function AiPhoneCustomerLeadPage({
                     分配
                   </Button>
                 </PermissionControl>
-                <PermissionControl permission="crm:ai-phone-customer-lead:recycle">
+                <PermissionControl permission="crm:ai-customer-lead:recycle">
                   <Button
                     size="small"
                     color="danger"
@@ -1072,8 +1373,8 @@ export default function AiPhoneCustomerLeadPage({
                 </Button>
               </PermissionControl>
             ) : null}
-            {view === "assigned" && assignedMoreItems.length ? (
-              <Dropdown menu={{ items: assignedMoreItems, onClick: onAssignedMoreClick }} trigger={["hover"]}>
+            {moreItems.length ? (
+              <Dropdown menu={{ items: moreItems, onClick: onMoreClick }} trigger={["hover"]}>
                 <Button
                   aria-label="更多操作"
                   title="更多操作"
@@ -1087,7 +1388,7 @@ export default function AiPhoneCustomerLeadPage({
               </Dropdown>
             ) : null}
             {view !== "assigned" ? (
-              <PermissionControl permission="crm:ai-phone-customer-lead:delete">
+              <PermissionControl permission="crm:ai-customer-lead:delete">
                 <Button
                   size="small"
                   color="danger"
@@ -1135,7 +1436,21 @@ export default function AiPhoneCustomerLeadPage({
   const importDetailColumns: TableColumnsType<AiPhonePendingCustomerImportRecordItem> = [
     { title: "Excel行号", dataIndex: "rowNum", width: 100, render: (value) => `第${value}行` },
     { title: "姓名", key: "name", width: 120, render: (_value, record) => displayText(record.importData?.name as string | undefined) },
-    { title: "手机号", key: "mobile", width: 140, render: (_value, record) => displayText(record.importData?.mobile as string | undefined) },
+    {
+      title: "手机号",
+      key: "mobile",
+      width: 140,
+      render: (_value, record) => (
+        <MaskedCopyText
+          value={record.importData?.mobile as string | undefined}
+          masked
+          maskType="phone"
+          tooltipTitle="点击复制手机号"
+          copySuccessMessage="手机号已复制"
+          copyErrorMessage="复制手机号失败"
+        />
+      ),
+    },
     { title: "失败原因", dataIndex: "failReason", width: 220, render: displayText },
     { title: "处理时间", dataIndex: "createdAt", width: 170, render: formatDateTime },
   ];
@@ -1146,45 +1461,45 @@ export default function AiPhoneCustomerLeadPage({
     return (
       <div className="mb-4 rounded-lg bg-white px-4 py-3 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
         <div className="flex flex-wrap items-center gap-2">
-          <PermissionControl permission="crm:ai-phone-customer-lead:sync">
-            <Button type="primary" icon={<UploadCloud size={16} />} loading={syncing} onClick={() => void syncAllCustomers()}>
+          <PermissionControl permission="crm:ai-customer-lead:sync">
+            <Button type="primary" icon={<UploadCloud size={16} />} loading={syncing || consistencyChecking} onClick={() => void syncAllCustomers()}>
               同步客户
             </Button>
           </PermissionControl>
-          <PermissionControl permission="crm:ai-phone-customer-lead:sync-repair">
+          <PermissionControl permission="crm:ai-customer-lead:sync-repair">
             <Button icon={<History size={16} />} loading={repairSyncing} onClick={() => void repairAllCustomers()}>
               历史补齐
             </Button>
           </PermissionControl>
-          <PermissionControl permission="crm:ai-phone-customer-lead:sync-detail">
+          <PermissionControl permission="crm:ai-customer-lead:sync-detail">
             <Button icon={<RefreshCcw size={16} />} loading={detailRepairSyncing} onClick={() => void repairCustomerDetails()}>
               详情补齐
             </Button>
           </PermissionControl>
-          <PermissionControl permission="crm:ai-phone-customer-lead:sync-log">
+          <PermissionControl permission="crm:ai-customer-lead:sync-log">
             <Button icon={<ListChecks size={16} />} onClick={openSyncLogs}>
               同步日志
             </Button>
           </PermissionControl>
           {showPendingCreateActions ? (
             <>
-              <PermissionControl permission="crm:ai-phone-customer-lead:create">
+              <PermissionControl permission="crm:ai-customer-lead:create">
                 <Button icon={<Plus size={16} />} onClick={() => setCreateOpen(true)}>
                   单个创建
                 </Button>
               </PermissionControl>
-              <PermissionControl permission="crm:ai-phone-customer-lead:import">
+              <PermissionControl permission="crm:ai-customer-lead:import">
                 <Button icon={<UploadCloud size={16} />} onClick={() => setImportOpen(true)}>
                   批量导入
                 </Button>
               </PermissionControl>
-              <PermissionControl permission="crm:ai-phone-customer-lead:import-history">
+              <PermissionControl permission="crm:ai-customer-lead:import-history">
                 <Button icon={<History size={16} />} onClick={() => { setImportOpen(true); setImportTab("history"); }}>
                   导入历史
                 </Button>
               </PermissionControl>
               {hasSelectedRows ? (
-                <PermissionControl permission="crm:ai-phone-customer-lead:assign">
+                <PermissionControl permission="crm:ai-customer-lead:assign">
                   <Button icon={<UserCheck size={16} />} onClick={openPendingAssignSelected}>
                     批量分配
                   </Button>
@@ -1193,28 +1508,28 @@ export default function AiPhoneCustomerLeadPage({
             </>
           ) : null}
           {view === "assigned" && hasSelectedRows ? (
-            <PermissionControl permission="crm:ai-phone-customer-lead:assign">
+            <PermissionControl permission="crm:ai-customer-lead:assign">
               <Button icon={<UserCheck size={16} />} onClick={() => openAction("assign")}>
                 批量分配
               </Button>
             </PermissionControl>
           ) : null}
           {view !== "pool" && hasSelectedRows ? (
-            <PermissionControl permission="crm:ai-phone-customer-lead:recycle">
+            <PermissionControl permission="crm:ai-customer-lead:recycle">
               <Button danger icon={<RotateCcw size={16} />} onClick={() => openAction("recycle")}>
                 回收至公海
               </Button>
             </PermissionControl>
           ) : null}
           {view === "pool" && hasSelectedRows ? (
-            <PermissionControl permission="crm:ai-phone-customer-lead:claim">
+            <PermissionControl permission="crm:ai-customer-lead:claim">
               <Button icon={<Inbox size={16} />} loading={actionLoading} onClick={() => void claimSelected()}>
                 批量领取
               </Button>
             </PermissionControl>
           ) : null}
           {view !== "assigned" && hasSelectedRows ? (
-            <PermissionControl permission="crm:ai-phone-customer-lead:delete">
+            <PermissionControl permission="crm:ai-customer-lead:delete">
               <Button danger icon={<Trash2 size={16} />} loading={deleteLoading} onClick={() => deleteCustomers()}>
                 批量删除
               </Button>
@@ -1291,7 +1606,7 @@ export default function AiPhoneCustomerLeadPage({
                 placeholder="全部状态"
                 value={customerStatus}
                 onChange={setCustomerStatus}
-                options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))}
+                options={customerStatusOptions}
               />
             </div>
             <div className="min-w-[176px] flex-[1_1_176px]">
@@ -1315,7 +1630,7 @@ export default function AiPhoneCustomerLeadPage({
                 value={selectedInterest}
                 optionFilterProp="label"
                 onChange={setSelectedInterest}
-                options={interestOptions}
+                options={interestFilterOptions}
               />
             </div>
             <div className="min-w-[176px] flex-[1_1_176px]">
@@ -1401,9 +1716,26 @@ export default function AiPhoneCustomerLeadPage({
               setPageSize(nextPageSize);
             },
           }}
-          scroll={{ x: view === "pool" ? 2050 : 2020 }}
+          scroll={{ x: tableScrollX }}
         />
       </div>
+
+      <CustomerFormModal
+        open={convertOpen}
+        loading={convertSubmitting}
+        initialValues={convertRecord ? buildCustomerInitialValues(convertRecord) : null}
+        title="转客户"
+        users={customerUsers}
+        currentUser={customerCurrentUser}
+        ownerScopeType={customerOwnerScopeType}
+        fieldOptions={dealFieldOptions}
+        tagOptionGroups={customerTagGroups}
+        onCancel={() => {
+          setConvertOpen(false);
+          setConvertRecord(null);
+        }}
+        onSubmit={submitConvertCustomer}
+      />
 
       <Modal
         open={Boolean(actionMode)}
@@ -1585,9 +1917,11 @@ export default function AiPhoneCustomerLeadPage({
                     />
                   </div>
                   <div className="flex justify-end">
-                    <Button type="primary" loading={importSubmitting} onClick={() => void submitImportCustomers()}>
-                      开始导入
-                    </Button>
+                    <PermissionControl permission="crm:ai-customer-lead:import">
+                      <Button type="primary" loading={importSubmitting} onClick={() => void submitImportCustomers()}>
+                        开始导入
+                      </Button>
+                    </PermissionControl>
                   </div>
                 </div>
               ),
@@ -1658,7 +1992,7 @@ export default function AiPhoneCustomerLeadPage({
           <AiCustomerDetailView
             detail={detail}
             syncAction={
-              <PermissionControl permission="crm:ai-phone-customer-lead:sync-detail">
+              <PermissionControl permission="crm:ai-customer-lead:sync-detail">
                 <Button block icon={<RefreshCcw size={15} />} loading={detailSyncing} onClick={() => void syncCurrentCustomerDetail()}>
                   同步单个详情和跟进记录
                 </Button>
@@ -1731,6 +2065,33 @@ export default function AiPhoneCustomerLeadPage({
           onSubmit={submitDeal}
         />
       ) : null}
+      <ChinaumsPaymentModal
+        open={Boolean(paymentOrder)}
+        order={paymentOrder}
+        paymentAmount={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? Number(paymentOrder.unpaidAmount || 0)
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? paymentOrder.depositAmount || undefined
+                : undefined
+            : undefined
+        }
+        paymentTitle={
+          paymentOrder
+            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
+              ? "尾款支付"
+              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
+                ? "定金支付"
+                : undefined
+            : undefined
+        }
+        onClose={() => setPaymentOrder(null)}
+        onPaid={() => {
+          setPaymentOrder(null);
+          messageApi.success("订单支付成功");
+        }}
+      />
     </div>
   );
 }

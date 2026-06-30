@@ -11,12 +11,15 @@ type COrderStatusTagProps = {
 };
 
 function orderStatusVariant(status?: string | null, refundedAmount?: number | null, paidAmount?: number | null) {
+  if (status === "INVALID") return "danger" as const;
   if (paidAmount && refundedAmount !== null && refundedAmount !== undefined && Number(refundedAmount) >= Number(paidAmount)) {
     return "danger" as const;
   }
   if (status === "PAID") return "success" as const;
+  if (status === "PARTIAL_PAID") return "warning" as const;
   if (status === "FREE_SERVICE") return "info" as const;
   if (status === "EFFECTIVE_PENDING_PAYMENT") return "warning" as const;
+  if (status === "PENDING_EXTRA_PAYMENT") return "warning" as const;
   if (status === "PARTIAL_REFUNDED") return "warning" as const;
   if (status === "REFUNDED") return "danger" as const;
   if (status === "CANCELLED" || status === "CANCELED") return "danger" as const;
@@ -50,13 +53,25 @@ function COrderStatusTag({
   const isInvalidOrder = orderEffectStatus === "INVALID";
   const effectLabel = enumLabel({}, "ORDER_EFFECT_REASON", orderEffectReason) || "订单失效";
   const displayStatus =
-    refundStatus === "REFUNDED" || refundStatus === "PARTIAL_REFUNDED"
+    isInvalidOrder
+      ? "INVALID"
+      : refundStatus === "REFUNDED" || refundStatus === "PARTIAL_REFUNDED"
       ? refundStatus
       : paidAmount && refundedAmount !== null && refundedAmount !== undefined && Number(refundedAmount) >= Number(paidAmount)
       ? "REFUNDED"
       : status;
-  const statusLabel = enumLabel({}, "C_ORDER_STATUS", displayStatus);
-  const displayLabel = isInvalidOrder && effectLabel ? `${statusLabel}（${effectLabel}）` : statusLabel;
+  const statusLabel =
+    displayStatus === "INVALID"
+      ? "已失效"
+      : displayStatus === "PARTIAL_PAID"
+      ? "定金已付"
+      : enumLabel({}, "C_ORDER_STATUS", displayStatus);
+  const displayLabel =
+    isInvalidOrder && effectLabel
+      ? `${statusLabel}（${effectLabel}）`
+      : displayStatus === "PARTIAL_PAID"
+        ? "定金已付，待付尾款"
+        : statusLabel;
 
   return (
     <div className="flex flex-wrap gap-1">

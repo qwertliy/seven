@@ -3,6 +3,7 @@ import { Alert, Button, Card, Form, Input } from "antd";
 import { useLocation, useNavigate } from "react-router-dom";
 import { login } from "@/api/auth";
 import { persistAuthSession } from "@/components/auth/authStorage";
+import { resolveAuthorizedRedirect } from "@/components/auth/defaultRoute";
 import "./index.css";
 
 type LoginLocationState = { from?: string };
@@ -15,9 +16,6 @@ function LoginPage() {
   const [form] = Form.useForm<LoginFormValues>();
   const [errorMessage, setErrorMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const redirectTo =
-    (location.state as LoginLocationState | null)?.from ?? "/dashboard";
 
   const handleSubmit = async (values: LoginFormValues) => {
     const username = values.username.trim();
@@ -40,6 +38,10 @@ function LoginPage() {
         user: data.user,
       });
 
+      const redirectTo = resolveAuthorizedRedirect(
+        data.user,
+        (location.state as LoginLocationState | null)?.from,
+      );
       navigate(redirectTo, { replace: true });
     } catch (error) {
       const nextMessage =
@@ -57,7 +59,7 @@ function LoginPage() {
           <div className="prototype-login-logo">
             <i className="bi bi-mortarboard-fill" />
           </div>
-          <div className="login-title">瀚联教育</div>
+          <div className="login-title">锦辉教育平台</div>
           <div className="login-subtitle">统一权限中心登录</div>
         </div>
 

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Drawer, Input, Modal, Space, message, type TableColumnsType } from "antd";
+import { Button, Drawer, Input, Modal, Space, Tag, message, type TableColumnsType } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import * as XLSX from "xlsx";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
+import ApplicationDateShortcutBar, { type ApplicationDateRangeKey, type ApplicationDateRangeValue } from "@/components/finance/ApplicationDateShortcutBar";
 import PermissionControl from "@/components/auth/PermissionControl";
 import StatusTag from "@/components/StatusTag";
 import Select from "@/components/Select";
@@ -69,6 +70,8 @@ function AppraisalFeeApplicationPage() {
   const [keyword, setKeyword] = useState("");
   const [approvalStatus, setApprovalStatus] = useState<string>();
   const [paymentStatus, setPaymentStatus] = useState<string>();
+  const [applicationDateRangeKey, setApplicationDateRangeKey] = useState<ApplicationDateRangeKey>("all");
+  const [applicationDateRange, setApplicationDateRange] = useState<ApplicationDateRangeValue>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
@@ -86,6 +89,8 @@ function AppraisalFeeApplicationPage() {
         keyword: keyword || undefined,
         approvalStatus,
         paymentStatus,
+        createdAtStart: applicationDateRange?.[0]?.format("YYYY-MM-DD"),
+        createdAtEnd: applicationDateRange?.[1]?.format("YYYY-MM-DD"),
         page,
         pageSize,
       });
@@ -127,6 +132,8 @@ function AppraisalFeeApplicationPage() {
         keyword: keyword || undefined,
         approvalStatus,
         paymentStatus,
+        createdAtStart: applicationDateRange?.[0]?.format("YYYY-MM-DD"),
+        createdAtEnd: applicationDateRange?.[1]?.format("YYYY-MM-DD"),
       });
       downloadBlob(blob, `鉴定费支出列表-${new Date().toISOString().slice(0, 10)}.csv`);
       messageApi.success("鉴定费支出列表已导出");
@@ -164,6 +171,7 @@ function AppraisalFeeApplicationPage() {
   const columns: TableColumnsType<FinanceAppraisalFeeApplicationItem> = useMemo(
     () => [
       { title: "申请单号", dataIndex: "applicationNo", fixed: "left", width: 190 },
+      { title: "支出主体", dataIndex: "businessSubjectName", width: 180, render: (value?: string) => value || "-" },
       { title: "订单数", dataIndex: "orderCount", width: 90, render: (value?: number, record?: FinanceAppraisalFeeApplicationItem) => value || record?.itemCount || 1 },
       {
         title: "总金额",
@@ -211,6 +219,15 @@ function AppraisalFeeApplicationPage() {
   );
 
   const search = () => {
+    setPage(1);
+    setQueryKey((value) => value + 1);
+  };
+  const resetSearch = () => {
+    setKeyword("");
+    setApprovalStatus(undefined);
+    setPaymentStatus(undefined);
+    setApplicationDateRangeKey("all");
+    setApplicationDateRange(null);
     setPage(1);
     setQueryKey((value) => value + 1);
   };
@@ -272,11 +289,15 @@ function AppraisalFeeApplicationPage() {
             <Select allowClear searchMode="off" placeholder="全部付款状态" value={paymentStatus} onChange={setPaymentStatus} options={[{ label: "待付款", value: "PENDING_PAYMENT" }, { label: "付款中", value: "PAYING" }, { label: "已付款", value: "PAID" }, { label: "付款失败", value: "PAY_FAILED" }, { label: "已取消", value: "CANCELLED" }]} />
           </div>
         </div>
-        <div className="mt-4 flex gap-3">
-          <Button type="primary" onClick={search}>查询</Button>
-          <Button onClick={() => { setKeyword(""); setApprovalStatus(undefined); setPaymentStatus(undefined); setPage(1); setQueryKey((value) => value + 1); }}>重置</Button>
-        </div>
       </div>
+      <ApplicationDateShortcutBar
+        rangeKey={applicationDateRangeKey}
+        range={applicationDateRange}
+        onRangeKeyChange={setApplicationDateRangeKey}
+        onRangeChange={setApplicationDateRange}
+        onSearch={search}
+        onReset={resetSearch}
+      />
       <div className="prototype-table-card">
         <DataTable<FinanceAppraisalFeeApplicationItem>
           rowKey="id"
@@ -337,6 +358,7 @@ function AppraisalFeeApplicationPage() {
           <div className="space-y-4 text-sm">
             <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
               <Info label="申请单号" value={detail.applicationNo} />
+              <Info label="支出主体" value={detail.businessSubjectName} />
               <Info label="学员人数" value={detail.studentCount || detail.itemCount || detail.items?.length || 1} />
               <Info label="订单数" value={detail.orderCount || detail.itemCount || detail.items?.length || 1} />
               <Info label="总金额" value={formatCurrency(detail.totalAmount ?? detail.feeAmount)} />
@@ -348,6 +370,18 @@ function AppraisalFeeApplicationPage() {
             </div>
             <Info label="申请原因" value={detail.applyReason} />
             <Info label="失败原因" value={detail.failureReason} />
+            {detail.siteSummaries?.length ? (
+              <div>
+                <div className="mb-2 font-medium text-slate-700">考试站点汇总</div>
+                <Space wrap>
+                  {detail.siteSummaries.map((site) => (
+                    <Tag key={site.examSite} color="cyan">
+                      {site.examSite}：{formatCurrency(site.totalAmount)} / {site.itemCount}人
+                    </Tag>
+                  ))}
+                </Space>
+              </div>
+            ) : null}
             <DataTable<FinanceAppraisalFeeApplicationDetailItem>
               rowKey="id"
               size="small"
@@ -357,6 +391,7 @@ function AppraisalFeeApplicationPage() {
                 { title: "身份证号", dataIndex: "idCardNo", width: 190, render: (value?: string) => value || "-" },
                 { title: "手机号", dataIndex: "studentPhone", width: 130 },
                 { title: "产品", dataIndex: "productName", width: 180 },
+                { title: "考试站点", dataIndex: "examSite", width: 160, render: (value?: string) => value || "-" },
                 { title: "来源", dataIndex: "sourceType", width: 110, render: (value?: string) => value === "ADVANCE_PAYMENT" ? "代缴鉴定费" : "产品订单" },
                 { title: "金额", dataIndex: "feeAmount", width: 100, render: (value?: number) => formatCurrency(value) },
                 { title: "次数", dataIndex: "payoutRoundNo", width: 80, render: (value?: number) => `第${value || 1}次` },
@@ -364,7 +399,7 @@ function AppraisalFeeApplicationPage() {
               ]}
               dataSource={detail.items ?? []}
               pagination={false}
-              scroll={{ x: 1220 }}
+              scroll={{ x: 1380 }}
             />
             <div>
               <div className="mb-2 font-medium text-slate-700">来源快照</div>

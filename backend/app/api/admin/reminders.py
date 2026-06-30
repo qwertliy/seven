@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.api.deps import db_dependency, get_current_user, require_permission
+from app.api.deps import db_dependency, require_permission
+from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
@@ -33,7 +34,7 @@ def list_reminder_tasks_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(get_current_user),
+    current_user: UnifiedUser = Depends(require_permission("reminder:task:list")),
 ):
     """List generic reminder tasks visible to the current user."""
     items, total = list_reminder_tasks(
@@ -57,7 +58,7 @@ def list_reminder_tasks_route(
 def create_reminder_task_route(
     payload: ReminderTaskCreateRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(get_current_user),
+    current_user: UnifiedUser = Depends(require_permission("reminder:task:create")),
 ):
     """Create one generic reminder task."""
     return success_response(
@@ -84,39 +85,42 @@ def dispatch_due_reminder_schedules_route(
 def get_reminder_task_route(
     task_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(get_current_user),
+    current_user: UnifiedUser = Depends(require_permission("reminder:task:list")),
 ):
     """Return one generic reminder task."""
     return success_response(get_reminder_task(db, task_id, current_user), get_request_id())
 
 
 @router.put("/reminder-tasks/{task_id}")
+@audit_log(module="reminder", module_name="提醒任务", operation_type="UPDATE", action="reminder:task:update", default_content="修改提醒任务")
 def update_reminder_task_route(
     task_id: int,
     payload: ReminderTaskUpdateRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(get_current_user),
+    current_user: UnifiedUser = Depends(require_permission("reminder:task:update")),
 ):
     """Update one generic reminder task."""
     return success_response(update_reminder_task(db, task_id, payload, current_user), get_request_id())
 
 
 @router.post("/reminder-tasks/{task_id}/cancel")
+@audit_log(module="reminder", module_name="提醒任务", operation_type="CANCEL", action="reminder:task:cancel", default_content="取消提醒任务")
 def cancel_reminder_task_route(
     task_id: int,
     payload: ReminderTaskCancelRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(get_current_user),
+    current_user: UnifiedUser = Depends(require_permission("reminder:task:cancel")),
 ):
     """Cancel one generic reminder task."""
     return success_response(cancel_reminder_task(db, task_id, payload, current_user), get_request_id())
 
 
 @router.post("/reminder-tasks/{task_id}/done")
+@audit_log(module="reminder", module_name="提醒任务", operation_type="DONE", action="reminder:task:done", default_content="完成提醒任务")
 def done_reminder_task_route(
     task_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(get_current_user),
+    current_user: UnifiedUser = Depends(require_permission("reminder:task:done")),
 ):
     """Mark one generic reminder task as done."""
     return success_response(done_reminder_task(db, task_id, current_user), get_request_id())

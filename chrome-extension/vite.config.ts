@@ -4,6 +4,10 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [react()],
+  define: {
+    "import.meta.env.VITE_EXTENSION_DEV_RELOAD": JSON.stringify(process.env.VITE_EXTENSION_DEV_RELOAD || "false"),
+    "import.meta.env.VITE_EXTENSION_RELOAD_URL": JSON.stringify(process.env.VITE_EXTENSION_RELOAD_URL || ""),
+  },
   build: {
     outDir: "dist",
     emptyOutDir: true,

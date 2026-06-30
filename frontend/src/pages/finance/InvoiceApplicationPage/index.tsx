@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import dayjs, { type Dayjs } from "dayjs";
-import { Button, DatePicker, Drawer, Dropdown, Form, Input, InputNumber, Modal, Space, message, type MenuProps, type TableColumnsType } from "antd";
+import { Button, DatePicker, Drawer, Dropdown, Form, Input, InputNumber, Modal, message, type MenuProps, type TableColumnsType } from "antd";
 import DataTable from "@/components/DataTable";
 import FileUploader from "@/components/FileUploader";
 import PageHeader from "@/components/PageHeader";
@@ -19,7 +19,7 @@ import {
   issueFinanceInvoiceApplication,
   retryAutoIssueFinanceInvoiceApplication,
   retryAutoRedFlushFinanceInvoiceApplication,
-  syncBaiwangFinanceInvoiceApplicationStatus,
+  syncFinanceInvoiceApplicationStatus,
   voidFinanceInvoiceApplication,
   type FinanceInvoiceApplication,
   type FinanceInvoiceApplicationItem,
@@ -27,6 +27,7 @@ import {
   type FinanceInvoiceExternalRecord,
 } from "@/api/finance";
 import type { FileAsset } from "@/api/storage";
+import "@/styles/common.css";
 
 const SOURCE_TYPE_LABELS: Record<string, string> = {
   C_ORDER: "成交订单",
@@ -76,6 +77,11 @@ const EXTERNAL_STATUS_LABELS: Record<string, string> = {
   SUCCEEDED: "处理成功",
   FAILED: "处理失败",
   WAITING_RED_CONFIRM: "等待红字确认",
+};
+
+const displayExternalPlatform = (value?: string) => {
+  if (!value) return "-";
+  return value === "FAPIAOYUN" ? "发票云" : "开票平台";
 };
 
 const PDF_STATUS_LABELS: Record<string, string> = {
@@ -128,6 +134,34 @@ const TAB_STATUS_MAP: Record<string, { status?: string; statuses?: string[] }> =
   RED_FLUSHED: { statuses: STATUS_FILTERS.RED_FLUSHED },
 };
 
+type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
+
+const ISSUED_RANGE_OPTIONS = [
+  { key: "today", label: "今日" },
+  { key: "week", label: "本周" },
+  { key: "month", label: "本月" },
+  { key: "quarter", label: "本季度" },
+  { key: "year", label: "今年" },
+] as const;
+type IssuedRangeShortcutKey = (typeof ISSUED_RANGE_OPTIONS)[number]["key"];
+type IssuedRangeKey = "all" | IssuedRangeShortcutKey | undefined;
+
+function issuedRangeFor(key: IssuedRangeShortcutKey): DateRangeValue {
+  const now = dayjs();
+  if (key === "today") return [now.startOf("day"), now.endOf("day")];
+  if (key === "week") {
+    const start = now.startOf("day").subtract((now.day() + 6) % 7, "day");
+    return [start, start.add(6, "day").endOf("day")];
+  }
+  if (key === "month") return [now.startOf("month"), now.endOf("month")];
+  if (key === "quarter") {
+    const quarterStartMonth = Math.floor(now.month() / 3) * 3;
+    const start = now.month(quarterStartMonth).startOf("month");
+    return [start, start.add(2, "month").endOf("month")];
+  }
+  return [now.startOf("year"), now.endOf("year")];
+}
+
 type IssueFormValues = {
   invoiceNo: string;
   invoiceCode?: string;
@@ -175,6 +209,8 @@ function InvoiceApplicationPage() {
   const [status, setStatus] = useState<string>();
   const [statusList, setStatusList] = useState<string[]>();
   const [sourceType, setSourceType] = useState<string>();
+  const [issuedRangeKey, setIssuedRangeKey] = useState<IssuedRangeKey>("all");
+  const [issuedRange, setIssuedRange] = useState<DateRangeValue>(null);
   const [stats, setStats] = useState<FinanceInvoiceApplicationStats>(EMPTY_STATS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -198,6 +234,8 @@ function InvoiceApplicationPage() {
         sourceType,
         status: statusList ? undefined : status,
         statuses: statusList,
+        issuedAtStart: issuedRange?.[0]?.format("YYYY-MM-DD"),
+        issuedAtEnd: issuedRange?.[1]?.format("YYYY-MM-DD"),
         page,
         pageSize,
       });
@@ -294,7 +332,7 @@ function InvoiceApplicationPage() {
 
   const syncStatus = async (record: FinanceInvoiceApplication) => {
     try {
-      await syncBaiwangFinanceInvoiceApplicationStatus(record.id);
+      await syncFinanceInvoiceApplicationStatus(record.id);
       messageApi.success("已同步开票状态");
       await loadData();
     } catch (error) {
@@ -307,7 +345,7 @@ function InvoiceApplicationPage() {
       setExternalRecords(await fetchFinanceInvoiceExternalRecords(record.id));
       setExternalRecordsOpen(true);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载百望调用记录失败");
+      messageApi.error(error instanceof Error ? error.message : "加载开票调用记录失败");
     }
   };
 
@@ -321,13 +359,12 @@ function InvoiceApplicationPage() {
   };
 
   const canRetryAutoIssue = (record: FinanceInvoiceApplication) => (
-    !record.externalSerialNo
-    && ["PENDING_ISSUE", "EXCEPTION"].includes(record.status)
+    ["PENDING_ISSUE", "EXCEPTION"].includes(record.status)
     && ["NOT_SUBMITTED", "FAILED"].includes(record.externalStatus || "")
   );
 
   const moreItems = (record: FinanceInvoiceApplication): MenuProps["items"] => [
-    { key: "external", label: "百望调用记录" },
+    { key: "external", label: "开票调用记录" },
     ...(canSyncExternalStatus(record) ? [{ key: "sync", label: "同步状态" }] : []),
     ...(record.status === "EXCEPTION" ? [{ key: "manual-issue", label: "人工登记开票" }] : []),
   ];
@@ -402,6 +439,32 @@ function InvoiceApplicationPage() {
     { key: "PENDING_RED_FLUSH", label: "待红冲", count: stats.pendingRedFlushCount },
     { key: "RED_FLUSHED", label: "已红冲", count: stats.redFlushedCount },
   ];
+  const search = () => {
+    setPage(1);
+    setQueryKey((value) => value + 1);
+  };
+  const resetSearch = () => {
+    setKeyword("");
+    setSourceType(undefined);
+    setStatus(undefined);
+    setStatusList(undefined);
+    setIssuedRangeKey("all");
+    setIssuedRange(null);
+    setPage(1);
+    setQueryKey((value) => value + 1);
+  };
+  const applyIssuedRangeAll = () => {
+    setIssuedRangeKey("all");
+    setIssuedRange(null);
+    setPage(1);
+    setQueryKey((value) => value + 1);
+  };
+  const applyIssuedRangeShortcut = (key: IssuedRangeShortcutKey) => {
+    setIssuedRangeKey(key);
+    setIssuedRange(issuedRangeFor(key));
+    setPage(1);
+    setQueryKey((value) => value + 1);
+  };
 
   const columns: TableColumnsType<FinanceInvoiceApplication> = useMemo(
     () => [
@@ -443,7 +506,7 @@ function InvoiceApplicationPage() {
           </Button>
         ) : "-",
       },
-      { title: "百望状态", dataIndex: "externalStatus", width: 140, render: (_value: string | undefined, record) => EXTERNAL_STATUS_LABELS[displayExternalStatus(record)] || displayExternalStatus(record) || "-" },
+      { title: "平台状态", dataIndex: "externalStatus", width: 140, render: (_value: string | undefined, record) => EXTERNAL_STATUS_LABELS[displayExternalStatus(record)] || displayExternalStatus(record) || "-" },
       { title: "PDF状态", dataIndex: "pdfStatus", width: 130, render: (value?: string) => PDF_STATUS_LABELS[value || ""] || value || "-" },
       { title: "红冲原因", dataIndex: "redFlushReason", width: 240, render: (value?: string) => value || "-" },
       { title: "开票时间", dataIndex: "issuedAt", width: 180, render: dateTimeOrDash },
@@ -505,6 +568,7 @@ function InvoiceApplicationPage() {
     { title: "流水号", dataIndex: "ledgerNo", width: 170 },
     { title: "开票金额", dataIndex: "invoiceAmount", width: 130, render: formatCurrency },
     { title: "已红冲", dataIndex: "redFlushedAmount", width: 130, render: formatCurrency },
+    { title: "发票备注", dataIndex: "remark", width: 180, render: (value?: string) => value || "-" },
   ];
   const ledgerDetailItemColumns: TableColumnsType<FinanceInvoiceApplicationItem> = [
     { title: "流水号", dataIndex: "ledgerNo", width: 180, fixed: "left", render: (value?: string) => value || "-" },
@@ -548,23 +612,26 @@ function InvoiceApplicationPage() {
   ];
 
   return (
-    <>
+    <div className="prototype-page-shell">
       {contextHolder}
-      <PageHeader
-        title="开票申请"
-        actions={(
-          <Space>
-            <Input.Search
+      <PageHeader title="开票申请" />
+      <div className="prototype-filter-card">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div>
+            <label className="prototype-filter-label">关键词</label>
+            <Input
               allowClear
               placeholder="申请号 / 来源 / 抬头 / 税号 / 发票号"
               value={keyword}
               onChange={(event) => setKeyword(event.target.value)}
-              onSearch={() => { setPage(1); setQueryKey((value) => value + 1); }}
-              style={{ width: 300 }}
+              onPressEnter={search}
             />
+          </div>
+          <div>
+            <label className="prototype-filter-label">来源类型</label>
             <Select
               allowClear
-              placeholder="来源类型"
+              placeholder="全部来源"
               value={sourceType}
               onChange={setSourceType}
               options={[
@@ -574,11 +641,13 @@ function InvoiceApplicationPage() {
                 { label: "渠道统一开票", value: "CHANNEL_UNIFIED" },
                 { label: "红冲发票", value: "RED_FLUSH" },
               ]}
-              style={{ width: 150 }}
             />
+          </div>
+          <div>
+            <label className="prototype-filter-label">状态</label>
             <Select
               allowClear
-              placeholder="状态"
+              placeholder="全部状态"
               value={status}
               onChange={(value) => {
                 setStatus(value);
@@ -593,12 +662,40 @@ function InvoiceApplicationPage() {
                 { label: "已红冲", value: "RED_FLUSHED" },
                 { label: "异常", value: "EXCEPTION" },
               ]}
-              style={{ width: 130 }}
             />
-            <Button onClick={() => { setPage(1); setQueryKey((value) => value + 1); }}>查询</Button>
-          </Space>
-        )}
-      />
+          </div>
+        </div>
+      </div>
+      <div className="crm-created-shortcut-bar">
+        <div className="flex flex-wrap gap-2">
+          <Button size="small" type={issuedRangeKey === "all" ? "primary" : "default"} onClick={applyIssuedRangeAll}>
+            全部
+          </Button>
+          {ISSUED_RANGE_OPTIONS.map((option) => (
+            <Button
+              key={option.key}
+              size="small"
+              type={issuedRangeKey === option.key ? "primary" : "default"}
+              onClick={() => applyIssuedRangeShortcut(option.key)}
+            >
+              {option.label}
+            </Button>
+          ))}
+        </div>
+        <DatePicker.RangePicker
+          className="crm-created-range-picker"
+          value={issuedRange}
+          onChange={(value) => {
+            setIssuedRangeKey(value ? undefined : "all");
+            setIssuedRange(value as DateRangeValue);
+          }}
+          placeholder={["开票开始", "开票结束"]}
+        />
+        <div className="crm-created-shortcut-actions">
+          <Button type="primary" onClick={search}>查询</Button>
+          <Button onClick={resetSearch}>重置</Button>
+        </div>
+      </div>
       <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
         <div className="rounded-lg border border-emerald-100 bg-white px-5 py-4 shadow-sm">
           <div className="text-sm text-slate-500">已开票金额</div>
@@ -663,6 +760,7 @@ function InvoiceApplicationPage() {
               <Info label="接收手机" value={detail.buyerMobile || detail.studentMobileSnapshot || "-"} />
               <Info label="购买方电话" value={detail.buyerPhone || "-"} />
               <Info label="开票金额" value={formatCurrency(detail.invoiceAmount)} />
+              <Info label="发票备注" value={detail.remark || "-"} />
             </DetailSection>
             <DetailSection title="开票主体">
               <Info label="主体名称" value={detail.invoiceSubjectName || textFromSnapshot("subjectName")} />
@@ -676,11 +774,11 @@ function InvoiceApplicationPage() {
               <Info label="发票形式" value={PAPER_INVOICE_FLAG_LABELS[textFromSnapshot("paperInvoiceFlag")] || textFromSnapshot("paperInvoiceFlag")} />
               <Info label="自动发送PDF" value={BOOLEAN_LABELS[textFromSnapshot("autoSendPdfToStudent")] || textFromSnapshot("autoSendPdfToStudent")} />
             </DetailSection>
-            <DetailSection title="百望与票据结果">
-              <Info label="第三方平台" value={detail.externalPlatform || "-"} />
-              <Info label="百望流水号" value={detail.externalSerialNo || "-"} />
-              <Info label="百望请求ID" value={detail.externalRequestId || "-"} />
-              <Info label="百望状态" value={EXTERNAL_STATUS_LABELS[detail.externalStatus || ""] || detail.externalStatus || "-"} />
+            <DetailSection title="开票平台与票据结果">
+              <Info label="开票平台" value={displayExternalPlatform(detail.externalPlatform)} />
+              <Info label="平台流水号" value={detail.externalSerialNo || "-"} />
+              <Info label="平台请求ID" value={detail.externalRequestId || "-"} />
+              <Info label="平台状态" value={EXTERNAL_STATUS_LABELS[detail.externalStatus || ""] || detail.externalStatus || "-"} />
               <Info label="错误码" value={detail.externalErrorCode || "-"} />
               <Info label="错误信息" value={detail.externalErrorMessage || detail.exceptionReason || "-"} />
               <Info label="发票号码" value={detail.invoiceNo || "-"} />
@@ -738,7 +836,7 @@ function InvoiceApplicationPage() {
       >
         {relatedDetail ? <RelatedInvoiceDetail detail={relatedDetail} /> : null}
       </Drawer>
-      <Drawer title="百望调用记录" width={1040} open={externalRecordsOpen} onClose={() => setExternalRecordsOpen(false)}>
+      <Drawer title="开票调用记录" width={1040} open={externalRecordsOpen} onClose={() => setExternalRecordsOpen(false)}>
         <DataTable<FinanceInvoiceExternalRecord>
           rowKey="id"
           pagination={false}
@@ -788,7 +886,7 @@ function InvoiceApplicationPage() {
         </Form>
       </Modal>
       <ApprovalDetailDrawer open={Boolean(approvalInstanceId)} instanceId={approvalInstanceId} onClose={() => setApprovalInstanceId(undefined)} />
-    </>
+    </div>
   );
 }
 
@@ -852,7 +950,7 @@ function RelatedInvoiceDetail({ detail }: { detail: FinanceInvoiceApplication })
       <DetailSection title="票据结果">
         <Info label="发票号码" value={detail.invoiceNo || "-"} />
         <Info label="发票代码" value={detail.invoiceCode || "-"} />
-        <Info label="百望流水号" value={detail.externalSerialNo || "-"} />
+        <Info label="平台流水号" value={detail.externalSerialNo || "-"} />
         <Info label="开票时间" value={dateTimeOrDash(detail.issuedAt)} />
         <Info
           label="电子发票"

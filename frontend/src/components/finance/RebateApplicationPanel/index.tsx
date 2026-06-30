@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Drawer, Input, message, type TableColumnsType } from "antd";
+import { Button, Input, Modal, message, type TableColumnsType } from "antd";
 import { EyeOutlined } from "@ant-design/icons";
 import DataTable from "@/components/DataTable";
 import FileAssetList from "@/components/FileAssetList";
@@ -7,6 +7,7 @@ import FilePreviewModal from "@/components/FilePreviewModal";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import PermissionControl from "@/components/auth/PermissionControl";
 import PageHeader from "@/components/PageHeader";
+import ApplicationDateShortcutBar, { type ApplicationDateRangeKey, type ApplicationDateRangeValue } from "@/components/finance/ApplicationDateShortcutBar";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
@@ -33,6 +34,8 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [paymentStatus, setPaymentStatus] = useState<string>();
+  const [applicationDateRangeKey, setApplicationDateRangeKey] = useState<ApplicationDateRangeKey>("all");
+  const [applicationDateRange, setApplicationDateRange] = useState<ApplicationDateRangeValue>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
@@ -53,6 +56,8 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
       const response = await fetchFinanceRebateApplications({
         keyword: keyword || undefined,
         paymentStatus,
+        createdAtStart: applicationDateRange?.[0]?.format("YYYY-MM-DD"),
+        createdAtEnd: applicationDateRange?.[1]?.format("YYYY-MM-DD"),
         page,
         pageSize,
       });
@@ -68,6 +73,20 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
   useEffect(() => {
     void loadList();
   }, [page, pageSize, refreshKey]);
+
+  const search = () => {
+    setPage(1);
+    setRefreshKey((value) => value + 1);
+  };
+
+  const resetSearch = () => {
+    setKeyword("");
+    setPaymentStatus(undefined);
+    setApplicationDateRangeKey("all");
+    setApplicationDateRange(null);
+    setPage(1);
+    setRefreshKey((value) => value + 1);
+  };
 
   const openDetail = async (record: FinanceRebateApplication) => {
     setDetail(record);
@@ -130,22 +149,26 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
     <div className="prototype-page-shell">
       {contextHolder}
       <PageHeader title={title} />
-      <div className="prototype-filter-card" onKeyDown={submitOnEnter(() => setRefreshKey((value) => value + 1))}>
+      <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div>
             <label className="prototype-filter-label">关键词</label>
-            <Input allowClear value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="申请单号 / 返费对象" />
+            <Input allowClear value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="申请单号 / 返费对象 / 订单号 / 手机号 / 身份证号" />
           </div>
           <div>
             <label className="prototype-filter-label">付款状态</label>
             <Select allowClear searchMode="off" value={paymentStatus} onChange={setPaymentStatus} options={[{ label: "待付款", value: "PENDING_PAYMENT" }, { label: "付款中", value: "PAYING" }, { label: "已付款", value: "PAID" }, { label: "付款失败", value: "PAY_FAILED" }, { label: "已取消", value: "CANCELLED" }]} />
           </div>
         </div>
-        <div className="mt-4 flex gap-3">
-          <Button type="primary" onClick={() => setRefreshKey((value) => value + 1)}>查询</Button>
-          <Button onClick={() => { setKeyword(""); setPaymentStatus(undefined); setPage(1); setRefreshKey((value) => value + 1); }}>重置</Button>
-        </div>
       </div>
+      <ApplicationDateShortcutBar
+        rangeKey={applicationDateRangeKey}
+        range={applicationDateRange}
+        onRangeKeyChange={setApplicationDateRangeKey}
+        onRangeChange={setApplicationDateRange}
+        onSearch={search}
+        onReset={resetSearch}
+      />
       <div className="prototype-table-card">
         <DataTable<FinanceRebateApplication>
           rowKey="id"
@@ -160,7 +183,14 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
           }}
         />
       </div>
-      <Drawer open={Boolean(detail)} width={840} title="返费支出详情" onClose={() => setDetail(null)}>
+      <Modal
+        open={Boolean(detail)}
+        width={1040}
+        title="返费支出详情"
+        footer={null}
+        destroyOnHidden
+        onCancel={() => setDetail(null)}
+      >
         {detail ? (
           <div className="space-y-4 text-sm">
             <div className="grid grid-cols-2 gap-4">
@@ -201,10 +231,11 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
             <DataTable<FinanceRebateApplicationItem>
               rowKey="id"
               pagination={false}
-              scroll={{ x: 1060 }}
+              scroll={{ x: 1240 }}
               columns={[
                 { title: "订单号", dataIndex: "orderNo", width: 160 },
                 { title: "学员", dataIndex: "studentNameSnapshot", width: 160, render: (_value, record) => <StudentProfilePopover studentId={record.studentId} name={record.studentNameSnapshot} phone={record.phoneSnapshot} /> },
+                { title: "身份证号", dataIndex: "idCardNo", width: 190, render: textOrDash },
                 { title: "产品", dataIndex: "productNameSnapshot", width: 180, render: textOrDash },
                 { title: "渠道", dataIndex: "channelName", width: 140, render: textOrDash },
                 { title: "订单金额", dataIndex: "orderAmount", width: 120, render: formatCurrency },
@@ -222,7 +253,7 @@ function RebateApplicationPanel({ title }: RebateApplicationPanelProps) {
             />
           </div>
         ) : null}
-      </Drawer>
+      </Modal>
 
       <ApprovalDetailDrawer open={Boolean(approvalInstanceId)} instanceId={approvalInstanceId} onClose={() => setApprovalInstanceId(undefined)} />
       <FilePreviewModal

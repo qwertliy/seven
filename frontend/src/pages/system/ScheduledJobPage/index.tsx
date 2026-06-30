@@ -15,6 +15,7 @@ import {
 } from "antd";
 import { Pause, Play, Plus, RefreshCcw, Search } from "lucide-react";
 import DataTable from "@/components/DataTable";
+import PermissionControl from "@/components/auth/PermissionControl";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
@@ -63,7 +64,7 @@ const handlerOptions = [
   { label: "AI消息同步", value: "ai_phone_message_sync" },
   { label: "AI手机员工同步", value: "ai_phone_employee_sync" },
   { label: "鉴定站同步", value: "fire_operator_station_sync" },
-  { label: "百望开票补偿", value: "baiwang_invoice_compensation" },
+  { label: "开票补偿", value: "baiwang_invoice_compensation" },
 ];
 
 function runStatusNode(value?: string) {
@@ -315,19 +316,25 @@ function ScheduledJobPage() {
             <Button size="small" color="default" variant="filled" onClick={() => void openDetail(record)}>
               详情
             </Button>
-            <Button size="small" color="default" variant="filled" onClick={() => void openEdit(record)}>
-              编辑
-            </Button>
-            <Popconfirm title={`确认${record.enabled ? "停用" : "启用"}该任务？`} onConfirm={() => void toggleJob(record)}>
-              <Button size="small" color="default" variant="filled" icon={record.enabled ? <Pause size={14} /> : <Play size={14} />}>
-                {record.enabled ? "停用" : "启用"}
+            <PermissionControl permission="system:scheduled-job:update">
+              <Button size="small" color="default" variant="filled" onClick={() => void openEdit(record)}>
+                编辑
               </Button>
-            </Popconfirm>
-            <Popconfirm title="确认立即执行该任务？" onConfirm={() => void runJob(record)}>
-              <Button size="small" color="default" variant="filled" icon={<RefreshCcw size={14} />} disabled={isRunning}>
-                {isRunning ? "执行中" : "执行"}
-              </Button>
-            </Popconfirm>
+            </PermissionControl>
+            <PermissionControl permission="system:scheduled-job:update">
+              <Popconfirm title={`确认${record.enabled ? "停用" : "启用"}该任务？`} onConfirm={() => void toggleJob(record)}>
+                <Button size="small" color="default" variant="filled" icon={record.enabled ? <Pause size={14} /> : <Play size={14} />}>
+                  {record.enabled ? "停用" : "启用"}
+                </Button>
+              </Popconfirm>
+            </PermissionControl>
+            <PermissionControl permission="system:scheduled-job:run">
+              <Popconfirm title="确认立即执行该任务？" onConfirm={() => void runJob(record)}>
+                <Button size="small" color="default" variant="filled" icon={<RefreshCcw size={14} />} disabled={isRunning}>
+                  {isRunning ? "执行中" : "执行"}
+                </Button>
+              </Popconfirm>
+            </PermissionControl>
           </Space>
           );
         },
@@ -346,9 +353,11 @@ function ScheduledJobPage() {
             <Button icon={<RefreshCcw size={16} />} onClick={() => void loadData()}>
               刷新
             </Button>
-            <Button type="primary" icon={<Plus size={16} />} onClick={() => void openEdit()}>
-              新增任务
-            </Button>
+            <PermissionControl permission="system:scheduled-job:create">
+              <Button type="primary" icon={<Plus size={16} />} onClick={() => void openEdit()}>
+                新增任务
+              </Button>
+            </PermissionControl>
           </Space>
         }
       />
@@ -395,9 +404,11 @@ function ScheduledJobPage() {
         extra={
           <Space>
             <Button onClick={() => setDrawerOpen(false)}>取消</Button>
-            <Button type="primary" loading={saving} onClick={() => void submit()}>
-              保存
-            </Button>
+            <PermissionControl permission={editingJob ? "system:scheduled-job:update" : "system:scheduled-job:create"}>
+              <Button type="primary" loading={saving} onClick={() => void submit()}>
+                保存
+              </Button>
+            </PermissionControl>
           </Space>
         }
       >
@@ -431,7 +442,7 @@ function ScheduledJobPage() {
               <InputNumber className="w-full" min={0} max={20} />
             </Form.Item>
             <Form.Item name="timeoutSeconds" label="超时时间秒" rules={[{ required: true, message: "请输入超时时间" }]}>
-              <InputNumber className="w-full" min={1} max={7200} />
+              <InputNumber className="w-full" min={1} />
             </Form.Item>
           </div>
           <Form.Item name="enabled" label="启用状态" valuePropName="checked">
@@ -487,9 +498,11 @@ function ScheduledJobPage() {
                     width: 90,
                     fixed: "right",
                     render: (_value, record) => (
-                      <Button size="small" color="default" variant="filled" onClick={() => void openRunLogs(record)}>
-                        日志
-                      </Button>
+                      <PermissionControl permission="system:scheduled-job:log">
+                        <Button size="small" color="default" variant="filled" onClick={() => void openRunLogs(record)}>
+                          日志
+                        </Button>
+                      </PermissionControl>
                     ),
                   },
                 ]}

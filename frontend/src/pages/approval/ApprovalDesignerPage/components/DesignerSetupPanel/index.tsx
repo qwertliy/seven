@@ -4,6 +4,7 @@ import type {
   ApprovalDefinitionItem,
   ApprovalDefinitionUpdatePayload,
 } from "@/api/approval";
+import PermissionControl from "@/components/auth/PermissionControl";
 import Select from "@/components/Select";
 import type {
   ApprovalDesignerDocument,
@@ -162,23 +163,25 @@ function DesignerSetupPanel({
               />
             ))}
 
-            <Button
-              type="dashed"
-              block
-              onClick={() =>
-                onVariablesChange([
-                  ...document.variables,
-                  {
-                    field: `field_${document.variables.length + 1}`,
-                    label: "新字段",
-                    type: "string",
-                    required: false,
-                  },
-                ])
-              }
-            >
-              + 添加字段
-            </Button>
+            <PermissionControl permission="approval:definition:update">
+              <Button
+                type="dashed"
+                block
+                onClick={() =>
+                  onVariablesChange([
+                    ...document.variables,
+                    {
+                      field: `field_${document.variables.length + 1}`,
+                      label: "新字段",
+                      type: "string",
+                      required: false,
+                    },
+                  ])
+                }
+              >
+                + 添加字段
+              </Button>
+            </PermissionControl>
           </div>
 
           <div className="space-y-4">
@@ -257,9 +260,11 @@ function VariableCard({
             options={VARIABLE_TYPE_OPTIONS}
             onChange={(value) => onChange({ type: value })}
           />
-          <Button danger onClick={onDelete}>
-            删除
-          </Button>
+          <PermissionControl permission="approval:definition:update">
+            <Button danger onClick={onDelete}>
+              删除
+            </Button>
+          </PermissionControl>
         </div>
       </div>
     </div>

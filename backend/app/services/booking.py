@@ -3,14 +3,14 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 from urllib.parse import quote
 
-from sqlalchemy import String, and_, cast, func, or_
+from sqlalchemy import String, and_, cast, exists, func, or_
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.core.config import get_settings
-from app.models.auth import SystemLog, UnifiedCompany, UnifiedDepartment, UnifiedUser
+from app.models.auth import SystemLog, UnifiedCompany, UnifiedDepartment, UnifiedUser, UnifiedUserWechatProfile
 from app.models.booking import (
     EducationAutoScheduleExcludeDate,
     EducationAutoScheduleRule,
@@ -33,15 +33,28 @@ from app.models.certificate import Certificate
 from app.models.education_lifecycle import EducationExamScore
 from app.models.product import CourseProduct
 from app.services.operation_logs import serialize_operation_log
+from app.services.crm import _get_scope_user_ids, _get_user_profile_map
+from app.services.students import (
+    STUDENT_SCOPE_MODULE,
+    _apply_student_scope,
+    _latest_order_map,
+    _student_order_counts,
+    serialize_student_list_item,
+    student_order_preview_map,
+)
 from app.schemas.booking import (
     EducationAutoScheduleGenerateRequest,
     EducationAutoScheduleRuleCreateRequest,
     EducationAutoScheduleRuleUpdateRequest,
     EducationClassCreateRequest,
+    EducationClassAssignmentBatchAssignRequest,
     EducationClassAssignmentBatchRetryRequest,
     EducationClassAssignmentBackfillRequest,
     EducationClassAssignmentIgnoreRequest,
     EducationClassPullStudentsRequest,
+    EducationClassStudentImportConfirmRequest,
+    EducationClassStudentImportRowRequest,
+    EducationClassTransferStudentRequest,
     EducationClassRuleCreateRequest,
     EducationClassRuleUpdateRequest,
     EducationClassUpdateRequest,
@@ -54,6 +67,7 @@ from app.schemas.booking import (
     EducationTeacherCreateRequest,
     EducationTeacherUpdateRequest,
     EducationTeachingPlanAttendanceRequest,
+    EducationTeachingPlanImportStudentsRequest,
     EducationTeachingPlanPaperSheetRequest,
     EducationTeachingPlanPullStudentsRequest,
     EducationPublicScheduleSignRequest,
@@ -65,13 +79,22 @@ DEFAULT_AFTERNOON_SIGN_START_TIME = time(12, 1)
 DEFAULT_AFTERNOON_SIGN_END_TIME = time(19, 0)
 
 AUTO_SCHEDULE_RULE_PERMISSIONS = [
-    ("education:teaching:group", "教学管理", "MENU", None, None, "education:menu", 16),
+    ("education:teaching:group", "教学管理", "MENU", None, None, "product:menu", 16),
     ("education:teaching-plan:menu", "教学计划", "MENU", "/education/teaching-plans", "EducationTeachingPlanList", "education:teaching:group", 3),
     ("education:checkin:menu", "签到记录", "MENU", "/education/checkins", "EducationCheckinList", "education:teaching:group", 4),
     ("education:teaching-plan:pull-students", "拉取上课学员", "BUTTON", None, None, "education:teaching-plan:menu", 1),
-    ("education:teaching-plan:attendance", "登记出勤", "BUTTON", None, None, "education:teaching-plan:menu", 2),
-    ("education:teaching-plan:upload-sheet", "上传纸质签到表", "BUTTON", None, None, "education:teaching-plan:menu", 3),
-    ("education:teaching-plan:print", "打印签到表", "BUTTON", None, None, "education:teaching-plan:menu", 4),
+    ("education:teaching-plan:import-students", "导入上课学员", "BUTTON", None, None, "education:teaching-plan:menu", 2),
+    ("education:teaching-plan:attendance", "登记出勤", "BUTTON", None, None, "education:teaching-plan:menu", 3),
+    ("education:teaching-plan:upload-sheet", "上传纸质签到表", "BUTTON", None, None, "education:teaching-plan:menu", 4),
+    ("education:teaching-plan:print", "打印签到表", "BUTTON", None, None, "education:teaching-plan:menu", 5),
+    ("education:teaching-service:group", "教学服务", "MENU", None, None, "education:menu", 16),
+    ("education:teaching-service-plan:menu", "教学计划", "MENU", "/education/teaching-service/teaching-plans", "EducationTeachingPlanList", "education:teaching-service:group", 1),
+    ("education:teaching-service-checkin:menu", "签到记录", "MENU", "/education/teaching-service/checkins", "EducationCheckinList", "education:teaching-service:group", 2),
+    ("education:teaching-service-plan:pull-students", "拉取上课学员", "BUTTON", None, None, "education:teaching-service-plan:menu", 1),
+    ("education:teaching-service-plan:import-students", "导入上课学员", "BUTTON", None, None, "education:teaching-service-plan:menu", 2),
+    ("education:teaching-service-plan:attendance", "登记出勤", "BUTTON", None, None, "education:teaching-service-plan:menu", 3),
+    ("education:teaching-service-plan:upload-sheet", "上传纸质签到表", "BUTTON", None, None, "education:teaching-service-plan:menu", 4),
+    ("education:teaching-service-plan:print", "打印签到表", "BUTTON", None, None, "education:teaching-service-plan:menu", 5),
     ("education:auto-schedule:menu", "自动排课管理", "MENU", "/education/auto-schedules", "EducationAutoScheduleList", "education:teaching:group", 2),
     ("education:auto-schedule:create", "新增自动排课规则", "BUTTON", None, None, "education:auto-schedule:menu", 1),
     ("education:auto-schedule:update", "编辑自动排课规则", "BUTTON", None, None, "education:auto-schedule:menu", 2),
@@ -85,13 +108,16 @@ AUTO_SCHEDULE_RULE_PERMISSIONS = [
     ("education:class:update", "编辑班级", "BUTTON", None, None, "education:class:menu", 2),
     ("education:class:student:add", "拉取班级学员", "BUTTON", None, None, "education:class:menu", 3),
     ("education:class:student:remove", "移除班级学员", "BUTTON", None, None, "education:class:menu", 4),
+    ("education:class:student:transfer", "转出班级学员", "BUTTON", None, None, "education:class:menu", 5),
+    ("education:class:student:import", "导入班级学员", "BUTTON", None, None, "education:class:menu", 6),
+    ("education:class:student:export", "导出班级学员", "BUTTON", None, None, "education:class:menu", 7),
     ("education:class-rule:menu", "分班规则", "MENU", "/education/class-rules", "EducationClassRuleList", "education:class:group", 2),
     ("education:class-rule:create", "新增分班规则", "BUTTON", None, None, "education:class-rule:menu", 1),
     ("education:class-rule:update", "编辑分班规则", "BUTTON", None, None, "education:class-rule:menu", 2),
     ("education:class-rule:delete", "删除分班规则", "BUTTON", None, None, "education:class-rule:menu", 3),
-    ("education:class-assignment:menu", "自动分班记录", "MENU", "/education/class-assignments", "EducationClassAssignmentList", "education:class:group", 3),
+    ("education:class-assignment:menu", "分班管理", "MENU", "/education/class-assignments", "EducationClassAssignmentList", "education:class:group", 3),
     ("education:class-assignment:retry", "重试自动分班", "BUTTON", None, None, "education:class-assignment:menu", 1),
-    ("education:class-assignment:ignore", "忽略自动分班", "BUTTON", None, None, "education:class-assignment:menu", 2),
+    ("education:class-assignment:batch-assign", "班主任分配", "BUTTON", None, None, "education:class-assignment:menu", 2),
     ("education:class-assignment:backfill", "补偿未分班订单", "BUTTON", None, None, "education:class-assignment:menu", 3),
 ]
 
@@ -99,6 +125,7 @@ CLASS_GENERATION_METHODS = {"MANUAL", "RULE", "SYSTEM"}
 CLASS_STATUSES = {"ACTIVE", "DISABLED"}
 CLASS_RULE_STATUSES = {"ACTIVE", "DISABLED"}
 CLASS_ASSIGNMENT_STATUSES = {"SUCCESS", "FAILED", "IGNORED"}
+CLASS_STUDENT_IMPORT_HEADERS = ["学员名称", "身份证号", "证书名称"]
 
 def _normalize_text(value: str | None) -> str | None:
     """Return trimmed text or None."""
@@ -486,7 +513,7 @@ def serialize_auto_schedule_rule(
     }
 
 
-def serialize_class(item: EducationClass) -> dict[str, Any]:
+def serialize_class(item: EducationClass, head_teacher_wechat_qr_code_url: str | None = None) -> dict[str, Any]:
     """Serialize one education class row."""
     return {
         "id": item.id,
@@ -498,6 +525,7 @@ def serialize_class(item: EducationClass) -> dict[str, Any]:
         "productId": item.product_id,
         "headTeacherId": item.head_teacher_id,
         "headTeacherName": item.head_teacher_name,
+        "headTeacherWechatQrCodeUrl": head_teacher_wechat_qr_code_url,
         "studentCount": item.student_count,
         "capacity": item.capacity,
         "autoAssignEnabled": item.auto_assign_enabled,
@@ -601,6 +629,20 @@ def serialize_class_assignment_record(item: EducationClassAssignmentRecord) -> d
         "remark": item.remark,
         "createdAt": _serialize_time(item.created_at),
         "updatedAt": _serialize_time(item.updated_at),
+    }
+
+
+def get_class_assignment_stats(db: Session) -> dict[str, int]:
+    """Return automatic class assignment status counters."""
+    base = db.query(EducationClassAssignmentRecord).filter(EducationClassAssignmentRecord.is_deleted.is_(False))
+    failed_count = base.filter(EducationClassAssignmentRecord.status == "FAILED").count()
+    success_count = base.filter(EducationClassAssignmentRecord.status == "SUCCESS").count()
+    ignored_count = base.filter(EducationClassAssignmentRecord.status == "IGNORED").count()
+    return {
+        "pendingCount": failed_count,
+        "autoAssignedCount": success_count,
+        "manualAssignedCount": ignored_count,
+        "totalCount": failed_count + success_count + ignored_count,
     }
 
 
@@ -1043,6 +1085,22 @@ def _class_student_map(db: Session, class_ids: list[int]) -> dict[int, list[Educ
     return result
 
 
+def get_head_teacher_wechat_qr_code_map(db: Session, teacher_ids: list[int]) -> dict[int, str]:
+    """Return WeChat QR code URLs keyed by head teacher user id."""
+    normalized_ids = sorted({teacher_id for teacher_id in teacher_ids if teacher_id})
+    if not normalized_ids:
+        return {}
+    rows = (
+        db.query(UnifiedUserWechatProfile.user_id, UnifiedUserWechatProfile.wechat_qr_code_url)
+        .filter(
+            UnifiedUserWechatProfile.user_id.in_(normalized_ids),
+            UnifiedUserWechatProfile.wechat_qr_code_url.isnot(None),
+        )
+        .all()
+    )
+    return {user_id: qr_code_url for user_id, qr_code_url in rows if qr_code_url}
+
+
 def _class_rule_relation_maps(
     db: Session,
     rule_ids: list[int],
@@ -1109,6 +1167,15 @@ def _is_effective_order(order: COrder) -> bool:
     return False
 
 
+def _is_class_pull_candidate_order(order: COrder) -> bool:
+    """Return whether one order is still eligible to be pulled into a class."""
+    return (
+        _is_effective_order(order)
+        and order.teaching_class_id is None
+        and order.certificate_status != "CERTIFICATE_RECEIVED"
+    )
+
+
 def _effective_order_filter() -> Any:
     """Return SQL conditions for valid enrolled orders."""
     return and_(
@@ -1120,6 +1187,23 @@ def _effective_order_filter() -> Any:
             and_(COrder.payment_status == "FREE_SERVICE", COrder.free_service_approval_status == "APPROVED"),
             and_(COrder.service_first.is_(True), COrder.service_first_approval_status == "APPROVED"),
         ),
+    )
+
+
+def _class_pull_candidate_filter() -> Any:
+    """Return SQL conditions for orders eligible to be pulled into a class."""
+    active_class_student_exists = exists().where(
+        and_(
+            EducationClassStudent.student_id == COrder.student_id,
+            EducationClassStudent.is_deleted.is_(False),
+            EducationClassStudent.status == "ACTIVE",
+        )
+    )
+    return and_(
+        _effective_order_filter(),
+        COrder.teaching_class_id.is_(None),
+        or_(COrder.certificate_status.is_(None), COrder.certificate_status != "CERTIFICATE_RECEIVED"),
+        ~active_class_student_exists,
     )
 
 
@@ -1443,7 +1527,7 @@ def _next_auto_class_name(db: Session, order: COrder, rule: EducationClassRule) 
     sequence = locked_rule.auto_class_sequence
     db.add(locked_rule)
     certificate_short_name = _resolve_auto_class_certificate_short_name(db, order, locked_rule)
-    return f"{certificate_short_name}{date.today().strftime('%Y%m')}-{sequence}班"
+    return f"{certificate_short_name}_{date.today().strftime('%Y%m')}_{sequence}班"
 
 def _find_or_create_auto_class(
     db: Session,
@@ -1466,8 +1550,8 @@ def _find_or_create_auto_class(
         .outerjoin(student_count_subquery, student_count_subquery.c.class_id == EducationClass.id)
         .filter(
             EducationClass.rule_id == rule.id,
-            EducationClass.product_id == order.product_id,
-            EducationClass.generation_method == "SYSTEM",
+            or_(EducationClass.product_id == order.product_id, EducationClass.product_id.is_(None)),
+            EducationClass.generation_method.in_(["RULE", "SYSTEM"]),
             EducationClass.head_teacher_id == teacher.teacher_id,
             EducationClass.auto_assign_enabled.is_(True),
             EducationClass.status == "ACTIVE",
@@ -1546,6 +1630,186 @@ def _assign_order_to_class(
     db.flush()
     db.refresh(target_class)
     return existing
+
+
+def transfer_class_student(
+    db: Session,
+    class_id: int,
+    class_student_id: int,
+    payload: EducationClassTransferStudentRequest,
+    operator_id: int,
+) -> dict[str, Any]:
+    """Move one active class student into another active class."""
+    source_class = _get_class_or_404(db, class_id)
+    if payload.target_class_id == class_id:
+        raise AppError("EDU-CLASS-TRANSFER-TARGET-SAME-001", "转出目标班级不能是当前班级", 400)
+    target_class = _get_class_or_404(db, payload.target_class_id)
+    if target_class.status != "ACTIVE":
+        raise AppError("EDU-CLASS-TRANSFER-TARGET-INACTIVE-001", "只能转出到启用状态的班级", 400)
+    source_row = (
+        db.query(EducationClassStudent)
+        .filter(
+            EducationClassStudent.id == class_student_id,
+            EducationClassStudent.class_id == class_id,
+            EducationClassStudent.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if source_row is None:
+        raise AppError("EDU-CLASS-STUDENT-NOT-FOUND-002", "班级学员不存在", 404)
+    if source_row.status != "ACTIVE":
+        raise AppError("EDU-CLASS-STUDENT-STATUS-001", "只能转出在班学员", 400)
+
+    student = db.query(Student).filter(Student.id == source_row.student_id, Student.is_deleted.is_(False)).first()
+    if student is None:
+        raise AppError("EDU-CLASS-STUDENT-STUDENT-NOT-FOUND-001", "学员不存在", 404)
+
+    target_existing = (
+        db.query(EducationClassStudent)
+        .filter(EducationClassStudent.class_id == target_class.id, EducationClassStudent.student_id == student.id)
+        .first()
+    )
+    if target_existing is not None and not target_existing.is_deleted and target_existing.status == "ACTIVE":
+        raise AppError("EDU-CLASS-TRANSFER-DUPLICATE-001", "目标班级已存在该学员", 409)
+
+    before_source = serialize_class_student(source_row)
+    target_before = serialize_class_student(target_existing) if target_existing is not None else None
+    now = datetime.now()
+    source_row.is_deleted = True
+    source_row.status = "TRANSFERRED"
+    source_row.updated_by = operator_id
+    db.add(source_row)
+    if source_row.order_id is not None:
+        order = db.query(COrder).filter(COrder.id == source_row.order_id, COrder.is_deleted.is_(False)).first()
+        if order is not None:
+            order.teaching_class_id = target_class.id
+            order.teacher_id = target_class.head_teacher_id
+            order.updated_by = operator_id
+            db.add(order)
+
+    target_payload = {
+        "order_id": source_row.order_id,
+        "product_id": source_row.product_id,
+        "product_name_snapshot": source_row.product_name_snapshot,
+        "certificate_id": source_row.certificate_id,
+        "certificate_name_snapshot": source_row.certificate_name_snapshot,
+        "student_name_snapshot": source_row.student_name_snapshot,
+        "phone_snapshot": source_row.phone_snapshot,
+        "joined_at": now,
+        "join_method": "TRANSFER",
+        "status": "ACTIVE",
+        "is_deleted": False,
+        "updated_by": operator_id,
+        "remark": None,
+    }
+    if target_existing is None:
+        target_row = EducationClassStudent(class_id=target_class.id, student_id=student.id, created_by=operator_id, **target_payload)
+        db.add(target_row)
+        db.flush()
+    else:
+        target_row = target_existing
+        for key, value in target_payload.items():
+            setattr(target_row, key, value)
+        target_row.class_id = target_class.id
+        target_row.student_id = student.id
+        db.add(target_row)
+        db.flush()
+
+    _update_class_student_count(db, source_class.id)
+    _update_class_student_count(db, target_class.id)
+    db.commit()
+    db.refresh(source_class)
+    db.refresh(target_class)
+    db.refresh(source_row)
+    db.refresh(target_row)
+    set_audit_target("education_class_student", source_row.id, source_row.student_name_snapshot)
+    set_audit_content(f"将班级【{source_class.class_name}】学员【{source_row.student_name_snapshot}】转出到班级【{target_class.class_name}】")
+    set_audit_diff(
+        {
+            "sourceClassId": source_class.id,
+            "sourceClassName": source_class.class_name,
+            "targetClassId": target_class.id,
+            "targetClassName": target_class.class_name,
+            "before": before_source,
+            "targetBefore": target_before,
+            "after": serialize_class_student(target_row),
+        }
+    )
+    return get_class_detail(db, class_id)
+
+
+def _auto_pull_students_for_rule_class(
+    db: Session,
+    target_class: EducationClass,
+    rule: EducationClassRule,
+    *,
+    operator_id: int,
+) -> int:
+    """Pull unassigned effective students into a newly created rule class."""
+    capacity = max(int(target_class.capacity or rule.default_capacity or 1), 1)
+    current_count = (
+        db.query(EducationClassStudent)
+        .filter(
+            EducationClassStudent.class_id == target_class.id,
+            EducationClassStudent.is_deleted.is_(False),
+            EducationClassStudent.status == "ACTIVE",
+        )
+        .count()
+    )
+    remaining = capacity - current_count
+    if remaining <= 0:
+        return 0
+
+    rows = (
+        db.query(COrder, Student)
+        .join(Student, Student.id == COrder.student_id)
+        .join(EducationClassRuleProduct, EducationClassRuleProduct.product_id == COrder.product_id)
+        .filter(
+            EducationClassRuleProduct.rule_id == rule.id,
+            COrder.teaching_class_id.is_(None),
+            Student.is_deleted.is_(False),
+            _effective_order_filter(),
+        )
+        .order_by(COrder.updated_at.asc(), COrder.id.asc())
+        .limit(remaining)
+        .all()
+    )
+    pulled_count = 0
+    for order, student in rows:
+        class_student = _assign_order_to_class(db, order, student, target_class, operator_id=operator_id)
+        _create_assignment_success_record(
+            db,
+            order,
+            student,
+            rule,
+            target_class,
+            source="RULE_CLASS_CREATE",
+            operator_id=operator_id,
+        )
+        pulled_count += 1
+        _write_class_assignment_system_log(
+            db,
+            action="education:class-assignment:auto",
+            operation_type="ASSIGN",
+            content=f"规则生成班级自动拉取学员【{student.student_name}】到班级【{target_class.class_name}】",
+            target_type="education_class_student",
+            target_id=class_student.id,
+            target_name=student.student_name,
+            operator_id=operator_id,
+            diff_data={
+                "orderId": order.id,
+                "orderNo": order.order_no,
+                "studentId": student.id,
+                "studentName": student.student_name,
+                "classId": target_class.id,
+                "className": target_class.class_name,
+                "ruleId": rule.id,
+                "ruleName": rule.rule_name,
+            },
+        )
+    if pulled_count:
+        db.refresh(target_class)
+    return pulled_count
 
 
 def _write_class_assignment_system_log(
@@ -2166,6 +2430,7 @@ def list_class_assignment_records(
     product_id: int | None = None,
     rule_id: int | None = None,
     status: str | None = None,
+    assignment_scope: str | None = None,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[EducationClassAssignmentRecord], int]:
@@ -2190,6 +2455,10 @@ def list_class_assignment_records(
         query = query.filter(EducationClassAssignmentRecord.rule_id == rule_id)
     if status:
         query = query.filter(EducationClassAssignmentRecord.status == status)
+    elif assignment_scope == "PENDING":
+        query = query.filter(EducationClassAssignmentRecord.status == "FAILED")
+    elif assignment_scope == "ASSIGNED":
+        query = query.filter(EducationClassAssignmentRecord.status.in_(["SUCCESS", "IGNORED"]))
     total = query.count()
     rows = (
         query.order_by(EducationClassAssignmentRecord.created_at.desc(), EducationClassAssignmentRecord.id.desc())
@@ -2198,6 +2467,110 @@ def list_class_assignment_records(
         .all()
     )
     return rows, total
+
+
+def batch_assign_class_assignment_records(
+    db: Session,
+    payload: EducationClassAssignmentBatchAssignRequest,
+    operator: UnifiedUser,
+) -> dict[str, Any]:
+    """Assign selected paid orders to one head-teacher class and mark records as manually handled."""
+    class_item = _get_class_or_404(db, payload.class_id)
+    record_ids = list(dict.fromkeys(payload.record_ids))
+    rows = (
+        db.query(EducationClassAssignmentRecord)
+        .filter(
+            EducationClassAssignmentRecord.id.in_(record_ids),
+            EducationClassAssignmentRecord.is_deleted.is_(False),
+        )
+        .order_by(EducationClassAssignmentRecord.id.asc())
+        .all()
+    )
+    found_ids = {item.id for item in rows}
+    missing_ids = [record_id for record_id in record_ids if record_id not in found_ids]
+    if missing_ids:
+        raise AppError("EDU-CLASS-ASSIGNMENT-BATCH-ASSIGN-NOT-FOUND-001", f"分班记录不存在：{missing_ids[:10]}", 404)
+
+    results: list[dict[str, Any]] = []
+    success_count = 0
+    failed_count = 0
+    skipped_count = 0
+    for record in rows:
+        try:
+            order = db.query(COrder).filter(COrder.id == record.order_id, COrder.is_deleted.is_(False)).first()
+            student = db.query(Student).filter(Student.id == record.student_id, Student.is_deleted.is_(False)).first() if record.student_id else None
+            if order is None:
+                raise AppError("EDU-CLASS-ASSIGNMENT-ORDER-NOT-FOUND-002", "关联订单不存在", 404)
+            if student is None:
+                raise AppError("EDU-CLASS-ASSIGNMENT-STUDENT-NOT-FOUND-001", "关联学员不存在", 404)
+            source_class_id = order.teaching_class_id or record.class_id
+            if source_class_id and source_class_id != class_item.id:
+                old_rows = (
+                    db.query(EducationClassStudent)
+                    .filter(
+                        EducationClassStudent.class_id == source_class_id,
+                        EducationClassStudent.student_id == student.id,
+                        EducationClassStudent.is_deleted.is_(False),
+                        EducationClassStudent.status == "ACTIVE",
+                    )
+                    .all()
+                )
+                for old_row in old_rows:
+                    old_row.is_deleted = True
+                    old_row.status = "REMOVED"
+                    old_row.updated_by = operator.id
+                    old_row.remark = f"重新分班至【{class_item.class_name}】"
+                    db.add(old_row)
+                _update_class_student_count(db, source_class_id)
+            class_student = _assign_order_to_class(db, order, student, class_item, operator_id=operator.id)
+            record.class_id = class_item.id
+            record.class_name_snapshot = class_item.class_name
+            record.head_teacher_id = class_item.head_teacher_id
+            record.head_teacher_name_snapshot = class_item.head_teacher_name
+            record.status = "IGNORED"
+            record.failure_reason = None
+            record.handled_by = operator.id
+            record.handled_at = datetime.now()
+            record.updated_by = operator.id
+            db.add(record)
+            db.add(class_student)
+            db.flush()
+            results.append(
+                {
+                    "recordId": record.id,
+                    "orderId": order.id,
+                    "orderNo": order.order_no,
+                    "classId": class_item.id,
+                    "className": class_item.class_name,
+                    "headTeacherId": class_item.head_teacher_id,
+                    "headTeacherName": class_item.head_teacher_name,
+                    "sourceClassId": source_class_id,
+                    "status": "SUCCESS",
+                }
+            )
+            success_count += 1
+        except Exception as exc:
+            failed_count += 1
+            results.append(
+                {
+                    "recordId": record.id,
+                    "orderId": record.order_id,
+                    "orderNo": record.order_no,
+                    "status": "FAILED",
+                    "failureReason": (getattr(exc, "message", None) or str(exc))[:1000],
+                }
+            )
+    db.commit()
+    set_audit_target("education_class_assignment_record", record_ids[0], f"班主任分配{len(record_ids)}条")
+    set_audit_content(f"班主任分配或重新分班{len(record_ids)}条")
+    set_audit_diff({"recordIds": record_ids, "classId": class_item.id, "results": results})
+    return {
+        "items": results,
+        "totalCount": len(results),
+        "successCount": success_count,
+        "failedCount": failed_count,
+        "skippedCount": skipped_count,
+    }
 
 
 def get_auto_schedule_rule_detail(db: Session, rule_id: int) -> dict[str, Any]:
@@ -2216,7 +2589,8 @@ def get_class_detail(db: Session, class_id: int) -> dict[str, Any]:
     """Return one education class detail."""
     item = _get_class_or_404(db, class_id)
     students = _class_student_map(db, [class_id]).get(class_id, [])
-    class_data = serialize_class(item)
+    qr_code_map = get_head_teacher_wechat_qr_code_map(db, [item.head_teacher_id])
+    class_data = serialize_class(item, qr_code_map.get(item.head_teacher_id))
     class_data["studentCount"] = len(students)
     return {**class_data, "students": [serialize_class_student(row) for row in students]}
 
@@ -2576,11 +2950,30 @@ def create_class(db: Session, payload: EducationClassCreateRequest, operator_id:
     if payload.status not in CLASS_STATUSES:
         raise AppError("EDU-CLASS-STATUS-001", "班级状态不正确", 400)
     head_teacher = _get_user_or_404(db, payload.head_teacher_id)
+    rule: EducationClassRule | None = None
+    if payload.generation_method == "RULE":
+        if payload.rule_id is None:
+            raise AppError("EDU-CLASS-RULE-REQUIRED-001", "规则生成班级必须选择分班规则", 400)
+        rule = _get_class_rule_or_404(db, payload.rule_id)
+        if rule.status != "ACTIVE":
+            raise AppError("EDU-CLASS-RULE-INACTIVE-001", "请选择启用状态的分班规则", 400)
+        rule_teacher = (
+            db.query(EducationClassRuleTeacher)
+            .filter(EducationClassRuleTeacher.rule_id == rule.id, EducationClassRuleTeacher.teacher_id == head_teacher.id)
+            .first()
+        )
+        if rule_teacher is None:
+            raise AppError("EDU-CLASS-RULE-TEACHER-001", "班主任必须来自所选分班规则", 400)
+    elif payload.rule_id is not None:
+        raise AppError("EDU-CLASS-RULE-METHOD-001", "只有规则生成班级可以选择分班规则", 400)
     item = EducationClass(
         class_name=payload.class_name,
         class_no=_generate_class_no(db),
         generation_method=payload.generation_method,
-        auto_assign_enabled=False,
+        rule_id=rule.id if rule is not None else None,
+        certificate_id=rule.certificate_id if rule is not None else None,
+        capacity=rule.default_capacity if rule is not None else None,
+        auto_assign_enabled=rule is not None,
         head_teacher_id=head_teacher.id,
         head_teacher_name=head_teacher.real_name or head_teacher.username,
         student_count=0,
@@ -2590,11 +2983,20 @@ def create_class(db: Session, payload: EducationClassCreateRequest, operator_id:
         updated_by=operator_id,
     )
     db.add(item)
+    db.flush()
+    auto_pulled_count = 0
+    if rule is not None and item.status == "ACTIVE":
+        auto_pulled_count = _auto_pull_students_for_rule_class(db, item, rule, operator_id=operator_id)
     db.commit()
     db.refresh(item)
     set_audit_target("education_class", item.id, item.class_name)
     set_audit_content(f"新增班级【{item.class_name}】")
-    set_audit_diff(_class_diff(None, item))
+    audit_diff = _class_diff(None, item)
+    if rule is not None:
+        audit_diff["ruleId"] = rule.id
+        audit_diff["ruleName"] = rule.rule_name
+        audit_diff["autoPulledCount"] = auto_pulled_count
+    set_audit_diff(audit_diff)
     return item
 
 
@@ -2718,7 +3120,7 @@ def list_class_eligible_students(
     query = (
         db.query(COrder, Student)
         .join(Student, Student.id == COrder.student_id)
-        .filter(_effective_order_filter(), Student.is_deleted.is_(False))
+        .filter(_class_pull_candidate_filter(), Student.is_deleted.is_(False))
     )
     normalized_keyword = _normalize_text(keyword)
     if normalized_keyword:
@@ -2736,12 +3138,6 @@ def list_class_eligible_students(
         query = query.filter(COrder.product_id == product_id)
     total = query.count()
     rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
-    active_class_students = {
-        row.student_id
-        for row in db.query(EducationClassStudent)
-        .filter(EducationClassStudent.class_id == class_id, EducationClassStudent.is_deleted.is_(False), EducationClassStudent.status == "ACTIVE")
-        .all()
-    }
     items: list[dict[str, Any]] = []
     for order, student in rows:
         items.append(
@@ -2758,10 +3154,191 @@ def list_class_eligible_students(
                 "paymentStatus": order.payment_status,
                 "orderEffectStatus": order.order_effect_status,
                 "existingClassId": order.teaching_class_id,
-                "inCurrentClass": student.id in active_class_students,
+                "inCurrentClass": False,
             }
         )
     return items, total
+
+
+def build_class_student_import_template_workbook() -> bytes:
+    """Build the Excel import template for education class students."""
+    from io import BytesIO
+
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "班级学员导入模板"
+    worksheet.append(CLASS_STUDENT_IMPORT_HEADERS)
+    worksheet.column_dimensions["A"].width = 18
+    worksheet.column_dimensions["B"].width = 18
+    worksheet.column_dimensions["C"].width = 28
+    stream = BytesIO()
+    workbook.save(stream)
+    return stream.getvalue()
+
+
+def _write_class_student_export_sheet(rows: list[dict[str, Any]]) -> bytes:
+    """Build an Excel workbook for class student export rows."""
+    from io import BytesIO
+
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "班级学员"
+    worksheet.append(CLASS_STUDENT_IMPORT_HEADERS)
+    for row in rows:
+        worksheet.append([row.get("studentName") or "", row.get("idCardNo") or "", row.get("certificateName") or ""])
+    worksheet.column_dimensions["A"].width = 18
+    worksheet.column_dimensions["B"].width = 18
+    worksheet.column_dimensions["C"].width = 28
+    stream = BytesIO()
+    workbook.save(stream)
+    return stream.getvalue()
+
+
+def export_class_students_workbook(db: Session, class_id: int) -> bytes:
+    """Export all active students in one education class as an Excel workbook."""
+    item = _get_class_or_404(db, class_id)
+    rows = [
+        {
+            "studentName": class_student.student_name_snapshot,
+            "idCardNo": student.id_card_no if student else "",
+            "certificateName": class_student.certificate_name_snapshot,
+        }
+        for class_student, student in (
+            db.query(EducationClassStudent, Student)
+            .outerjoin(Student, Student.id == EducationClassStudent.student_id)
+            .filter(EducationClassStudent.class_id == class_id, EducationClassStudent.is_deleted.is_(False), EducationClassStudent.status == "ACTIVE")
+            .order_by(EducationClassStudent.joined_at.desc(), EducationClassStudent.id.desc())
+            .all()
+        )
+    ]
+    set_audit_target("education_class", item.id, item.class_name)
+    set_audit_content(f"导出班级【{item.class_name}】学员信息，共{len(rows)}人")
+    set_audit_diff({"classId": item.id, "className": item.class_name, "total": len(rows)})
+    return _write_class_student_export_sheet(rows)
+
+
+def _normalize_class_student_import_rows(rows: list[EducationClassStudentImportRowRequest]) -> list[dict[str, Any]]:
+    """Normalize class student import rows before matching."""
+    normalized_rows: list[dict[str, Any]] = []
+    for item in rows:
+        row = {
+            "rowNo": item.row_no,
+            "studentName": _normalize_text(item.student_name),
+            "idCardNo": _normalize_text(item.id_card_no),
+            "certificateName": _normalize_text(item.certificate_name),
+        }
+        if row["studentName"] or row["idCardNo"] or row["certificateName"]:
+            normalized_rows.append(row)
+    if not normalized_rows:
+        raise AppError("EDU-CLASS-STUDENT-IMPORT-EMPTY", "导入数据为空，请至少填写一行学员信息", 400)
+    return normalized_rows
+
+
+def _class_student_import_query(db: Session, rows: list[dict[str, Any]]) -> list[tuple[COrder, Student]]:
+    """Return candidate orders for class student import matching."""
+    names = {row["studentName"] for row in rows if row["studentName"]}
+    id_card_nos = {row["idCardNo"] for row in rows if row["idCardNo"]}
+    certificate_names = {row["certificateName"] for row in rows if row["certificateName"]}
+    if not names or not id_card_nos or not certificate_names:
+        return []
+    return (
+        db.query(COrder, Student)
+        .join(Student, Student.id == COrder.student_id)
+        .filter(
+            Student.is_deleted.is_(False),
+            Student.student_name.in_(list(names)),
+            Student.id_card_no.in_(list(id_card_nos)),
+            COrder.certificate_name.in_(list(certificate_names)),
+        )
+        .order_by(COrder.created_at.desc(), COrder.id.desc())
+        .all()
+    )
+
+
+def _class_student_import_candidate_map(candidates: list[tuple[COrder, Student]]) -> dict[tuple[str, str, str], list[tuple[COrder, Student]]]:
+    """Group class import candidate orders by student name, ID card number and certificate name."""
+    candidate_map: dict[tuple[str, str, str], list[tuple[COrder, Student]]] = {}
+    for order, student in candidates:
+        key = (student.student_name or "", student.id_card_no or "", order.certificate_name or "")
+        candidate_map.setdefault(key, []).append((order, student))
+    return candidate_map
+
+
+def _match_class_student_import_row(
+    db: Session,
+    class_id: int,
+    row: dict[str, Any],
+    candidate_map: dict[tuple[str, str, str], list[tuple[COrder, Student]]],
+    seen_order_ids: set[int],
+) -> dict[str, Any]:
+    """Match one import row to a class-pullable order and explain the result."""
+    if not row["studentName"]:
+        return {**row, "status": "FAILED", "reason": "学员名称不能为空"}
+    if not row["idCardNo"]:
+        return {**row, "status": "FAILED", "reason": "身份证号不能为空"}
+    if not row["certificateName"]:
+        return {**row, "status": "FAILED", "reason": "证书名称不能为空"}
+    matched = candidate_map.get((row["studentName"], row["idCardNo"], row["certificateName"]), [])
+    if not matched:
+        return {**row, "status": "FAILED", "reason": "未找到匹配的报名订单"}
+    eligible = [(order, student) for order, student in matched if _is_class_pull_candidate_order(order)]
+    if not eligible:
+        reasons: list[str] = []
+        for order, _student in matched[:5]:
+            if order.teaching_class_id == class_id:
+                reasons.append("学员已在当前班级")
+            elif order.teaching_class_id is not None:
+                reasons.append("学员已分配到其他班级")
+            elif order.certificate_status == "CERTIFICATE_RECEIVED":
+                reasons.append("学员已领证")
+            elif not _is_effective_order(order):
+                reasons.append("订单未生效")
+            else:
+                reasons.append("不满足入班条件")
+        return {**row, "status": "FAILED", "reason": "；".join(dict.fromkeys(reasons)) or "不满足入班条件"}
+    if len(eligible) > 1:
+        return {**row, "status": "FAILED", "reason": "匹配到多个可导入报名订单，请人工处理"}
+    order, student = eligible[0]
+    if order.id in seen_order_ids:
+        return {**row, "status": "FAILED", "reason": "Excel中存在重复学员报名订单"}
+    seen_order_ids.add(order.id)
+    return {
+        **row,
+        "status": "SUCCESS",
+        "reason": "可导入",
+        "orderId": order.id,
+        "orderNo": order.order_no,
+        "studentId": student.id,
+        "productName": order.product_name,
+        "matchedStudentName": student.student_name,
+        "matchedIdCardNo": student.id_card_no,
+        "matchedPhone": student.phone,
+        "matchedCertificateName": order.certificate_name,
+    }
+
+
+def preview_class_student_import(
+    db: Session,
+    class_id: int,
+    rows: list[EducationClassStudentImportRowRequest],
+) -> dict[str, Any]:
+    """Preview class student Excel import matching and eligibility results."""
+    item = _get_class_or_404(db, class_id)
+    normalized_rows = _normalize_class_student_import_rows(rows)
+    candidates = _class_student_import_query(db, normalized_rows)
+    candidate_map = _class_student_import_candidate_map(candidates)
+    seen_order_ids: set[int] = set()
+    items = [_match_class_student_import_row(db, class_id, row, candidate_map, seen_order_ids) for row in normalized_rows]
+    success_count = sum(1 for row in items if row["status"] == "SUCCESS")
+    failed_count = len(items) - success_count
+    set_audit_target("education_class", item.id, item.class_name)
+    set_audit_content(f"预览班级【{item.class_name}】Excel导入学员，成功{success_count}人，失败{failed_count}人")
+    set_audit_diff({"classId": item.id, "total": len(items), "successCount": success_count, "failedCount": failed_count, "items": items[:100]})
+    return {"total": len(items), "successCount": success_count, "failedCount": failed_count, "items": items}
 
 
 def _parse_system_log_diff(log: SystemLog) -> dict[str, Any]:
@@ -2806,6 +3383,7 @@ def list_teaching_plan_operation_logs(db: Session, schedule_id: int, page: int =
         "education:schedule:create",
         "education:schedule:update",
         "education:teaching-plan:pull-students",
+        "education:teaching-plan:import-students",
         "education:teaching-plan:upload-sheet",
         "education:teaching-plan:print",
     ]
@@ -2968,6 +3546,14 @@ def pull_teaching_plan_students(
     missing_ids = [student_id for student_id in student_ids if student_id not in found_ids]
     if missing_ids:
         raise AppError("EDU-TEACHING-PLAN-STUDENT-NOT-FOUND-001", f"学员不存在：{missing_ids[:10]}", 404)
+    passed_ids = [
+        student_id
+        for student_id, in _teaching_plan_passed_student_ids_query(db, schedule)
+        .filter(COrder.student_id.in_(student_ids))
+        .all()
+    ]
+    if passed_ids:
+        raise AppError("EDU-TEACHING-PLAN-STUDENT-PASSED-001", "所选学员该证书已通过，无需拉取", 400)
     existing = {
         row.student_id: row
         for row in db.query(EducationScheduleStudent)
@@ -3007,15 +3593,325 @@ def pull_teaching_plan_students(
     return get_teaching_plan_detail(db, schedule_id)
 
 
-def pull_class_students(
+def _normalize_import_cell(value: str | None) -> str:
+    """Normalize one teaching plan import matching cell."""
+    return (value or "").strip()
+
+
+def _import_certificate_filter(certificate_info: str):
+    """Build the certificate matching condition for one import row."""
+    like = f"%{certificate_info}%"
+    return or_(
+        COrder.certificate_name.ilike(like),
+        Certificate.certificate_name.ilike(like),
+        Certificate.certificate_short_name.ilike(like),
+    )
+
+
+def _teaching_plan_certificate_filter(schedule: EducationSchedule):
+    """Build certificate matching conditions for a teaching plan schedule."""
+    certificate_short_name = (schedule.certificate_short_name or "").strip()
+    if not certificate_short_name:
+        return None
+    like = f"%{certificate_short_name}%"
+    return or_(
+        COrder.certificate_name.ilike(like),
+        Certificate.certificate_name.ilike(like),
+        Certificate.certificate_short_name.ilike(like),
+    )
+
+
+def _teaching_plan_passed_student_ids_query(db: Session, schedule: EducationSchedule):
+    """Return a query for students who have passed the schedule certificate."""
+    certificate_filter = _teaching_plan_certificate_filter(schedule)
+    if certificate_filter is None:
+        return db.query(COrder.student_id).filter(COrder.id == -1)
+    return (
+        db.query(COrder.student_id)
+        .outerjoin(Certificate, Certificate.id == COrder.certificate_id)
+        .filter(
+            _effective_order_filter(),
+            COrder.exam_status == "PASSED",
+            certificate_filter,
+        )
+        .distinct()
+    )
+
+
+def _has_passed_teaching_plan_certificate(db: Session, schedule: EducationSchedule, student_id: int) -> bool:
+    """Return whether a student already passed the teaching plan certificate."""
+    certificate_filter = _teaching_plan_certificate_filter(schedule)
+    if certificate_filter is None:
+        return False
+    exists_row = (
+        db.query(COrder.id)
+        .outerjoin(Certificate, Certificate.id == COrder.certificate_id)
+        .filter(
+            _effective_order_filter(),
+            COrder.student_id == student_id,
+            COrder.exam_status == "PASSED",
+            certificate_filter,
+        )
+        .first()
+    )
+    return exists_row is not None
+
+
+def list_teaching_plan_eligible_students(
     db: Session,
-    class_id: int,
-    payload: EducationClassPullStudentsRequest,
+    schedule_id: int,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    student_status: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict], int]:
+    """List students eligible to pull into one teaching plan."""
+    schedule = _get_schedule_or_404(db, schedule_id)
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, STUDENT_SCOPE_MODULE)
+    query = db.query(Student).filter(Student.is_deleted.is_(False))
+    query = _apply_student_scope(query, visible_user_ids)
+
+    certificate_filter = _teaching_plan_certificate_filter(schedule)
+    if certificate_filter is not None:
+        matched_student_ids = (
+            db.query(COrder.student_id)
+            .outerjoin(Certificate, Certificate.id == COrder.certificate_id)
+            .filter(_effective_order_filter(), certificate_filter)
+            .distinct()
+        )
+        passed_student_ids = _teaching_plan_passed_student_ids_query(db, schedule)
+        query = query.filter(Student.id.in_(matched_student_ids), ~Student.id.in_(passed_student_ids))
+    else:
+        passed_student_ids = _teaching_plan_passed_student_ids_query(db, schedule)
+        query = query.filter(~Student.id.in_(passed_student_ids))
+
+    active_schedule_student_ids = (
+        db.query(EducationScheduleStudent.student_id)
+        .filter(
+            EducationScheduleStudent.schedule_id == schedule_id,
+            EducationScheduleStudent.is_deleted.is_(False),
+            EducationScheduleStudent.student_id.isnot(None),
+        )
+    )
+    query = query.filter(~Student.id.in_(active_schedule_student_ids))
+
+    if keyword:
+        like = f"%{keyword}%"
+        query = query.filter(
+            or_(
+                Student.student_name.ilike(like),
+                Student.phone.ilike(like),
+                Student.id_card_no.ilike(like),
+                Student.student_no.ilike(like),
+            )
+        )
+    if student_status:
+        query = query.filter(Student.student_status == student_status)
+
+    total = query.count()
+    rows = query.order_by(Student.created_at.desc(), Student.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    latest_order_map = _latest_order_map(db, rows)
+    order_count_map = _student_order_counts(db, [item.id for item in rows])
+    student_ids = [item.id for item in rows]
+    raw_orders = (
+        db.query(COrder)
+        .filter(COrder.student_id.in_(student_ids or [-1]), COrder.is_deleted.is_(False))
+        .order_by(COrder.student_id.asc(), COrder.created_at.desc(), COrder.id.desc())
+        .all()
+    )
+    teacher_ids = {order.teacher_id for order in raw_orders if order.teacher_id}
+    user_ids = (
+        {item.owner_id for item in rows if item.owner_id}
+        | {item.source_owner_id for item in rows if item.source_owner_id}
+        | teacher_ids
+    )
+    owner_map = _get_user_profile_map(db, user_ids)
+    teacher_name_map = {user_id: profile.get("name") for user_id, profile in owner_map.items()}
+    order_preview_map = student_order_preview_map(db, student_ids, teacher_name_map, raw_orders)
+    return [
+        serialize_student_list_item(
+            item,
+            latest_order_map.get(item.latest_order_id or -1),
+            owner_map.get(item.owner_id or -1, {}).get("name"),
+            owner_map.get(item.source_owner_id or -1, {}).get("name"),
+            order_count_map.get(item.id, item.order_count),
+            order_preview_map.get(item.id, []),
+        )
+        for item in rows
+    ], total
+
+
+def _find_teaching_plan_import_student(
+    db: Session,
+    *,
+    student_name: str,
+    id_card_no: str,
+    certificate_info: str,
+) -> tuple[Student | None, str | None]:
+    """Find one student for a teaching plan import row."""
+    if not student_name:
+        return None, "请填写学员名称"
+    if not id_card_no:
+        return None, "请填写身份证号"
+    if not certificate_info:
+        return None, "请填写证书信息"
+    query = (
+        db.query(Student.id)
+        .join(COrder, COrder.student_id == Student.id)
+        .outerjoin(Certificate, Certificate.id == COrder.certificate_id)
+        .filter(
+            Student.is_deleted.is_(False),
+            Student.student_name == student_name,
+            Student.id_card_no == id_card_no,
+            COrder.is_deleted.is_(False),
+            _import_certificate_filter(certificate_info),
+        )
+    )
+    student_ids = [row_id for row_id, in query.order_by(Student.id.asc()).distinct().limit(2).all()]
+    if not student_ids:
+        return None, "未匹配到学员"
+    if len(student_ids) > 1:
+        return None, "匹配到多名学员，请检查姓名、身份证号和证书信息"
+    student = db.query(Student).filter(Student.id == student_ids[0], Student.is_deleted.is_(False)).first()
+    return student, None
+
+
+def import_teaching_plan_students(
+    db: Session,
+    schedule_id: int,
+    payload: EducationTeachingPlanImportStudentsRequest,
     operator_id: int,
 ) -> dict[str, Any]:
-    """Pull selected enrolled order students into one education class."""
-    item = _get_class_or_404(db, class_id)
-    order_ids = list(dict.fromkeys(payload.order_ids))
+    """Import teaching plan students from parsed Excel rows."""
+    schedule = _get_schedule_or_404(db, schedule_id)
+    existing = {
+        row.student_id: row
+        for row in db.query(EducationScheduleStudent)
+        .filter(EducationScheduleStudent.schedule_id == schedule_id)
+        .all()
+    }
+    seen_student_ids: set[int] = set()
+    items: list[dict[str, Any]] = []
+    added_ids: list[int] = []
+    restored_ids: list[int] = []
+
+    for row in payload.rows:
+        student_name = _normalize_import_cell(row.student_name)
+        id_card_no = _normalize_import_cell(row.id_card_no)
+        certificate_info = _normalize_import_cell(row.certificate_info)
+        result = {
+            "rowNo": row.row_no,
+            "studentName": student_name,
+            "idCardNo": id_card_no,
+            "phone": _normalize_import_cell(row.phone),
+            "studentNo": _normalize_import_cell(row.student_no),
+            "certificateInfo": certificate_info,
+            "status": "FAILED",
+            "message": "",
+            "studentId": None,
+            "scheduleStudentId": None,
+        }
+        student, error = _find_teaching_plan_import_student(
+            db,
+            student_name=student_name,
+            id_card_no=id_card_no,
+            certificate_info=certificate_info,
+        )
+        if error or student is None:
+            result["message"] = error or "未匹配到学员"
+            items.append(result)
+            continue
+        result["studentId"] = student.id
+        result["studentName"] = student.student_name
+        result["idCardNo"] = student.id_card_no
+        result["phone"] = student.phone
+        result["studentNo"] = student.student_no
+        if _has_passed_teaching_plan_certificate(db, schedule, student.id):
+            result["status"] = "SKIPPED"
+            result["message"] = "该学员该证书已通过，无需导入"
+            items.append(result)
+            continue
+        if student.id in seen_student_ids:
+            result["status"] = "SKIPPED"
+            result["message"] = "Excel内重复，已跳过"
+            items.append(result)
+            continue
+        seen_student_ids.add(student.id)
+        existing_row = existing.get(student.id)
+        if existing_row and not existing_row.is_deleted:
+            result["status"] = "SKIPPED"
+            result["message"] = "学员已在当前课程中"
+            result["scheduleStudentId"] = existing_row.id
+            items.append(result)
+            continue
+        if existing_row and existing_row.is_deleted:
+            existing_row.is_deleted = False
+            existing_row.student_name = student.student_name
+            existing_row.phone = student.phone
+            existing_row.student_no = student.student_no
+            existing_row.updated_by = operator_id
+            db.add(existing_row)
+            restored_ids.append(existing_row.id)
+            result["scheduleStudentId"] = existing_row.id
+        else:
+            schedule_student = EducationScheduleStudent(
+                schedule_id=schedule_id,
+                student_id=student.id,
+                student_name=student.student_name,
+                phone=student.phone,
+                student_no=student.student_no,
+                attendance_status="PENDING",
+                created_by=operator_id,
+                updated_by=operator_id,
+            )
+            db.add(schedule_student)
+            db.flush()
+            existing[student.id] = schedule_student
+            added_ids.append(schedule_student.id)
+            result["scheduleStudentId"] = schedule_student.id
+        result["status"] = "SUCCESS"
+        result["message"] = "导入成功"
+        items.append(result)
+
+    db.commit()
+    success_count = sum(1 for item in items if item["status"] == "SUCCESS")
+    skipped_count = sum(1 for item in items if item["status"] == "SKIPPED")
+    failed_count = sum(1 for item in items if item["status"] == "FAILED")
+    set_audit_target("education_schedule", schedule.id, schedule.course_name)
+    set_audit_content(f"教学计划【{schedule.course_name}】Excel导入上课学员，成功{success_count}人")
+    set_audit_diff(
+        {
+            "scheduleId": schedule.id,
+            "total": len(payload.rows),
+            "successCount": success_count,
+            "skippedCount": skipped_count,
+            "failedCount": failed_count,
+            "addedIds": added_ids,
+            "restoredIds": restored_ids,
+            "items": items[:100],
+        }
+    )
+    return {
+        "total": len(payload.rows),
+        "successCount": success_count,
+        "skippedCount": skipped_count,
+        "failedCount": failed_count,
+        "items": items,
+        "detail": get_teaching_plan_detail(db, schedule_id),
+    }
+
+
+def _add_class_students_by_order_ids(
+    db: Session,
+    item: EducationClass,
+    order_ids: list[int],
+    operator_id: int,
+    *,
+    join_method: str = "MANUAL",
+) -> dict[str, Any]:
+    """Add selected enrolled order students into one education class."""
+    order_ids = list(dict.fromkeys(order_ids))
     rows = (
         db.query(COrder, Student)
         .join(Student, Student.id == COrder.student_id)
@@ -3027,15 +3923,27 @@ def pull_class_students(
     missing_ids = [order_id for order_id in order_ids if order_id not in order_map]
     if missing_ids:
         raise AppError("EDU-CLASS-PULL-ORDER-NOT-FOUND-001", f"订单不存在：{missing_ids[:10]}", 404)
-    invalid_ids = [order.id for order, _student in order_map.values() if not _is_effective_order(order)]
+    invalid_ids = [order.id for order, _student in order_map.values() if not _is_class_pull_candidate_order(order)]
     if invalid_ids:
-        raise AppError("EDU-CLASS-PULL-ORDER-INVALID-001", "只能拉取已生效且未作废的已报名订单", 400)
+        raise AppError("EDU-CLASS-PULL-ORDER-INVALID-001", "只能拉取已生效、未分配班级且未领证的报名订单", 400)
 
     student_ids = list(dict.fromkeys([student.id for _order, student in order_map.values()]))
+    assigned_student_ids = [
+        row.student_id
+        for row in db.query(EducationClassStudent.student_id)
+        .filter(
+            EducationClassStudent.student_id.in_(student_ids),
+            EducationClassStudent.is_deleted.is_(False),
+            EducationClassStudent.status == "ACTIVE",
+        )
+        .all()
+    ]
+    if assigned_student_ids:
+        raise AppError("EDU-CLASS-PULL-STUDENT-ASSIGNED-001", "所选学员已分配班级，不能重复拉取", 409)
     existing = {
         row.student_id: row
         for row in db.query(EducationClassStudent)
-        .filter(EducationClassStudent.class_id == class_id, EducationClassStudent.student_id.in_(student_ids))
+        .filter(EducationClassStudent.class_id == item.id, EducationClassStudent.student_id.in_(student_ids))
         .all()
     }
     duplicate_ids = [student_id for student_id, row in existing.items() if not row.is_deleted and row.status == "ACTIVE"]
@@ -3058,7 +3966,7 @@ def pull_class_students(
             "student_name_snapshot": student.student_name,
             "phone_snapshot": student.phone,
             "joined_at": now,
-            "join_method": "MANUAL",
+            "join_method": join_method,
             "status": "ACTIVE",
             "is_deleted": False,
             "updated_by": operator_id,
@@ -3066,7 +3974,7 @@ def pull_class_students(
         }
         if row is None:
             row = EducationClassStudent(
-                class_id=class_id,
+                class_id=item.id,
                 student_id=student.id,
                 created_by=operator_id,
                 **row_payload,
@@ -3084,22 +3992,59 @@ def pull_class_students(
         order.updated_by = operator_id
         db.add(order)
         student_names.append(student.student_name)
-    _update_class_student_count(db, class_id)
+    _update_class_student_count(db, item.id)
+    return {
+        "orderIds": order_ids,
+        "studentIds": student_ids,
+        "studentNames": student_names,
+        "addedIds": added_ids,
+        "restoredIds": restored_ids,
+    }
+
+
+def pull_class_students(
+    db: Session,
+    class_id: int,
+    payload: EducationClassPullStudentsRequest,
+    operator_id: int,
+) -> dict[str, Any]:
+    """Pull selected enrolled order students into one education class."""
+    item = _get_class_or_404(db, class_id)
+    result = _add_class_students_by_order_ids(db, item, payload.order_ids, operator_id, join_method="MANUAL")
     db.commit()
     db.refresh(item)
     set_audit_target("education_class", item.id, item.class_name)
-    set_audit_content(f"班级【{item.class_name}】拉取{len(added_ids) + len(restored_ids)}名学员")
+    set_audit_content(f"班级【{item.class_name}】拉取{len(result['addedIds']) + len(result['restoredIds'])}名学员")
     set_audit_diff(
         {
             "classId": item.id,
-            "orderIds": order_ids,
-            "studentIds": student_ids,
-            "studentNames": student_names,
-            "addedIds": added_ids,
-            "restoredIds": restored_ids,
+            **result,
         }
     )
     return get_class_detail(db, class_id)
+
+
+def confirm_class_student_import(
+    db: Session,
+    class_id: int,
+    payload: EducationClassStudentImportConfirmRequest,
+    operator_id: int,
+) -> dict[str, Any]:
+    """Confirm and import previously previewed eligible class students."""
+    item = _get_class_or_404(db, class_id)
+    result = _add_class_students_by_order_ids(db, item, payload.order_ids, operator_id, join_method="IMPORT")
+    db.commit()
+    db.refresh(item)
+    imported_count = len(result["addedIds"]) + len(result["restoredIds"])
+    set_audit_target("education_class", item.id, item.class_name)
+    set_audit_content(f"班级【{item.class_name}】Excel导入{imported_count}名学员")
+    set_audit_diff({"classId": item.id, **result})
+    return {
+        "total": len(payload.order_ids),
+        "successCount": imported_count,
+        "failedCount": len(payload.order_ids) - imported_count,
+        "detail": get_class_detail(db, class_id),
+    }
 
 
 def remove_class_student(db: Session, class_id: int, class_student_id: int, operator_id: int) -> dict[str, Any]:
@@ -3295,8 +4240,28 @@ def update_class(db: Session, class_id: int, payload: EducationClassUpdateReques
     if payload.status not in CLASS_STATUSES:
         raise AppError("EDU-CLASS-STATUS-002", "班级状态不正确", 400)
     head_teacher = _get_user_or_404(db, payload.head_teacher_id)
+    rule: EducationClassRule | None = None
+    if payload.generation_method == "RULE":
+        if payload.rule_id is None:
+            raise AppError("EDU-CLASS-RULE-REQUIRED-002", "规则生成班级必须选择分班规则", 400)
+        rule = _get_class_rule_or_404(db, payload.rule_id)
+        if rule.status != "ACTIVE":
+            raise AppError("EDU-CLASS-RULE-INACTIVE-002", "请选择启用状态的分班规则", 400)
+        rule_teacher = (
+            db.query(EducationClassRuleTeacher)
+            .filter(EducationClassRuleTeacher.rule_id == rule.id, EducationClassRuleTeacher.teacher_id == head_teacher.id)
+            .first()
+        )
+        if rule_teacher is None:
+            raise AppError("EDU-CLASS-RULE-TEACHER-002", "班主任必须来自所选分班规则", 400)
+    elif payload.rule_id is not None:
+        raise AppError("EDU-CLASS-RULE-METHOD-002", "只有规则生成班级可以选择分班规则", 400)
     item.class_name = payload.class_name
     item.generation_method = payload.generation_method
+    item.rule_id = rule.id if rule is not None else None
+    item.certificate_id = rule.certificate_id if rule is not None else None
+    item.capacity = rule.default_capacity if rule is not None else item.capacity
+    item.auto_assign_enabled = rule is not None
     item.head_teacher_id = head_teacher.id
     item.head_teacher_name = head_teacher.real_name or head_teacher.username
     item.status = payload.status

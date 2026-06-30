@@ -178,6 +178,7 @@ def _build_issue_payload(db: Session, application: FinanceInvoiceApplication) ->
         "invoiceTypeCode": _invoice_type_code(application, snapshot),
         "invoiceSpecialMark": "00",
         "priceTaxMark": "1",
+        "remark": application.remark,
         "pushPhone": (application.buyer_mobile or application.student_mobile_snapshot) if snapshot.get("autoSendPdfToStudent") else None,
         "orderTotalAmount": _money_text(total),
         "invoiceDetailList": [
@@ -412,13 +413,14 @@ def _create_external_record(
     request_payload: dict[str, Any] | None,
     adjustment: FinanceInvoiceAdjustmentRecord | None = None,
     operator_id: int | None = None,
+    external_platform: str = "BAIWANG",
 ) -> FinanceInvoiceExternalRecord:
     """Create one third-party call record."""
     row = FinanceInvoiceExternalRecord(
         application_id=application.id,
         adjustment_id=adjustment.id if adjustment else None,
         operation_type=operation_type,
-        external_platform="BAIWANG",
+        external_platform=external_platform,
         serial_no=serial_no,
         request_id=request_id,
         request_payload=request_payload,
@@ -1327,7 +1329,7 @@ def _find_callback_external_record(
 ) -> FinanceInvoiceExternalRecord | None:
     """Find the latest external record matched by callback identifiers."""
     request_id = str(payload.get("requestId") or payload.get("request_id") or "").strip()
-    serial_no = str(data.get("serialNo") or payload.get("serialNo") or payload.get("serial_no") or "").strip()
+    serial_no = str(data.get("serialNo") or data.get("billNo") or payload.get("serialNo") or payload.get("serial_no") or "").strip()
     order_no = str(data.get("orderNo") or payload.get("orderNo") or payload.get("order_no") or "").strip()
     query = db.query(FinanceInvoiceExternalRecord)
     if request_id:
@@ -1350,7 +1352,7 @@ def _find_callback_application(db: Session, data: dict[str, Any], record: Financ
     if record is not None:
         return db.query(FinanceInvoiceApplication).filter(FinanceInvoiceApplication.id == record.application_id).first()
     order_no = str(data.get("orderNo") or "").strip()
-    serial_no = str(data.get("serialNo") or "").strip()
+    serial_no = str(data.get("serialNo") or data.get("billNo") or "").strip()
     invoice_type = str(data.get("invoiceType") or "").strip()
     if order_no:
         direct = (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Button,
   DatePicker,
@@ -15,6 +15,7 @@ import {
 import { DeleteOutlined, EditOutlined, PlusOutlined, SaveOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import DataTable from "@/components/DataTable";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import PermissionControl from "@/components/auth/PermissionControl";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
@@ -26,6 +27,7 @@ import {
   type ExamScoreDetail,
   type ExamScoreDetailRecord,
   type ExamScoreStatus,
+  type LifecycleFlowType,
   type ExamRuleSubjectPayload,
 } from "@/api/educationLifecycle";
 import { formatDate, formatDateTime } from "@/utils/date";
@@ -33,6 +35,7 @@ import { formatDate, formatDateTime } from "@/utils/date";
 type ExamScoreDetailDrawerProps = {
   open: boolean;
   orderId?: number;
+  flowType?: LifecycleFlowType;
   onClose: () => void;
   onSaved?: () => void;
 };
@@ -85,6 +88,13 @@ const PASS_STATUS_OPTIONS = [
   { label: "未通过", value: "FAILED" },
   { label: "缺考", value: "ABSENT" },
 ];
+
+const FIRE_OPERATOR_NAMES = new Set(["消防设施操作员", "消防设施操作员证", "消操"]);
+
+/** Return whether one work type name should use fire-operator exam labels. */
+function isFireOperatorWorkType(workTypeName?: string | null) {
+  return Boolean(workTypeName && FIRE_OPERATOR_NAMES.has(workTypeName));
+}
 
 /** Return display label for one exam attempt type. */
 function getMakeupTypeLabel(record: Pick<ExamScoreDetailRecord, "makeupType" | "makeupTypeName">) {
@@ -201,14 +211,24 @@ function toEditableAttempts(detail: ExamScoreDetail | null): EditableAttempt[] {
   );
 }
 
+/** Return generic work type exam records in stable chronological order. */
+function getGenericExamRecords(detail: ExamScoreDetail) {
+  return detail.batches
+    .flatMap((batch) => batch.records)
+    .sort((left, right) => compareAttempt(left, right));
+}
+
 /** Render a reusable exam score detail drawer with optional edit mode. */
-function ExamScoreDetailDrawer({ open, orderId, onClose, onSaved }: ExamScoreDetailDrawerProps) {
+function ExamScoreDetailDrawer({ open, orderId, flowType, onClose, onSaved }: ExamScoreDetailDrawerProps) {
   const [detail, setDetail] = useState<ExamScoreDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
   const [attempts, setAttempts] = useState<EditableAttempt[]>([]);
   const [subjectOptions, setSubjectOptions] = useState<Array<{ label: string; value: number; subjectCode: string; subjectName: string; passScore?: number | null }>>([]);
+  const isFireOperator = flowType ? flowType === "FIRE_OPERATOR" : isFireOperatorWorkType(detail?.certificate.workTypeName);
+  const genericExamRecords = useMemo(() => (detail && !isFireOperator ? getGenericExamRecords(detail) : []), [detail, isFireOperator]);
+  const canEditByScope = Boolean(detail?.canUpdate);
 
   const loadDetail = useCallback(async () => {
     if (!orderId) return;
@@ -404,18 +424,18 @@ function ExamScoreDetailDrawer({ open, orderId, onClose, onSaved }: ExamScoreDet
       onClose={onClose}
       width={960}
       destroyOnClose
-      extra={
+          extra={
         <Space>
           {editing ? (
             <>
               <Button onClick={() => { setAttempts(toEditableAttempts(detail)); setEditing(false); }}>取消</Button>
               <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={submit}>保存</Button>
             </>
-          ) : (
-            <PermissionControl permission="education:exam-score:update">
-              <Button icon={<EditOutlined />} onClick={() => setEditing(true)}>编辑</Button>
-            </PermissionControl>
-          )}
+          ) : canEditByScope ? (
+              <PermissionControl permission="education:exam-score:update">
+                <Button icon={<EditOutlined />} onClick={() => setEditing(true)}>编辑</Button>
+              </PermissionControl>
+          ) : null}
         </Space>
       }
     >
@@ -426,45 +446,70 @@ function ExamScoreDetailDrawer({ open, orderId, onClose, onSaved }: ExamScoreDet
           <Descriptions bordered size="small" column={2}>
             <Descriptions.Item label="姓名">{detail.student.name}</Descriptions.Item>
             <Descriptions.Item label="电话">{detail.student.phone || "-"}</Descriptions.Item>
-            <Descriptions.Item label="身份证">{detail.student.idCardNo || "-"}</Descriptions.Item>
+            <Descriptions.Item label="身份证">
+              <MaskedCopyText
+                value={detail.student.idCardNo}
+                masked
+                maskType="idCard"
+                tooltipTitle="点击复制身份证号"
+                copySuccessMessage="身份证号已复制"
+                copyErrorMessage="复制身份证号失败"
+              />
+            </Descriptions.Item>
             <Descriptions.Item label="证书">{detail.certificate.certificateName || "-"}</Descriptions.Item>
-            <Descriptions.Item label="考试批次">第 {detail.roundNo} 批次</Descriptions.Item>
-            <Descriptions.Item label="第几次缴费">第 {detail.paymentNo} 次</Descriptions.Item>
-            <Descriptions.Item label="预报名编号">{detail.batches?.find((batch) => batch.preRegistrationNo)?.preRegistrationNo || "-"}</Descriptions.Item>
+            {isFireOperator ? <Descriptions.Item label="考试批次">第 {detail.roundNo} 批次</Descriptions.Item> : null}
+            {isFireOperator ? <Descriptions.Item label="第几次缴费">第 {detail.paymentNo} 次</Descriptions.Item> : null}
+            {isFireOperator ? <Descriptions.Item label="预报名编号">{detail.batches?.find((batch) => batch.preRegistrationNo)?.preRegistrationNo || "-"}</Descriptions.Item> : null}
             <Descriptions.Item label="当前状态">
               <StatusTag variant={STATUS_VARIANT[detail.examStatus] || "info"} label={detail.examStatusName} />
             </Descriptions.Item>
-            <Descriptions.Item label="下一步">{detail.nextActionName || "-"}</Descriptions.Item>
+            {isFireOperator ? <Descriptions.Item label="下一步">{detail.nextActionName || "-"}</Descriptions.Item> : null}
             <Descriptions.Item label="最近同步">{formatDateTime(detail.lastSyncedAt)}</Descriptions.Item>
           </Descriptions>
 
           <div>
             <div className="mb-3 flex items-center justify-between">
-              <div className="text-base font-semibold text-slate-900">考试记录</div>
-              {editing ? <Button size="small" icon={<PlusOutlined />} onClick={addAttempt}>新增考试</Button> : null}
+              <div className="text-base font-semibold text-slate-900">{isFireOperator ? "考试记录" : "考试成绩历史"}</div>
+              {editing && isFireOperator && canEditByScope ? (
+                <PermissionControl permission="education:exam-score:update">
+                  <Button size="small" icon={<PlusOutlined />} onClick={addAttempt}>新增考试</Button>
+                </PermissionControl>
+              ) : null}
             </div>
             {editing ? (
               <div className="space-y-4">
-                {attempts.map((attempt) => (
+                {attempts.map((attempt, attemptIndex) => (
                   <section key={attempt.key} className="rounded border border-slate-200 bg-white">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
-                      <Space wrap>
-                        <InputNumber disabled min={1} precision={0} value={attempt.roundNo} addonBefore="批次" />
-                        <InputNumber disabled min={1} precision={0} value={attempt.attemptNo} addonBefore="次数" />
-                        <InputNumber disabled min={1} precision={0} value={attempt.paymentNo} addonBefore="缴费" />
-                        <Tag color={MAKEUP_TYPE_COLORS[isNormalAttempt(attempt) ? "NORMAL" : attempt.makeupType] || "default"}>
-                          {MAKEUP_TYPE_LABELS[isNormalAttempt(attempt) ? "NORMAL" : attempt.makeupType] || attempt.makeupType}
-                        </Tag>
-                      </Space>
-                      <Space>
-                        {isFixedSubjectAttempt(attempt) ? null : <Button size="small" icon={<PlusOutlined />} onClick={() => addSubject(attempt.key)}>新增科目</Button>}
-                        {isFixedSubjectAttempt(attempt) ? null : (
-                          <Popconfirm title="确认删除本次考试？" onConfirm={() => removeAttempt(attempt.key)}>
-                            <Button size="small" danger icon={<DeleteOutlined />} />
-                          </Popconfirm>
-                        )}
-                      </Space>
-                    </div>
+                    {isFireOperator ? (
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
+                        <Space wrap>
+                          <InputNumber disabled min={1} precision={0} value={attempt.roundNo} addonBefore="批次" />
+                          <InputNumber disabled min={1} precision={0} value={attempt.attemptNo} addonBefore="次数" />
+                          <InputNumber disabled min={1} precision={0} value={attempt.paymentNo} addonBefore="缴费" />
+                          <Tag color={MAKEUP_TYPE_COLORS[isNormalAttempt(attempt) ? "NORMAL" : attempt.makeupType] || "default"}>
+                            {MAKEUP_TYPE_LABELS[isNormalAttempt(attempt) ? "NORMAL" : attempt.makeupType] || attempt.makeupType}
+                          </Tag>
+                        </Space>
+                        <Space>
+                          {isFixedSubjectAttempt(attempt) ? null : (
+                            <PermissionControl permission="education:exam-score:update">
+                              <Button size="small" icon={<PlusOutlined />} onClick={() => addSubject(attempt.key)}>新增科目</Button>
+                            </PermissionControl>
+                          )}
+                          {isFixedSubjectAttempt(attempt) ? null : (
+                            <PermissionControl permission="education:exam-score:update">
+                              <Popconfirm title="确认删除本次考试？" onConfirm={() => removeAttempt(attempt.key)}>
+                                <Button size="small" danger icon={<DeleteOutlined />} />
+                              </Popconfirm>
+                            </PermissionControl>
+                          )}
+                        </Space>
+                      </div>
+                    ) : (
+                      <div className="border-b border-slate-100 px-4 py-3">
+                        <span className="font-medium text-slate-900">第 {attemptIndex + 1} 次考试</span>
+                      </div>
+                    )}
                     <div className="space-y-3 p-4">
                       {attempt.subjects.map((subject) => (
                         <div key={subject.key} className="grid grid-cols-1 gap-3 rounded border border-slate-100 bg-slate-50 p-3 md:grid-cols-6">
@@ -516,14 +561,44 @@ function ExamScoreDetailDrawer({ open, orderId, onClose, onSaved }: ExamScoreDet
                               })
                             }
                           />
-                          {isFixedSubjectAttempt(attempt) ? null : <Button danger icon={<DeleteOutlined />} onClick={() => removeSubject(attempt.key, subject.key)}>删除</Button>}
+                          {isFixedSubjectAttempt(attempt) ? null : (
+                            <PermissionControl permission="education:exam-score:update">
+                              <Button danger icon={<DeleteOutlined />} onClick={() => removeSubject(attempt.key, subject.key)}>删除</Button>
+                            </PermissionControl>
+                          )}
                         </div>
                       ))}
                     </div>
                   </section>
                 ))}
               </div>
-            ) : detail.batches?.length ? (
+            ) : !isFireOperator && genericExamRecords.length ? (
+              <div className="space-y-4">
+                {genericExamRecords.map((record, recordIndex) => (
+                  <section key={`${record.roundNo}-${record.paymentNo}-${record.attemptNo}`} className="rounded border border-slate-200 bg-white">
+                    <div className="border-b border-slate-100 px-4 py-3">
+                      <span className="text-base font-semibold text-slate-900">第 {recordIndex + 1} 次考试</span>
+                    </div>
+                    <div className="p-4">
+                      <DataTable
+                        rowKey={(subject) => `${record.roundNo}-${record.paymentNo}-${record.attemptNo}-${subject.id || subject.subjectType}`}
+                        size="small"
+                        pagination={false}
+                        columns={[
+                          { title: "科目", dataIndex: "subjectName", width: 120 },
+                          { title: "考试时间", dataIndex: "examTime", width: 140, render: (value) => formatDate(value) },
+                          { title: "时间段", dataIndex: "examTimePeriod", width: 100, render: (value) => value || "-" },
+                          { title: "成绩", dataIndex: "score", width: 100, render: (value, subject) => subject.passStatus === "ABSENT" ? "缺考" : value ?? "待考" },
+                          { title: "结果", dataIndex: "passStatusName", width: 120 },
+                          { title: "同步时间", dataIndex: "syncedAt", width: 170, render: (value) => formatDateTime(value) },
+                        ]}
+                        dataSource={record.subjects}
+                      />
+                    </div>
+                  </section>
+                ))}
+              </div>
+            ) : isFireOperator && detail.batches?.length ? (
               <div className="space-y-4">
                 {detail.batches.map((batch) => (
                   <section key={`${batch.roundNo}-${batch.paymentNo}`} className="rounded border border-slate-200 bg-white">

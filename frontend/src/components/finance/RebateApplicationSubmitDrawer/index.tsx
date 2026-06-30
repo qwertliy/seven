@@ -852,7 +852,7 @@ function RebateApplicationSubmitDrawer({ open, onClose, onSubmitted }: RebateApp
       {contextHolder}
       <Drawer
         open={open}
-        width="100%"
+        width="86%"
         title="申请反费"
         onClose={onClose}
         destroyOnHidden

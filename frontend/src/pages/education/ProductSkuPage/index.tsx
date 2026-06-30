@@ -394,9 +394,11 @@ function SkuConfigModal({
       footer={
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>取消</Button>
-          <Button type="primary" loading={saving} onClick={handleSubmit}>
-            保存
-          </Button>
+          <PermissionControl permission={mode === "create" ? "product:sku:create" : "product:sku:update"}>
+            <Button type="primary" loading={saving} onClick={handleSubmit}>
+              保存
+            </Button>
+          </PermissionControl>
         </div>
       }
     >
@@ -428,14 +430,16 @@ function SkuConfigModal({
             label={
               <Space size={8}>
                 <span>SKU编码</span>
-                <Button
-                  size="small"
-                  type="link"
-                  className="h-auto p-0"
-                  onClick={handleGenerateSkuCode}
-                >
-                  一键生成
-                </Button>
+                <PermissionControl permission={mode === "create" ? "product:sku:create" : "product:sku:update"}>
+                  <Button
+                    size="small"
+                    type="link"
+                    className="h-auto p-0"
+                    onClick={handleGenerateSkuCode}
+                  >
+                    一键生成
+                  </Button>
+                </PermissionControl>
               </Space>
             }
             rules={[{ required: true, message: "请输入SKU编码" }, { max: 64 }]}

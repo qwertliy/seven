@@ -1,20 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
-import { Avatar, Button, Card, Empty, Space, message } from "antd";
+import { Avatar, Button, Card, Empty, Space, message, type TableColumnsType } from "antd";
 import { Link, useParams } from "react-router-dom";
 import {
   createEnterpriseContact,
+  createOpportunity,
+  createProject,
   fetchCrmMetaOptions,
   fetchEnterpriseDetail,
+  fetchContracts,
+  fetchContactOptions,
   updateEnterprise,
   updateEnterpriseContact,
   type EnterpriseContactFormPayload,
   type EnterpriseContactItem,
   type EnterpriseDetailResponse,
   type EnterpriseFormPayload,
+  type ContractItem,
   type OptionItem,
   type OpportunityItem,
+  type OpportunityFormPayload,
   type ProjectItem,
+  type ProjectFormPayload,
 } from "@/api/crm";
+import DataTable from "@/components/DataTable";
 import PermissionControl from "@/components/auth/PermissionControl";
 import MetricCard from "@/components/crm/MetricCard";
 import StageTag from "@/components/crm/StageTag";
@@ -32,6 +40,8 @@ import { formatRegion } from "@/utils/region";
 import "@/styles/common.css";
 import EnterpriseFormModal from "../EnterpriseListPage/EnterpriseFormModal";
 import ContactFormModal from "./ContactFormModal";
+import OpportunityFormModal from "../OpportunityListPage/OpportunityFormModal";
+import ProjectFormModal from "../ProjectListPage/ProjectFormModal";
 
 const opportunityFlow = [
   { code: "initial_contact", label: "初步接触" },
@@ -60,6 +70,28 @@ function buildFlowStepState(
     current: index === activeIndex,
     pending: activeIndex < 0 || index > activeIndex,
   }));
+}
+
+/**
+ * Build a compact contract period label.
+ */
+function buildContractPeriod(item: ContractItem) {
+  if (item.startDate && item.endDate) {
+    return `${item.startDate} ~ ${item.endDate}`;
+  }
+  return item.startDate || item.endDate || "-";
+}
+
+/**
+ * Build enterprise-scoped list url for CRM drill-down links.
+ */
+function buildEnterpriseScopedListPath(
+  path: string,
+  enterpriseId: number
+) {
+  return `${path}?${new URLSearchParams({
+    enterpriseId: String(enterpriseId),
+  }).toString()}`;
 }
 
 /**
@@ -106,11 +138,23 @@ function EnterpriseDetailPage() {
   const [savingEnterprise, setSavingEnterprise] = useState(false);
   const [savingContact, setSavingContact] = useState(false);
   const [detail, setDetail] = useState<EnterpriseDetailResponse | null>(null);
+  const [contracts, setContracts] = useState<ContractItem[]>([]);
+  const [contractLoading, setContractLoading] = useState(false);
+  const [contractPage, setContractPage] = useState(1);
+  const [contractPageSize, setContractPageSize] = useState(10);
+  const [contractTotal, setContractTotal] = useState(0);
   const [users, setUsers] = useState<OptionItem[]>([]);
   const [editingEnterprise, setEditingEnterprise] = useState(false);
   const [editingContact, setEditingContact] =
     useState<EnterpriseContactItem | null>(null);
   const [contactModalOpen, setContactModalOpen] = useState(false);
+  const [opportunityModalOpen, setOpportunityModalOpen] = useState(false);
+  const [projectModalOpen, setProjectModalOpen] = useState(false);
+  const [savingOpportunity, setSavingOpportunity] = useState(false);
+  const [savingProject, setSavingProject] = useState(false);
+  const [enterpriseContactOptions, setEnterpriseContactOptions] = useState<
+    EnterpriseContactItem[]
+  >([]);
 
   const loadData = async () => {
     if (!enterpriseId) {
@@ -124,6 +168,7 @@ function EnterpriseDetailPage() {
       ]);
       setUsers(meta.users);
       setDetail(response);
+      setEnterpriseContactOptions(response.contacts);
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "加载企业详情失败"
@@ -133,9 +178,35 @@ function EnterpriseDetailPage() {
     }
   };
 
+  const loadContracts = async () => {
+    if (!enterpriseId) {
+      return;
+    }
+    setContractLoading(true);
+    try {
+      const response = await fetchContracts({
+        enterpriseId,
+        page: contractPage,
+        pageSize: contractPageSize,
+      });
+      setContracts(response.items);
+      setContractTotal(response.total);
+    } catch (error) {
+      messageApi.error(
+        error instanceof Error ? error.message : "加载企业合同失败"
+      );
+    } finally {
+      setContractLoading(false);
+    }
+  };
+
   useEffect(() => {
     void loadData();
   }, [enterpriseId]);
+
+  useEffect(() => {
+    void loadContracts();
+  }, [enterpriseId, contractPage, contractPageSize]);
 
   const submitEnterprise = async (payload: EnterpriseFormPayload) => {
     if (!detail) {
@@ -200,6 +271,106 @@ function EnterpriseDetailPage() {
     () => (detail?.recentFollowRecords ?? []).slice(0, 8),
     [detail?.recentFollowRecords]
   );
+  const enterpriseOptions = useMemo(
+    () =>
+      detail?.enterprise
+        ? [{ id: detail.enterprise.id, name: detail.enterprise.enterpriseName }]
+        : [],
+    [detail?.enterprise]
+  );
+  const opportunityOptions = useMemo(
+    () =>
+      (detail?.opportunities ?? []).map((item) => ({
+        id: item.id,
+        name: item.opportunityName,
+      })),
+    [detail?.opportunities]
+  );
+  const enterpriseOpportunityInitialPayload = useMemo(
+    () => ({
+      enterpriseId,
+      ownerId: detail?.enterprise.ownerId,
+      needBidding: false,
+    }),
+    [detail?.enterprise.ownerId, enterpriseId]
+  );
+  const enterpriseProjectInitialPayload = useMemo(
+    () => ({
+      enterpriseId,
+      ownerId: detail?.enterprise.ownerId,
+      projectType: "培训项目",
+      progressPercentage: 0,
+      serviceTypes: [],
+      teamMembers: detail?.enterprise.ownerId ? [detail.enterprise.ownerId] : [],
+      opportunityIds: [],
+      milestones: [],
+      deliverables: [],
+    }),
+    [detail?.enterprise.ownerId, enterpriseId]
+  );
+  const contractColumns: TableColumnsType<ContractItem> = [
+    {
+      title: "合同编号",
+      dataIndex: "contractNo",
+      width: 180,
+      fixed: "left",
+      render: (value: string, record) => (
+        <Link className="prototype-link font-medium" to={`/crm/contracts/${record.id}`}>
+          {value}
+        </Link>
+      ),
+    },
+    {
+      title: "合同名称",
+      dataIndex: "contractName",
+      width: 220,
+      ellipsis: { showTitle: false },
+      render: (value?: string) => value || "-",
+    },
+    {
+      title: "合同类型",
+      dataIndex: "contractType",
+      width: 120,
+      render: (value?: string) => value || "-",
+    },
+    {
+      title: "合同金额",
+      dataIndex: "amount",
+      width: 130,
+      render: (value?: number) => (
+        <span className="font-semibold text-emerald-600">
+          {formatCurrency(value)}
+        </span>
+      ),
+    },
+    {
+      title: "签署时间",
+      dataIndex: "signDate",
+      width: 140,
+      render: (value?: string) => {
+        const formatted = formatDateTime(value);
+        return formatted === "-" ? "-" : formatted.slice(0, 16);
+      },
+    },
+    {
+      title: "有效期",
+      dataIndex: "endDate",
+      width: 200,
+      render: (_, record) => buildContractPeriod(record),
+    },
+    {
+      title: "负责人",
+      dataIndex: "ownerName",
+      width: 150,
+      render: (_, record) => <span>{record.ownerName || "-"}</span>,
+    },
+    {
+      title: "状态",
+      dataIndex: "statusLabel",
+      width: 120,
+      render: (_, record) => record.statusLabel || record.status,
+    },
+  ];
 
   if (!detail) {
     return (
@@ -210,7 +381,48 @@ function EnterpriseDetailPage() {
     );
   }
 
-  const { enterprise, contacts, opportunities, projects, summary } = detail;
+  const {
+    enterprise,
+    contacts,
+    opportunities,
+    projects,
+    summary,
+    opportunityIntelligenceRecords,
+  } = detail;
+
+  const submitOpportunity = async (payload: OpportunityFormPayload) => {
+    setSavingOpportunity(true);
+    try {
+      await createOpportunity({
+        ...payload,
+        enterpriseId: payload.enterpriseId || enterprise.id,
+      });
+      messageApi.success("商机已创建");
+      setOpportunityModalOpen(false);
+      void Promise.all([loadData(), loadContracts()]);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "商机保存失败");
+    } finally {
+      setSavingOpportunity(false);
+    }
+  };
+
+  const submitProject = async (payload: ProjectFormPayload) => {
+    setSavingProject(true);
+    try {
+      await createProject({
+        ...payload,
+        enterpriseId: payload.enterpriseId || enterprise.id,
+      });
+      messageApi.success("项目已创建");
+      setProjectModalOpen(false);
+      void Promise.all([loadData(), loadContracts()]);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "项目保存失败");
+    } finally {
+      setSavingProject(false);
+    }
+  };
 
   return (
     <div className="prototype-page-shell">
@@ -270,6 +482,19 @@ function EnterpriseDetailPage() {
                 编辑企业
               </Button>
             </PermissionControl>
+            <PermissionControl permission="crm:opportunity:create">
+              <Button
+                type="primary"
+                onClick={() => setOpportunityModalOpen(true)}
+              >
+                新增商机
+              </Button>
+            </PermissionControl>
+            <PermissionControl permission="crm:project:create">
+              <Button type="primary" onClick={() => setProjectModalOpen(true)}>
+                新增项目
+              </Button>
+            </PermissionControl>
           </Space>
         }
       />
@@ -301,7 +526,7 @@ function EnterpriseDetailPage() {
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.8fr)_minmax(320px,0.95fr)]">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.8fr)_minmax(320px,0.95fr)]">
         <div className="space-y-4">
           <Card
             className="rounded-[8px]"
@@ -310,12 +535,21 @@ function EnterpriseDetailPage() {
               <div className="flex items-center gap-2">
                 <Link
                   className="prototype-link text-sm"
-                  to="/crm/opportunities"
+                  to={buildEnterpriseScopedListPath(
+                    "/crm/opportunities",
+                    enterprise.id
+                  )}
                 >
-                  商机列表
+                  关联商机
                 </Link>
-                <Link className="prototype-link text-sm" to="/crm/projects">
-                  项目列表
+                <Link
+                  className="prototype-link text-sm"
+                  to={buildEnterpriseScopedListPath(
+                    "/crm/projects",
+                    enterprise.id
+                  )}
+                >
+                  关联项目
                 </Link>
               </div>
             }
@@ -609,6 +843,45 @@ function EnterpriseDetailPage() {
         </div>
 
         <div className="space-y-4">
+          <Card className="rounded-[8px]" title="商机情报">
+            {opportunityIntelligenceRecords && opportunityIntelligenceRecords.length > 0 ? (
+              <div className="space-y-3">
+                {opportunityIntelligenceRecords.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-[10px] border border-slate-200 bg-white px-3 py-3"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-slate-900">
+                            {item.contactName}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-xs text-slate-500">
+                          {item.position || "-"} · {item.department || "-"} · {item.phone || "-"}
+                        </div>
+                        <div className="mt-1 text-xs text-slate-400">
+                          所属商机：{item.opportunityName || "-"}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end gap-2 text-right">
+                        <div className="text-[11px] text-slate-400">
+                          {formatDateTime(item.intelligenceTime || item.createdAt)}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="mt-2 rounded-[8px] bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">
+                      情报：{item.intelligenceNote}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无商机情报" />
+            )}
+          </Card>
+
           <Card
             className="rounded-[8px]"
             title="企业联系人"
@@ -778,6 +1051,31 @@ function EnterpriseDetailPage() {
             </div>
           </Card>
 
+          <Card className="rounded-[8px]" title="关联合同">
+            <div className="mb-3 text-sm text-slate-500">
+              展示当前企业名下的合同分页列表
+            </div>
+            <DataTable<ContractItem>
+              rowKey="id"
+              className="prototype-ant-table crm-project-table"
+              columns={contractColumns}
+              dataSource={contracts}
+              loading={contractLoading}
+              locale={{ emptyText: "暂无关联合同" }}
+              pagination={{
+                current: contractPage,
+                pageSize: contractPageSize,
+                total: contractTotal,
+                showSizeChanger: true,
+              }}
+              scroll={{ x: 1280 }}
+              onChange={(pagination) => {
+                setContractPage(pagination.current || 1);
+                setContractPageSize(pagination.pageSize || 10);
+              }}
+            />
+          </Card>
+
           <Card className="rounded-[8px]" title="合作统计">
             <div className="space-y-3 text-sm">
               <div>
@@ -828,6 +1126,27 @@ function EnterpriseDetailPage() {
           setEditingContact(null);
         }}
         onSubmit={submitContact}
+          />
+
+          <OpportunityFormModal
+            open={opportunityModalOpen}
+            initialPayload={enterpriseOpportunityInitialPayload}
+        enterprises={enterpriseOptions}
+        users={users}
+        loading={savingOpportunity}
+        onCancel={() => setOpportunityModalOpen(false)}
+        onSubmit={submitOpportunity}
+      />
+
+      <ProjectFormModal
+        open={projectModalOpen}
+        initialPayload={enterpriseProjectInitialPayload}
+        enterprises={enterpriseOptions}
+        opportunities={opportunityOptions}
+        users={users}
+        loading={savingProject}
+        onCancel={() => setProjectModalOpen(false)}
+        onSubmit={submitProject}
       />
     </div>
   );

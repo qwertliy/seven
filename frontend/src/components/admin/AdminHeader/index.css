@@ -56,14 +56,30 @@
   align-items: center;
   gap: 10px;
   padding: 6px 10px;
+  border: 0;
   border-radius: 999px;
   background: #f8fafc;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
-.prototype-header-logout {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.prototype-user-summary:hover,
+.prototype-user-summary:focus-visible {
+  background: #eef4ff;
+  box-shadow: 0 0 0 3px rgba(74, 144, 226, 0.12);
+  outline: none;
+}
+
+.prototype-user-summary-text {
+  text-align: left;
+}
+
+.prototype-user-menu-arrow {
+  color: #94a3b8;
+  font-size: 11px;
 }
 
 .prototype-notice-icon {

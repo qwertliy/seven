@@ -1,0 +1,248 @@
+ .business-report-page {
+  min-width: 0;
+}
+
+.business-report-overview {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.business-report-month-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+  border: 1px solid #bfdbfe;
+  border-left: 4px solid #2563eb;
+  border-radius: 8px;
+  background: #eff6ff;
+  padding: 14px 18px;
+}
+
+.business-report-month-label {
+  color: #1e40af;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.business-report-month-value {
+  margin-top: 2px;
+  color: #0f172a;
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.business-report-month-meta {
+  flex: 0 0 auto;
+  color: #1d4ed8;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.business-report-product-strip,
+.business-report-toolbar,
+.business-report-timebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.business-report-product-strip {
+  margin-bottom: 12px;
+  padding: 14px 16px;
+}
+
+.business-report-product-header {
+  flex: 0 0 auto;
+}
+
+.business-report-product-list {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.business-report-product-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8fafc;
+  padding: 4px 10px;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.business-report-product-item .ant-tag {
+  margin-inline-end: 0;
+  border-radius: 4px;
+}
+
+.business-report-toolbar {
+  margin-bottom: 12px;
+  padding: 12px 16px;
+}
+
+.business-report-toolbar-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.business-report-toolbar-meta {
+  color: #64748b;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.business-report-timebar {
+  margin-bottom: 12px;
+  padding: 12px 16px;
+}
+
+.business-report-timebar-label {
+  flex: 0 0 auto;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.business-report-timebar-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.business-report-table-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.business-report-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid #e5e7eb;
+  padding: 16px 18px;
+}
+
+.business-report-section-title {
+  color: #0f172a;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.business-report-section-subtitle {
+  margin-top: 4px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.business-report-table-card .ant-table {
+  background: #fff;
+}
+
+.business-report-table-card .ant-table-thead > tr > th {
+  background: #edf4f8 !important;
+  color: #102033 !important;
+  border-color: #d7e2ea !important;
+  font-weight: 700;
+}
+
+.business-report-table-card .ant-table-tbody > tr > td {
+  border-color: #edf2f7;
+  padding: 12px 14px;
+  color: #1f2937;
+}
+
+.business-report-table-card .ant-table-tbody > tr:hover > td {
+  background: #f8fbff !important;
+}
+
+.business-report-table-card .ant-table-cell-fix-left,
+.business-report-table-card .ant-table-cell-fix-right {
+  background: inherit;
+}
+
+.business-report-main-text {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.business-report-sub-text {
+  margin-top: 4px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.business-report-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.business-report-tags .ant-tag {
+  margin-inline-end: 0;
+  border-radius: 4px;
+}
+
+.business-report-amount {
+  color: #047857;
+  font-weight: 700;
+}
+
+.business-report-negative {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.business-report-circle-progress {
+  display: flex;
+  min-width: 54px;
+  justify-content: center;
+}
+
+.business-report-circle-progress .ant-progress-text {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.business-report-expand {
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 12px;
+}
+
+.business-report-work-type-tag {
+  margin: 0 6px 6px 0;
+}
+
+.business-report-work-type-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.business-report-work-type-tip {
+  margin-top: 12px;
+  color: #64748b;
+  font-size: 12px;
+}

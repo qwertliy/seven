@@ -1,6 +1,6 @@
 import { Link, useLocation } from "react-router-dom";
 import { navigationSections, type NavigationItem } from "../adminNavigation";
-import { canAccessPath } from "../../auth/permission";
+import { canAccessPath, hasAnyPermission, hasPermission } from "../../auth/permission";
 import useAuth from "../../auth/useAuth";
 import "./index.css";
 
@@ -66,6 +66,14 @@ function filterNavigationItem(
         return false;
       }
 
+      if (child.permission) {
+        return hasPermission(user, child.permission);
+      }
+
+      if (child.anyOf) {
+        return hasAnyPermission(user, child.anyOf);
+      }
+
       return canAccessPath(user, child.path);
     });
 
@@ -81,6 +89,14 @@ function filterNavigationItem(
 
   if (!item.path) {
     return null;
+  }
+
+  if (item.permission) {
+    return hasPermission(user, item.permission) ? item : null;
+  }
+
+  if (item.anyOf) {
+    return hasAnyPermission(user, item.anyOf) ? item : null;
   }
 
   return canAccessPath(user, item.path) ? item : null;
@@ -114,9 +130,9 @@ function AdminSidebar({
       <div className="prototype-sidebar-header">
         <div>
           <h4>
-            <i className="bi bi-mortarboard-fill" /> 瀚联教育
+            <i className="bi bi-mortarboard-fill" /> 锦辉教育平台
           </h4>
-          <p>培训学校管理系统 v2.0</p>
+          <p>锦辉教育平台 v2.0</p>
         </div>
         <button
           type="button"

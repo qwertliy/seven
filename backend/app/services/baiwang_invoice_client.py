@@ -10,6 +10,7 @@ from urllib import parse, request
 
 from app.core.config import get_settings
 from app.core.exceptions import AppError
+from app.services.invoice_platform import InvoicePlatformAdapter
 
 
 BAIWANG_INVOICE_ISSUE_METHOD = "baiwang.s.outputinvoice.invoice"
@@ -26,7 +27,7 @@ def _canonical_json(value: dict[str, Any]) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
 
 
-class BaiwangInvoiceClient:
+class BaiwangInvoiceClient(InvoicePlatformAdapter):
     """Minimal HTTP client for Baiwang output invoice APIs."""
 
     _cached_token: str | None = None
@@ -175,6 +176,27 @@ class BaiwangInvoiceClient:
     def query_invoice_page(self, payload: dict[str, Any], request_id: str | None = None) -> dict[str, Any]:
         """Query output invoice page data through Baiwang."""
         return self.post(BAIWANG_INVOICE_QUERY_PAGE_METHOD, payload, request_id=request_id)
+
+    def withdraw_invoice(self, payload: dict[str, Any], request_id: str | None = None) -> dict[str, Any]:
+        """Withdraw one invoice request through Baiwang."""
+        return self.post("baiwang.s.outputinvoice.withdraw", payload, request_id=request_id)
+
+    def red_flush_invoice(self, payload: dict[str, Any], request_id: str | None = None) -> dict[str, Any]:
+        """Submit one red-flush request through Baiwang."""
+        return self.fast_red_invoice(payload, request_id=request_id)
+
+    def query_invoice(self, payload: dict[str, Any], request_id: str | None = None) -> dict[str, Any]:
+        """Query one invoice request result through Baiwang."""
+        return self.query_invoice_result(payload, request_id=request_id)
+
+    def void_invoice(self, payload: dict[str, Any], request_id: str | None = None) -> dict[str, Any]:
+        """Submit one void request through Baiwang."""
+        return self.post("baiwang.s.outputinvoice.void", payload, request_id=request_id)
+
+    def handle_callback(self, payload: dict[str, Any], verify_token: str | None = None) -> dict[str, Any]:
+        """Handle one callback payload through Baiwang."""
+        _ = verify_token
+        return payload
 
     def verify_callback(self, payload: dict[str, Any], verify_token: str | None) -> bool:
         """Verify the optional local callback token until SM2 public-key verification is configured."""

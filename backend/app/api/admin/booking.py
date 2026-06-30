@@ -1,4 +1,7 @@
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, get_current_user, require_any_permission, require_permission
@@ -10,11 +13,14 @@ from app.schemas.booking import (
     EducationAutoScheduleGenerateRequest,
     EducationAutoScheduleRuleCreateRequest,
     EducationAutoScheduleRuleUpdateRequest,
+    EducationClassAssignmentBatchAssignRequest,
     EducationClassAssignmentBatchRetryRequest,
     EducationClassAssignmentBackfillRequest,
-    EducationClassAssignmentIgnoreRequest,
     EducationClassCreateRequest,
     EducationClassPullStudentsRequest,
+    EducationClassStudentImportConfirmRequest,
+    EducationClassStudentImportRequest,
+    EducationClassTransferStudentRequest,
     EducationClassRuleCreateRequest,
     EducationClassRuleUpdateRequest,
     EducationClassUpdateRequest,
@@ -27,12 +33,16 @@ from app.schemas.booking import (
     EducationTeacherCreateRequest,
     EducationTeacherUpdateRequest,
     EducationTeachingPlanAttendanceRequest,
+    EducationTeachingPlanImportStudentsRequest,
     EducationTeachingPlanPaperSheetRequest,
     EducationTeachingPlanPullStudentsRequest,
 )
 from app.services.booking import (
     confirm_schedules,
     backfill_unassigned_effective_orders,
+    batch_assign_class_assignment_records,
+    build_class_student_import_template_workbook,
+    confirm_class_student_import,
     create_auto_schedule_rule,
     create_class,
     create_class_rule,
@@ -44,6 +54,7 @@ from app.services.booking import (
     delete_schedule,
     delete_site,
     delete_teacher,
+    export_class_students_workbook,
     generate_auto_schedule_plan,
     get_auto_schedule_rule_detail,
     get_class_detail,
@@ -52,8 +63,9 @@ from app.services.booking import (
     get_teacher_sites,
     get_teacher_stats,
     get_teaching_plan_detail,
-    ignore_class_assignment_record,
+    import_teaching_plan_students,
     batch_retry_class_assignment_records,
+    get_class_assignment_stats,
     list_teaching_plan_operation_logs,
     list_class_assignment_records,
     list_class_eligible_students,
@@ -62,14 +74,18 @@ from app.services.booking import (
     list_classes,
     list_checkin_records,
     list_auto_schedule_rules,
+    get_head_teacher_wechat_qr_code_map,
     list_schedules,
     list_site_options,
     list_sites,
     list_teachers,
+    list_teaching_plan_eligible_students,
     list_teaching_plans,
     pull_teaching_plan_students,
     pull_class_students,
+    preview_class_student_import,
     remove_class_student,
+    transfer_class_student,
     reset_auto_generated_pending_schedules,
     retry_class_assignment_record,
     serialize_auto_schedule_rule,
@@ -90,6 +106,16 @@ from app.services.booking import (
 )
 
 router = APIRouter()
+
+
+def _xlsx_response(content: bytes, filename: str) -> Response:
+    """Build a downloadable xlsx response."""
+    encoded_filename = quote(filename)
+    return Response(
+        content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}"},
+    )
 
 
 def _serialize_teacher_user_option(
@@ -121,7 +147,7 @@ def list_sites_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_any_permission("auth:site", "settings:site:menu")),
+    current_user: UnifiedUser = Depends(require_any_permission("auth:site", "settings:site:view")),
 ):
     """List education sites with backend pagination."""
     rows, total = list_sites(db, company_id=company_id, keyword=keyword, status=status, page=page, page_size=page_size)
@@ -186,7 +212,7 @@ def list_schedules_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:schedule:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:schedule:view")),
 ):
     """List education schedules with backend pagination."""
     rows, total = list_schedules(
@@ -214,7 +240,7 @@ def list_teachers_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:teacher:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:teacher:view")),
 ):
     """List education teachers with backend pagination."""
     rows, total, site_map = list_teachers(
@@ -236,7 +262,7 @@ def list_teachers_route(
 @router.get("/education/schedules/stats")
 def get_schedule_stats_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:schedule:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:schedule:view")),
 ):
     """Return education schedule stats."""
     return success_response(get_schedule_stats(db), get_request_id())
@@ -255,7 +281,9 @@ def list_teaching_plans_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:menu")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:teaching-plan:view", "education:teaching-service-plan:view")
+    ),
 ):
     """List teaching plans with schedule and attendance counters."""
     rows, total = list_teaching_plans(
@@ -278,7 +306,9 @@ def list_teaching_plans_route(
 def get_teaching_plan_detail_route(
     schedule_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:menu")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:teaching-plan:view", "education:teaching-service-plan:view")
+    ),
 ):
     """Return one teaching plan detail."""
     return success_response(get_teaching_plan_detail(db, schedule_id), get_request_id())
@@ -290,7 +320,9 @@ def list_teaching_plan_operation_logs_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:menu")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:teaching-plan:view", "education:teaching-service-plan:view")
+    ),
 ):
     """Return operation logs for one teaching plan course and all pulled students."""
     rows, total = list_teaching_plan_operation_logs(db, schedule_id, page=page, page_size=page_size)
@@ -309,7 +341,9 @@ def list_checkin_records_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:checkin:menu")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:checkin:view", "education:teaching-service-checkin:view")
+    ),
 ):
     """List teaching plan check-in records with backend pagination."""
     rows, total, stats = list_checkin_records(
@@ -332,7 +366,9 @@ def list_checkin_records_route(
 def get_teaching_plan_print_preview_route(
     schedule_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:print")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:teaching-plan:print", "education:teaching-service-plan:print")
+    ),
 ):
     """Return one teaching plan print preview payload and record print preview audit log."""
     return success_response(get_teaching_plan_detail(db, schedule_id), get_request_id())
@@ -341,7 +377,7 @@ def get_teaching_plan_print_preview_route(
 @router.get("/education/teachers/stats")
 def get_teacher_stats_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:teacher:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:teacher:view")),
 ):
     """Return education teacher stats."""
     return success_response(get_teacher_stats(db), get_request_id())
@@ -353,7 +389,7 @@ def list_teacher_system_users_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=50, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:teacher:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:teacher:view")),
 ):
     """List active system users for teacher matching."""
     query = db.query(UnifiedUser).filter(UnifiedUser.is_deleted.is_(False), UnifiedUser.status == "ACTIVE")
@@ -392,7 +428,7 @@ def list_class_head_teacher_options_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=50, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:class:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:class:view")),
 ):
     """List active system users for education class head teacher selectors."""
     query = db.query(UnifiedUser).filter(UnifiedUser.is_deleted.is_(False), UnifiedUser.status == "ACTIVE")
@@ -433,7 +469,7 @@ def list_auto_schedule_rules_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:auto-schedule:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:auto-schedule:view")),
 ):
     """List auto schedule rules with backend pagination."""
     rows, total, site_map, teacher_map, exclude_date_map = list_auto_schedule_rules(
@@ -467,7 +503,7 @@ def list_auto_schedule_rules_route(
 def get_auto_schedule_rule_route(
     rule_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:auto-schedule:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:auto-schedule:view")),
 ):
     """Return one auto schedule rule detail."""
     return success_response(get_auto_schedule_rule_detail(db, rule_id), get_request_id())
@@ -481,21 +517,49 @@ def list_classes_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:class:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:class:view")),
 ):
     """List education classes with backend pagination."""
     rows, total = list_classes(db, keyword=keyword, head_teacher_id=head_teacher_id, status=status, page=page, page_size=page_size)
-    return success_response({"items": [serialize_class(item) for item in rows], "page": page, "pageSize": page_size, "total": total}, get_request_id())
+    qr_code_map = get_head_teacher_wechat_qr_code_map(db, [item.head_teacher_id for item in rows])
+    return success_response({"items": [serialize_class(item, qr_code_map.get(item.head_teacher_id)) for item in rows], "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/education/classes/students/import-template")
+@audit_log(module="education", module_name="教务管理", operation_type="EXPORT", action="education:class:student:import", default_content="下载班级学员导入模板")
+def download_class_student_import_template_route(
+    current_user: UnifiedUser = Depends(require_permission("education:class:student:import")),
+):
+    """Download the class student import template."""
+    return _xlsx_response(build_class_student_import_template_workbook(), "班级学员导入模板.xlsx")
 
 
 @router.get("/education/classes/{class_id}")
 def get_class_detail_route(
     class_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:class:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:class:view")),
 ):
     """Return one education class detail."""
     return success_response(get_class_detail(db, class_id), get_request_id())
+
+
+@router.get("/education/classes/{class_id}/students/export")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="EXPORT",
+    action="education:class:student:export",
+    default_content="导出班级学员",
+    is_sensitive=True,
+)
+def export_class_students_route(
+    class_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class:student:export")),
+):
+    """Export all students in one education class."""
+    return _xlsx_response(export_class_students_workbook(db, class_id), "班级学员信息.xlsx")
 
 
 @router.get("/education/classes/{class_id}/eligible-students")
@@ -519,7 +583,7 @@ def list_class_operation_logs_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:class:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:class:view")),
 ):
     """Return operation logs for one education class."""
     rows, total = list_class_operation_logs(db, class_id, page=page, page_size=page_size)
@@ -534,7 +598,7 @@ def list_class_rules_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:class-rule:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:class-rule:view")),
 ):
     """List education class assignment rules."""
     rows, total, product_map, teacher_map = list_class_rules(db, keyword=keyword, certificate_id=certificate_id, status=status, page=page, page_size=page_size)
@@ -553,7 +617,7 @@ def list_class_rules_route(
 def get_class_rule_detail_route(
     rule_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:class-rule:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:class-rule:view")),
 ):
     """Return one education class assignment rule detail."""
     return success_response(get_class_rule_detail(db, rule_id), get_request_id())
@@ -565,10 +629,11 @@ def list_class_assignment_records_route(
     product_id: int | None = Query(default=None, alias="productId"),
     rule_id: int | None = Query(default=None, alias="ruleId"),
     status: str | None = Query(default=None),
+    assignment_scope: str | None = Query(default=None, alias="assignmentScope"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:class-assignment:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:class-assignment:view")),
 ):
     """List automatic education class assignment records."""
     rows, total = list_class_assignment_records(
@@ -577,10 +642,20 @@ def list_class_assignment_records_route(
         product_id=product_id,
         rule_id=rule_id,
         status=status,
+        assignment_scope=assignment_scope,
         page=page,
         page_size=page_size,
     )
     return success_response({"items": [serialize_class_assignment_record(item) for item in rows], "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/education/class-assignments/stats")
+def get_class_assignment_stats_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class-assignment:view")),
+):
+    """Return automatic education class assignment stats."""
+    return success_response(get_class_assignment_stats(db), get_request_id())
 
 
 @router.post("/education/schedules")
@@ -632,6 +707,30 @@ def pull_class_students_route(
     return success_response(pull_class_students(db, class_id, payload, current_user.id), get_request_id())
 
 
+@router.post("/education/classes/{class_id}/students/import-preview")
+@audit_log(module="education", module_name="教务管理", operation_type="IMPORT", action="education:class:student:import", default_content="预览班级学员导入", is_sensitive=True)
+def preview_class_student_import_route(
+    class_id: int,
+    payload: EducationClassStudentImportRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class:student:import")),
+):
+    """Preview class student Excel import matching and eligibility."""
+    return success_response(preview_class_student_import(db, class_id, payload.rows), get_request_id())
+
+
+@router.post("/education/classes/{class_id}/students/import-confirm")
+@audit_log(module="education", module_name="教务管理", operation_type="IMPORT", action="education:class:student:import", default_content="确认导入班级学员", is_sensitive=True)
+def confirm_class_student_import_route(
+    class_id: int,
+    payload: EducationClassStudentImportConfirmRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class:student:import")),
+):
+    """Confirm class student Excel import after preview."""
+    return success_response(confirm_class_student_import(db, class_id, payload, current_user.id), get_request_id())
+
+
 @router.post("/education/class-rules")
 @audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:class-rule:create", default_content="新增分班规则")
 def create_class_rule_route(
@@ -665,6 +764,17 @@ def batch_retry_class_assignment_records_route(
     return success_response(batch_retry_class_assignment_records(db, payload, current_user), get_request_id())
 
 
+@router.post("/education/class-assignments/batch-assign")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:class-assignment:batch-assign", default_content="班主任分配自动分班")
+def batch_assign_class_assignment_records_route(
+    payload: EducationClassAssignmentBatchAssignRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class-assignment:batch-assign")),
+):
+    """Assign multiple automatic class assignment records to one class."""
+    return success_response(batch_assign_class_assignment_records(db, payload, current_user), get_request_id())
+
+
 @router.post("/education/class-assignments/backfill")
 @audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:class-assignment:backfill", default_content="补偿未分班订单")
 def backfill_class_assignment_records_route(
@@ -674,18 +784,6 @@ def backfill_class_assignment_records_route(
 ):
     """Backfill paid effective C-end orders that have not joined a class."""
     return success_response(backfill_unassigned_effective_orders(db, payload, current_user), get_request_id())
-
-
-@router.post("/education/class-assignments/{record_id}/ignore")
-@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:class-assignment:ignore", default_content="忽略自动分班")
-def ignore_class_assignment_record_route(
-    record_id: int,
-    payload: EducationClassAssignmentIgnoreRequest,
-    db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:class-assignment:ignore")),
-):
-    """Ignore one failed automatic class assignment record."""
-    return success_response(serialize_class_assignment_record(ignore_class_assignment_record(db, record_id, payload, current_user)), get_request_id())
 
 
 @router.post("/education/teachers")
@@ -733,16 +831,57 @@ def reset_auto_generated_pending_schedules_route(
     return success_response(reset_auto_generated_pending_schedules(db, payload, current_user.id), get_request_id())
 
 
+@router.get("/education/teaching-plans/{schedule_id}/eligible-students")
+def list_teaching_plan_eligible_students_route(
+    schedule_id: int,
+    keyword: str | None = Query(default=None, max_length=100),
+    student_status: str | None = Query(default=None, alias="studentStatus", max_length=32),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:teaching-plan:pull-students", "education:teaching-service-plan:pull-students")
+    ),
+):
+    """List students eligible for pulling into one teaching plan."""
+    items, total = list_teaching_plan_eligible_students(
+        db,
+        schedule_id,
+        current_user,
+        keyword=keyword,
+        student_status=student_status,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
 @router.post("/education/teaching-plans/{schedule_id}/students")
 @audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:teaching-plan:pull-students", default_content="拉取上课学员")
 def pull_teaching_plan_students_route(
     schedule_id: int,
     payload: EducationTeachingPlanPullStudentsRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:pull-students")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:teaching-plan:pull-students", "education:teaching-service-plan:pull-students")
+    ),
 ):
     """Pull students into one teaching plan."""
     return success_response(pull_teaching_plan_students(db, schedule_id, payload, current_user.id), get_request_id())
+
+
+@router.post("/education/teaching-plans/{schedule_id}/students/import")
+@audit_log(module="education", module_name="教务管理", operation_type="IMPORT", action="education:teaching-plan:import-students", default_content="导入上课学员")
+def import_teaching_plan_students_route(
+    schedule_id: int,
+    payload: EducationTeachingPlanImportStudentsRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:teaching-plan:import-students", "education:teaching-service-plan:import-students")
+    ),
+):
+    """Import students into one teaching plan from parsed Excel rows."""
+    return success_response(import_teaching_plan_students(db, schedule_id, payload, current_user.id), get_request_id())
 
 
 @router.put("/education/teaching-plans/{schedule_id}/students/{schedule_student_id}/attendance")
@@ -752,7 +891,9 @@ def update_teaching_plan_student_attendance_route(
     schedule_student_id: int,
     payload: EducationTeachingPlanAttendanceRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:attendance")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:teaching-plan:attendance", "education:teaching-service-plan:attendance")
+    ),
 ):
     """Update one teaching plan student's attendance."""
     return success_response(update_teaching_plan_student_attendance(db, schedule_id, schedule_student_id, payload, current_user.id), get_request_id())
@@ -764,7 +905,9 @@ def save_teaching_plan_paper_sheet_route(
     schedule_id: int,
     payload: EducationTeachingPlanPaperSheetRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:teaching-plan:upload-sheet")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:teaching-plan:upload-sheet", "education:teaching-service-plan:upload-sheet")
+    ),
 ):
     """Save paper sign sheet attachments."""
     return success_response(save_teaching_plan_paper_sheet(db, schedule_id, payload, current_user.id), get_request_id())
@@ -868,6 +1011,19 @@ def remove_class_student_route(
 ):
     """Remove one student from an education class."""
     return success_response(remove_class_student(db, class_id, class_student_id, current_user.id), get_request_id())
+
+
+@router.post("/education/classes/{class_id}/students/{class_student_id}/transfer")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:class:student:transfer", default_content="转出班级学员")
+def transfer_class_student_route(
+    class_id: int,
+    class_student_id: int,
+    payload: EducationClassTransferStudentRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class:student:transfer")),
+):
+    """Transfer one student from one education class to another."""
+    return success_response(transfer_class_student(db, class_id, class_student_id, payload, current_user.id), get_request_id())
 
 
 @router.delete("/education/class-rules/{rule_id}")

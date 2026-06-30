@@ -5,7 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import bindparam, create_engine, text
+from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Connection
 
 from app.config import get_settings
@@ -15,6 +15,8 @@ SYNC_ROOT = Path(__file__).resolve().parents[2]
 JSON_ROOT = SYNC_ROOT / "json"
 PRODUCT_CODE_PREFIX = "TC"
 PRODUCT_CODE_DIGITS = 6
+APPRAISAL_FEE_WORK_TYPE_IDS = {29}
+APPRAISAL_FEE_AMOUNT = Decimal("295.00")
 
 WORK_TYPE_NAME_OVERRIDES = {
     41: "特种设备",
@@ -628,7 +630,6 @@ def _upsert_course_products(
     certificate_map: dict[tuple[int, int | None, int | None], int],
 ) -> None:
     """Upsert course products from legacy classes."""
-    legacy_product_codes: list[str] = []
     class_by_id = {item["id"]: item for item in plan["classes"]}
     product_names = _class_product_names(plan)
     for mapping in plan["mappings"]:
@@ -639,12 +640,10 @@ def _upsert_course_products(
         )
         certificate_id = certificate_map[target_tuple]
         for class_id in mapping["classIds"]:
+            product_id = int(class_id)
             legacy_class = class_by_id[class_id]
             name_info = product_names[int(class_id)]
-            legacy_product_code = f"LEGACY_CLASS_{class_id}"
-            legacy_product_codes.append(legacy_product_code)
             payload = {
-                "legacy_product_code": legacy_product_code,
                 "base_product_name": name_info["base_name"],
                 "product_name": name_info["product_name"],
                 "certificate_id": certificate_id,
@@ -665,66 +664,20 @@ def _upsert_course_products(
                 "updated_at": legacy_class.get("updated_at") or legacy_class.get("created_at"),
                 "remark": "由老系统班级迁移生成",
             }
-            product_id = connection.execute(
+            existing_product_id = connection.execute(
                 text(
                     """
                     SELECT id
                     FROM course_products
-                    WHERE is_deleted = FALSE
-                      AND (
-                        (
-                          product_name IN (:product_name, :base_product_name)
-                          AND certificate_id = :certificate_id
-                          AND product_type = :product_type
-                          AND sales_channel = :sales_channel
-                          AND class_rule_id IS NOT DISTINCT FROM :class_rule_id
-                          AND sale_price IS NOT DISTINCT FROM :sale_price
-                        )
-                        OR (
-                          product_name IN (:product_name, :base_product_name)
-                          AND product_type = :product_type
-                          AND sales_channel = :sales_channel
-                          AND class_rule_id IS NOT DISTINCT FROM :class_rule_id
-                          AND sale_price IS NOT DISTINCT FROM :sale_price
-                        )
-                      )
-                      AND product_code NOT LIKE 'LEGACY_CLASS_%'
-                    ORDER BY
-                      CASE
-                        WHEN product_name = :product_name
-                          AND certificate_id = :certificate_id
-                          AND product_type = :product_type
-                          AND sales_channel = :sales_channel
-                          AND class_rule_id IS NOT DISTINCT FROM :class_rule_id
-                          AND sale_price IS NOT DISTINCT FROM :sale_price THEN 0
-                        WHEN product_name = :base_product_name
-                          AND certificate_id = :certificate_id
-                          AND product_type = :product_type
-                          AND sales_channel = :sales_channel
-                          AND class_rule_id IS NOT DISTINCT FROM :class_rule_id
-                          AND sale_price IS NOT DISTINCT FROM :sale_price THEN 1
-                        WHEN product_name = :product_name
-                          AND product_type = :product_type
-                          AND sales_channel = :sales_channel
-                          AND class_rule_id IS NOT DISTINCT FROM :class_rule_id
-                          AND sale_price IS NOT DISTINCT FROM :sale_price THEN 2
-                        WHEN product_name = :base_product_name
-                          AND product_type = :product_type
-                          AND sales_channel = :sales_channel
-                          AND class_rule_id IS NOT DISTINCT FROM :class_rule_id
-                          AND sale_price IS NOT DISTINCT FROM :sale_price THEN 3
-                        ELSE 3
-                      END,
-                      id
+                    WHERE id = :id
                     LIMIT 1
                     """
                 ),
-                payload,
+                {"id": product_id},
             ).scalar_one_or_none()
-            if product_id is None:
-                product_id = connection.execute(text("SELECT nextval('course_products_id_seq')")).scalar_one()
-                payload["id"] = int(product_id)
-                payload["product_code"] = _product_code(int(product_id))
+            payload["id"] = product_id
+            payload["product_code"] = _product_code(product_id)
+            if existing_product_id is None:
                 connection.execute(
                     text(
                         """
@@ -741,15 +694,13 @@ def _upsert_course_products(
                             :is_agreement_price, :validity_type, :validity_days, CAST(:sale_scope AS JSON),
                             :delivery_summary, :status, NULL, FALSE, 1,
                             1, :remark, COALESCE(CAST(:created_at AS TIMESTAMP), now()),
-                            COALESCE(CAST(:updated_at AS TIMESTAMP), now())
+                        COALESCE(CAST(:updated_at AS TIMESTAMP), now())
                         )
                         """
                     ),
                     payload,
                 )
             else:
-                payload["id"] = int(product_id)
-                payload["product_code"] = _product_code(int(product_id))
                 connection.execute(
                     text(
                         """
@@ -779,22 +730,100 @@ def _upsert_course_products(
                     ),
                     payload,
                 )
-    if legacy_product_codes:
+            if int(target_tuple[0]) in APPRAISAL_FEE_WORK_TYPE_IDS:
+                _upsert_appraisal_fee_component(connection, product_id, legacy_class)
+
+
+def _upsert_appraisal_fee_component(
+    connection: Connection,
+    product_id: int,
+    legacy_class: dict[str, Any],
+) -> None:
+    """Ensure one消防设施操作员 product has a 295 appraisal fee component."""
+    payload = {
+        "product_id": product_id,
+        "component_code": f"FJ{int(product_id) % (10**PRODUCT_CODE_DIGITS):0{PRODUCT_CODE_DIGITS}d}FEE",
+        "component_name": "鉴定费",
+        "component_type": "APPRAISAL_FEE",
+        "amount": APPRAISAL_FEE_AMOUNT,
+        "pricing_mode": "MANUAL",
+        "revenue_included": False,
+        "commission_included": False,
+        "refundable": True,
+        "payable_required": True,
+        "payable_type": "APPRAISAL_FEE",
+        "payout_limit": 1,
+        "sort": 2,
+        "status": "ACTIVE",
+        "remark": "消防设施操作员迁移自动补充鉴定费",
+    }
+    existing_id = connection.execute(
+        text(
+            """
+            SELECT id
+            FROM course_product_fee_components
+            WHERE product_id = :product_id
+              AND component_type = 'APPRAISAL_FEE'
+              AND is_deleted = FALSE
+            LIMIT 1
+            """
+        ),
+        {"product_id": product_id},
+    ).scalar_one_or_none()
+    if existing_id is None:
         connection.execute(
             text(
                 """
-                UPDATE course_products
-                SET status = 'OFF_SHELF',
-                    is_deleted = TRUE,
-                    updated_by = 1,
-                    updated_at = NOW(),
-                    remark = COALESCE(NULLIF(remark, ''), '历史旧班级编码产品已由 TC 编码产品替代')
-                WHERE product_code IN :legacy_product_codes
-                  AND is_deleted = FALSE
+                INSERT INTO course_product_fee_components (
+                    product_id, component_code, component_name, component_type, amount,
+                    pricing_mode, revenue_included, commission_included, refundable,
+                    payable_required, payable_type, payout_limit, sort, status, is_deleted,
+                    created_by, updated_by, remark, created_at, updated_at
+                )
+                VALUES (
+                    :product_id, :component_code, :component_name, :component_type, :amount,
+                    :pricing_mode, :revenue_included, :commission_included, :refundable,
+                    :payable_required, :payable_type, :payout_limit, :sort, :status, FALSE,
+                    1, 1, :remark, COALESCE(CAST(:created_at AS TIMESTAMP), NOW()), COALESCE(CAST(:updated_at AS TIMESTAMP), NOW())
+                )
                 """
-            ).bindparams(bindparam("legacy_product_codes", expanding=True)),
-            {"legacy_product_codes": sorted(set(legacy_product_codes))},
+            ),
+            {
+                **payload,
+                "created_at": legacy_class.get("created_at"),
+                "updated_at": legacy_class.get("updated_at") or legacy_class.get("created_at"),
+            },
         )
+        return
+    connection.execute(
+        text(
+            """
+            UPDATE course_product_fee_components
+            SET component_name = :component_name,
+                component_type = :component_type,
+                amount = :amount,
+                pricing_mode = :pricing_mode,
+                revenue_included = :revenue_included,
+                commission_included = :commission_included,
+                refundable = :refundable,
+                payable_required = :payable_required,
+                payable_type = :payable_type,
+                payout_limit = :payout_limit,
+                sort = :sort,
+                status = :status,
+                is_deleted = FALSE,
+                updated_by = 1,
+                updated_at = COALESCE(CAST(:updated_at AS TIMESTAMP), NOW()),
+                remark = :remark
+            WHERE id = :id
+            """
+        ),
+        {
+            **payload,
+            "id": int(existing_id),
+            "updated_at": legacy_class.get("updated_at") or legacy_class.get("created_at"),
+        },
+    )
 
 
 def _money_key(value: object | None) -> Decimal | None:
@@ -835,7 +864,7 @@ def legacy_class_product_map(connection: Connection) -> dict[int, dict[str, Any]
     rows = connection.execute(
         text(
             """
-            SELECT cp.id, cp.product_code, cp.product_name, cp.certificate_id, c.certificate_name,
+            SELECT cp.id, cp.legacy_class_id, cp.product_code, cp.product_name, cp.certificate_id, c.certificate_name,
                    cp.class_rule_id, cp.sale_price, cp.original_price
             FROM course_products cp
             LEFT JOIN certificates c ON c.id = cp.certificate_id AND c.is_deleted = FALSE
@@ -843,15 +872,17 @@ def legacy_class_product_map(connection: Connection) -> dict[int, dict[str, Any]
             """
         )
     ).mappings().all()
-    by_legacy_code: dict[int, dict[str, Any]] = {}
+    by_legacy_id: dict[int, dict[str, Any]] = {}
+    by_id: dict[int, dict[str, Any]] = {}
     candidates_by_name_and_certificate: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for row in rows:
         item = dict(row)
-        product_code = str(item.get("product_code") or "")
-        if product_code.startswith("LEGACY_CLASS_"):
-            class_id_text = product_code.removeprefix("LEGACY_CLASS_")
-            if class_id_text.isdigit():
-                by_legacy_code[int(class_id_text)] = item
+        legacy_class_id = item.get("legacy_class_id")
+        if legacy_class_id is not None:
+            by_legacy_id[int(legacy_class_id)] = item
+        product_id = item.get("id")
+        if product_id is not None:
+            by_id[int(product_id)] = item
         product_name = str(item.get("product_name") or "")
         certificate_name = str(item.get("certificate_name") or "")
         candidates_by_name_and_certificate.setdefault((product_name, certificate_name), []).append(item)
@@ -880,7 +911,7 @@ def legacy_class_product_map(connection: Connection) -> dict[int, dict[str, Any]
             elif len(candidates) == 1:
                 product = candidates[0]
         if product is None:
-            product = by_legacy_code.get(class_id)
+            product = by_legacy_id.get(class_id) or by_id.get(class_id)
         if product is not None:
             result[class_id] = product
     return result

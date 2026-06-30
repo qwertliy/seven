@@ -19,6 +19,18 @@ class BatchSetDataPermissionsRequest(BaseModel):
     rules: list[SetDataPermissionRequest] = Field(default_factory=list)
 
 
+class SetOperationPermissionScopeRequest(BaseModel):
+    permission_id: int = Field(alias="permissionId")
+    scope_type: str = Field(alias="scopeType")
+    scope_value: str | None = Field(default=None, alias="scopeValue")
+    related_user_fields: list[str] = Field(default_factory=list, alias="relatedUserFields")
+    default_user_field: str | None = Field(default=None, alias="defaultUserField")
+
+
+class BatchSetOperationPermissionScopesRequest(BaseModel):
+    rules: list[SetOperationPermissionScopeRequest] = Field(default_factory=list)
+
+
 class FinanceReceivableConfirmIncomeRequest(BaseModel):
     fund_ledger_id: int = Field(alias="fundLedgerId")
     settled_amount: float = Field(alias="settledAmount", gt=0)
@@ -45,6 +57,8 @@ class FinanceFundLedgerAllocationRequest(BaseModel):
 
 class FinanceInvoiceOrderRequestItem(BaseModel):
     order_id: int = Field(alias="orderId")
+    fund_ledger_id: int | None = Field(default=None, alias="fundLedgerId")
+    allocation_id: int | None = Field(default=None, alias="allocationId")
     requested_amount: float = Field(alias="requestedAmount", gt=0)
     invoice_title: str | None = Field(default=None, alias="invoiceTitle", max_length=200)
     title_type: str | None = Field(default=None, alias="titleType", max_length=32)
@@ -57,6 +71,7 @@ class FinanceInvoiceOrderRequestItem(BaseModel):
     buyer_bank_account: str | None = Field(default=None, alias="buyerBankAccount", max_length=128)
     buyer_email: str | None = Field(default=None, alias="buyerEmail", max_length=200)
     buyer_mobile: str | None = Field(default=None, alias="buyerMobile", max_length=64)
+    remark: str | None = Field(default=None, max_length=1000)
 
 
 class FinanceInvoiceContractLedgerRequestItem(BaseModel):
@@ -124,6 +139,14 @@ class SystemInvoiceSubjectItem(BaseModel):
     id: int | None = None
     subject_code: str | None = Field(default=None, alias="subjectCode", max_length=64)
     subject_name: str = Field(alias="subjectName", min_length=1, max_length=128)
+    short_name: str | None = Field(default=None, alias="shortName", max_length=64)
+    legal_person: str | None = Field(default=None, alias="legalPerson", max_length=64)
+    business_license_no: str | None = Field(default=None, alias="businessLicenseNo", max_length=64)
+    registered_address: str | None = Field(default=None, alias="registeredAddress", max_length=300)
+    registered_phone: str | None = Field(default=None, alias="registeredPhone", max_length=64)
+    bank_name: str | None = Field(default=None, alias="bankName", max_length=200)
+    bank_account: str | None = Field(default=None, alias="bankAccount", max_length=128)
+    bank_account_name: str | None = Field(default=None, alias="bankAccountName", max_length=128)
     seller_tax_no: str = Field(default="", alias="sellerTaxNo", max_length=64)
     tax_user_name: str | None = Field(default=None, alias="taxUserName", max_length=64)
     org_code: str | None = Field(default=None, alias="orgCode", max_length=64)
@@ -151,6 +174,35 @@ class SystemInvoiceSubjectItem(BaseModel):
 
 class SystemInvoiceSubjectsUpdateRequest(BaseModel):
     subjects: list[SystemInvoiceSubjectItem] = Field(min_length=1, max_length=20)
+
+
+class SystemBusinessSubjectSaveRequest(SystemInvoiceSubjectItem):
+    pass
+
+
+class SystemBusinessSubjectStatusRequest(BaseModel):
+    status: str = Field(min_length=1, max_length=32)
+
+
+class SystemPaymentChannelConfigSaveRequest(BaseModel):
+    business_subject_id: int = Field(alias="businessSubjectId")
+    config_code: str | None = Field(default=None, alias="configCode", max_length=64)
+    config_name: str = Field(alias="configName", min_length=1, max_length=128)
+    channel_type: str = Field(default="CHINAUMS_BILLS_QR", alias="channelType", max_length=32)
+    merchant_no: str | None = Field(default=None, alias="merchantNo", max_length=128)
+    terminal_no: str | None = Field(default=None, alias="terminalNo", max_length=128)
+    msg_src_id: str | None = Field(default=None, alias="msgSrcId", max_length=128)
+    notify_url: str | None = Field(default=None, alias="notifyUrl", max_length=500)
+    return_url: str | None = Field(default=None, alias="returnUrl", max_length=500)
+    settings: dict | None = None
+    is_default: bool = Field(default=False, alias="isDefault")
+    status: str = Field(default="ACTIVE", max_length=32)
+    sort_order: int = Field(default=0, alias="sortOrder", ge=0)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class SystemPaymentChannelConfigStatusRequest(BaseModel):
+    status: str = Field(min_length=1, max_length=32)
 
 
 class CompanyCreateRequest(BaseModel):
@@ -266,6 +318,24 @@ class RoleUpdateRequest(BaseModel):
     status: str = "ACTIVE"
     permission_ids: list[int] = Field(default_factory=list, alias="permissionIds")
     remark: str | None = None
+
+
+class RoleOperationPermissionScopeItem(BaseModel):
+    id: int
+    role_id: int = Field(alias="roleId")
+    permission_id: int = Field(alias="permissionId")
+    scope_type: str = Field(alias="scopeType")
+    scope_value: str | None = Field(default=None, alias="scopeValue")
+    related_user_fields: list[str] = Field(default_factory=list, alias="relatedUserFields")
+    default_user_field: str | None = Field(default=None, alias="defaultUserField")
+    permission_code: str = Field(alias="permissionCode")
+    permission_name: str = Field(alias="permissionName")
+    permission_type: str = Field(alias="permissionType")
+    permission_parent_id: int | None = Field(default=None, alias="permissionParentId")
+
+
+class RoleOperationPermissionScopeResponse(BaseModel):
+    items: list[RoleOperationPermissionScopeItem] = Field(default_factory=list)
 
 
 class PostCreateRequest(BaseModel):

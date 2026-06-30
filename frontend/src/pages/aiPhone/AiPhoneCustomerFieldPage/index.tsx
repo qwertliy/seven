@@ -531,9 +531,11 @@ export default function AiPhoneCustomerFieldPage() {
         footer={
           <div className="flex justify-end gap-2">
             <Button onClick={() => setDrawerOpen(false)}>取消</Button>
-            <Button type="primary" loading={submitting} onClick={submitEdit}>
-              更新
-            </Button>
+            <PermissionControl permission="ai-phone:customer-field:update">
+              <Button type="primary" loading={submitting} onClick={submitEdit}>
+                更新
+              </Button>
+            </PermissionControl>
           </div>
         }
       >
@@ -569,15 +571,21 @@ export default function AiPhoneCustomerFieldPage() {
                             <Input placeholder="请输入选项" style={{ width: 330 }} />
                           </Form.Item>
                           {index === fields.length - 1 ? (
-                            <Button type="text" icon={<Plus size={15} />} onClick={() => add({ label: "" })} />
+                            <PermissionControl permission="ai-phone:customer-field:update">
+                              <Button type="text" icon={<Plus size={15} />} onClick={() => add({ label: "" })} />
+                            </PermissionControl>
                           ) : null}
-                          <Button type="text" danger icon={<Trash2 size={15} />} onClick={() => remove(field.name)} />
+                          <PermissionControl permission="ai-phone:customer-field:update">
+                            <Button type="text" danger icon={<Trash2 size={15} />} onClick={() => remove(field.name)} />
+                          </PermissionControl>
                         </Space>
                       ))}
                       {!fields.length ? (
-                        <Button icon={<Plus size={15} />} onClick={() => add({ label: "" })}>
-                          添加选项
-                        </Button>
+                        <PermissionControl permission="ai-phone:customer-field:update">
+                          <Button icon={<Plus size={15} />} onClick={() => add({ label: "" })}>
+                            添加选项
+                          </Button>
+                        </PermissionControl>
                       ) : null}
                     </Space>
                   </div>

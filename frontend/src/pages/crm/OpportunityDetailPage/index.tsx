@@ -16,14 +16,17 @@ import {
   createEnterpriseContact,
   createOpportunityBidding,
   createOpportunityContact,
+  createOpportunityIntelligenceRecord,
   createOpportunityFollowRecord,
   fetchContactOptions,
   fetchCrmMetaOptions,
   fetchEnterpriseOptions,
+  fetchOpportunityIntelligenceRecords,
   fetchOpportunityDetail,
   updateOpportunity,
   updateOpportunityBidding,
   updateOpportunityContact,
+  updateOpportunityIntelligenceRecord,
   type EnterpriseContactFormPayload,
   type EnterpriseContactItem,
   type FollowRecordItem,
@@ -32,6 +35,8 @@ import {
   type OpportunityBiddingItem,
   type OpportunityContactFormPayload,
   type OpportunityContactItem,
+  type OpportunityIntelligenceRecordFormPayload,
+  type OpportunityIntelligenceRecordItem,
   type OpportunityDetailResponse,
   type OptionItem,
   type ProjectItem,
@@ -55,6 +60,7 @@ import OpportunityFormModal from "../OpportunityListPage/OpportunityFormModal";
 import ContactFormModal from "../EnterpriseDetailPage/ContactFormModal";
 import BiddingFormModal from "./BiddingFormModal";
 import OpportunityContactModal from "./OpportunityContactModal";
+import OpportunityIntelligenceModal from "./OpportunityIntelligenceModal";
 
 const stageDotClassMap: Record<string, string> = {
   all: "bg-slate-500",
@@ -183,6 +189,12 @@ function OpportunityDetailPage() {
   const [opportunityEditOpen, setOpportunityEditOpen] = useState(false);
   const [contactEditing, setContactEditing] =
     useState<OpportunityContactItem | null>(null);
+  const [intelligenceModalOpen, setIntelligenceModalOpen] = useState(false);
+  const [intelligenceEditing, setIntelligenceEditing] =
+    useState<OpportunityIntelligenceRecordItem | null>(null);
+  const [intelligenceRecords, setIntelligenceRecords] = useState<
+    OpportunityIntelligenceRecordItem[]
+  >([]);
   const [biddingModalOpen, setBiddingModalOpen] = useState(false);
   const [biddingEditing, setBiddingEditing] =
     useState<OpportunityBiddingItem | null>(null);
@@ -210,6 +222,9 @@ function OpportunityDetailPage() {
       );
       const contacts = await fetchContactOptions(response.enterprise.id);
       setContactOptions(contacts);
+      setIntelligenceRecords(
+        await fetchOpportunityIntelligenceRecords(opportunityId)
+      );
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "加载商机详情失败"
@@ -271,6 +286,10 @@ function OpportunityDetailPage() {
       ...filteredSummary,
     ];
   }, [detail]);
+  const contactIntelligenceItems = useMemo(
+    () => intelligenceRecords,
+    [intelligenceRecords]
+  );
 
   const projectColumns: TableColumnsType<ProjectItem> = [
     {
@@ -345,6 +364,33 @@ function OpportunityDetailPage() {
       void loadData();
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "保存失败");
+    } finally {
+      setContactSaving(false);
+    }
+  };
+
+  const submitIntelligence = async (payload: {
+    opportunityContactId: number;
+    intelligenceTime?: string;
+    intelligenceNote: string;
+  }) => {
+    setContactSaving(true);
+    try {
+      if (intelligenceEditing) {
+        await updateOpportunityIntelligenceRecord(intelligenceEditing.id, {
+          intelligenceTime: payload.intelligenceTime,
+          intelligenceNote: payload.intelligenceNote,
+        });
+        messageApi.success("商机情报已更新");
+      } else {
+        await createOpportunityIntelligenceRecord(opportunityId, payload);
+        messageApi.success("商机情报已新增");
+      }
+      setIntelligenceModalOpen(false);
+      setIntelligenceEditing(null);
+      void loadData();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "商机情报保存失败");
     } finally {
       setContactSaving(false);
     }
@@ -770,7 +816,7 @@ function OpportunityDetailPage() {
                     setContactModalOpen(true);
                   }}
                 >
-                  新增
+                  新增关键人/内线
                 </Button>
               </PermissionControl>
             }
@@ -854,12 +900,81 @@ function OpportunityDetailPage() {
                           <span>态度：{item.attitude || "-"}</span>
                           <span>关系：{item.relationshipLevel || "-"}</span>
                         </div>
-                        {item.intelligenceNote ? (
-                          <div className="mt-1.5 text-[12px] leading-5 text-slate-400">
-                            情报：{item.intelligenceNote}
-                          </div>
-                        ) : null}
                       </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card
+            title="商机情报"
+            extra={
+            <PermissionControl permission="crm:opportunity:update">
+              <Button
+                type="primary"
+                onClick={() => {
+                    setIntelligenceEditing(null);
+                    setIntelligenceModalOpen(true);
+                }}
+              >
+                新增商机情报
+              </Button>
+              </PermissionControl>
+            }
+            className="rounded-lg"
+          >
+            {contactIntelligenceItems.length === 0 ? (
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无商机情报" />
+            ) : (
+              <div className="space-y-1.5">
+                {contactIntelligenceItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-[10px] border border-slate-200 bg-white px-3 py-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[14px] font-semibold leading-5 text-slate-900">
+                            {item.contactName}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[12px] leading-5 text-slate-500">
+                          {item.department || "-"} · {item.position || "-"} ·{" "}
+                          {item.phone || "-"}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] leading-4 text-slate-500">
+                          <span className="rounded-[4px] bg-slate-100 px-1.5 py-0.5">
+                            {item.sourceType === "manual" ? "手动记录" : "情报记录"}
+                          </span>
+                          {item.opportunityName ? (
+                            <span className="rounded-[4px] bg-slate-100 px-1.5 py-0.5">
+                              {item.opportunityName}
+                            </span>
+                          ) : null}
+                          <span>{formatDateTime(item.intelligenceTime || item.createdAt)}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="mt-2 text-[12px] leading-5 text-slate-600">
+                      情报：{item.intelligenceNote || "-"}
+                    </div>
+                    <div className="mt-2 text-right">
+                      <PermissionControl permission="crm:opportunity:update">
+                        <Button
+                          size="small"
+                          color="default"
+                          variant="filled"
+                          onClick={() => {
+                            setIntelligenceEditing(item);
+                            setIntelligenceModalOpen(true);
+                          }}
+                        >
+                          编辑情报
+                        </Button>
+                      </PermissionControl>
                     </div>
                   </div>
                 ))}
@@ -968,6 +1083,18 @@ function OpportunityDetailPage() {
         }}
         onCreateEnterpriseContact={() => setEnterpriseContactModalOpen(true)}
         onSubmit={submitContact}
+      />
+
+      <OpportunityIntelligenceModal
+        open={intelligenceModalOpen}
+        contacts={contacts}
+        initialValues={intelligenceEditing}
+        loading={contactSaving}
+        onCancel={() => {
+          setIntelligenceModalOpen(false);
+          setIntelligenceEditing(null);
+        }}
+        onSubmit={submitIntelligence}
       />
 
       <ContactFormModal

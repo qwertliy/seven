@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Alert, Button, Drawer, Form, Input, InputNumber, Space, message } from "antd";
+import PermissionControl from "@/components/auth/PermissionControl";
 import Select from "@/components/Select";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import {
@@ -140,9 +141,11 @@ function ProductChangeApplicationDrawer({
       extra={
         <Space>
           <Button onClick={onClose}>取消</Button>
-          <Button type="primary" loading={submitting} disabled={!preview} onClick={() => void submit()}>
-            提交申请
-          </Button>
+          <PermissionControl permission="crm:c-order:product-change-apply">
+            <Button type="primary" loading={submitting} disabled={!preview} onClick={() => void submit()}>
+              提交申请
+            </Button>
+          </PermissionControl>
         </Space>
       }
     >

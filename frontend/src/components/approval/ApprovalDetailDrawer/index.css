@@ -1,0 +1,42 @@
+.approval-detail-modal .ant-modal-close {
+  top: 20px;
+  inset-inline-end: 24px;
+  width: 32px;
+  height: 32px;
+  color: #667085;
+  border: 0;
+  box-shadow: none;
+}
+.approval-detail-modal .ant-modal-close:focus,
+.approval-detail-modal .ant-modal-close:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.approval-detail-modal .ant-modal-close:hover {
+  color: #344054;
+  background: transparent;
+}
+.approval-detail-modal .ant-modal-content {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.approval-detail-modal .ant-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.approval-detail-scroll {
+  max-height: calc(100vh - 240px);
+  overflow-y: auto;
+  margin: 0 -24px;
+  padding: 0 18px 30px;
+}
+.approval-detail-modal .ant-table-wrapper .ant-table {
+  color: #101828;
+}
+.approval-detail-modal .ant-table-wrapper .ant-table-thead > tr > th {
+  background: #f7f9fc;
+  color: #344054;
+  font-weight: 600;
+}

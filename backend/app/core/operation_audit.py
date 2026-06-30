@@ -230,6 +230,20 @@ async def _request_payload(request: Request) -> dict[str, Any]:
     return payload
 
 
+def _decode_request_body(body: bytes, content_type: str | None) -> Any:
+    """Decode one request body for audit storage."""
+    if not body:
+        return None
+    text = body.decode("utf-8", errors="replace")
+    lowered = (content_type or "").lower()
+    if "application/json" in lowered:
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            return text
+    return text
+
+
 def write_operation_log(
     *,
     meta: AuditMeta,
@@ -289,16 +303,34 @@ class OperationAuditMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        request = Request(scope, receive)
         start = time.perf_counter()
+        request = Request(scope, receive)
         meta = _route_meta(request)
         reset_audit_context(meta)
         request_params: dict[str, Any] | None = None
+        body_bytes = b""
+        content_type = request.headers.get("content-type")
         if _should_record(request, meta):
+            payload = await request.body()
+            body_bytes = payload
             request_params = await _request_payload(request)
+            body = _decode_request_body(payload, content_type)
+            if body is not None:
+                request_params["body"] = body
+        else:
+            body_bytes = await request.body()
         status_code: int | None = None
         result_code: str | None = None
         result_message: str | None = None
+
+        body_sent = False
+
+        async def receive_wrapper() -> Message:
+            nonlocal body_sent
+            if not body_sent:
+                body_sent = True
+                return {"type": "http.request", "body": body_bytes, "more_body": False}
+            return {"type": "http.disconnect"}
 
         async def send_wrapper(message: Message) -> None:
             nonlocal status_code
@@ -307,7 +339,7 @@ class OperationAuditMiddleware:
             await send(message)
 
         try:
-            await self.app(scope, receive, send_wrapper)
+            await self.app(scope, receive_wrapper, send_wrapper)
         except Exception as exc:
             status_code = getattr(exc, "status_code", 500)
             result_code = getattr(exc, "code", None) or exc.__class__.__name__

@@ -307,22 +307,26 @@ function BiddingDetailPage() {
             </PermissionControl>
             {bidding?.status === "WON" ? (
               <>
-                <Link
-                  to={`/crm/contracts?enterpriseId=${
-                    bidding.enterpriseId || ""
-                  }&amount=${
-                    bidding.bidAmount || bidding.budgetAmount || ""
-                  }&name=${encodeURIComponent(bidding.biddingName)}&ownerId=${
-                    bidding.ownerId || ""
-                  }`}
-                >
-                  <Button type="primary">生成合同</Button>
-                </Link>
-                <Link
-                  to={`/crm/projects?opportunityId=${bidding.opportunityId}`}
-                >
-                  <Button>创建项目</Button>
-                </Link>
+                <PermissionControl permission="crm:contract:create">
+                  <Link
+                    to={`/crm/contracts?enterpriseId=${
+                      bidding.enterpriseId || ""
+                    }&amount=${
+                      bidding.bidAmount || bidding.budgetAmount || ""
+                    }&name=${encodeURIComponent(bidding.biddingName)}&ownerId=${
+                      bidding.ownerId || ""
+                    }`}
+                  >
+                    <Button type="primary">生成合同</Button>
+                  </Link>
+                </PermissionControl>
+                <PermissionControl permission="crm:project:create">
+                  <Link
+                    to={`/crm/projects?opportunityId=${bidding.opportunityId}`}
+                  >
+                    <Button>创建项目</Button>
+                  </Link>
+                </PermissionControl>
               </>
             ) : null}
             {bidding?.isPeriodic ||
@@ -647,12 +651,16 @@ function BiddingDetailPage() {
             <div className="space-y-3 text-sm">
               <div>
                 <div className="text-xs text-slate-400">商机</div>
-                <Link
-                  className="prototype-link"
-                  to={`/crm/opportunities/${bidding?.opportunityId || ""}`}
-                >
-                  {bidding?.opportunityName || "-"}
-                </Link>
+                {bidding?.opportunityId ? (
+                  <Link
+                    className="prototype-link"
+                    to={`/crm/opportunities/${bidding.opportunityId}`}
+                  >
+                    {bidding?.opportunityName || "-"}
+                  </Link>
+                ) : (
+                  <span>{bidding?.opportunityName || "-"}</span>
+                )}
               </div>
               <div>
                 <div className="text-xs text-slate-400">合同</div>

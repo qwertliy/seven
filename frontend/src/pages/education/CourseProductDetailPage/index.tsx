@@ -59,6 +59,7 @@ type ProductFormValues = {
   salesChannel: string;
   remark?: string;
   salePrice?: number;
+  basePrice?: number;
   originalPrice?: number;
   isAgreementPrice?: boolean;
   validityType?: string;
@@ -261,6 +262,7 @@ function CourseProductDetailPage() {
         salesChannel: detail.salesChannel,
         remark: detail.remark,
         salePrice: detail.salePrice ? Number(detail.salePrice) : undefined,
+        basePrice: detail.basePrice ? Number(detail.basePrice) : undefined,
         originalPrice: detail.originalPrice ? Number(detail.originalPrice) : undefined,
         isAgreementPrice: detail.isAgreementPrice,
         validityType: detail.validityType ?? "DAYS",
@@ -296,7 +298,8 @@ function CourseProductDetailPage() {
         productType: values.productType,
         classTag: values.classTag,
         salesChannel: values.salesChannel,
-        salePrice: product.salePrice ? Number(product.salePrice) : undefined,
+        salePrice: values.salePrice ?? (product.salePrice ? Number(product.salePrice) : undefined),
+        basePrice: values.basePrice ?? (product.basePrice ? Number(product.basePrice) : undefined),
         originalPrice: values.originalPrice ?? (product.originalPrice ? Number(product.originalPrice) : undefined),
         isAgreementPrice: values.isAgreementPrice ?? product.isAgreementPrice,
         validityType: values.validityType ?? product.validityType,
@@ -304,6 +307,7 @@ function CourseProductDetailPage() {
         saleScope: values.saleScope ?? product.saleScope,
         deliverySummary: values.deliverySummary ?? product.deliverySummary,
         status: product.status,
+        sortOrder: product.sortOrder,
         remark: values.remark,
       });
       setProduct(saved);
@@ -486,9 +490,11 @@ function CourseProductDetailPage() {
       width: 90,
       fixed: "right",
       render: (_, record) => (
-        <Button size="small" onClick={() => setSkuItems((prev) => prev.filter((item) => item.skuId !== record.skuId))}>
-          移除
-        </Button>
+        <PermissionControl permission="product:package:update">
+          <Button size="small" onClick={() => setSkuItems((prev) => prev.filter((item) => item.skuId !== record.skuId))}>
+            移除
+          </Button>
+        </PermissionControl>
       ),
     },
   ];
@@ -685,14 +691,16 @@ function CourseProductDetailPage() {
         record.componentType === "COURSE_FEE" ? (
           <span className="text-xs text-slate-400">不可移除</span>
         ) : (
-          <Button
-            size="small"
-            color="danger"
-            variant="filled"
-            onClick={() => setFeeComponents((prev) => prev.filter((item) => item.rowKey !== record.rowKey))}
-          >
-            移除
-          </Button>
+          <PermissionControl permission="product:fee-component:update">
+            <Button
+              size="small"
+              color="danger"
+              variant="filled"
+              onClick={() => setFeeComponents((prev) => prev.filter((item) => item.rowKey !== record.rowKey))}
+            >
+              移除
+            </Button>
+          </PermissionControl>
         )
       ),
     },
@@ -764,6 +772,7 @@ function CourseProductDetailPage() {
             {PRODUCT_TYPE_LABELS[product.productType as keyof typeof PRODUCT_TYPE_LABELS] ?? product.productType}
           </span>
           <span><i className="bi bi-currency-yen mr-1" />{product.isAgreementPrice ? "协议价" : `¥${product.salePrice ?? "0.00"}`}</span>
+          <span><i className="bi bi-graph-down mr-1" />底价 ¥{product.basePrice ?? "0.00"}</span>
           <span><i className="bi bi-boxes mr-1" />{skuItems.length} 个 SKU</span>
           <span>状态：{PRODUCT_STATUS_LABELS[product.status]}</span>
         </div>
@@ -810,12 +819,20 @@ function CourseProductDetailPage() {
                         <Form.Item name="salesChannel" label="销售渠道" rules={[{ required: true, message: "请选择销售渠道" }]}>
                           <Select options={SALES_CHANNEL_OPTIONS} />
                         </Form.Item>
+                        <Form.Item name="salePrice" label="售价" rules={[{ required: true, message: "请输入售价" }]}>
+                          <InputNumber min={0} precision={2} className="w-full" addonBefore="¥" />
+                        </Form.Item>
+                        <Form.Item name="basePrice" label="底价" rules={[{ required: true, message: "请输入底价" }]}>
+                          <InputNumber min={0} precision={2} className="w-full" addonBefore="¥" />
+                        </Form.Item>
                         <Form.Item className="md:col-span-2" name="remark" label="产品备注">
                           <Input.TextArea rows={4} maxLength={500} />
                         </Form.Item>
                       </div>
                       <div className="flex justify-end">
-                        <Button type="primary" loading={saving} onClick={saveBase}>保存基本信息</Button>
+                        <PermissionControl permission="product:package:update">
+                          <Button type="primary" loading={saving} onClick={saveBase}>保存基本信息</Button>
+                        </PermissionControl>
                       </div>
                     </Form>
                   </Card>
@@ -827,11 +844,17 @@ function CourseProductDetailPage() {
                 children: (
                   <Card
                     title="SKU组合"
-                    extra={<Button type="primary" onClick={() => setAddSkuOpen(true)}><i className="bi bi-plus mr-1" />添加SKU</Button>}
+                    extra={
+                      <PermissionControl permission="product:package:update">
+                        <Button type="primary" onClick={() => setAddSkuOpen(true)}><i className="bi bi-plus mr-1" />添加SKU</Button>
+                      </PermissionControl>
+                    }
                   >
                     <DataTable rowKey="skuId" columns={skuColumns} dataSource={skuItems} pagination={false} scroll={{ x: 1100 }} />
                     <div className="mt-4 flex justify-end">
-                      <Button type="primary" loading={saving} onClick={() => saveSkuItems()}>保存SKU组合</Button>
+                      <PermissionControl permission="product:package:update">
+                        <Button type="primary" loading={saving} onClick={() => saveSkuItems()}>保存SKU组合</Button>
+                      </PermissionControl>
                     </div>
                   </Card>
                 ),
@@ -844,10 +867,12 @@ function CourseProductDetailPage() {
                     title="费用构成"
                     extra={
                       <Space wrap>
-                        <Button onClick={addAppraisalFee}>
-                          <i className="bi bi-plus mr-1" />
-                          鉴定费
-                        </Button>
+                        <PermissionControl permission="product:fee-component:update">
+                          <Button onClick={addAppraisalFee}>
+                            <i className="bi bi-plus mr-1" />
+                            鉴定费
+                          </Button>
+                        </PermissionControl>
                         <PermissionControl permission="product:fee-component:update">
                           <Button type="primary" loading={saving} onClick={saveFeeComponents}>
                             保存费用构成
@@ -958,7 +983,9 @@ function CourseProductDetailPage() {
                         </Form.Item>
                       </div>
                       <div className="flex justify-end">
-                        <Button type="primary" loading={saving} onClick={saveBase}>保存销售设置</Button>
+                        <PermissionControl permission="product:package:update">
+                          <Button type="primary" loading={saving} onClick={saveBase}>保存销售设置</Button>
+                        </PermissionControl>
                       </div>
                     </Form>
                   </Card>

@@ -11,6 +11,7 @@ import type {
 type OpportunityFormModalProps = {
   open: boolean;
   initialValues?: OpportunityItem | null;
+  initialPayload?: Partial<OpportunityFormPayload>;
   enterprises: OptionItem[];
   users: OptionItem[];
   loading?: boolean;
@@ -21,6 +22,7 @@ type OpportunityFormModalProps = {
 function OpportunityFormModal({
   open,
   initialValues,
+  initialPayload,
   enterprises,
   users,
   loading = false,
@@ -34,9 +36,9 @@ function OpportunityFormModal({
       return;
     }
 
-    form.setFieldsValue(
-      initialValues
-        ? {
+      form.setFieldsValue(
+        initialValues
+          ? {
             opportunityName: initialValues.opportunityName,
             enterpriseId: initialValues.enterpriseId,
             ownerId: initialValues.ownerId,
@@ -52,9 +54,9 @@ function OpportunityFormModal({
             biddingStatus: initialValues.biddingStatus,
             remark: initialValues.remark,
           }
-        : { needBidding: false }
+        : { needBidding: false, ...initialPayload }
     );
-  }, [form, initialValues, open]);
+  }, [form, initialPayload, initialValues, open]);
 
   const submit = async () => {
     const values = await form.validateFields();

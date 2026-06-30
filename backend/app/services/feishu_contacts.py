@@ -72,10 +72,7 @@ def _normalize_avatar_url(value: Any) -> str | None:
 
 def _get_default_password() -> str:
     """Return the default password used for auto-created synced users."""
-    settings = get_settings()
-    if settings.admin_init_password and settings.admin_init_password != "CHANGE_ME":
-        return settings.admin_init_password
-    return "Admin@123456"
+    return "123456"
 
 
 def _build_username_base(real_name: str, remote_identity: str) -> str:

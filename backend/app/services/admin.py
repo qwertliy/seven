@@ -14,10 +14,12 @@ from app.models.auth import (
     UnifiedUser,
     UnifiedUserWechatProfile,
     UnifiedUserRole,
+    OperationPermissionRule,
 )
 from app.models.booking import EducationSite
 from app.schemas.admin_manage import (
     BatchSetDataPermissionsRequest,
+    BatchSetOperationPermissionScopesRequest,
     CompanyCreateRequest,
     CompanyUpdateRequest,
     DepartmentCreateRequest,
@@ -185,8 +187,26 @@ def _replace_user_roles(db: Session, user_id: int, role_ids: list[int]) -> None:
 
 
 def replace_role_permissions(db: Session, role_id: int, permission_ids: list[int]) -> None:
+    normalized_ids = sorted(set(permission_ids))
+    if normalized_ids:
+        existing_ids = {
+            row.id
+            for row in db.query(UnifiedPermission.id)
+            .filter(
+                UnifiedPermission.id.in_(normalized_ids),
+                UnifiedPermission.is_deleted.is_(False),
+            )
+            .all()
+        }
+        invalid_ids = [permission_id for permission_id in normalized_ids if permission_id not in existing_ids]
+        if invalid_ids:
+            raise AppError(
+                "ROLE-PERMISSION-INVALID-001",
+                f"权限项不存在或已删除：{','.join(str(item) for item in invalid_ids)}",
+                400,
+            )
     db.query(UnifiedRolePermission).filter(UnifiedRolePermission.role_id == role_id).delete()
-    for permission_id in sorted(set(permission_ids)):
+    for permission_id in normalized_ids:
         db.add(UnifiedRolePermission(role_id=role_id, permission_id=permission_id, created_by=1))
 
 
@@ -624,6 +644,98 @@ def set_role_data_permissions(db: Session, role_id: int, payload: BatchSetDataPe
             module=rule.module,
             scope_type=rule.scope_type,
             scope_value=rule.scope_value,
+            status="ACTIVE",
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(obj)
+        rules.append(obj)
+    db.commit()
+    for rule in rules:
+        db.refresh(rule)
+    return rules
+
+
+def get_role_operation_permission_scopes(db: Session, role_id: int) -> list[OperationPermissionRule]:
+    """Return operation permission scope rules for one role."""
+    return db.query(OperationPermissionRule).filter(OperationPermissionRule.role_id == role_id).all()
+
+
+def _active_operation_permission_ids(db: Session, permission_ids: list[int]) -> set[int]:
+    """Return active action or legacy button permission ids from the given ids."""
+    if not permission_ids:
+        return set()
+    return {
+        row.id
+        for row in db.query(UnifiedPermission.id)
+        .filter(
+            UnifiedPermission.id.in_(permission_ids),
+            UnifiedPermission.is_deleted.is_(False),
+            UnifiedPermission.type.in_(("BUTTON", "ACTION")),
+        )
+        .all()
+    }
+
+
+OPERATION_SCOPE_USER_FIELD_OPTIONS = {
+    "order.created_by",
+    "order.owner_id",
+    "order.teacher_id",
+    "order.recruiter_id",
+    "order.source_owner_id",
+    "student.created_by",
+    "student.owner_id",
+    "student.recruiter_id",
+    "student.source_owner_id",
+    "student.teacher_id",
+    "student.class_teacher_id",
+    "student.head_teacher_id",
+}
+
+
+def set_role_operation_permission_scopes(
+    db: Session,
+    role_id: int,
+    payload: BatchSetOperationPermissionScopesRequest,
+) -> list[OperationPermissionRule]:
+    """Replace all operation permission scope rules for one role."""
+    db.query(OperationPermissionRule).filter(OperationPermissionRule.role_id == role_id).delete()
+    rules: list[OperationPermissionRule] = []
+    permission_ids = [rule.permission_id for rule in payload.rules]
+    existing_ids = _active_operation_permission_ids(db, permission_ids)
+    if permission_ids:
+        missing_ids = [permission_id for permission_id in dict.fromkeys(permission_ids) if permission_id not in existing_ids]
+        if missing_ids:
+            raise AppError(
+                "ROLE-OPERATION-SCOPE-INVALID-001",
+                f"操作权限不存在或不是操作权限：{','.join(str(item) for item in missing_ids)}",
+                400,
+            )
+    for rule in payload.rules:
+        related_user_fields = [
+            field
+            for field in dict.fromkeys(rule.related_user_fields or [])
+            if field in OPERATION_SCOPE_USER_FIELD_OPTIONS
+        ]
+        invalid_fields = [field for field in (rule.related_user_fields or []) if field not in OPERATION_SCOPE_USER_FIELD_OPTIONS]
+        if invalid_fields:
+            raise AppError(
+                "ROLE-OPERATION-SCOPE-INVALID-002",
+                f"相关用户字段不支持：{','.join(invalid_fields)}",
+                400,
+            )
+        default_user_field = rule.default_user_field if rule.default_user_field in OPERATION_SCOPE_USER_FIELD_OPTIONS else None
+        if rule.default_user_field and default_user_field is None:
+            raise AppError("ROLE-OPERATION-SCOPE-INVALID-003", "默认用户字段不支持", 400)
+        if default_user_field and default_user_field not in related_user_fields:
+            related_user_fields.insert(0, default_user_field)
+        obj = OperationPermissionRule(
+            role_id=role_id,
+            permission_id=rule.permission_id,
+            scope_type=rule.scope_type,
+            scope_value=rule.scope_value,
+            related_user_fields=related_user_fields,
+            default_user_field=default_user_field,
             status="ACTIVE",
             created_by=1,
             updated_by=1,

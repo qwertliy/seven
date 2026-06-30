@@ -1,4 +1,39 @@
+from typing import Any
+
 from pydantic import BaseModel, Field
+
+
+class BusinessEnrollmentStatisticSyncRequest(BaseModel):
+    year: int = Field(ge=2000, le=2100)
+    month: int = Field(ge=1, le=12)
+    selected_names: list[str] = Field(default_factory=list, alias="selectedNames")
+
+
+class BusinessEnrollmentReportExportRequest(BaseModel):
+    """Validate business enrollment export query parameters."""
+
+    year: int = Field(ge=2000, le=2100)
+    month: int = Field(ge=1, le=12)
+    department: str | None = None
+    group_name: str | None = Field(default=None, alias="groupName")
+    keyword: str | None = None
+    selected_names: list[str] = Field(default_factory=list, alias="selectedNames")
+
+
+class BusinessReportWorkTypeSettingsUpdateRequest(BaseModel):
+    selected_names: list[str] = Field(default_factory=list, alias="selectedNames")
+
+
+class RecruitmentTargetItemPayload(BaseModel):
+    user_id: int = Field(alias="userId")
+    target_amount: float = Field(default=0, alias="targetAmount", ge=0)
+    remark: str | None = None
+
+
+class RecruitmentTargetSaveRequest(BaseModel):
+    year: int = Field(ge=2000, le=2100)
+    month: int = Field(ge=1, le=12)
+    items: list[RecruitmentTargetItemPayload] = Field(default_factory=list)
 
 
 class EnterpriseCreateRequest(BaseModel):
@@ -197,6 +232,9 @@ class CConfirmDealRequest(BaseModel):
     channel_id: int | None = Field(default=None, alias="channelId")
     supplier_product_price_id: int | None = Field(default=None, alias="supplierProductPriceId")
     deal_pay_method: str | None = Field(default=None, alias="dealPayMethod", max_length=32)
+    deposit_enabled: bool = Field(default=False, alias="depositEnabled")
+    deposit_amount: float | None = Field(default=None, alias="depositAmount", ge=0)
+    business_subject_id: int | None = Field(default=None, alias="businessSubjectId")
     receipt_account_id: int | None = Field(default=None, alias="receiptAccountId")
     fund_ledger_id: int | None = Field(default=None, alias="fundLedgerId")
     fund_ledger_allocated_amount: float | None = Field(default=None, alias="fundLedgerAllocatedAmount", gt=0)
@@ -209,6 +247,7 @@ class CConfirmDealRequest(BaseModel):
 
 
 class SystemReceiptAccountCreateRequest(BaseModel):
+    business_subject_id: int = Field(alias="businessSubjectId")
     account_name: str = Field(alias="accountName", min_length=1, max_length=128)
     bank_name: str | None = Field(default=None, alias="bankName", max_length=128)
     account_no: str = Field(alias="accountNo", min_length=4, max_length=128)
@@ -219,6 +258,7 @@ class SystemReceiptAccountCreateRequest(BaseModel):
 
 
 class SystemReceiptAccountUpdateRequest(BaseModel):
+    business_subject_id: int = Field(alias="businessSubjectId")
     account_name: str = Field(alias="accountName", min_length=1, max_length=128)
     bank_name: str | None = Field(default=None, alias="bankName", max_length=128)
     account_no: str = Field(alias="accountNo", min_length=4, max_length=128)
@@ -294,17 +334,29 @@ class CPaymentRecordCreateRequest(BaseModel):
     remark: str | None = None
 
 
+class COrderCancelRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+
+
 class COrderRefundApplicationCreateRequest(BaseModel):
     refund_method: str = Field(alias="refundMethod", min_length=1, max_length=32)
     refund_amount: float | None = Field(default=None, alias="refundAmount", gt=0)
     refund_sku_item_ids: list[int] = Field(default_factory=list, alias="refundSkuItemIds")
     refund_reason: str = Field(alias="refundReason", min_length=1, max_length=500)
+    original_invoice_no: str | None = Field(default=None, alias="originalInvoiceNo", max_length=128)
     convert_to_refund_student: bool = Field(default=True, alias="convertToRefundStudent")
+    unable_recover_rebate: bool = Field(default=False, alias="unableRecoverRebate")
+    unable_recover_rebate_files: list[dict] = Field(default_factory=list, alias="unableRecoverRebateFiles")
     remark: str | None = None
 
 
+class COrderRefundApplicationBatchCreateItem(BaseModel):
+    order_id: int = Field(alias="orderId")
+    original_invoice_no: str | None = Field(default=None, alias="originalInvoiceNo", max_length=128)
+
+
 class COrderRefundApplicationBatchCreateRequest(BaseModel):
-    order_ids: list[int] = Field(alias="orderIds", min_length=1, max_length=100)
+    items: list[COrderRefundApplicationBatchCreateItem] = Field(min_length=1)
     refund_reason: str = Field(alias="refundReason", min_length=1, max_length=500)
     convert_to_refund_student: bool = Field(default=True, alias="convertToRefundStudent")
     remark: str | None = None
@@ -408,7 +460,6 @@ class OpportunityContactCreateRequest(BaseModel):
     relationship_level: str | None = Field(default=None, alias="relationshipLevel", max_length=20)
     is_key_person: bool = Field(default=False, alias="isKeyPerson")
     is_inside_source: bool = Field(default=False, alias="isInsideSource")
-    intelligence_note: str | None = Field(default=None, alias="intelligenceNote")
 
 
 class OpportunityContactUpdateRequest(BaseModel):
@@ -418,7 +469,17 @@ class OpportunityContactUpdateRequest(BaseModel):
     relationship_level: str | None = Field(default=None, alias="relationshipLevel", max_length=20)
     is_key_person: bool = Field(default=False, alias="isKeyPerson")
     is_inside_source: bool = Field(default=False, alias="isInsideSource")
-    intelligence_note: str | None = Field(default=None, alias="intelligenceNote")
+
+
+class OpportunityIntelligenceRecordCreateRequest(BaseModel):
+    opportunity_contact_id: int = Field(alias="opportunityContactId")
+    intelligence_time: str | None = Field(default=None, alias="intelligenceTime", max_length=64)
+    intelligence_note: str = Field(alias="intelligenceNote", min_length=1)
+
+
+class OpportunityIntelligenceRecordUpdateRequest(BaseModel):
+    intelligence_time: str | None = Field(default=None, alias="intelligenceTime", max_length=64)
+    intelligence_note: str = Field(alias="intelligenceNote", min_length=1)
 
 
 class OpportunityBiddingCreateRequest(BaseModel):

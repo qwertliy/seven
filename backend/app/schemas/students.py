@@ -1,18 +1,28 @@
 from pydantic import BaseModel, Field
 
 
+class FileAssetUploadedByRequest(BaseModel):
+    """Validate one uploaded-by user payload for a stored file asset."""
+
+    id: int
+    name: str
+    avatar: str | None = Field(default=None, max_length=2000)
+
+
 class FileAssetRequest(BaseModel):
     """Validate one stored file asset payload."""
 
     name: str | None = Field(default=None, max_length=255)
     key: str = Field(min_length=1, max_length=512)
     url: str | None = Field(default=None, max_length=2000)
+    preview_url: str | None = Field(default=None, alias="previewUrl", max_length=2000)
     size: int | None = Field(default=None, ge=0)
     type: str | None = Field(default=None, max_length=255)
     hash: str | None = Field(default=None, max_length=255)
     provider: str | None = Field(default=None, max_length=32)
     visibility: str | None = Field(default="PRIVATE", max_length=32)
     uploaded_at: str | None = Field(default=None, alias="uploadedAt", max_length=64)
+    uploaded_by: FileAssetUploadedByRequest | None = Field(default=None, alias="uploadedBy")
 
 
 class StudentSaveRequest(BaseModel):
@@ -48,3 +58,18 @@ class StudentChangeApplicationCreateRequest(StudentSaveRequest):
     """Submit a student profile change approval application."""
 
     change_reason: str = Field(alias="changeReason", min_length=1, max_length=1000)
+
+
+class StudentOrderSupplierAssignmentRequest(BaseModel):
+    """Validate one product-group supplier assignment request."""
+
+    product_id: int = Field(alias="productId")
+    supplier_product_price_id: int = Field(alias="supplierProductPriceId")
+    order_ids: list[int] = Field(alias="orderIds", min_length=1)
+
+
+class StudentOrderSupplierAssignRequest(BaseModel):
+    """Validate batch supplier assignment for student orders."""
+
+    assignments: list[StudentOrderSupplierAssignmentRequest] = Field(min_length=1)
+    remark: str | None = Field(default=None, max_length=1000)

@@ -1,5 +1,5 @@
 import { Cascader, type CascaderProps } from "antd";
-import { regionOptions, type RegionCodePath } from "@/utils/region";
+import { normalizeRegionCodes, regionOptions, type RegionCodePath } from "@/utils/region";
 
 type CityCascaderProps = Omit<
   CascaderProps,
@@ -25,7 +25,7 @@ function CityCascader({
       options={regionOptions}
       placeholder={placeholder}
       showSearch
-      value={value}
+      value={normalizeRegionCodes(value)}
       onChange={(nextValue) => {
         const codes = Array.isArray(nextValue)
           ? nextValue.map((item) => String(item))

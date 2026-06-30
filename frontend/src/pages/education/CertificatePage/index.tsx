@@ -227,9 +227,11 @@ function CertificateFormModal({
       footer={
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>取消</Button>
-          <Button type="primary" loading={saving} onClick={handleSubmit}>
-            确认保存
-          </Button>
+          <PermissionControl permission={mode === "create" ? "certificate:create" : "certificate:update"}>
+            <Button type="primary" loading={saving} onClick={handleSubmit}>
+              确认保存
+            </Button>
+          </PermissionControl>
         </div>
       }
     >

@@ -3,6 +3,8 @@ export type NavigationItem = {
   icon?: string;
   badge?: string;
   disabled?: boolean;
+  permission?: string;
+  anyOf?: string[];
   path?: string;
   children?: NavigationItem[];
 };
@@ -67,6 +69,14 @@ export const navigationSections: NavigationSection[] = [
         ],
       },
       {
+        label: "业务报表",
+        icon: "bi-bar-chart-line",
+        children: [
+          { label: "招生看板", path: "/crm/business-reports" },
+          { label: "招生指标", path: "/crm/recruitment-targets" },
+        ],
+      },
+      {
         label: "B端企业",
         icon: "bi-building",
         children: [
@@ -109,25 +119,53 @@ export const navigationSections: NavigationSection[] = [
         label: "资金管理",
         icon: "bi-wallet2",
         children: [
-          { label: "资金流水", path: "/finance/funds/ledgers" },
-          { label: "应收账款", path: "/finance/funds/receivables" },
-          { label: "开票申请", path: "/finance/invoice-applications" },
+          {
+            label: "资金流水",
+            path: "/finance/funds/ledgers",
+            permission: "finance:fund-ledger:menu",
+          },
+          {
+            label: "应收账款",
+            path: "/finance/funds/receivables",
+            permission: "finance:receivable:menu",
+          },
+          {
+            label: "开票申请",
+            path: "/finance/invoice-applications",
+            permission: "finance:invoice-application:menu",
+          },
         ],
       },
       {
         label: "应付账款",
         icon: "bi-kanban",
         children: [
-          { label: "退费支出", path: "/finance/payables/refund-applications" },
-          { label: "返费支出", path: "/finance/payables/rebate-applications" },
-          { label: "鉴定费支出", path: "/finance/payables/appraisal-fee-applications" },
-          { label: "供应商支出", path: "/finance/payables/supplier-expenses" },
+          {
+            label: "退费支出",
+            path: "/finance/payables/refund-applications",
+            permission: "finance:refund-application:menu",
+          },
+          {
+            label: "返费支出",
+            path: "/finance/payables/rebate-applications",
+            permission: "finance:rebate-application:menu",
+          },
+          {
+            label: "鉴定费支出",
+            path: "/finance/payables/appraisal-fee-applications",
+            permission: "finance:appraisal-fee-application:menu",
+          },
+          {
+            label: "供应商支出",
+            path: "/finance/payables/supplier-expenses",
+            permission: "finance:supplier-expense:menu",
+          },
         ],
       },
     ],
   },
   {
-    title: "课程管理",
+    title: "教学管理",
     items: [
       {
         label: "课程中心",
@@ -143,8 +181,16 @@ export const navigationSections: NavigationSection[] = [
         icon: "bi-collection",
         children: [
           { label: "题目列表", path: "/education/question-banks" },
-          { label: "科目管理", path: "/education/question-bank-subjects" },
-          { label: "章节管理", path: "/education/question-bank-chapters" },
+          {
+            label: "科目管理",
+            path: "/education/question-bank-subjects",
+            permission: "education:question-bank-subject:menu",
+          },
+          {
+            label: "章节管理",
+            path: "/education/question-bank-chapters",
+            permission: "education:question-bank-chapter:menu",
+          },
           { label: "批量导入", disabled: true },
           { label: "试卷管理", path: "/education/exam-papers" },
           { label: "随机组卷规则", path: "/education/exam-paper-rules" },
@@ -160,9 +206,23 @@ export const navigationSections: NavigationSection[] = [
         ],
       },
       {
-        label: "讲师管理",
-        icon: "bi-person-video3",
-        children: [{ label: "讲师列表", path: "/education/teachers" }],
+        label: "教学管理",
+        icon: "bi-easel2",
+        children: [
+          { label: "排课管理", path: "/education/schedules" },
+          {
+            label: "教学计划",
+            path: "/education/teaching-plans",
+            permission: "education:teaching-plan:menu",
+          },
+          {
+            label: "签到记录",
+            path: "/education/checkins",
+            permission: "education:checkin:menu",
+          },
+          { label: "自动排课管理", path: "/education/auto-schedules" },
+          { label: "讲师列表", path: "/education/teachers" },
+        ],
       },
     ],
   },
@@ -174,7 +234,7 @@ export const navigationSections: NavigationSection[] = [
         icon: "bi-person-badge",
         children: [
           { label: "学员列表", path: "/education/students" },
-          { label: "订单管理", path: "/education/student-orders" },
+          { label: "学员订单", path: "/education/student-orders" },
           { label: "学习记录", path: "/education/student-learning-records" },
         ],
       },
@@ -186,13 +246,19 @@ export const navigationSections: NavigationSection[] = [
         ],
       },
       {
-        label: "教学管理",
+        label: "教学服务",
         icon: "bi-easel2",
         children: [
-          { label: "排课管理", path: "/education/schedules" },
-          { label: "教学计划", path: "/education/teaching-plans" },
-          { label: "签到记录", path: "/education/checkins" },
-          { label: "自动排课管理", path: "/education/auto-schedules" },
+          {
+            label: "教学计划",
+            path: "/education/teaching-service/teaching-plans",
+            permission: "education:teaching-service-plan:menu",
+          },
+          {
+            label: "签到记录",
+            path: "/education/teaching-service/checkins",
+            permission: "education:teaching-service-checkin:menu",
+          },
         ],
       },
       {
@@ -201,7 +267,7 @@ export const navigationSections: NavigationSection[] = [
         children: [
           { label: "班级列表", path: "/education/classes" },
           { label: "分班规则", path: "/education/class-rules" },
-          { label: "自动分班记录", path: "/education/class-assignments" },
+          { label: "分班管理", path: "/education/class-assignments" },
         ],
       },
       {

@@ -18,6 +18,17 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "studentName",
     "refundMethod",
     "refundAmount",
+    "originalInvoiceNo",
+    "rebateApplicationNo",
+    "rebateAmount",
+    "rebateApprovalStatus",
+    "rebatePaymentStatus",
+    "rebatePayeeName",
+    "unableRecoverRebate",
+    "unableRecoverRebateFiles",
+    "rebateRecoveryReceivableNo",
+    "rebateRecoveryReceivableAmount",
+    "rebateRecoveryReceivableStatus",
     "supplierName",
     "supplierReceivableAmount",
     "supplierReceivableStatus",
@@ -50,9 +61,11 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
   ],
   finance_appraisal_fee: [
     "applicationNo",
+    "businessSubjectName",
     "appraisalOrgName",
     "totalAmount",
     "itemCount",
+    "siteSummaries",
     "applyReason",
     "appraisalFeeItems",
   ],
@@ -76,6 +89,7 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "advanceInvoice",
     "advanceAmount",
     "advanceReason",
+    "remark",
     "invoiceItems",
   ],
   crm_c_free_service: [
@@ -476,6 +490,26 @@ const FINANCE_REFUND_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   refund_sku_items: "退费SKU",
   refundReason: "退费原因",
   refund_reason: "退费原因",
+  originalInvoiceNo: "原始发票号码",
+  original_invoice_no: "原始发票号码",
+  unableRecoverRebate: "是否无法追回反费",
+  unable_recover_rebate: "是否无法追回反费",
+  unableRecoverRebateFiles: "特殊说明文件",
+  unable_recover_rebate_files: "特殊说明文件",
+  refundRebateApplicationNo: "反费申请单号",
+  refund_rebate_application_no: "反费申请单号",
+  rebateApprovalStatus: "反费审批状态",
+  rebate_approval_status: "反费审批状态",
+  rebatePaymentStatus: "反费付款状态",
+  rebate_payment_status: "反费付款状态",
+  rebatePayeeName: "反费收款对象",
+  rebate_payee_name: "反费收款对象",
+  rebateRecoveryReceivableNo: "追回应收单号",
+  rebate_recovery_receivable_no: "追回应收单号",
+  rebateRecoveryReceivableAmount: "追回应收金额",
+  rebate_recovery_receivable_amount: "追回应收金额",
+  rebateRecoveryReceivableStatus: "追回应收状态",
+  rebate_recovery_receivable_status: "追回应收状态",
   rebateApplicationNo: "返费申请单号",
   rebate_application_no: "返费申请单号",
   rebateReason: "返费原因",
@@ -587,6 +621,8 @@ const FINANCE_APPRAISAL_FEE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   application_no: "申请单号",
   appraisalOrgName: "鉴定站名称",
   appraisal_org_name: "鉴定站名称",
+  businessSubjectName: "支出主体",
+  business_subject_name: "支出主体",
   totalAmount: "鉴定费总额",
   total_amount: "鉴定费总额",
   itemCount: "学员人数",
@@ -595,13 +631,17 @@ const FINANCE_APPRAISAL_FEE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   apply_reason: "申请原因",
   appraisalFeeItems: "鉴定费明细",
   appraisal_fee_items: "鉴定费明细",
+  siteSummaries: "考试站点汇总",
+  site_summaries: "考试站点汇总",
+  examSite: "考试站点",
+  exam_site: "考试站点",
   orderNo: "订单编号",
   order_no: "订单编号",
   studentName: "学员姓名",
   student_name: "学员姓名",
   phone: "手机号",
-  productName: "产品名称",
-  product_name: "产品名称",
+  certificateName: "报考证书",
+  certificate_name: "报考证书",
   feeAmount: "鉴定费金额",
   fee_amount: "鉴定费金额",
   payoutRoundNo: "支出次数",
@@ -649,6 +689,7 @@ const FINANCE_INVOICE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   advance_amount: "提前开票金额",
   advanceReason: "提前开票原因",
   advance_reason: "提前开票原因",
+  remark: "发票备注",
   invoiceItems: "开票明细",
   invoice_items: "开票明细",
 };
@@ -1000,10 +1041,38 @@ function formatInvoiceItem(value: Record<string, unknown>, index: number) {
   const issuedAmount = typeof value.issuedAmount === "number" ? formatCurrency(value.issuedAmount) : value.issuedAmount || "-";
   const approvingAmount = typeof value.approvingAmount === "number" ? formatCurrency(value.approvingAmount) : value.approvingAmount || "-";
   const requestedAmount = typeof value.requestedAmount === "number" ? formatCurrency(value.requestedAmount) : value.requestedAmount || "-";
+  const remark = value.remark || "-";
   if (itemType === "CHANNEL_LEDGER" || orderNo === "-") {
     return `${index + 1}. 流水：${ledgerNo}，渠道：${channelName}，交易对方：${counterpartyName}，流水金额：${ledgerAmount}，已开：${issuedAmount}，审批中：${approvingAmount}，本次开票：${requestedAmount}`;
   }
-  return `${index + 1}. 订单：${orderNo}，流水：${ledgerNo}，学员：${studentName} / ${phone}，产品：${productName}，已收：${receivedAmount}，已开：${issuedAmount}，审批中：${approvingAmount}，本次开票：${requestedAmount}`;
+  return `${index + 1}. 订单：${orderNo}，流水：${ledgerNo}，学员：${studentName} / ${phone}，产品：${productName}，已收：${receivedAmount}，已开：${issuedAmount}，审批中：${approvingAmount}，本次开票：${requestedAmount}，发票备注：${remark}`;
+}
+
+function formatAppraisalSiteSummary(value: Record<string, unknown>) {
+  const examSite = value.examSite || value.exam_site || "未填写考试站点";
+  const amount = typeof value.totalAmount === "number"
+    ? formatCurrency(value.totalAmount)
+    : typeof value.total_amount === "number"
+      ? formatCurrency(value.total_amount)
+      : value.totalAmount || value.total_amount || "-";
+  const itemCount = value.itemCount || value.item_count || 0;
+  return `${examSite}：${amount} / ${itemCount}人`;
+}
+
+function formatAppraisalFeeItem(value: Record<string, unknown>, index: number) {
+  const orderNo = value.orderNo || value.order_no || "-";
+  const studentName = value.studentName || value.student_name || "-";
+  const idCardNo = value.idCardNo || value.id_card_no || "-";
+  const phone = value.phone || "-";
+  const certificateName = value.certificateName || value.certificate_name || "-";
+  const feeAmount = typeof value.feeAmount === "number"
+    ? formatCurrency(value.feeAmount)
+    : typeof value.fee_amount === "number"
+      ? formatCurrency(value.fee_amount)
+      : value.feeAmount || value.fee_amount || "-";
+  const payoutRoundNo = value.payoutRoundNo || value.payout_round_no;
+  const examSite = value.examSite || value.exam_site || "-";
+  return `${index + 1}. ${orderNo}，学员：${studentName} / ${idCardNo} / ${phone}，报考证书：${certificateName}，鉴定费：${feeAmount}，支出次数：${payoutRoundNo ? `第${payoutRoundNo}次` : "-"}，鉴定站：${examSite}`;
 }
 
 function formatStudentChangeDiffItem(value: Record<string, unknown>, index: number) {
@@ -1068,7 +1137,13 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
         if (fieldKey === "products") {
           return formatContractProductItem(item as Record<string, unknown>, index);
         }
-        if (fieldKey === "attachments" || fieldKey === "invoiceFiles" || fieldKey === "invoice_files") {
+        if (
+          fieldKey === "attachments" ||
+          fieldKey === "invoiceFiles" ||
+          fieldKey === "invoice_files" ||
+          fieldKey === "unableRecoverRebateFiles" ||
+          fieldKey === "unable_recover_rebate_files"
+        ) {
           return formatFileAssetItem(item as Record<string, unknown>, index);
         }
         if (fieldKey === "rebateItems" || fieldKey === "rebate_items") {
@@ -1082,6 +1157,12 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
         }
         if (fieldKey === "invoiceItems" || fieldKey === "invoice_items") {
           return formatInvoiceItem(item as Record<string, unknown>, index);
+        }
+        if (fieldKey === "siteSummaries" || fieldKey === "site_summaries") {
+          return formatAppraisalSiteSummary(item as Record<string, unknown>);
+        }
+        if (fieldKey === "appraisalFeeItems" || fieldKey === "appraisal_fee_items") {
+          return formatAppraisalFeeItem(item as Record<string, unknown>, index);
         }
         if (fieldKey === "riskMessages") {
           return JSON.stringify(item);

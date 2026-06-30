@@ -1,17 +1,22 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Button, Input, Modal, QRCode, Spin, message } from "antd";
+import { Alert, Button, Input, Modal, QRCode, Spin, Steps, message } from "antd";
 import { Copy, RefreshCw } from "lucide-react";
 import {
   createCDealPaymentQrCode,
   fetchCDealPaymentStatus,
+  fetchPaymentBusinessSubjectOptions,
   simulateCDealPayment,
   syncCDealPaymentStatus,
+  type BusinessSubjectItem,
   type ChinaumsPaymentOrderStatus,
   type COrderItem,
 } from "@/api/crm";
+import PermissionControl from "@/components/auth/PermissionControl";
 import { formatCurrency } from "@/components/crm/crmShared";
+import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
 import { formatDateTime } from "@/utils/date";
+import { showCOrderHeadTeacherWechatModal } from "../../cOrderEffectiveNotice";
 import { enumLabel, textOrDash } from "../../cCrmShared";
 
 type ChinaumsPaymentModalProps = {
@@ -19,6 +24,9 @@ type ChinaumsPaymentModalProps = {
   open: boolean;
   onClose: () => void;
   onPaid?: (order: COrderItem) => Promise<void> | void;
+  onViewSignedContract?: (order: COrderItem) => void;
+  paymentAmount?: number;
+  paymentTitle?: string;
 };
 
 function paymentStatusVariant(status?: string) {
@@ -36,16 +44,57 @@ function ChinaumsPaymentModal({
   open,
   onClose,
   onPaid,
+  onViewSignedContract,
+  paymentAmount,
+  paymentTitle,
 }: ChinaumsPaymentModalProps) {
   const [messageApi, contextHolder] = message.useMessage();
   const [payment, setPayment] = useState<ChinaumsPaymentOrderStatus | null>(null);
+  const [businessSubjects, setBusinessSubjects] = useState<BusinessSubjectItem[]>([]);
+  const [selectedBusinessSubjectId, setSelectedBusinessSubjectId] = useState<number | undefined>();
+  const [subjectLoaded, setSubjectLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [simulating, setSimulating] = useState(false);
 
   const paymentUrl = payment?.billQRCode || "";
   const paid = payment?.status === "PAID" || payment?.order?.paymentStatus === "PAID";
+  const signed = order?.signStatus === "SIGNED";
+  const canViewSignedContract = Boolean(signed && order?.contractId && onViewSignedContract);
+  const isChannelDeal = Boolean(order?.channelId);
+  const hasContract = Boolean(order?.contractId);
+  const paymentStepItems = useMemo(
+    () =>
+      hasContract
+        ? [
+            {
+              title: "签署合同",
+              description: signed
+                ? isChannelDeal
+                  ? "已签署渠道合同"
+                  : "合同已完成签署"
+                : isChannelDeal
+                  ? "已签署渠道合同"
+                  : "请先完成合同签署",
+            },
+            {
+              title: "发起付款",
+              description: paid ? "订单已完成支付" : "当前正在发起付款",
+            },
+          ]
+        : [
+            {
+              title: "发起付款",
+              description: paid ? "订单已完成支付" : "当前正在发起付款",
+            },
+          ],
+    [hasContract, isChannelDeal, paid, signed],
+  );
   const isDev = import.meta.env.DEV;
+  const selectedBusinessSubjectName = businessSubjects.find((item) => item.id === selectedBusinessSubjectId)?.subjectName;
+  const fixedBusinessSubjectId = order?.paymentBusinessSubjectId;
+  const fixedBusinessSubjectName = order?.paymentBusinessSubjectName;
+  const currentPaymentAmount = paymentAmount ?? Math.max(0, Number(order?.amount ?? 0) - Number(order?.paidAmount ?? 0));
   const expireText = useMemo(
     () => (payment?.expireAt ? formatDateTime(payment.expireAt) : "-"),
     [payment?.expireAt],
@@ -54,8 +103,49 @@ function ChinaumsPaymentModal({
   useEffect(() => {
     if (!open || !order) {
       setPayment(null);
+      setBusinessSubjects([]);
+      setSelectedBusinessSubjectId(undefined);
+      setSubjectLoaded(false);
       setLoading(false);
       setSyncing(false);
+      return;
+    }
+    let ignore = false;
+    setPayment(null);
+    setSubjectLoaded(false);
+    fetchPaymentBusinessSubjectOptions()
+      .then((items) => {
+        if (ignore) return;
+        setBusinessSubjects(items);
+        const orderSubjectAvailable = items.some((item) => item.id === order.paymentBusinessSubjectId);
+        const initialSubjectId =
+          (orderSubjectAvailable ? order.paymentBusinessSubjectId : undefined) ||
+          items.find((item) => item.isDefault)?.id ||
+          items[0]?.id;
+        setSelectedBusinessSubjectId(initialSubjectId);
+      })
+      .catch(() => {
+        if (ignore) return;
+        setBusinessSubjects([]);
+        setSelectedBusinessSubjectId(undefined);
+      })
+      .finally(() => {
+        if (!ignore) {
+          setSubjectLoaded(true);
+        }
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [open, order?.id, order?.paymentBusinessSubjectId]);
+
+  async function handlePaidOrder(paidOrder: COrderItem) {
+    showCOrderHeadTeacherWechatModal(paidOrder);
+    await onPaid?.(paidOrder);
+  }
+
+  useEffect(() => {
+    if (!open || !order || !subjectLoaded || payment || !selectedBusinessSubjectId) {
       return;
     }
     let ignore = false;
@@ -63,11 +153,15 @@ function ChinaumsPaymentModal({
     async function createPayment() {
       setLoading(true);
       try {
-        const result = await createCDealPaymentQrCode(order.id, { expireMinutes: 30 });
+        const result = await createCDealPaymentQrCode(order.id, {
+          expireMinutes: 30,
+          businessSubjectId: fixedBusinessSubjectId || selectedBusinessSubjectId,
+          amountCent: Math.round(currentPaymentAmount * 100),
+        });
         if (!ignore) {
           setPayment(result);
           if (result.status === "PAID") {
-            await onPaid?.(result.order);
+            await handlePaidOrder(result.order);
           }
         }
       } catch (error) {
@@ -85,7 +179,7 @@ function ChinaumsPaymentModal({
     return () => {
       ignore = true;
     };
-  }, [open, order?.id]);
+  }, [open, order?.id, onPaid, payment, selectedBusinessSubjectId, subjectLoaded]);
 
   useEffect(() => {
     if (!open || !order || paid) return;
@@ -94,7 +188,7 @@ function ChinaumsPaymentModal({
         const result = await fetchCDealPaymentStatus(order.id);
         setPayment(result);
         if (result.status === "PAID" || result.order.paymentStatus === "PAID") {
-          await onPaid?.(result.order);
+          await handlePaidOrder(result.order);
         }
       } catch {
         window.clearInterval(timer);
@@ -111,7 +205,7 @@ function ChinaumsPaymentModal({
       setPayment(result);
       if (result.status === "PAID" || result.order.paymentStatus === "PAID") {
         messageApi.success("支付已确认");
-        await onPaid?.(result.order);
+        await handlePaidOrder(result.order);
       } else {
         messageApi.success("支付状态已同步");
       }
@@ -132,7 +226,7 @@ function ChinaumsPaymentModal({
         setPayment(nextPayment);
       }
       messageApi.success("模拟支付已完成");
-      await onPaid?.(nextPayment?.order || result.order);
+      await handlePaidOrder(nextPayment?.order || result.order);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "模拟支付失败");
     } finally {
@@ -150,7 +244,7 @@ function ChinaumsPaymentModal({
     <Modal
       destroyOnHidden
       open={open}
-      title="银联商务支付"
+      title={paymentTitle || "银联商务支付"}
       width={560}
       footer={null}
       onCancel={onClose}
@@ -158,6 +252,19 @@ function ChinaumsPaymentModal({
       {contextHolder}
       <Spin spinning={loading}>
         <div className="space-y-4">
+          <div className="rounded-[8px] border border-slate-100 bg-white p-3">
+            <Steps
+              current={Math.max(paymentStepItems.length - 1, 0)}
+              items={paymentStepItems}
+            />
+            {canViewSignedContract && order ? (
+              <div className="mt-3 flex justify-end">
+                <Button size="small" color="default" variant="filled" onClick={() => onViewSignedContract?.(order)}>
+                  返回上一级查看合同签署
+                </Button>
+              </div>
+            ) : null}
+          </div>
           <div className="rounded-[8px] border border-slate-100 bg-slate-50 p-3">
             <div className="grid grid-cols-1 gap-3 text-sm md:grid-cols-2">
               <div>
@@ -166,7 +273,7 @@ function ChinaumsPaymentModal({
               </div>
               <div>
                 <div className="text-xs text-slate-500">应付金额</div>
-                <div className="mt-1 font-semibold text-emerald-600">{formatCurrency(order?.amount)}</div>
+                <div className="mt-1 font-semibold text-emerald-600">{formatCurrency(currentPaymentAmount)}</div>
               </div>
               <div>
                 <div className="text-xs text-slate-500">客户</div>
@@ -181,11 +288,36 @@ function ChinaumsPaymentModal({
                   />
                 </div>
               </div>
+              <div className="md:col-span-2">
+                <div className="text-xs text-slate-500">支付主体</div>
+                {payment ? (
+                  <div className="mt-1 font-medium text-slate-900">{textOrDash(selectedBusinessSubjectName || fixedBusinessSubjectName || order?.paymentBusinessSubjectName)}</div>
+                ) : fixedBusinessSubjectId ? (
+                  <div className="mt-1 font-medium text-slate-900">{textOrDash(fixedBusinessSubjectName || selectedBusinessSubjectName)}</div>
+                ) : (
+                  <Select
+                    showSearch
+                    className="mt-1 w-full"
+                    placeholder="请选择支付主体"
+                    disabled={!subjectLoaded || businessSubjects.length === 0}
+                    notFoundContent="暂无已配置在线支付的主体"
+                    value={selectedBusinessSubjectId}
+                    onChange={(value) => setSelectedBusinessSubjectId(value ? Number(value) : undefined)}
+                    options={businessSubjects.map((item) => ({
+                      value: item.id,
+                      label: item.isDefault ? `${item.subjectName}（默认）` : item.subjectName,
+                    }))}
+                  />
+                )}
+              </div>
             </div>
           </div>
+          {subjectLoaded && businessSubjects.length === 0 ? (
+            <Alert type="warning" showIcon message="暂无可用支付主体，请先在主体管理中为主体配置并启用在线支付参数" />
+          ) : null}
 
           {paid ? (
-            <Alert type="success" showIcon message="订单已支付" />
+            <Alert type="success" showIcon message={Number(order?.amount ?? 0) > Number(order?.paidAmount ?? 0) ? "定金已支付，待付尾款" : "订单已支付"} />
           ) : (
             <div className="flex flex-col items-center gap-4">
               <div className="rounded-[8px] border border-slate-100 bg-white p-4">
@@ -209,13 +341,17 @@ function ChinaumsPaymentModal({
               <Button icon={<Copy size={15} />} disabled={!paymentUrl} onClick={copyPaymentUrl}>
                 复制链接
               </Button>
-              <Button icon={<RefreshCw size={15} />} loading={syncing} onClick={handleSync}>
-                同步状态
-              </Button>
-              {isDev && !paid ? (
-                <Button type="primary" loading={simulating} onClick={handleSimulatePayment}>
-                  模拟支付
+              <PermissionControl permission="crm:c-deal:pay-sync">
+                <Button icon={<RefreshCw size={15} />} loading={syncing} onClick={handleSync}>
+                  同步状态
                 </Button>
+              </PermissionControl>
+              {isDev && !paid ? (
+                <PermissionControl permission="crm:c-deal:pay">
+                  <Button type="primary" loading={simulating} onClick={handleSimulatePayment}>
+                    模拟支付
+                  </Button>
+                </PermissionControl>
               ) : null}
             </div>
           </div>

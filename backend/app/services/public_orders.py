@@ -14,7 +14,7 @@ from app.models.business import COrder, Student
 from app.models.booking import EducationClass
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.education_lifecycle import EducationExamScore
-from app.models.product import CourseProduct
+from app.models.product import CourseProduct, CourseProductFeeComponent
 
 
 PRACTICAL_SUBJECT_CODES = {"LEARN", "PRACTICE", "SKILL"}
@@ -56,6 +56,14 @@ def _normalize_int(value: Any) -> int | None:
         return int(value)
     except (TypeError, ValueError):
         return None
+
+
+def _legacy_or_id(value: Any) -> int | None:
+    """Return legacy_id first, then fallback id when legacy_id is missing."""
+    legacy_id = _normalize_int(getattr(value, "legacy_id", None))
+    if legacy_id is not None:
+        return legacy_id
+    return _normalize_int(getattr(value, "id", None))
 
 
 def _status_code(order: COrder) -> int | None:
@@ -128,6 +136,36 @@ def _product_legacy_id(
         if matched:
             return int(matched.group(1))
     return None
+
+
+def _legacy_dimension_id(row: Any) -> int:
+    """Return the legacy dimension ID used by Hanlian Academy product tables."""
+    legacy_id = _normalize_int(getattr(row, "legacy_id", None))
+    if legacy_id is not None:
+        return legacy_id
+    return int(row.id)
+
+
+def _hanlian_status(value: str | None, *, deleted: bool = False) -> int:
+    """Convert local status values to Hanlian's 1/0 effective flag."""
+    if deleted:
+        return 0
+    return 1 if (value or "").strip().upper() in {"ACTIVE", "ON_SHELF"} else 0
+
+
+def _status_text(status: int) -> str:
+    """Return the Chinese status label expected by legacy product sync."""
+    return "上架" if status == 1 else "下架"
+
+
+def _money_int(value: Any) -> int | None:
+    """Convert a money value to the integer format consumed by Hanlian product sync."""
+    if value is None:
+        return None
+    try:
+        return int(round(float(value)))
+    except (TypeError, ValueError):
+        return None
 
 
 def _latest_score_pass(scores: list[EducationExamScore], subject_codes: set[str]) -> int | None:
@@ -263,15 +301,15 @@ def _serialize_latest_order(row: tuple[Any, ...], scores: list[EducationExamScor
         ),
         "user_status": _status_code(order),
         "sex": _normalize_int(sex),
-        "word_class_id": work_type.legacy_id if work_type else _normalize_int(
+        "word_class_id": _legacy_or_id(work_type) if work_type is not None else _normalize_int(
             _legacy_value(legacy_payload, "word_class_id", "wordClassId")
         ),
-        "card_level_class_id": _normalize_int(
+        "card_level_class_id": _legacy_or_id(work_level)
+        if work_level is not None
+        else _normalize_int(
             _legacy_value(legacy_payload, "card_level_class_id", "cardLevelClassId")
-        )
-        if work_level is None
-        else work_level.legacy_id,
-        "word_direction_class_id": work_direction.legacy_id if work_direction else _normalize_int(
+        ),
+        "word_direction_class_id": _legacy_or_id(work_direction) if work_direction is not None else _normalize_int(
             _legacy_value(legacy_payload, "word_direction_class_id", "wordDirectionClassId")
         ),
         "class_class_id": product_legacy_id,
@@ -345,11 +383,11 @@ def _student_exam_row_query(db: Session, item: dict[str, Any]):
     if id_card:
         query = query.filter(Student.id_card_no == id_card)
     if word_class_id is not None:
-        query = query.filter(WorkType.legacy_id == word_class_id)
+        query = query.filter(or_(WorkType.legacy_id == word_class_id, and_(WorkType.legacy_id.is_(None), WorkType.id == word_class_id)))
     if card_level_class_id is not None:
-        query = query.filter(WorkLevel.legacy_id == card_level_class_id)
+        query = query.filter(or_(WorkLevel.legacy_id == card_level_class_id, and_(WorkLevel.legacy_id.is_(None), WorkLevel.id == card_level_class_id)))
     if word_direction_class_id is not None:
-        query = query.filter(WorkDirection.legacy_id == word_direction_class_id)
+        query = query.filter(or_(WorkDirection.legacy_id == word_direction_class_id, and_(WorkDirection.legacy_id.is_(None), WorkDirection.id == word_direction_class_id)))
     if class_class_id is not None:
         query = query.filter(
             or_(
@@ -372,9 +410,9 @@ def _serialize_student_exam_score(row: tuple[Any, ...], scores: list[EducationEx
         "realName": student.student_name if student else order.customer_name,
         "idCard": student.id_card_no if student else None,
         "classClassId": _product_legacy_id(order, product, order.legacy_payload if isinstance(order.legacy_payload, dict) else {}),
-        "wordClassId": work_type.legacy_id if work_type else None,
-        "cardLevelClassId": work_level.legacy_id if work_level else None,
-        "wordDirectionClassId": work_direction.legacy_id if work_direction else None,
+        "wordClassId": _legacy_or_id(work_type) if work_type is not None else None,
+        "cardLevelClassId": _legacy_or_id(work_level) if work_level is not None else None,
+        "wordDirectionClassId": _legacy_or_id(work_direction) if work_direction is not None else None,
         "examInfo": exam_info,
         "isPass": _student_exam_pass_code(scores),
         "mark": 1,
@@ -485,3 +523,140 @@ def list_public_student_exam_scores(db: Session, items: list[dict[str, Any]]) ->
                 }
             )
     return result
+
+
+def _serialize_hanlian_word_class(item: WorkType) -> dict[str, Any]:
+    """Serialize one work type for Hanlian product-class synchronization."""
+    status = _hanlian_status(item.status, deleted=item.is_deleted)
+    return {
+        "id": _legacy_dimension_id(item),
+        "type": item.code or str(item.id),
+        "name": item.name,
+        "status": status,
+        "status_text": _status_text(status),
+    }
+
+
+def _serialize_hanlian_card_level_class(item: WorkLevel, work_type: WorkType | None) -> dict[str, Any]:
+    """Serialize one work level for Hanlian product-class synchronization."""
+    status = _hanlian_status(item.status, deleted=item.is_deleted)
+    return {
+        "id": _legacy_dimension_id(item),
+        "name": item.name,
+        "status": status,
+        "status_text": _status_text(status),
+        "word_class_id": _legacy_dimension_id(work_type) if work_type is not None else item.work_type_id,
+        "money": None,
+    }
+
+
+def _serialize_hanlian_word_direction_class(
+    item: WorkDirection,
+    work_type: WorkType | None,
+    work_level: WorkLevel | None,
+) -> dict[str, Any]:
+    """Serialize one work direction for Hanlian product-class synchronization."""
+    status = _hanlian_status(item.status, deleted=item.is_deleted)
+    return {
+        "id": _legacy_dimension_id(item),
+        "name": item.name,
+        "status": status,
+        "status_text": _status_text(status),
+        "word_class_id": _legacy_dimension_id(work_type) if work_type is not None else item.work_type_id,
+        "card_level_class_id": _legacy_dimension_id(work_level) if work_level is not None else item.work_level_id,
+    }
+
+
+def _serialize_hanlian_product_class(
+    item: CourseProduct,
+    certificate: Certificate,
+    work_type: WorkType | None,
+    work_level: WorkLevel | None,
+    work_direction: WorkDirection | None,
+    appraisal_amounts: dict[int, int],
+) -> dict[str, Any]:
+    """Serialize one course product as Hanlian product_class data."""
+    status = _hanlian_status(item.status, deleted=item.is_deleted)
+    legacy_class_id = int(item.legacy_class_id) if item.legacy_class_id is not None else item.id
+    return {
+        "id": legacy_class_id,
+        "name": item.product_name,
+        "status": status,
+        "status_text": _status_text(status),
+        "word_class_id": _legacy_dimension_id(work_type) if work_type is not None else certificate.work_type_id,
+        "card_level_class_id": _legacy_dimension_id(work_level) if work_level is not None else certificate.work_level_id,
+        "word_direction_class_id": _legacy_dimension_id(work_direction) if work_direction is not None else certificate.work_direction_id,
+        "money": _money_int(item.sale_price),
+        "class_rule_id": item.class_rule_id,
+        "appraisalMoney": appraisal_amounts.get(item.id, 0),
+        "new_system_product_id": item.id,
+        "product_code": item.product_code,
+    }
+
+
+def _appraisal_fee_amounts(db: Session, product_ids: list[int]) -> dict[int, int]:
+    """Return appraisal-fee totals keyed by product ID for Hanlian product sync."""
+    if not product_ids:
+        return {}
+    rows = (
+        db.query(CourseProductFeeComponent)
+        .filter(
+            CourseProductFeeComponent.product_id.in_(product_ids),
+            CourseProductFeeComponent.component_type == "APPRAISAL_FEE",
+            CourseProductFeeComponent.status == "ACTIVE",
+            CourseProductFeeComponent.is_deleted.is_(False),
+        )
+        .all()
+    )
+    result: dict[int, int] = {}
+    for row in rows:
+        result[row.product_id] = result.get(row.product_id, 0) + (_money_int(row.amount) or 0)
+    return result
+
+
+def get_hanlian_product_class_sync_data(db: Session) -> dict[str, list[dict[str, Any]]]:
+    """Return product dimensions and product classes in Hanlian's legacy sync shape."""
+    work_types = db.query(WorkType).filter(WorkType.is_deleted.is_(False)).order_by(WorkType.sort.asc(), WorkType.id.asc()).all()
+    work_levels = db.query(WorkLevel).filter(WorkLevel.is_deleted.is_(False)).order_by(WorkLevel.sort.asc(), WorkLevel.id.asc()).all()
+    work_directions = (
+        db.query(WorkDirection)
+        .filter(WorkDirection.is_deleted.is_(False))
+        .order_by(WorkDirection.sort.asc(), WorkDirection.id.asc())
+        .all()
+    )
+    product_rows = (
+        db.query(CourseProduct, Certificate, WorkType, WorkLevel, WorkDirection)
+        .join(Certificate, Certificate.id == CourseProduct.certificate_id)
+        .outerjoin(WorkType, WorkType.id == Certificate.work_type_id)
+        .outerjoin(WorkLevel, WorkLevel.id == Certificate.work_level_id)
+        .outerjoin(WorkDirection, WorkDirection.id == Certificate.work_direction_id)
+        .filter(
+            CourseProduct.is_deleted.is_(False),
+            Certificate.is_deleted.is_(False),
+        )
+        .order_by(CourseProduct.legacy_class_id.is_(None).asc(), CourseProduct.legacy_class_id.asc(), CourseProduct.id.asc())
+        .all()
+    )
+    product_ids = [row[0].id for row in product_rows]
+    appraisal_amounts = _appraisal_fee_amounts(db, product_ids)
+    work_type_map = {item.id: item for item in work_types}
+    work_level_map = {item.id: item for item in work_levels}
+    return {
+        "word_class": [_serialize_hanlian_word_class(item) for item in work_types],
+        "card_level_class_data": [
+            _serialize_hanlian_card_level_class(item, work_type_map.get(item.work_type_id))
+            for item in work_levels
+        ],
+        "word_direction_class_data": [
+            _serialize_hanlian_word_direction_class(
+                item,
+                work_type_map.get(item.work_type_id),
+                work_level_map.get(item.work_level_id) if item.work_level_id is not None else None,
+            )
+            for item in work_directions
+        ],
+        "class_class_data": [
+            _serialize_hanlian_product_class(product, certificate, work_type, work_level, work_direction, appraisal_amounts)
+            for product, certificate, work_type, work_level, work_direction in product_rows
+        ],
+    }

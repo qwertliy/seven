@@ -1,7 +1,26 @@
 .contract-sign-page {
-  min-height: 100vh;
-  background: #edf1f6;
-  color: #172033;
+  --contract-page-max: 480px;
+  --contract-page-x: 16px;
+  --contract-primary: #4b7ef5;
+  --contract-primary-strong: #2f8cff;
+  --contract-primary-soft: #eff6ff;
+  --contract-bg: #f6f8fc;
+  --contract-surface: #ffffff;
+  --contract-line: #eef1f6;
+  --contract-border: #e5eaf2;
+  --contract-text: #1f2430;
+  --contract-text-secondary: #5b6472;
+  --contract-text-tertiary: #8b94a3;
+  --contract-success: #25b86f;
+  --contract-shadow-card: 0 4px 16px rgba(39, 87, 166, 0.06);
+  --contract-shadow-button: 0 6px 14px rgba(75, 126, 245, 0.22);
+  width: 100%;
+  max-width: 100vw;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  background: linear-gradient(180deg, #eaf5ff 0%, var(--contract-bg) 210px);
+  color: var(--contract-text);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 
 .contract-sign-loading,
@@ -12,59 +31,162 @@
   padding: 24px;
 }
 
-.contract-sign-header {
-  position: sticky;
+.contract-step-sticky {
+  position: fixed;
   top: 0;
+  left: 50%;
   z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px max(16px, calc((100vw - 920px) / 2));
-  border-bottom: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(10px);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--contract-page-max);
+  padding: calc(8px + env(safe-area-inset-top, 0px)) var(--contract-page-x) 8px;
+  transform: translateX(-50%);
+  background: rgba(246, 248, 252, 0.94);
+  backdrop-filter: blur(14px);
 }
 
 .contract-sign-title {
   min-width: 0;
+  flex: 1;
 }
 
 .contract-sign-title-main {
-  font-size: 16px;
+  overflow-wrap: anywhere;
+  font-size: 17px;
   font-weight: 600;
-  color: #172033;
+  color: var(--contract-text);
+  line-height: 1.35;
 }
 
 .contract-sign-title-sub {
   margin-top: 4px;
   font-size: 12px;
-  color: #64748b;
+  color: var(--contract-text-tertiary);
 }
 
 .contract-sign-status {
-  font-size: 14px;
-  color: #475569;
+  font-size: 13px;
+  color: var(--contract-text-secondary);
   white-space: nowrap;
 }
 
 .contract-sign-main {
-  width: min(100%, 920px);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--contract-page-max);
   margin: 0 auto;
-  padding: 28px 16px 44px;
+  padding: calc(82px + env(safe-area-inset-top, 0px)) var(--contract-page-x) calc(28px + env(safe-area-inset-bottom, 0px));
+  overflow-x: hidden;
+}
+
+.contract-flow {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.contract-flow-step {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 54px;
+  padding: 8px 10px;
+  border: 1px solid var(--contract-border);
+  border-radius: 12px;
+  background: var(--contract-surface);
+  cursor: pointer;
+  text-align: left;
+  box-shadow: var(--contract-shadow-card);
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.contract-flow-step:hover {
+  border-color: #ddebff;
+  background: #fbfdff;
+}
+
+.contract-flow-marker {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: #f3f5f9;
+  color: var(--contract-text-tertiary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.contract-flow-copy {
+  min-width: 0;
+}
+
+.contract-flow-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--contract-text);
+}
+
+.contract-flow-desc {
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--contract-text-tertiary);
+}
+
+.contract-flow-step-done {
+  border-color: #d7f5e5;
+  background: #f3fff8;
+}
+
+.contract-flow-step-done .contract-flow-marker {
+  background: var(--contract-success);
+  color: #fff;
+}
+
+.contract-flow-step-active {
+  border-color: #ddebff;
+  background: var(--contract-primary-soft);
+  box-shadow: 0 6px 18px rgba(75, 126, 245, 0.14);
+}
+
+.contract-flow-step-active .contract-flow-marker {
+  background: linear-gradient(135deg, var(--contract-primary) 0%, var(--contract-primary-strong) 100%);
+  color: #fff;
 }
 
 .contract-paper {
-  width: min(100%, 794px);
-  min-height: 1123px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-height: 640px;
   margin: 0 auto;
-  padding: clamp(28px, 6vw, 74px) clamp(22px, 6vw, 72px);
-  border: 1px solid #d9e1ec;
-  border-radius: 8px;
-  background: #fff;
-  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.08);
+  padding: 24px 16px;
+  border: 1px solid var(--contract-line);
+  border-radius: 12px;
+  background: var(--contract-surface);
+  box-shadow: var(--contract-shadow-card);
   line-height: 1.9;
   font-family: "SimSun", "宋体", "PingFang SC", "Microsoft YaHei", serif;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.contract-paper * {
+  box-sizing: border-box;
+  max-width: 100%;
 }
 
 .contract-paper .contract-signature-result {
@@ -83,13 +205,14 @@
 .contract-paper h1 {
   margin: 0 0 24px;
   text-align: center;
-  font-size: clamp(24px, 5vw, 34px);
+  font-size: 22px;
   font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
 .contract-paper h2 {
   margin: 24px 0 10px;
-  font-size: 20px;
+  font-size: 18px;
 }
 
 .contract-paper p {
@@ -98,11 +221,14 @@
 
 .contract-paper img {
   max-width: 100%;
+  height: auto;
 }
 
 .contract-paper table {
   width: 100%;
+  max-width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
 }
 
 .contract-paper td,
@@ -113,55 +239,122 @@
 
 .contract-page-break {
   height: 32px;
-  margin: 32px -72px;
-  border-top: 8px solid #eef1f5;
+  margin: 24px -16px;
+  border-top: 8px solid var(--contract-bg);
   page-break-after: always;
 }
 
 .contract-sign-panel {
-  width: min(100%, 794px);
-  margin: 22px auto 0;
-  padding: 20px;
-  border: 1px solid #d9e1ec;
-  border-radius: 8px;
-  background: #fff;
-  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  margin: 12px auto 0;
+  padding: 16px;
+  border: 1px solid var(--contract-line);
+  border-radius: 12px;
+  background: var(--contract-surface);
+  box-shadow: var(--contract-shadow-card);
 }
 
-.contract-payment-panel {
-  width: min(100%, 794px);
-  margin: 18px auto 0;
+.contract-payment-stack {
+  width: 100%;
+  max-width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.contract-summary-card {
+  box-sizing: border-box;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 18px 20px;
-  border: 1px solid #bbf7d0;
-  border-radius: 8px;
-  background: #f0fdf4;
-  box-shadow: 0 10px 28px rgba(22, 163, 74, 0.08);
+  padding: 16px;
+  border: 1px solid var(--contract-line);
+  border-radius: 12px;
+  background: var(--contract-surface);
+  box-shadow: var(--contract-shadow-card);
+}
+
+.contract-summary-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.contract-payment-panel {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid #ddebff;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #eff6ff 0%, #ffffff 100%);
+  box-shadow: var(--contract-shadow-card);
 }
 
 .contract-payment-title {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
-  color: #166534;
+  color: var(--contract-text);
+  line-height: 1.4;
 }
 
 .contract-payment-sub {
   margin-top: 6px;
   font-size: 13px;
-  color: #475569;
+  color: var(--contract-text-secondary);
+  line-height: 1.45;
 }
 
 .contract-payment-button {
-  min-width: 128px;
+  min-width: 132px;
+  height: 44px;
+  border: none;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--contract-primary) 0%, var(--contract-primary-strong) 100%);
+  box-shadow: var(--contract-shadow-button);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.contract-payment-button:hover,
+.contract-payment-button:focus {
+  border: none;
+  background: linear-gradient(90deg, var(--contract-primary) 0%, var(--contract-primary-strong) 100%) !important;
+  box-shadow: var(--contract-shadow-button);
+}
+
+.contract-sign-page .ant-btn-primary:not(.contract-payment-button) {
+  min-height: 44px;
+  border: none;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--contract-primary) 0%, var(--contract-primary-strong) 100%);
+  box-shadow: var(--contract-shadow-button);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.contract-sign-page .ant-btn-default {
+  min-height: 36px;
+  border-color: var(--contract-border);
+  border-radius: 999px;
+  color: var(--contract-primary);
 }
 
 .signature-panel-stack {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 }
 
 .signature-field {
@@ -174,7 +367,7 @@
 .signature-canvas-header label {
   font-size: 13px;
   font-weight: 600;
-  color: #334155;
+  color: var(--contract-text-secondary);
 }
 
 .signature-canvas-header {
@@ -186,17 +379,22 @@
 
 .signature-canvas {
   display: block;
-  width: min(100%, 420px);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
   height: 140px;
-  border: 1px dashed #94a3b8;
-  border-radius: 8px;
-  background: #f8fafc;
+  border: 1px dashed #c7d7f7;
+  border-radius: 12px;
+  background: #fbfdff;
   touch-action: none;
 }
 
 @media print {
-  .contract-sign-header,
-  .contract-sign-panel {
+  .contract-step-sticky,
+  .contract-flow,
+  .contract-summary-card,
+  .contract-sign-panel,
+  .contract-payment-panel {
     display: none;
   }
 
@@ -214,22 +412,70 @@
   }
 }
 
+@media (max-width: 359px) {
+  .contract-sign-page {
+    --contract-page-x: 12px;
+  }
+
+  .contract-flow-step {
+    gap: 6px;
+    padding: 8px 7px;
+  }
+
+  .contract-flow-desc {
+    display: none;
+  }
+}
+
 @media (max-width: 640px) {
-  .contract-sign-header {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 8px;
-    padding: 12px 14px;
+  .contract-step-sticky {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) var(--contract-page-x) 8px;
   }
 
   .contract-sign-main {
-    padding: 14px 10px 28px;
+    padding: calc(82px + env(safe-area-inset-top, 0px)) var(--contract-page-x) calc(28px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .contract-flow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .contract-flow-step {
+    align-items: flex-start;
+    gap: 7px;
+    padding: 9px 8px;
+  }
+
+  .contract-flow-marker {
+    width: 24px;
+    height: 24px;
+    font-size: 12px;
+  }
+
+  .contract-flow-title,
+  .contract-flow-desc {
+    white-space: normal;
   }
 
   .contract-paper {
+    width: 100%;
     min-height: 720px;
-    padding: 26px 20px;
-    border-radius: 6px;
+    padding: 24px 16px;
+    border-radius: 12px;
+  }
+
+  .contract-paper h1 {
+    font-size: 22px;
+    line-height: 1.45;
+  }
+
+  .contract-paper h2 {
+    font-size: 18px;
+  }
+
+  .contract-page-break {
+    margin: 24px -16px;
   }
 
   .contract-sign-panel {
@@ -237,10 +483,21 @@
     padding: 16px;
   }
 
+  .contract-summary-card {
+    align-items: stretch;
+    flex-direction: column;
+    padding: 16px;
+  }
+
+  .contract-summary-actions {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+  }
+
   .contract-payment-panel {
     align-items: stretch;
     flex-direction: column;
-    margin-top: 14px;
     padding: 16px;
   }
 

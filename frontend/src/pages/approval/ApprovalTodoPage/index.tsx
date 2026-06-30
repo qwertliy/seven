@@ -9,6 +9,7 @@ import {
   approveApprovalTask,
   fetchApprovalTodoTasks,
   rejectApprovalTask,
+  type ApprovalTaskBizTypeStat,
   type ApprovalTaskItem,
 } from "@/api/approval";
 import { notifyBadgeCountsRefresh } from "@/api/badgeCounts";
@@ -17,12 +18,38 @@ import ApprovalBizTabs, {
   type ApprovalBizTabItem,
 } from "@/components/approval/ApprovalBizTabs";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
+import PermissionControl from "@/components/auth/PermissionControl";
 import PageHeader from "@/components/PageHeader";
 import {
   buildApprovalSnapshotInlineSummary,
 } from "@/components/approval/approvalSnapshot";
 import { buildApprovalTaskFieldColumns } from "@/components/approval/approvalTaskColumns";
 import { formatDateTime } from "@/utils/date";
+
+function resolveNextActiveBizType(
+  currentBizType: string,
+  previousStats: ApprovalTaskBizTypeStat[],
+  nextStats: ApprovalTaskBizTypeStat[],
+) {
+  if (currentBizType === "all" || nextStats.some((item) => item.bizType === currentBizType)) {
+    return currentBizType;
+  }
+  if (nextStats.length === 0) {
+    return "all";
+  }
+
+  const nextBizTypes = new Set(nextStats.map((item) => item.bizType));
+  const currentIndex = previousStats.findIndex((item) => item.bizType === currentBizType);
+  if (currentIndex >= 0) {
+    const nextAvailable = previousStats
+      .slice(currentIndex + 1)
+      .find((item) => nextBizTypes.has(item.bizType));
+    if (nextAvailable) {
+      return nextAvailable.bizType;
+    }
+  }
+  return nextStats[0].bizType;
+}
 
 /**
  * Render my approval todo page.
@@ -36,9 +63,7 @@ function ApprovalTodoPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
-  const [bizTypeStats, setBizTypeStats] = useState<
-    Array<{ bizType: string; bizTypeLabel: string; count: number }>
-  >([]);
+  const [bizTypeStats, setBizTypeStats] = useState<ApprovalTaskBizTypeStat[]>([]);
   const [detailInstanceId, setDetailInstanceId] = useState<number>();
   const [detailOpen, setDetailOpen] = useState(false);
   const [selectedTaskIds, setSelectedTaskIds] = useState<number[]>([]);
@@ -52,6 +77,20 @@ function ApprovalTodoPage() {
         page,
         pageSize,
       });
+      const nextActiveBizType = resolveNextActiveBizType(
+        activeBizType,
+        bizTypeStats,
+        response.bizTypeStats,
+      );
+      if (nextActiveBizType !== activeBizType) {
+        setItems([]);
+        setTotal(0);
+        setBizTypeStats(response.bizTypeStats);
+        setSelectedTaskIds([]);
+        setPage(1);
+        setActiveBizType(nextActiveBizType);
+        return;
+      }
       setItems(response.items);
       setTotal(response.total);
       setBizTypeStats(response.bizTypeStats);
@@ -86,6 +125,12 @@ function ApprovalTodoPage() {
       nextParams.delete("instanceId");
       setSearchParams(nextParams, { replace: true });
     }
+  }
+
+  async function handleDetailActionSuccess() {
+    notifyApprovalTodoBadgeRefresh();
+    notifyBadgeCountsRefresh();
+    await loadData();
   }
 
   function handleApprove(record: ApprovalTaskItem) {
@@ -222,8 +267,9 @@ function ApprovalTodoPage() {
     });
   }
 
+  const allTodoCount = bizTypeStats.reduce((sum, item) => sum + item.count, 0);
   const visibleBizTypeStats = [
-    { bizType: "all", bizTypeLabel: "全部", count: total },
+    { bizType: "all", bizTypeLabel: "全部", count: allTodoCount },
     ...bizTypeStats,
   ];
 
@@ -293,16 +339,20 @@ function ApprovalTodoPage() {
                 >
                   详情
                 </Button>
-                <Button
-                  size="small"
-                  type="primary"
-                  onClick={() => handleApprove(record)}
-                >
-                  通过
-                </Button>
-                <Button size="small" danger onClick={() => handleReject(record)}>
-                  驳回
-                </Button>
+                <PermissionControl permission="approval:task:approve">
+                  <Button
+                    size="small"
+                    type="primary"
+                    onClick={() => handleApprove(record)}
+                  >
+                    通过
+                  </Button>
+                </PermissionControl>
+                <PermissionControl permission="approval:task:reject">
+                  <Button size="small" danger onClick={() => handleReject(record)}>
+                    驳回
+                  </Button>
+                </PermissionControl>
               </div>
             ),
           },
@@ -351,16 +401,20 @@ function ApprovalTodoPage() {
                 >
                   详情
                 </Button>
-                <Button
-                  size="small"
-                  type="primary"
-                  onClick={() => handleApprove(record)}
-                >
-                  通过
-                </Button>
-                <Button size="small" danger onClick={() => handleReject(record)}>
-                  驳回
-                </Button>
+                <PermissionControl permission="approval:task:approve">
+                  <Button
+                    size="small"
+                    type="primary"
+                    onClick={() => handleApprove(record)}
+                  >
+                    通过
+                  </Button>
+                </PermissionControl>
+                <PermissionControl permission="approval:task:reject">
+                  <Button size="small" danger onClick={() => handleReject(record)}>
+                    驳回
+                  </Button>
+                </PermissionControl>
               </div>
             ),
           },
@@ -390,22 +444,26 @@ function ApprovalTodoPage() {
           已选 {selectedTaskIds.length} 条
         </div>
         <div className="flex items-center gap-2">
-          <Button
-            type="primary"
-            disabled={!selectedTaskIds.length}
-            loading={submitting}
-            onClick={handleBatchApprove}
-          >
-            批量通过
-          </Button>
-          <Button
-            danger
-            disabled={!selectedTaskIds.length}
-            loading={submitting}
-            onClick={handleBatchReject}
-          >
-            批量驳回
-          </Button>
+          <PermissionControl permission="approval:task:approve">
+            <Button
+              type="primary"
+              disabled={!selectedTaskIds.length}
+              loading={submitting}
+              onClick={handleBatchApprove}
+            >
+              批量通过
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="approval:task:reject">
+            <Button
+              danger
+              disabled={!selectedTaskIds.length}
+              loading={submitting}
+              onClick={handleBatchReject}
+            >
+              批量驳回
+            </Button>
+          </PermissionControl>
         </div>
       </div>
       <div className="prototype-table-card">
@@ -432,6 +490,7 @@ function ApprovalTodoPage() {
         open={detailOpen}
         instanceId={detailInstanceId}
         onClose={closeDetailDrawer}
+        onActionSuccess={handleDetailActionSuccess}
       />
     </div>
   );

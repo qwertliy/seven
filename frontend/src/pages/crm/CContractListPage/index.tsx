@@ -2,21 +2,24 @@ import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
 import {
   Button,
+  DatePicker,
   Drawer,
   Dropdown,
   Input,
   message,
+  Tabs,
   type MenuProps,
   type TableColumnsType,
   type TableProps,
 } from "antd";
+import dayjs, { type Dayjs } from "dayjs";
 import { submitBizApproval } from "@/api/approval";
 import {
   fetchCCrmMetaOptions,
   fetchCContractDetail,
   fetchCContracts,
   fetchCDealProductOptions,
-  recordCContractDownload,
+  downloadCContractPdf,
   signCContract,
   type CContractItem,
   type CDealProductOption,
@@ -48,89 +51,47 @@ import {
 import ContractTemplateManager from "./ContractTemplateManager";
 import SignInitiationModal from "./SignInitiationModal";
 
-/**
- * Escape text for a small print window HTML document.
- */
-function escapeHtml(value?: string | null) {
-  return String(value || "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
+
+const CREATED_RANGE_OPTIONS = [
+  { key: "today", label: "今日" },
+  { key: "week", label: "本周" },
+  { key: "month", label: "本月" },
+  { key: "quarter", label: "本季度" },
+  { key: "year", label: "今年" },
+] as const;
+type CreatedRangeShortcutKey = (typeof CREATED_RANGE_OPTIONS)[number]["key"];
+type CreatedRangeKey = "all" | CreatedRangeShortcutKey | undefined;
+
+function createdRangeFor(key: CreatedRangeShortcutKey): DateRangeValue {
+  const now = dayjs();
+  if (key === "today") return [now.startOf("day"), now.endOf("day")];
+  if (key === "week") {
+    const start = now.startOf("day").subtract((now.day() + 6) % 7, "day");
+    return [start, start.add(6, "day").endOf("day")];
+  }
+  if (key === "month") return [now.startOf("month"), now.endOf("month")];
+  if (key === "quarter") {
+    const quarterStartMonth = Math.floor(now.month() / 3) * 3;
+    const start = now.month(quarterStartMonth).startOf("month");
+    return [start, start.add(2, "month").endOf("month")];
+  }
+  return [now.startOf("year"), now.endOf("year")];
 }
 
 /**
- * Return a filesystem-safe PDF filename for one contract.
+ * Trigger a browser download for generated PDF bytes.
  */
-function contractPdfFilename(contract: CContractItem) {
-  const baseName = contract.contractName || contract.contractNo || "电子合同";
-  return `${baseName.replace(/[\\/:*?"<>|]/g, "_")}.pdf`;
+function savePdfBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename || "电子合同.pdf";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-
-/**
- * Open a blank print window from the user gesture.
- */
-function openContractPrintWindow() {
-  return window.open("", "_blank", "width=960,height=720");
-}
-
-/**
- * Render one printable contract document and trigger the browser PDF flow.
- */
-function printContractPdf(contract: CContractItem, printWindow: Window) {
-  const filename = contractPdfFilename(contract);
-  printWindow.document.write(`<!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8" />
-  <title>${escapeHtml(filename)}</title>
-  <style>
-    @page { size: A4; margin: 0; }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      background: #f8fafc;
-      color: #0f172a;
-      font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
-    }
-    .contract-print-page {
-      width: 794px;
-      min-height: 1123px;
-      margin: 0 auto;
-      padding: 74px 72px;
-      background: #fff;
-      font-size: 16px;
-      line-height: 2;
-    }
-    .contract-page-break { break-after: page; page-break-after: always; }
-    .contract-signature-result {
-      display: inline-flex;
-      align-items: center;
-      vertical-align: middle;
-    }
-    .contract-signature-result img {
-      width: 120px;
-      height: auto;
-      max-height: 48px;
-      object-fit: contain;
-    }
-    img { max-width: 100%; }
-    @media print {
-      body { background: #fff; }
-      .contract-print-page { width: auto; min-height: auto; margin: 0; }
-    }
-  </style>
-</head>
-<body>
-  <main class="contract-print-page">${contract.content || ""}</main>
-</body>
-</html>`);
-  printWindow.document.close();
-  printWindow.focus();
-  window.setTimeout(() => printWindow.print(), 250);
-}
-
 /**
  * Render C-end electronic contract management page.
  */
@@ -154,8 +115,11 @@ function CContractListPage() {
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
   const [signStatus, setSignStatus] = useState<string>();
+  const [activeTab, setActiveTab] = useState<"pending" | "signed">("pending");
   const [productId, setProductId] = useState<number>();
   const [ownerId, setOwnerId] = useState<number>();
+  const [createdRangeKey, setCreatedRangeKey] = useState<CreatedRangeKey>("all");
+  const [createdRange, setCreatedRange] = useState<DateRangeValue>(null);
   const [createdAtSortOrder, setCreatedAtSortOrder] = useState<
     "ascend" | "descend" | undefined
   >();
@@ -202,8 +166,11 @@ function CContractListPage() {
         keyword: keyword || undefined,
         status,
         signStatus,
+        signStatusGroup: activeTab,
         productId,
         ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
+        createdFrom: createdRange?.[0]?.startOf("day").toISOString(),
+        createdTo: createdRange?.[1]?.endOf("day").toISOString(),
         sortField: createdAtSortOrder ? "createdAt" : undefined,
         sortOrder: createdAtSortOrder,
         page,
@@ -227,7 +194,7 @@ function CContractListPage() {
 
   useEffect(() => {
     void loadData();
-  }, [page, pageSize, queryKey, ownerScopeType, createdAtSortOrder]);
+  }, [page, pageSize, queryKey, ownerScopeType, createdAtSortOrder, activeTab]);
 
   useEffect(() => {
     const contractId = signInitiation?.contract.id;
@@ -392,7 +359,7 @@ function CContractListPage() {
               permissionCodes.includes("crm:c-contract:sign") &&
               record.status === "APPROVED" &&
               record.signStatus !== "SIGNED"
-                ? [{ key: "sign", label: "发起签署" }]
+                ? [{ key: "sign", label: "签署支付" }]
                 : []
             ),
           ];
@@ -466,16 +433,38 @@ function CContractListPage() {
     setQueryKey((previous) => previous + 1);
   };
 
+  const applyCreatedRangeAll = () => {
+    setCreatedRangeKey("all");
+    setCreatedRange(null);
+    setPage(1);
+    setQueryKey((previous) => previous + 1);
+  };
+
+  const applyCreatedRangeShortcut = (key: CreatedRangeShortcutKey) => {
+    setCreatedRangeKey(key);
+    setCreatedRange(createdRangeFor(key));
+    setPage(1);
+    setQueryKey((previous) => previous + 1);
+  };
+
   const resetSearch = () => {
     setKeyword("");
     setStatus(undefined);
     setSignStatus(undefined);
+    setActiveTab("pending");
     setProductId(undefined);
     setOwnerId(undefined);
+    setCreatedRangeKey("all");
+    setCreatedRange(null);
     setCreatedAtSortOrder(undefined);
     setPage(1);
     setQueryKey((previous) => previous + 1);
   };
+
+  const tabItems = [
+    { key: "pending", label: "待签署合同" },
+    { key: "signed", label: "已签署合同" },
+  ] as const;
 
   const handleTableChange: TableProps<CContractItem>["onChange"] = (
     pagination,
@@ -491,18 +480,12 @@ function CContractListPage() {
   };
 
   const downloadPreviewPdf = async (contract: CContractItem) => {
-    const printWindow = openContractPrintWindow();
-    if (!printWindow) {
-      messageApi.warning("浏览器拦截了下载窗口，请允许弹窗后重试");
-      return;
-    }
     setPdfDownloadingId(contract.id);
     try {
-      await recordCContractDownload(contract.id);
-      printContractPdf(contract, printWindow);
+      const { blob, filename } = await downloadCContractPdf(contract.id);
+      savePdfBlob(blob, filename);
     } catch (error) {
-      printWindow.close();
-      messageApi.error(error instanceof Error ? error.message : "下载记录失败");
+      messageApi.error(error instanceof Error ? error.message : "下载PDF失败");
     } finally {
       setPdfDownloadingId(null);
     }
@@ -526,21 +509,9 @@ function CContractListPage() {
       />
       <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard value={`${stats.total}`} label="合同总数" />
-        <MetricCard
-          value={`${stats.pendingReview}`}
-          label="待审批"
-          accent="text-amber-600"
-        />
-        <MetricCard
-          value={`${stats.approved}`}
-          label="已通过"
-          accent="text-emerald-600"
-        />
-        <MetricCard
-          value={`${stats.signed}`}
-          label="已签署"
-          accent="text-blue-600"
-        />
+        <MetricCard value={`${stats.pendingReview}`} label="待审批" accent="text-amber-600" />
+        <MetricCard value={`${stats.approved}`} label="已通过" accent="text-emerald-600" />
+        <MetricCard value={`${stats.signed}`} label="已签署" accent="text-blue-600" />
       </div>
       <div className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
@@ -603,10 +574,39 @@ function CContractListPage() {
             </div>
           ) : null}
         </div>
-        <div className="mt-4 flex gap-3">
-          <Button type="primary" onClick={search}>
-            查询
+      </div>
+      <Tabs
+        activeKey={activeTab}
+        items={tabItems.map((item) => ({ key: item.key, label: item.label }))}
+        onChange={(key) => {
+          setActiveTab(key as "pending" | "signed");
+          setSignStatus(undefined);
+          setPage(1);
+          setQueryKey((previous) => previous + 1);
+        }}
+      />
+      <div className="crm-created-shortcut-bar">
+        <div className="flex flex-wrap gap-2">
+          <Button size="small" type={createdRangeKey === "all" ? "primary" : "default"} onClick={applyCreatedRangeAll}>
+            全部
           </Button>
+          {CREATED_RANGE_OPTIONS.map((option) => (
+            <Button key={option.key} size="small" type={createdRangeKey === option.key ? "primary" : "default"} onClick={() => applyCreatedRangeShortcut(option.key)}>
+              {option.label}
+            </Button>
+          ))}
+        </div>
+        <DatePicker.RangePicker
+          className="crm-created-range-picker"
+          value={createdRange}
+          onChange={(value) => {
+            setCreatedRangeKey(value ? undefined : "all");
+            setCreatedRange(value as DateRangeValue);
+          }}
+          placeholder={["创建开始", "创建结束"]}
+        />
+        <div className="crm-created-shortcut-actions">
+          <Button type="primary" onClick={search}>查询</Button>
           <Button onClick={resetSearch}>重置</Button>
         </div>
       </div>

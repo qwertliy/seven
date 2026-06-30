@@ -12,11 +12,13 @@ from app.db.base import Base
 from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
 from app.models.business import COrder, Student, Customer
 from app.models.certificate import Certificate, WorkType
-from app.models.education_lifecycle import EducationExamArrangement, EducationExamRule, EducationExamRuleSubject, EducationExamScore, EducationSyncTask, StudentMaterialSubmission
-from app.services.education_lifecycle import _derived_lifecycle_rows, create_sync_task, get_exam_score_detail, lifecycle_base_query, list_sync_tasks, save_exam_scores
-from app.schemas.education_lifecycle import ExamScoreSaveRequest
+from app.models.education_lifecycle import EducationExamArrangement, EducationExamRule, EducationExamRuleSite, EducationExamRuleSubject, EducationExamScore, EducationSyncTask, StudentMaterialSubmission
+from app.services.education_lifecycle import _derived_lifecycle_rows, create_sync_task, get_exam_rule_detail, get_exam_score_detail, lifecycle_base_query, list_exam_rules, list_sync_tasks, save_exam_rule, save_exam_scores, update_exam_arrangement
+from app.schemas.education_lifecycle import ExamArrangementUpdateRequest, ExamRuleSaveRequest, ExamScoreSaveRequest
 from app.core.config import get_settings
 from app.services.station_sync.runner import run_station_sync_coroutine, run_station_sync_coroutines, stop_station_sync_async_runner
+from app.models.scheduled_job import ScheduledJob
+from app.services.scheduled_job_handlers import _staff_target_query
 
 
 class _FakeRequest:
@@ -379,6 +381,31 @@ def _seed_order(db):
     return order, student
 
 
+def _seed_order_with_exam_time(db, *, order_no: str, student_no: str, id_card_no: str, exam_time: datetime) -> tuple[COrder, Student]:
+    """Seed one order with one student and one arrangement carrying an exam time."""
+    customer = Customer(customer_name=f"客户{order_no}", phone=f"13800138{order_no[-2:]}", owner_id=1, status="DEAL", is_deleted=False, created_by=1, updated_by=1)
+    work_type = db.query(WorkType).filter(WorkType.code == "FIRE").first()
+    if work_type is None:
+        work_type = WorkType(code="FIRE", name="消防设施操作员", status="ACTIVE", is_deleted=False, created_by=1, updated_by=1)
+        db.add(work_type)
+        db.flush()
+    certificate = db.query(Certificate).filter(Certificate.work_type_id == work_type.id).first()
+    if certificate is None:
+        certificate = Certificate(certificate_name="消防设施操作员", certificate_code=f"CERT-{order_no}", work_type_id=work_type.id, status="ACTIVE", is_deleted=False, created_by=1, updated_by=1)
+        db.add(certificate)
+        db.flush()
+    student = Student(student_no=student_no, student_name=f"学员{order_no}", phone=f"13800139{order_no[-2:]}", id_card_no=id_card_no, owner_id=1, student_status="ACTIVE", is_deleted=False, created_by=1, updated_by=1)
+    db.add_all([customer, student])
+    db.flush()
+    order = COrder(order_no=order_no, customer_id=customer.id, owner_id=1, customer_name=customer.customer_name, phone=customer.phone, product_name="消防设施操作员", amount=1, paid_amount=0, payment_status="UNPAID", status="PENDING_PAY", enrollment_status="REVIEWING", certificate_id=certificate.id, student_id=student.id, is_deleted=False, created_by=1, updated_by=1)
+    db.add(order)
+    db.flush()
+    arrangement = EducationExamArrangement(order_id=order.id, student_id=student.id, round_no=1, payment_no=1, attempt_no=1, registration_status="SUBMITTED", preselected_exam_time=exam_time, created_by=1, updated_by=1)
+    db.add(arrangement)
+    db.commit()
+    return order, student
+
+
 def test_create_sync_task_marks_rejected_material(monkeypatch) -> None:
     """Verify rejected audit sync writes material review status and reason."""
     db = _make_db()
@@ -413,6 +440,22 @@ def test_lifecycle_base_query_excludes_invalid_orders() -> None:
     rows = lifecycle_base_query(db, user).all()
 
     assert rows == []
+
+
+def test_lifecycle_base_query_keeps_orders_without_student_row() -> None:
+    """Verify lifecycle rows still load when the student row is missing."""
+    db = _make_db()
+    user = _seed_operator(db)
+    order, student = _seed_order(db)
+    order.student_id = None
+    db.commit()
+
+    rows = lifecycle_base_query(db, user).all()
+    assert len(rows) == 1
+    row = _derived_lifecycle_rows(db, rows)[0]
+    assert row["orderId"] == order.id
+    assert row["studentId"] is None
+    assert row["studentName"] == order.customer_name
 
 
 def test_create_sync_task_stores_admission_ticket_exam_time(monkeypatch) -> None:
@@ -518,6 +561,188 @@ def test_audit_sync_with_only_pre_registration_stays_not_shortlisted(monkeypatch
     assert arrangement.pre_registration_no == "339"
     assert arrangement.is_shortlisted is False
     assert arrangement.shortlisted_at is None
+
+
+def test_fire_operator_station_sync_targets_skip_invalid_orders() -> None:
+    """Verify scheduled station scan excludes invalid lifecycle orders."""
+    db = _make_db()
+    try:
+        valid_order, _ = _seed_order(db)
+        certificate = db.query(Certificate).filter(Certificate.id == valid_order.certificate_id).first()
+        invalid_customer = Customer(customer_name="王五", phone="13800138001", owner_id=1, status="DEAL", is_deleted=False, created_by=1, updated_by=1)
+        db.add(invalid_customer)
+        db.flush()
+        invalid_student = Student(student_no="S0002", student_name="赵六", phone="13800138001", id_card_no="510202198210134738", owner_id=1, student_status="ACTIVE", is_deleted=False, created_by=1, updated_by=1)
+        db.add(invalid_student)
+        db.flush()
+        invalid_order = COrder(
+            order_no="O0002",
+            customer_id=invalid_customer.id,
+            owner_id=1,
+            customer_name="王五",
+            phone="13800138001",
+            product_id=1,
+            product_name="消防设施操作员",
+            amount=1,
+            paid_amount=0,
+            payment_status="UNPAID",
+            status="PENDING_PAY",
+            enrollment_status="REVIEWING",
+            certificate_id=certificate.id,
+            certificate_name=certificate.certificate_name,
+            student_id=invalid_student.id,
+            order_effect_status="INVALID",
+            is_deleted=False,
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(invalid_order)
+        db.flush()
+        db.add(
+            EducationExamArrangement(
+                order_id=invalid_order.id,
+                student_id=invalid_student.id,
+                round_no=1,
+                payment_no=1,
+                attempt_no=1,
+                registration_status="SUBMITTED",
+                created_by=1,
+                updated_by=1,
+            )
+        )
+        db.commit()
+
+        job = ScheduledJob(
+            job_code="FIRE_AUDIT_SYNC_TEST",
+            job_name="鉴定站报名审核同步测试",
+            category="EDUCATION",
+            handler_key="fire_operator_station_sync",
+            enabled=False,
+            running_status="IDLE",
+            timeout_seconds=120,
+            batch_size=20,
+            interval_minutes=30,
+            lookback_minutes=35,
+            max_concurrency=1,
+            retry_count=0,
+            status="ACTIVE",
+            settings={"workType": "FIRE_OPERATOR", "syncTaskTypes": ["SUBMITTED_ONLY"]},
+        )
+        db.add(job)
+        db.commit()
+
+        targets = _staff_target_query(db, job, "SUBMITTED_ONLY")
+
+        assert any(item["orderId"] == valid_order.id for item in targets)
+        assert all(item["orderId"] != invalid_order.id for item in targets)
+    finally:
+        db.close()
+
+
+def test_fire_operator_score_due_targets_use_any_exam_time_and_skip_scored_orders() -> None:
+    """Verify score sync targets due exam-time-confirming orders without effective scores."""
+    db = _make_db()
+    try:
+        order, student = _seed_order(db)
+        arrangement = db.query(EducationExamArrangement).filter(EducationExamArrangement.order_id == order.id).first()
+        arrangement.preselected_exam_time = datetime(2026, 6, 1, 9, 0)
+        arrangement.admission_exam_time = None
+        db.add(arrangement)
+        db.commit()
+
+        job = ScheduledJob(
+            job_code="FIRE_SCORE_SYNC_TEST",
+            job_name="鉴定站成绩同步测试",
+            category="EDUCATION",
+            handler_key="fire_operator_station_sync",
+            enabled=False,
+            running_status="IDLE",
+            timeout_seconds=120,
+            batch_size=20,
+            interval_minutes=30,
+            lookback_minutes=35,
+            max_concurrency=1,
+            retry_count=0,
+            status="ACTIVE",
+            settings={"workType": "FIRE_OPERATOR", "syncTaskTypes": ["SCORE_DUE"]},
+        )
+        db.add(job)
+        db.commit()
+
+        targets = _staff_target_query(db, job, "SCORE_DUE")
+        assert any(item["orderId"] == order.id for item in targets)
+
+        certificate = db.query(Certificate).filter(Certificate.id == order.certificate_id).first()
+        rule = EducationExamRule(
+            work_type_id=certificate.work_type_id,
+            rule_name="消防设施操作员考试规则",
+            subject_mode="MULTI",
+            free_makeup_count=1,
+            status="ACTIVE",
+            is_deleted=False,
+            created_by=1,
+            updated_by=1,
+        )
+        db.add(rule)
+        db.flush()
+        theory = EducationExamRuleSubject(rule_id=rule.id, subject_code="THEORY", subject_name="理论", pass_score=60, sort=1, required=True, created_by=1, updated_by=1)
+        db.add(theory)
+        db.flush()
+        db.add(
+            EducationExamScore(
+                order_id=order.id,
+                student_id=student.id,
+                arrangement_id=arrangement.id,
+                round_no=1,
+                payment_no=1,
+                attempt_no=1,
+                makeup_type="NORMAL",
+                rule_subject_id=theory.id,
+                subject_type="THEORY",
+                subject_name="理论",
+                score=88,
+                pass_status="PASSED",
+                exam_time=datetime(2026, 6, 1, 9, 0),
+                created_by=1,
+                updated_by=1,
+            )
+        )
+        db.commit()
+
+        assert _staff_target_query(db, job, "SCORE_DUE") == []
+
+        empty_score_order, empty_score_student = _seed_order_with_exam_time(
+            db,
+            order_no="O0002",
+            student_no="S0002",
+            id_card_no="510202198210134738",
+            exam_time=datetime(2026, 6, 1, 9, 0),
+        )
+        empty_score_arrangement = db.query(EducationExamArrangement).filter(EducationExamArrangement.order_id == empty_score_order.id).first()
+        db.add(
+            EducationExamScore(
+                order_id=empty_score_order.id,
+                student_id=empty_score_student.id,
+                arrangement_id=empty_score_arrangement.id,
+                round_no=1,
+                payment_no=1,
+                attempt_no=1,
+                makeup_type="NORMAL",
+                rule_subject_id=theory.id,
+                subject_type="THEORY",
+                subject_name="理论",
+                score=None,
+                pass_status="UNKNOWN",
+                exam_time=datetime(2026, 6, 1, 9, 0),
+                created_by=1,
+                updated_by=1,
+            )
+        )
+        db.commit()
+
+        assert any(item["orderId"] == empty_score_order.id for item in _staff_target_query(db, job, "SCORE_DUE"))
+    finally:
+        db.close()
 
 
 def test_score_sync_updates_legacy_subject_row_and_keeps_pending_practice(monkeypatch) -> None:
@@ -676,6 +901,48 @@ def test_exam_detail_normalizes_first_attempt_makeup_type() -> None:
     assert db.query(EducationExamScore).filter(EducationExamScore.id == score.id).first().makeup_type == "NORMAL"
 
 
+def test_save_exam_rule_persists_exam_sites() -> None:
+    """Verify exam rule site options are saved and returned with the rule."""
+    db = _make_db()
+    user = _seed_operator(db)
+    order, _student = _seed_order(db)
+    certificate = db.query(Certificate).filter(Certificate.id == order.certificate_id).first()
+
+    payload = ExamRuleSaveRequest.model_validate(
+        {
+            "workTypeId": certificate.work_type_id,
+            "ruleName": "消防设施操作员考试规则",
+            "subjectMode": "SINGLE",
+            "timeNodes": [{"examMonthDay": "05-01", "sort": 1, "required": True}],
+            "subjects": [{"subjectCode": "DEFAULT", "subjectName": "考试科目", "passScore": 60, "sort": 1, "required": True}],
+            "sites": [{"siteName": "成都鉴定站", "sort": 1}, {"siteName": "绵阳鉴定站", "sort": 2}],
+            "freeMakeupCount": 1,
+            "freeMakeupValidDays": 365,
+            "status": "ACTIVE",
+        }
+    )
+
+    saved = save_exam_rule(db, user, payload)
+    items, total = list_exam_rules(db, work_type_id=certificate.work_type_id)
+    detail = get_exam_rule_detail(db, saved["id"])
+
+    assert total == 1
+    assert [item["siteName"] for item in saved["sites"]] == ["成都鉴定站", "绵阳鉴定站"]
+    assert [item["siteName"] for item in items[0]["sites"]] == ["成都鉴定站", "绵阳鉴定站"]
+    assert [item["siteName"] for item in detail["sites"]] == ["成都鉴定站", "绵阳鉴定站"]
+
+    update_payload = ExamRuleSaveRequest.model_validate(
+        {
+            **payload.model_dump(by_alias=True),
+            "sites": [{"siteName": "成都鉴定站", "sort": 1}],
+        }
+    )
+    updated = save_exam_rule(db, user, update_payload, rule_id=saved["id"])
+
+    assert [item["siteName"] for item in updated["sites"]] == ["成都鉴定站"]
+    assert db.query(EducationExamRuleSite).filter(EducationExamRuleSite.rule_id == saved["id"], EducationExamRuleSite.is_deleted.is_(False)).count() == 1
+
+
 def test_save_exam_scores_generates_fixed_full_attempt_subjects() -> None:
     """Verify full-subject attempts save fixed rule subjects and derive results."""
     db = _make_db()
@@ -723,6 +990,47 @@ def test_save_exam_scores_generates_fixed_full_attempt_subjects() -> None:
     assert scores["LEARN"].subject_name == "实操"
     assert scores["LEARN"].pass_status == "UNKNOWN"
     assert detail["examStatus"] == "WAIT_EXAM"
+
+
+def test_update_exam_arrangement_creates_fixed_subject_exam_times() -> None:
+    """Verify admission exam time creates rule-subject exam placeholders."""
+    db = _make_db()
+    user = _seed_operator(db)
+    order, _student = _seed_order(db)
+    certificate = db.query(Certificate).filter(Certificate.id == order.certificate_id).first()
+    rule = EducationExamRule(
+        work_type_id=certificate.work_type_id,
+        rule_name="消防设施操作员考试规则",
+        subject_mode="MULTI",
+        free_makeup_count=1,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db.add(rule)
+    db.flush()
+    theory = EducationExamRuleSubject(rule_id=rule.id, subject_code="THEORY", subject_name="理论", pass_score=60, sort=1, required=True, created_by=user.id, updated_by=user.id)
+    learn = EducationExamRuleSubject(rule_id=rule.id, subject_code="LEARN", subject_name="实操", pass_score=70, sort=2, required=True, created_by=user.id, updated_by=user.id)
+    db.add_all([theory, learn])
+    db.commit()
+
+    payload = ExamArrangementUpdateRequest.model_validate(
+        {
+            "admissionExamTime": "2026-06-15",
+            "admissionTicketNo": "ZK20260615001",
+        }
+    )
+
+    result = update_exam_arrangement(db, user, order.id, payload)
+    scores = {item.subject_type: item for item in db.query(EducationExamScore).filter(EducationExamScore.order_id == order.id).all()}
+
+    assert result["subjects"] == ["理论", "实操"]
+    assert set(scores) == {"THEORY", "LEARN"}
+    assert scores["THEORY"].exam_time.date().isoformat() == "2026-06-15"
+    assert scores["LEARN"].exam_time.date().isoformat() == "2026-06-15"
+    assert scores["THEORY"].pass_status == "UNKNOWN"
+    assert scores["LEARN"].pass_status == "UNKNOWN"
 
 
 def test_save_exam_scores_keeps_fixed_subjects_when_payload_omits_them() -> None:

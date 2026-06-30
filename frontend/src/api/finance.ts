@@ -55,6 +55,7 @@ export type FinanceRebateApplicationItem = {
   orderNo: string;
   studentId?: number;
   personIdNo?: string;
+  idCardNo?: string;
   customerId?: number;
   studentNameSnapshot?: string;
   phoneSnapshot?: string;
@@ -130,6 +131,8 @@ export async function fetchFinanceRebateApplications(params?: {
   approvalStatus?: string;
   paymentStatus?: string;
   onlyApproved?: boolean;
+  createdAtStart?: string;
+  createdAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -392,6 +395,8 @@ export async function fetchFinanceSupplierExpenseApplicationDetail(id: number) {
 export async function fetchFinanceSupplierExpenses(params?: {
   keyword?: string;
   paymentStatus?: string;
+  paidAtStart?: string;
+  paidAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -466,6 +471,14 @@ export type FinanceInvoiceApplicationItem = {
 };
 
 export type FinanceInvoiceOrderCandidate = {
+  sourceType?: "ORDER_LEDGER" | "ORDER_PAYMENT";
+  sourceKey: string;
+  fundLedgerId?: number;
+  ledgerNo?: string;
+  allocationId?: number;
+  occurredAt?: string;
+  accountName?: string;
+  accountNoMasked?: string;
   orderId: number;
   orderNo: string;
   studentId?: number;
@@ -481,6 +494,9 @@ export type FinanceInvoiceOrderCandidate = {
   issuedAmount: number;
   approvingAmount: number;
   availableAmount: number;
+  businessSubjectId?: number;
+  businessSubjectName?: string;
+  businessSubjectSnapshot?: Record<string, unknown>;
   paymentStatus?: string;
   invoiceStatus?: string;
 };
@@ -502,6 +518,9 @@ export type FinanceInvoiceContractLedgerCandidate = {
   issuedAmount: number;
   approvingAmount: number;
   availableAmount: number;
+  businessSubjectId?: number;
+  businessSubjectName?: string;
+  businessSubjectSnapshot?: Record<string, unknown>;
 };
 
 export type FinanceInvoiceApplication = {
@@ -555,6 +574,7 @@ export type FinanceInvoiceApplication = {
   voidedAt?: string;
   voidReason?: string;
   exceptionReason?: string;
+  remark?: string;
   relatedInvoices?: {
     blueInvoices: Array<{
       id: number;
@@ -685,6 +705,8 @@ export type FinanceInvoiceOrderApprovalPayload = {
   remark?: string;
   items: Array<{
     orderId: number;
+    fundLedgerId?: number;
+    allocationId?: number;
     requestedAmount: number;
     invoiceTitle?: string;
     titleType?: string;
@@ -692,6 +714,7 @@ export type FinanceInvoiceOrderApprovalPayload = {
     personIdNo?: string;
     invoiceType?: string;
     buyerMobile?: string;
+    remark?: string;
   }>;
 };
 
@@ -744,6 +767,12 @@ export async function fetchFinanceInvoiceApplications(params?: {
   sourceType?: string;
   status?: string;
   statuses?: string[];
+  createdFrom?: string;
+  createdTo?: string;
+  createdAtStart?: string;
+  createdAtEnd?: string;
+  issuedAtStart?: string;
+  issuedAtEnd?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -841,7 +870,7 @@ export async function retryAutoRedFlushFinanceInvoiceApplication(id: number) {
   return response.data.data;
 }
 
-export async function syncBaiwangFinanceInvoiceApplicationStatus(id: number) {
+export async function syncFinanceInvoiceApplicationStatus(id: number) {
   const response = await apiClient.post<ApiResponse<FinanceInvoiceApplication>>(
     `/api/admin/finance/invoice-applications/${id}/sync-status`,
   );

@@ -41,6 +41,18 @@ type FollowRecordStats = {
   phoneRate: number;
 };
 
+type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
+
+const FOLLOW_DATE_RANGE_OPTIONS = [
+  { key: "today", label: "今日" },
+  { key: "week", label: "本周" },
+  { key: "month", label: "本月" },
+  { key: "quarter", label: "本季度" },
+  { key: "year", label: "今年" },
+] as const;
+type FollowDateRangeShortcutKey = (typeof FOLLOW_DATE_RANGE_OPTIONS)[number]["key"];
+type FollowDateRangeKey = "all" | FollowDateRangeShortcutKey | undefined;
+
 const recordTypeOptions = [
   { label: "普通跟进", value: "normal" },
   { label: "AI手机跟进", value: "ai_phone" },
@@ -53,6 +65,22 @@ const bizTypeOptions = [
   { label: "线索", value: "lead" },
   { label: "客户", value: "customer" },
 ];
+
+function followDateRangeFor(key: FollowDateRangeShortcutKey): DateRangeValue {
+  const now = dayjs();
+  if (key === "today") return [now.startOf("day"), now.endOf("day")];
+  if (key === "week") {
+    const start = now.startOf("day").subtract((now.day() + 6) % 7, "day");
+    return [start, start.add(6, "day").endOf("day")];
+  }
+  if (key === "month") return [now.startOf("month"), now.endOf("month")];
+  if (key === "quarter") {
+    const quarterStartMonth = Math.floor(now.month() / 3) * 3;
+    const start = now.month(quarterStartMonth).startOf("month");
+    return [start, start.add(2, "month").endOf("month")];
+  }
+  return [now.startOf("year"), now.endOf("year")];
+}
 
 function followResultVariant(value?: string) {
   if (value === "normal") return "success";
@@ -92,7 +120,9 @@ function FollowRecordListPage() {
   const [bizType, setBizType] = useState<string>();
   const [followWay, setFollowWay] = useState<string>();
   const [resultStatus, setResultStatus] = useState<string>();
-  const [followDate, setFollowDate] = useState<string>();
+  const [followDateRangeKey, setFollowDateRangeKey] =
+    useState<FollowDateRangeKey>("all");
+  const [followDateRange, setFollowDateRange] = useState<DateRangeValue>(null);
   const [ownerId, setOwnerId] = useState<number>();
   const [detailRecord, setDetailRecord] = useState<FollowRecordItem | null>(
     null
@@ -126,7 +156,8 @@ function FollowRecordListPage() {
         bizType,
         followWay,
         resultStatus,
-        followDate,
+        followDateFrom: followDateRange?.[0]?.startOf("day").toISOString(),
+        followDateTo: followDateRange?.[1]?.endOf("day").toISOString(),
         ownerId: ownerScopeType === "SELF" ? undefined : ownerId,
         page,
         pageSize,
@@ -267,12 +298,27 @@ function FollowRecordListPage() {
     setQueryKey((previous) => previous + 1);
   };
 
+  const applyFollowDateRangeAll = () => {
+    setFollowDateRangeKey("all");
+    setFollowDateRange(null);
+    setPage(1);
+    setQueryKey((previous) => previous + 1);
+  };
+
+  const applyFollowDateRangeShortcut = (key: FollowDateRangeShortcutKey) => {
+    setFollowDateRangeKey(key);
+    setFollowDateRange(followDateRangeFor(key));
+    setPage(1);
+    setQueryKey((previous) => previous + 1);
+  };
+
   const resetSearch = () => {
     setKeyword("");
     setBizType(undefined);
     setFollowWay(undefined);
     setResultStatus(undefined);
-    setFollowDate(undefined);
+    setFollowDateRangeKey("all");
+    setFollowDateRange(null);
     setOwnerId(undefined);
     setPage(1);
     setQueryKey((previous) => previous + 1);
@@ -281,10 +327,7 @@ function FollowRecordListPage() {
   return (
     <div className="prototype-page-shell">
       {contextHolder}
-      <PageHeader
-        title="跟进记录"
-        actions={<Button icon={<i className="bi bi-download" />}>导出</Button>}
-      />
+      <PageHeader title="跟进记录" />
       <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard value={`${stats.monthCount}`} label="本月跟进次数" />
         <MetricCard
@@ -335,17 +378,6 @@ function FollowRecordListPage() {
               placeholder="全部结果"
             />
           </div>
-          <div>
-            <label className="prototype-filter-label">跟进时间</label>
-            <DatePicker
-              className="w-full"
-              value={followDate ? dayjs(followDate) : null}
-              onChange={(value: Dayjs | null) =>
-                setFollowDate(value?.format("YYYY-MM-DD"))
-              }
-              placeholder="请选择日期"
-            />
-          </div>
           {ownerScopeType !== "SELF" ? (
             <div>
               <label className="prototype-filter-label">跟进人</label>
@@ -370,7 +402,37 @@ function FollowRecordListPage() {
             />
           </div>
         </div>
-        <div className="mt-4 flex gap-3">
+      </div>
+      <div className="crm-created-shortcut-bar">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="small"
+            type={followDateRangeKey === "all" ? "primary" : "default"}
+            onClick={applyFollowDateRangeAll}
+          >
+            全部
+          </Button>
+          {FOLLOW_DATE_RANGE_OPTIONS.map((option) => (
+            <Button
+              key={option.key}
+              size="small"
+              type={followDateRangeKey === option.key ? "primary" : "default"}
+              onClick={() => applyFollowDateRangeShortcut(option.key)}
+            >
+              {option.label}
+            </Button>
+          ))}
+        </div>
+        <DatePicker.RangePicker
+          className="crm-created-range-picker"
+          value={followDateRange}
+          onChange={(value) => {
+            setFollowDateRangeKey(value ? undefined : "all");
+            setFollowDateRange(value as DateRangeValue);
+          }}
+          placeholder={["跟进开始", "跟进结束"]}
+        />
+        <div className="crm-created-shortcut-actions">
           <Button
             type="primary"
             icon={<i className="bi bi-search" />}

@@ -169,9 +169,11 @@ function PaperFormModal({
       footer={
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>取消</Button>
-          <Button type="primary" loading={saving} onClick={() => void handleSubmit()}>
-            保存
-          </Button>
+          <PermissionControl permission={initialValue ? "education:exam-paper:update" : "education:exam-paper:create"}>
+            <Button type="primary" loading={saving} onClick={() => void handleSubmit()}>
+              保存
+            </Button>
+          </PermissionControl>
         </div>
       }
     >
@@ -221,9 +223,11 @@ function PaperFormModal({
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <div className="text-sm font-medium text-slate-700">试卷题目</div>
-                <Button size="small" icon={<PlusOutlined />} onClick={() => add({ score: 1, sort: fields.length })}>
-                  添加题目
-                </Button>
+                <PermissionControl permission={initialValue ? "education:exam-paper:update" : "education:exam-paper:create"}>
+                  <Button size="small" icon={<PlusOutlined />} onClick={() => add({ score: 1, sort: fields.length })}>
+                    添加题目
+                  </Button>
+                </PermissionControl>
               </div>
               {fields.map((field) => (
                 <div key={field.key} className="grid grid-cols-12 gap-2 rounded border border-slate-200 p-3">
@@ -248,9 +252,11 @@ function PaperFormModal({
                     <InputNumber className="w-full" min={0} />
                   </Form.Item>
                   <div className="col-span-2 flex items-end justify-end">
-                    <Button danger type="text" onClick={() => remove(field.name)}>
-                      删除
-                    </Button>
+                    <PermissionControl permission={initialValue ? "education:exam-paper:update" : "education:exam-paper:create"}>
+                      <Button danger type="text" onClick={() => remove(field.name)}>
+                        删除
+                      </Button>
+                    </PermissionControl>
                   </div>
                 </div>
               ))}

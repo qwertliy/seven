@@ -6,8 +6,8 @@ from app.core.operation_audit import audit_log, set_audit_content, set_audit_ope
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
-from app.schemas.auth import LoginRequest, RefreshTokenRequest
-from app.services.auth import build_login_payload, login, refresh_login
+from app.schemas.auth import LoginRequest, PasswordChangeRequest, ProfileUpdateRequest, RefreshTokenRequest
+from app.services.auth import build_login_payload, change_current_user_password, login, refresh_login, update_current_user_profile
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
 
@@ -46,3 +46,27 @@ def get_me(
     current_user: UnifiedUser = Depends(get_current_user),
 ):
     return success_response(build_login_payload(db, current_user), get_request_id())
+
+
+@router.patch("/me/profile")
+@audit_log(module="auth", module_name="系统管理", operation_type="UPDATE", action="auth:profile:update", default_content="修改个人资料")
+def update_my_profile(
+    payload: ProfileUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(get_current_user),
+):
+    """Update the current user's own editable profile fields."""
+    data = update_current_user_profile(db, current_user, payload)
+    return success_response(data, get_request_id())
+
+
+@router.patch("/me/password")
+@audit_log(module="auth", module_name="系统管理", operation_type="UPDATE", action="auth:profile:change-password", default_content="修改个人密码", is_sensitive=True)
+def change_my_password(
+    payload: PasswordChangeRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(get_current_user),
+):
+    """Change the current user's own password."""
+    change_current_user_password(db, current_user, payload)
+    return success_response({"changed": True}, get_request_id())

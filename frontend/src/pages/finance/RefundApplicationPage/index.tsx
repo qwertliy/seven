@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, Drawer, Input, Modal, Space, message, type TableColumnsType } from "antd";
 import DataTable from "@/components/DataTable";
+import ApplicationDateShortcutBar, { type ApplicationDateRangeKey, type ApplicationDateRangeValue } from "@/components/finance/ApplicationDateShortcutBar";
 import PageHeader from "@/components/PageHeader";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import PermissionControl from "@/components/auth/PermissionControl";
@@ -32,6 +33,8 @@ function RefundApplicationPage() {
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [refundStatus, setRefundStatus] = useState<string>();
+  const [applicationDateRangeKey, setApplicationDateRangeKey] = useState<ApplicationDateRangeKey>("all");
+  const [applicationDateRange, setApplicationDateRange] = useState<ApplicationDateRangeValue>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
@@ -45,6 +48,8 @@ function RefundApplicationPage() {
       const response = await fetchFinanceRefundApplications({
         keyword: keyword || undefined,
         refundStatus,
+        createdAtStart: applicationDateRange?.[0]?.format("YYYY-MM-DD"),
+        createdAtEnd: applicationDateRange?.[1]?.format("YYYY-MM-DD"),
         page,
         pageSize,
       });
@@ -110,6 +115,7 @@ function RefundApplicationPage() {
             studentId={record.studentId}
             name={record.customerName}
             phone={record.phone}
+            maskPhone
           />
         ),
       },
@@ -225,6 +231,14 @@ function RefundApplicationPage() {
     setPage(1);
     setQueryKey((value) => value + 1);
   };
+  const resetSearch = () => {
+    setKeyword("");
+    setRefundStatus(undefined);
+    setApplicationDateRangeKey("all");
+    setApplicationDateRange(null);
+    setPage(1);
+    setQueryKey((value) => value + 1);
+  };
 
   return (
     <div className="prototype-page-shell">
@@ -264,22 +278,15 @@ function RefundApplicationPage() {
             />
           </div>
         </div>
-        <div className="mt-4 flex gap-3">
-          <Button type="primary" onClick={search}>
-            查询
-          </Button>
-          <Button
-            onClick={() => {
-              setKeyword("");
-              setRefundStatus(undefined);
-              setPage(1);
-              setQueryKey((value) => value + 1);
-            }}
-          >
-            重置
-          </Button>
-        </div>
       </div>
+      <ApplicationDateShortcutBar
+        rangeKey={applicationDateRangeKey}
+        range={applicationDateRange}
+        onRangeKeyChange={setApplicationDateRangeKey}
+        onRangeChange={setApplicationDateRange}
+        onSearch={search}
+        onReset={resetSearch}
+      />
       <div className="prototype-table-card">
         <DataTable<FinanceRefundApplicationItem>
           rowKey="id"

@@ -47,7 +47,7 @@ def list_student_learning_records_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, alias="pageSize", ge=1, le=200),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:student-learning-record:menu")),
+    current_user: UnifiedUser = Depends(require_permission("education:student-learning-record:view")),
 ):
     """List student certificate learning summaries."""
     items, total = list_student_learning_records(

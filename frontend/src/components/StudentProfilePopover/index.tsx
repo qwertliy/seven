@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { Descriptions, Empty, Modal, Skeleton, Statistic, Tag, message } from "antd";
 import DataTable from "@/components/DataTable";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import StudentLearningTabs from "@/components/StudentLearningTabs";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import OrderExamStatusButton from "@/pages/education/components/OrderExamStatusButton";
 import {
   fetchStudentDetail,
+  fetchStudents,
   type StudentCertificateSummary,
   type StudentDetail,
   type StudentOrderPreview,
@@ -21,6 +23,7 @@ type StudentProfilePopoverProps = {
   idCardNo?: string | null;
   certificateName?: string | null;
   className?: string;
+  maskPhone?: boolean;
 };
 
 const STUDENT_STATUS_LABELS: Record<StudentStatus, string> = {
@@ -45,6 +48,7 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
   PARTIAL_PAID: "部分支付",
   PAID: "已支付",
   FREE_SERVICE: "免费服务订单",
+  PENDING_EXTRA_PAYMENT: "产品变更待补款",
   REJECTED: "已驳回",
   CANCELED: "已取消",
   REFUNDING: "退款中",
@@ -85,6 +89,14 @@ function paymentStatusText(value?: string) {
   return value ? PAYMENT_STATUS_LABELS[value] ?? value : "-";
 }
 
+function normalizeText(value?: string | null) {
+  return String(value || "").trim();
+}
+
+function normalizePhone(value?: string | null) {
+  return normalizeText(value).replace(/\D/g, "");
+}
+
 function CertificateList({ certificates }: { certificates: StudentCertificateSummary[] }) {
   if (!certificates.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无证书信息" />;
   return (
@@ -113,6 +125,7 @@ function StudentProfilePopover({
   idCardNo,
   certificateName,
   className,
+  maskPhone = false,
 }: StudentProfilePopoverProps) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -120,10 +133,12 @@ function StudentProfilePopover({
 
   async function openDetail() {
     setOpen(true);
-    if (!studentId || detail) return;
+    if (detail) return;
     setLoading(true);
     try {
-      setDetail(await fetchStudentDetail(studentId));
+      const resolvedStudentId = studentId || await resolveStudentIdBySnapshot();
+      if (!resolvedStudentId) return;
+      setDetail(await fetchStudentDetail(resolvedStudentId));
     } catch (error) {
       message.error(error instanceof Error ? error.message : "学员信息加载失败");
     } finally {
@@ -131,15 +146,37 @@ function StudentProfilePopover({
     }
   }
 
+  async function resolveStudentIdBySnapshot() {
+    const keyword = normalizePhone(phone) || normalizeText(name);
+    if (!keyword) return undefined;
+    try {
+      const response = await fetchStudents({ keyword, page: 1, pageSize: 10 });
+      const snapshotPhone = normalizePhone(phone);
+      const snapshotName = normalizeText(name);
+      const matchedItems = response.items.filter((item) => {
+        const phoneMatched = snapshotPhone && normalizePhone(item.phone) === snapshotPhone;
+        const nameMatched = snapshotName && normalizeText(item.studentName) === snapshotName;
+        return phoneMatched || (!snapshotPhone && nameMatched);
+      });
+      const exactMatchedItems = snapshotPhone && snapshotName
+        ? matchedItems.filter((item) => normalizeText(item.studentName) === snapshotName)
+        : matchedItems;
+      const candidates = exactMatchedItems.length ? exactMatchedItems : matchedItems;
+      return candidates.length === 1 ? candidates[0].id : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   const displayName = detail?.studentName || name || "未知学员";
-  const displayPhone = detail?.phone || phone || "-";
+  const rawPhone = detail?.phone || phone || "";
   const displayIdCardNo = detail?.idCardNo || idCardNo || "-";
   const displayCertificateName = detail?.latestCertificateName || certificateName || "-";
   const displayStudentId = detail?.id || studentId || "-";
 
   return (
     <>
-      <div className={`leading-6 ${className || ""}`}>
+      <div className={`flex flex-col items-start leading-6 ${className || ""}`}>
         <button
           type="button"
           className="prototype-link border-0 bg-transparent p-0 text-left font-medium"
@@ -147,7 +184,16 @@ function StudentProfilePopover({
         >
           {displayName}
         </button>
-        <div className="text-xs text-slate-500">{displayPhone}</div>
+        <div className="text-xs text-slate-500">
+          <MaskedCopyText
+            value={rawPhone}
+            masked={maskPhone}
+            maskType="phone"
+            tooltipTitle="点击复制手机号"
+            copySuccessMessage="手机号已复制"
+            copyErrorMessage="复制手机号失败"
+          />
+        </div>
       </div>
 
       <Modal
@@ -168,7 +214,15 @@ function StudentProfilePopover({
                   <div className="text-lg font-semibold text-slate-900">{displayName}</div>
                   <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-500">
                     <span>学员ID：{displayStudentId}</span>
-                    <span>电话：{displayPhone}</span>
+                    <MaskedCopyText
+                      value={rawPhone}
+                      masked={maskPhone}
+                      maskType="phone"
+                      prefix="电话："
+                      tooltipTitle="点击复制手机号"
+                      copySuccessMessage="手机号已复制"
+                      copyErrorMessage="复制手机号失败"
+                    />
                     <span>身份证：{displayIdCardNo}</span>
                     <span>证书：{displayCertificateName}</span>
                   </div>

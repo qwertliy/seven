@@ -17,31 +17,16 @@ type OrderLedgerDrawerProps = {
   onClose: () => void;
 };
 
-function directionLabel(value?: string) {
-  return enumLabel({}, "FUND_DIRECTION", value);
-}
-
-function directionVariant(value?: string) {
-  if (value === "INCOME") return "success" as const;
-  if (value === "EXPENSE") return "warning" as const;
-  return "info" as const;
-}
-
 function statusLabel(record: COrderLedgerRecordItem) {
   const statusCodesByType: Record<string, string[]> = {
-    PAYMENT_RECORD: ["C_PAYMENT_STATUS"],
-    PAYMENT_ORDER: ["C_PAYMENT_ORDER_STATUS"],
-    PAYMENT_REFUND: ["REFUND_STATUS"],
-    REFUND_APPLICATION: ["REFUND_STATUS"],
     FUND_LEDGER: ["FUND_CONFIRM_STATUS", "FUND_MATCH_STATUS"],
+    APPRAISAL_FEE_ADVANCE: ["C_PAYMENT_STATUS", "C_PAYMENT_ORDER_STATUS"],
     SUPPLIER_EXPENSE: ["SUPPLIER_EXPENSE_PAYMENT_STATUS"],
     REBATE_APPLICATION: ["REBATE_PAYMENT_STATUS"],
     APPRAISAL_FEE_APPLICATION: ["APPRAISAL_PAYMENT_STATUS", "REBATE_PAYMENT_STATUS"],
-    APPRAISAL_FEE_ADVANCE: ["C_PAYMENT_STATUS", "C_PAYMENT_ORDER_STATUS"],
-    PRODUCT_CHANGE: ["PRODUCT_CHANGE_STATUS"],
     RECEIVABLE: ["RECEIVABLE_STATUS"],
   };
-  const codes = statusCodesByType[record.recordType] || ["REFUND_STATUS", "FUND_CONFIRM_STATUS", "RECEIVABLE_STATUS"];
+  const codes = statusCodesByType[record.recordType] || ["FUND_CONFIRM_STATUS", "RECEIVABLE_STATUS"];
   for (const code of codes) {
     const label = enumLabel({}, code, record.status);
     if (label !== record.status && label !== "-") return label;
@@ -57,7 +42,7 @@ function netAmount(items: COrderLedgerRecordItem[]) {
 }
 
 /**
- * Show all order-related payment, refund, supplier and finance ledger records.
+ * Show order-related finance ledger records.
  */
 function OrderLedgerDrawer({ open, order, onClose }: OrderLedgerDrawerProps) {
   const [messageApi, contextHolder] = message.useMessage();
@@ -88,13 +73,18 @@ function OrderLedgerDrawer({ open, order, onClose }: OrderLedgerDrawerProps) {
 
   const columns: ColumnsType<COrderLedgerRecordItem> = useMemo(
     () => [
-      { title: "类型", dataIndex: "recordTypeLabel", width: 130 },
+      {
+        title: "类型",
+        dataIndex: "recordTypeLabel",
+        width: 130,
+        render: (_: unknown, record) => record.paymentPhaseLabel || record.recordTypeLabel,
+      },
       { title: "单号", dataIndex: "recordNo", width: 180, render: textOrDash },
       {
         title: "方向",
         dataIndex: "direction",
         width: 90,
-        render: (value?: string) => <StatusTag variant={directionVariant(value)} label={directionLabel(value)} />,
+        render: (value?: string) => <StatusTag variant={value === "EXPENSE" ? "warning" : "success"} label={enumLabel({}, "FUND_DIRECTION", value)} />,
       },
       { title: "金额", dataIndex: "amount", width: 120, render: (value?: number) => formatCurrency(value) },
       { title: "状态", dataIndex: "status", width: 120, render: (_: unknown, record) => statusLabel(record) },
@@ -107,6 +97,7 @@ function OrderLedgerDrawer({ open, order, onClose }: OrderLedgerDrawerProps) {
   );
 
   const summaryAmount = useMemo(() => netAmount(items), [items]);
+  const financialItems = useMemo(() => items.filter((item) => item.recordType === "FUND_LEDGER" || item.recordType === "APPRAISAL_FEE_ADVANCE" || item.recordType === "SUPPLIER_EXPENSE" || item.recordType === "REBATE_APPLICATION" || item.recordType === "APPRAISAL_FEE_APPLICATION" || item.recordType === "RECEIVABLE"), [items]);
 
   return (
     <Drawer
@@ -125,7 +116,7 @@ function OrderLedgerDrawer({ open, order, onClose }: OrderLedgerDrawerProps) {
         size="small"
         loading={loading}
         columns={columns}
-        dataSource={items}
+        dataSource={financialItems}
         pagination={false}
         scroll={{ x: 1360 }}
       />

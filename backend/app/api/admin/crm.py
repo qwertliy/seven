@@ -1,17 +1,25 @@
-from fastapi import APIRouter, Depends, Query
+import csv
+from io import StringIO
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from app.api.deps import db_dependency, get_current_user, require_any_permission, require_permission
+from app.api.deps import db_dependency, get_current_user, require_any_permission, require_operation_data_scope, require_permission
 from app.core.exceptions import AppError
 from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
-from app.models.business import Contract, EnterpriseContact
+from app.models.business import Contract, EnterpriseContact, Opportunity
 from app.schemas.crm import (
     BiddingLibraryCreateRequest,
     BiddingLibraryFromBiddingRequest,
     BiddingLibraryUpdateRequest,
+    BusinessEnrollmentStatisticSyncRequest,
+    BusinessReportWorkTypeSettingsUpdateRequest,
+    BusinessEnrollmentReportExportRequest,
     ContractCreateRequest,
     ContractEntityPayload,
     ContractUpdateRequest,
@@ -34,6 +42,7 @@ from app.schemas.crm import (
     COrderStudentReplacementApplicationCreateRequest,
     COrderRefundApplicationBatchCreateRequest,
     COrderRefundApplicationCreateRequest,
+    COrderCancelRequest,
     CPaymentRecordCreateRequest,
     CrmLeadRuleUpdateRequest,
     EnterpriseContactCreateRequest,
@@ -50,12 +59,15 @@ from app.schemas.crm import (
     OpportunityBiddingUpdateRequest,
     OpportunityContactCreateRequest,
     OpportunityContactUpdateRequest,
+    OpportunityIntelligenceRecordCreateRequest,
+    OpportunityIntelligenceRecordUpdateRequest,
     OpportunityCreateRequest,
     OpportunityStageChangeRequest,
     OpportunityUpdateRequest,
     ProjectCreateRequest,
     ProjectStageChangeRequest,
     ProjectUpdateRequest,
+    RecruitmentTargetSaveRequest,
     SystemReceiptAccountCreateRequest,
     SystemReceiptAccountStatusRequest,
     SystemReceiptAccountUpdateRequest,
@@ -66,6 +78,8 @@ from app.schemas.crm import (
     SystemTagUpdateRequest,
 )
 from app.schemas.admin_manage import FinanceFundLedgerAllocationRequest, SystemInvoiceSubjectsUpdateRequest
+from app.schemas.admin_manage import SystemBusinessSubjectSaveRequest, SystemBusinessSubjectStatusRequest
+from app.schemas.admin_manage import SystemPaymentChannelConfigSaveRequest, SystemPaymentChannelConfigStatusRequest
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.services.crm_c import (
     add_c_contract_template_variable,
@@ -73,6 +87,7 @@ from app.services.crm_c import (
     batch_assign_c_leads,
     batch_claim_c_leads,
     batch_release_c_leads,
+    build_c_contract_pdf_download,
     claim_c_lead,
     create_c_customer,
     create_c_lead,
@@ -86,6 +101,8 @@ from app.services.crm_c import (
     create_tag_group,
     delete_field_option,
     create_lead_follow_record,
+    export_c_customers,
+    export_c_leads,
     get_c_customer_detail,
     get_c_contract_detail,
     get_c_lead_detail,
@@ -122,6 +139,7 @@ from app.services.crm_c import (
     release_c_lead,
     confirm_c_deal,
     initiate_c_contract_signing,
+    cancel_c_order,
     simulate_c_order_payment,
     sort_field_options,
     sync_c_customers_to_ai_phone,
@@ -144,6 +162,14 @@ from app.services.crm_c import (
     serialize_c_customer,
     serialize_c_lead,
 )
+from app.services.business_report_export import export_business_enrollment_report
+from app.services.business_reports import (
+    get_business_enrollment_report,
+    get_business_report_work_type_settings,
+    sync_business_enrollment_statistics,
+    update_business_report_work_type_settings,
+)
+from app.services.recruitment_targets import get_recruitment_targets, save_recruitment_targets
 from app.services.chinaums_pay import (
     create_appraisal_fee_advance_payment_qrcode,
     create_chinaums_payment_qrcode,
@@ -153,6 +179,13 @@ from app.services.chinaums_pay import (
     simulate_appraisal_fee_advance_payment,
     sync_appraisal_fee_advance_payment_status,
     sync_chinaums_payment_status,
+)
+from app.services.crm_c import (
+    get_c_order_hanlian_sync_log_detail,
+    get_paid_order_hanlian_sync_log,
+    list_c_order_hanlian_sync_logs,
+    refresh_c_order_hanlian_sync,
+    refresh_paid_order_hanlian_sync,
 )
 from app.services.c_order_refunds import batch_create_c_order_refund_applications, create_c_order_refund_application, get_c_order_refundable
 from app.services.c_order_product_changes import (
@@ -165,16 +198,29 @@ from app.services.c_order_product_changes import (
 )
 from app.services.c_order_student_replacements import (
     create_c_order_student_replacement_application,
+    get_c_order_student_replacement_application_detail,
     list_c_order_student_replacement_applications,
     list_student_replacement_candidate_orders,
 )
 from app.services.finance import (
     bind_fund_ledger_to_channel,
+    create_business_subject,
+    create_payment_channel_config,
     get_invoice_subject_options,
+    list_business_subject_options,
+    list_business_subjects,
     list_invoice_subject_settings,
     list_channel_matchable_fund_ledgers,
     list_contract_fund_allocations,
+    list_payment_business_subject_options,
+    list_payment_channel_configs,
+    set_default_business_subject,
+    set_default_payment_channel_config,
+    update_business_subject,
+    update_business_subject_status,
     update_invoice_subject_options,
+    update_payment_channel_config,
+    update_payment_channel_config_status,
 )
 from app.services.crm import (
     create_bidding_library,
@@ -187,6 +233,7 @@ from app.services.crm import (
     create_opportunity_bidding,
     create_opportunity_contact,
     create_opportunity_follow_record,
+    create_opportunity_intelligence_record,
     create_project,
     create_project_follow_record,
     get_enterprise_detail,
@@ -203,6 +250,7 @@ from app.services.crm import (
     list_crm_meta_options,
     list_enterprise_options,
     list_enterprises,
+    list_opportunity_intelligence_records,
     list_opportunities,
     list_projects,
     serialize_enterprise,
@@ -213,6 +261,7 @@ from app.services.crm import (
     serialize_opportunity,
     serialize_opportunity_bidding,
     serialize_opportunity_contact,
+    serialize_opportunity_intelligence_record,
     serialize_project,
     update_enterprise,
     update_enterprise_contact,
@@ -221,12 +270,202 @@ from app.services.crm import (
     update_opportunity,
     update_opportunity_bidding,
     update_opportunity_contact,
+    update_opportunity_intelligence_record,
     update_project,
     change_opportunity_stage,
     change_project_stage,
 )
 
 router = APIRouter()
+
+
+def _xlsx_response(content: bytes, filename: str) -> Response:
+    """Build a downloadable xlsx response."""
+    encoded_filename = quote(filename)
+    return Response(
+        content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}"},
+    )
+
+
+def _pdf_response(content: bytes, filename: str) -> Response:
+    """Build a downloadable PDF response."""
+    encoded_filename = quote(filename)
+    return Response(
+        content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}"},
+    )
+
+def _csv_response(filename: str, rows: list[dict[str, object]]) -> Response:
+    """Build a UTF-8 BOM CSV download response."""
+    output = StringIO()
+    headers = list(rows[0].keys()) if rows else ["提示"]
+    writer = csv.DictWriter(output, fieldnames=headers)
+    writer.writeheader()
+    if rows:
+        writer.writerows(rows)
+    else:
+        writer.writerow({"提示": "暂无数据"})
+    encoded_filename = quote(filename)
+    return Response(
+        content="\ufeff" + output.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}"},
+    )
+
+
+@router.get("/crm/business-reports/work-type-settings")
+def get_business_report_work_type_settings_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:business-report:menu")),
+):
+    """Return configured business-report work type settings."""
+    _ = current_user
+    return success_response(get_business_report_work_type_settings(db), get_request_id())
+
+
+@router.put("/crm/business-reports/work-type-settings")
+@audit_log(
+    module="crm",
+    module_name="CRM绠＄悊",
+    operation_type="UPDATE",
+    action="crm:business-report:work-type-setting",
+    default_content="璁剧疆鎷涚敓鐪嬫澘缁熻宸ョ",
+)
+def update_business_report_work_type_settings_route(
+    payload: BusinessReportWorkTypeSettingsUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:business-report:work-type-setting")),
+):
+    """Update configured business-report work type settings."""
+    return success_response(
+        update_business_report_work_type_settings(db, payload.selected_names, current_user),
+        get_request_id(),
+    )
+
+
+@router.get("/crm/business-reports/enrollment")
+def get_business_enrollment_report_route(
+    year: int = Query(..., ge=2000, le=2100),
+    month: int = Query(..., ge=1, le=12),
+    department: str | None = Query(default=None),
+    group_name: str | None = Query(default=None, alias="groupName"),
+    keyword: str | None = Query(default=None),
+    selected_names: str | None = Query(default=None, alias="selectedNames"),
+    work_types: str | None = Query(default=None, alias="workTypes"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:business-report:menu")),
+):
+    """Return the monthly business enrollment report."""
+    _ = current_user
+    return success_response(
+        get_business_enrollment_report(
+            db,
+            year,
+            month,
+            department=department,
+            group_name=group_name,
+            keyword=keyword,
+            selected_names=selected_names,
+            work_types=work_types,
+        ),
+        get_request_id(),
+    )
+
+
+@router.post("/crm/business-reports/enrollment/sync")
+@audit_log(
+    module="crm",
+    module_name="CRM绠＄悊",
+    operation_type="SYNC",
+    action="crm:business-report:sync",
+    default_content="鎵嬪姩缁熻涓氬姟鎶ヨ〃",
+)
+def sync_business_enrollment_report_route(
+    payload: BusinessEnrollmentStatisticSyncRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:business-report:sync")),
+):
+    """Synchronize monthly business enrollment statistics from orders."""
+    return success_response(
+        sync_business_enrollment_statistics(
+            db,
+            payload.year,
+            payload.month,
+            current_user,
+            selected_names=payload.selected_names,
+            work_types=payload.work_types,
+        ),
+        get_request_id(),
+    )
+
+
+@router.get("/crm/business-reports/enrollment/export")
+@audit_log(
+    module="crm",
+    module_name="CRM管理",
+    operation_type="EXPORT",
+    action="crm:business-report:export",
+    default_content="导出招生看板",
+    record_query=True,
+)
+def export_business_enrollment_report_route(
+    year: int = Query(..., ge=2000, le=2100),
+    month: int = Query(..., ge=1, le=12),
+    department: str | None = Query(default=None),
+    group_name: str | None = Query(default=None, alias="groupName"),
+    keyword: str | None = Query(default=None),
+    selected_names: str | None = Query(default=None, alias="selectedNames"),
+    request: Request = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:business-report:export")),
+):
+    """Export the monthly business enrollment report as xlsx."""
+    _ = current_user
+    request_selected_names = []
+    if request is not None:
+        request_selected_names = request.query_params.getlist("selectedNames") or request.query_params.getlist("selectedNames[]")
+    content = export_business_enrollment_report(
+        db,
+        year,
+        month,
+        department=department,
+        group_name=group_name,
+        keyword=keyword,
+        selected_names=request_selected_names or selected_names,
+    )
+    return _xlsx_response(content, f"招生看板-{year:04d}-{month:02d}.xlsx")
+
+
+@router.get("/crm/recruitment-targets")
+def get_recruitment_targets_route(
+    year: int = Query(..., ge=2000, le=2100),
+    month: int = Query(..., ge=1, le=12),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:recruitment-target:menu")),
+):
+    """Return monthly recruitment target settings."""
+    _ = current_user
+    return success_response(get_recruitment_targets(db, year, month), get_request_id())
+
+
+@router.put("/crm/recruitment-targets")
+@audit_log(
+    module="crm",
+    module_name="CRM绠＄悊",
+    operation_type="UPDATE",
+    action="crm:recruitment-target:save",
+    default_content="淇濆瓨鎷涚敓鎸囨爣",
+)
+def save_recruitment_targets_route(
+    payload: RecruitmentTargetSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:recruitment-target:save")),
+):
+    """Save monthly recruitment target settings."""
+    return success_response(save_recruitment_targets(db, payload, current_user), get_request_id())
 
 
 @router.get("/crm/c-leads/options")
@@ -293,8 +532,58 @@ def list_c_leads_route(
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 
+@router.get("/crm/c-leads/export")
+@audit_log(
+    module="crm",
+    module_name="C端线索",
+    operation_type="EXPORT",
+    action="crm:c-lead:export",
+    default_content="导出C端线索列表",
+    record_query=True,
+)
+def export_c_leads_route(
+    keyword: str | None = Query(default=None),
+    channel: str | None = Query(default=None),
+    stage: str | None = Query(default=None),
+    deal_status: str | None = Query(default=None, alias="dealStatus"),
+    follow_status: str | None = Query(default=None, alias="followStatus"),
+    assign_status: str | None = Query(default=None, alias="assignStatus"),
+    owner_id: int | None = Query(default=None, alias="ownerId"),
+    city: str | None = Query(default=None),
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    work_level_id: int | None = Query(default=None, alias="workLevelId"),
+    work_direction_id: int | None = Query(default=None, alias="workDirectionId"),
+    created_from: str | None = Query(default=None, alias="createdFrom"),
+    created_to: str | None = Query(default=None, alias="createdTo"),
+    tag_ids: str | None = Query(default=None, alias="tagIds"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-lead:export")),
+):
+    """Export C-end lead records by current filters."""
+    rows = export_c_leads(
+        db,
+        current_user=current_user,
+        keyword=keyword,
+        channel=channel,
+        stage=stage,
+        deal_status=deal_status,
+        follow_status=follow_status,
+        assign_status=assign_status,
+        owner_id=owner_id,
+        city=city,
+        work_type_id=work_type_id,
+        work_level_id=work_level_id,
+        work_direction_id=work_direction_id,
+        created_from=created_from,
+        created_to=created_to,
+        tag_ids=tag_ids,
+        in_public_pool=False,
+    )
+    return _csv_response("C端线索列表.csv", rows)
+
+
 @router.post("/crm/c-leads")
-@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-lead:create", default_content="新增C端线索")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="CREATE", action="crm:c-lead:create", default_content="鏂板C绔嚎绱?")
 def create_c_lead_route(
     payload: CLeadCreateRequest,
     db: Session = Depends(db_dependency),
@@ -371,7 +660,7 @@ def get_c_lead_detail_route(
 
 
 @router.put("/crm/c-leads/{lead_id}")
-@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:c-lead:update", default_content="修改C端线索")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="UPDATE", action="crm:c-lead:update", default_content="淇敼C绔嚎绱?")
 def update_c_lead_route(
     lead_id: int,
     payload: CLeadUpdateRequest,
@@ -383,7 +672,7 @@ def update_c_lead_route(
 
 
 @router.put("/crm/c-leads/{lead_id}/reminder")
-@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:c-lead:reminder", default_content="设置线索跟进提醒")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="UPDATE", action="crm:c-lead:reminder", default_content="璁剧疆绾跨储璺熻繘鎻愰啋")
 def update_c_lead_reminder_route(
     lead_id: int,
     payload: CLeadReminderUpdateRequest,
@@ -395,7 +684,7 @@ def update_c_lead_reminder_route(
 
 
 @router.put("/crm/c-leads/{lead_id}/stage")
-@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:c-lead:update", default_content="修改线索阶段")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="UPDATE", action="crm:c-lead:update", default_content="淇敼绾跨储闃舵")
 def update_c_lead_stage_route(
     lead_id: int,
     payload: CLeadStageUpdateRequest,
@@ -407,7 +696,7 @@ def update_c_lead_stage_route(
 
 
 @router.post("/crm/c-leads/{lead_id}/assign")
-@audit_log(module="crm", module_name="CRM管理", operation_type="ASSIGN", action="crm:c-lead:assign", default_content="分配C端线索")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="ASSIGN", action="crm:c-lead:assign", default_content="鍒嗛厤C绔嚎绱?")
 def assign_c_lead_route(
     lead_id: int,
     payload: CLeadAssignRequest,
@@ -419,7 +708,7 @@ def assign_c_lead_route(
 
 
 @router.post("/crm/c-leads/batch-assign")
-@audit_log(module="crm", module_name="CRM管理", operation_type="BATCH_ASSIGN", action="crm:c-lead:assign", default_content="批量重新分配C端线索")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="BATCH_ASSIGN", action="crm:c-lead:assign", default_content="鎵归噺閲嶆柊鍒嗛厤C绔嚎绱?")
 def batch_assign_c_leads_route(
     payload: CLeadBatchAssignRequest,
     db: Session = Depends(db_dependency),
@@ -430,7 +719,7 @@ def batch_assign_c_leads_route(
 
 
 @router.post("/crm/c-leads/batch-release")
-@audit_log(module="crm", module_name="CRM管理", operation_type="BATCH_RELEASE", action="crm:c-lead:release", default_content="批量回收C端线索至公海池")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="BATCH_RELEASE", action="crm:c-lead:release", default_content="鎵归噺鍥炴敹C绔嚎绱㈣嚦鍏捣姹?")
 def batch_release_c_leads_route(
     payload: CLeadBatchReleaseRequest,
     db: Session = Depends(db_dependency),
@@ -441,7 +730,7 @@ def batch_release_c_leads_route(
 
 
 @router.post("/crm/c-leads/sync/ai-phone")
-@audit_log(module="crm", module_name="CRM管理", operation_type="SYNC", action="crm:c-lead:sync-ai-phone", default_content="同步线索到AI手机")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="SYNC", action="crm:c-lead:sync-ai-phone", default_content="鍚屾绾跨储鍒癆I鎵嬫満")
 def sync_c_leads_to_ai_phone_route(
     payload: CCrmAiPhoneSyncRequest,
     db: Session = Depends(db_dependency),
@@ -452,7 +741,7 @@ def sync_c_leads_to_ai_phone_route(
 
 
 @router.post("/crm/c-leads/{lead_id}/claim")
-@audit_log(module="crm", module_name="CRM管理", operation_type="CLAIM", action="crm:c-lead:claim", default_content="领取C端线索")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="CLAIM", action="crm:c-lead:claim", default_content="棰嗗彇C绔嚎绱?")
 def claim_c_lead_route(
     lead_id: int,
     db: Session = Depends(db_dependency),
@@ -463,7 +752,7 @@ def claim_c_lead_route(
 
 
 @router.post("/crm/c-leads/batch-claim")
-@audit_log(module="crm", module_name="CRM管理", operation_type="BATCH_CLAIM", action="crm:c-lead:claim", default_content="批量领取C端线索")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="BATCH_CLAIM", action="crm:c-lead:claim", default_content="鎵归噺棰嗗彇C绔嚎绱?")
 def batch_claim_c_leads_route(
     payload: CLeadBatchClaimRequest,
     db: Session = Depends(db_dependency),
@@ -474,7 +763,7 @@ def batch_claim_c_leads_route(
 
 
 @router.post("/crm/c-leads/{lead_id}/release")
-@audit_log(module="crm", module_name="CRM管理", operation_type="RELEASE", action="crm:c-lead:release", default_content="退回C端线索到公海")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="RELEASE", action="crm:c-lead:release", default_content="閫€鍥濩绔嚎绱㈠埌鍏捣")
 def release_c_lead_route(
     lead_id: int,
     payload: CLeadReleaseRequest,
@@ -486,7 +775,7 @@ def release_c_lead_route(
 
 
 @router.post("/crm/c-leads/{lead_id}/follow-records")
-@audit_log(module="crm", module_name="CRM管理", operation_type="FOLLOW", action="crm:c-lead:follow", default_content="新增线索跟进记录")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="FOLLOW", action="crm:c-lead:follow", default_content="鏂板绾跨储璺熻繘璁板綍")
 def create_c_lead_follow_record_route(
     lead_id: int,
     payload: FollowRecordCreateRequest,
@@ -528,8 +817,43 @@ def list_c_customers_route(
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 
+@router.get("/crm/c-customers/export")
+@audit_log(
+    module="crm",
+    module_name="客户跟进",
+    operation_type="EXPORT",
+    action="crm:c-customer:export",
+    default_content="导出客户列表",
+    record_query=True,
+)
+def export_c_customers_route(
+    keyword: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    owner_id: int | None = Query(default=None, alias="ownerId"),
+    city: str | None = Query(default=None),
+    tag_ids: str | None = Query(default=None, alias="tagIds"),
+    created_from: str | None = Query(default=None, alias="createdFrom"),
+    created_to: str | None = Query(default=None, alias="createdTo"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-customer:export")),
+):
+    """Export C-end customer records by current filters."""
+    rows = export_c_customers(
+        db,
+        current_user,
+        keyword=keyword,
+        status=status,
+        owner_id=owner_id,
+        city=city,
+        tag_ids=tag_ids,
+        created_from=created_from,
+        created_to=created_to,
+    )
+    return _csv_response("客户列表.csv", rows)
+
+
 @router.post("/crm/c-customers")
-@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-customer:create", default_content="新增C端客户")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="CREATE", action="crm:c-customer:create", default_content="鏂板C绔鎴?")
 def create_c_customer_route(
     payload: CCustomerCreateRequest,
     db: Session = Depends(db_dependency),
@@ -550,7 +874,7 @@ def get_c_customer_detail_route(
 
 
 @router.put("/crm/c-customers/{customer_id}")
-@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:c-customer:update", default_content="修改C端客户")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="UPDATE", action="crm:c-customer:update", default_content="淇敼C绔鎴?")
 def update_c_customer_route(
     customer_id: int,
     payload: CCustomerUpdateRequest,
@@ -562,7 +886,7 @@ def update_c_customer_route(
 
 
 @router.post("/crm/c-customers/{customer_id}/follow-records")
-@audit_log(module="crm", module_name="CRM管理", operation_type="FOLLOW", action="crm:c-customer:follow", default_content="新增客户跟进记录")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="FOLLOW", action="crm:c-customer:follow", default_content="鏂板瀹㈡埛璺熻繘璁板綍")
 def create_c_customer_follow_record_route(
     customer_id: int,
     payload: FollowRecordCreateRequest,
@@ -574,7 +898,7 @@ def create_c_customer_follow_record_route(
 
 
 @router.post("/crm/c-customers/sync/ai-phone")
-@audit_log(module="crm", module_name="CRM管理", operation_type="SYNC", action="crm:c-customer:sync-ai-phone", default_content="同步客户到AI手机")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="SYNC", action="crm:c-customer:sync-ai-phone", default_content="鍚屾瀹㈡埛鍒癆I鎵嬫満")
 def sync_c_customers_to_ai_phone_route(
     payload: CCrmAiPhoneSyncRequest,
     db: Session = Depends(db_dependency),
@@ -591,6 +915,8 @@ def list_c_follow_records_route(
     follow_way: str | None = Query(default=None, alias="followWay"),
     result_status: str | None = Query(default=None, alias="resultStatus"),
     follow_date: str | None = Query(default=None, alias="followDate"),
+    follow_date_from: str | None = Query(default=None, alias="followDateFrom"),
+    follow_date_to: str | None = Query(default=None, alias="followDateTo"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
@@ -606,6 +932,8 @@ def list_c_follow_records_route(
         follow_way=follow_way,
         result_status=result_status,
         follow_date=follow_date,
+        follow_date_from=follow_date_from,
+        follow_date_to=follow_date_to,
         owner_id=owner_id,
         page=page,
         page_size=page_size,
@@ -639,7 +967,7 @@ def list_c_follow_reminders_route(
 
 
 @router.post("/crm/c-deals/confirm")
-@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-deal:create", default_content="确认C端成交", is_sensitive=True)
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="CREATE", action="crm:c-deal:create", default_content="纭C绔垚浜?", is_sensitive=True)
 def confirm_c_deal_route(
     payload: CConfirmDealRequest,
     db: Session = Depends(db_dependency),
@@ -679,10 +1007,17 @@ def list_c_orders_route(
     keyword: str | None = Query(default=None),
     status: str | None = Query(default=None),
     payment_status: str | None = Query(default=None, alias="paymentStatus"),
+    invoice_status: str | None = Query(default=None, alias="invoiceStatus"),
     company_id: int | None = Query(default=None, alias="companyId"),
     site_id: int | None = Query(default=None, alias="siteId"),
+    channel_id: int | None = Query(default=None, alias="channelId"),
     product_id: int | None = Query(default=None, alias="productId"),
+    certificate_id: int | None = Query(default=None, alias="certificateId"),
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    work_level_id: int | None = Query(default=None, alias="workLevelId"),
+    work_direction_id: int | None = Query(default=None, alias="workDirectionId"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
+    has_invoice: bool | None = Query(default=None, alias="hasInvoice"),
     created_at_start: str | None = Query(default=None, alias="createdAtStart"),
     created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
     paid_at_start: str | None = Query(default=None, alias="paidAtStart"),
@@ -701,10 +1036,17 @@ def list_c_orders_route(
         keyword=keyword,
         status=status,
         payment_status=payment_status,
+        invoice_status=invoice_status,
         company_id=company_id,
         site_id=site_id,
+        channel_id=channel_id,
         product_id=product_id,
+        certificate_id=certificate_id,
+        work_type_id=work_type_id,
+        work_level_id=work_level_id,
+        work_direction_id=work_direction_id,
         owner_id=owner_id,
+        has_invoice=has_invoice,
         created_at_start=created_at_start,
         created_at_end=created_at_end,
         paid_at_start=paid_at_start,
@@ -727,8 +1069,26 @@ def simulate_c_order_payment_route(
     return success_response(simulate_c_order_payment(db, order_id, current_user), get_request_id())
 
 
+@router.post("/crm/c-deals/{order_id}/cancel")
+@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:c-deal:cancel", default_content="取消成交订单")
+def cancel_c_order_route(
+    order_id: int,
+    payload: COrderCancelRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:cancel")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-deal:cancel",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
+):
+    """Cancel one C-end deal order."""
+    return success_response(cancel_c_order(db, order_id, payload.reason, current_user, operation_scope), get_request_id())
+
+
 @router.post("/crm/c-deals/{order_id}/payment/qrcode")
-@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-deal:pay", default_content="生成银联支付码")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="CREATE", action="crm:c-deal:pay", default_content="鐢熸垚閾惰仈鏀粯鐮?")
 def create_c_deal_payment_qrcode_route(
     order_id: int,
     payload: ChinaumsBillQrCodeCreateRequest | None = None,
@@ -738,7 +1098,12 @@ def create_c_deal_payment_qrcode_route(
     """Create one Chinaums payment QR code for a C-end deal order."""
     payload = payload or ChinaumsBillQrCodeCreateRequest.model_validate({})
     payload = ChinaumsBillQrCodeCreateRequest.model_validate(
-        {"orderId": order_id, "expireMinutes": payload.expire_minutes, "remark": payload.remark}
+        {
+            "orderId": order_id,
+            "businessSubjectId": payload.business_subject_id,
+            "expireMinutes": payload.expire_minutes,
+            "remark": payload.remark,
+        }
     )
     return success_response(create_chinaums_payment_qrcode(db, payload, current_user), get_request_id())
 
@@ -774,6 +1139,58 @@ def get_c_order_detail_route(
     return success_response(get_c_order_detail(db, current_user, order_id), get_request_id())
 
 
+@router.post("/crm/c-deals/{order_id}/hanlian-sync")
+@audit_log(module="crm", module_name="CRM管理", operation_type="SYNC", action="crm:c-deal:hanlian-sync", default_content="推送学员产品信息")
+def refresh_c_order_hanlian_sync_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:hanlian-sync")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-deal:hanlian-sync",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
+):
+    """Retry Hanlian Academy sync for one C-end deal order."""
+    return success_response(refresh_c_order_hanlian_sync(db, order_id, current_user, operation_scope=operation_scope), get_request_id())
+
+
+@router.get("/crm/c-deals/{order_id}/hanlian-sync")
+def get_c_order_hanlian_sync_log_route(
+    order_id: int,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:hanlian-sync-log")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-deal:hanlian-sync-log",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
+):
+    """Get the Hanlian Academy sync log list for one C-end deal order."""
+    return success_response(list_c_order_hanlian_sync_logs(db, order_id, current_user, page=page, page_size=page_size, operation_scope=operation_scope), get_request_id())
+
+
+@router.get("/crm/c-deals/{order_id}/hanlian-sync/{sync_record_id}")
+def get_c_order_hanlian_sync_log_detail_route(
+    order_id: int,
+    sync_record_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:hanlian-sync-log")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-deal:hanlian-sync-log",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
+):
+    """Get one Hanlian Academy sync log detail for a C-end deal order."""
+    return success_response(get_c_order_hanlian_sync_log_detail(db, order_id, sync_record_id, current_user, operation_scope), get_request_id())
+
+
 @router.get("/crm/c-deals/{order_id}/refund-history")
 def get_c_order_refund_history_route(
     order_id: int,
@@ -799,9 +1216,15 @@ def get_c_order_ledger_records_route(
     order_id: int,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-deal:ledger-records")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-deal:ledger-records",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
 ):
     """Get all order-related ledger records for one C-end order."""
-    return success_response(list_c_order_ledger_records(db, current_user, order_id), get_request_id())
+    return success_response(list_c_order_ledger_records(db, current_user, order_id, operation_scope), get_request_id())
 
 
 @router.get("/crm/c-deals/{order_id}/product-change/preview")
@@ -810,21 +1233,33 @@ def preview_c_order_product_change_route(
     target_product_id: int = Query(alias="targetProductId"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change-apply")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-order:product-change-apply",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
 ):
     """Preview product change fee differences for one C-end order."""
-    return success_response(preview_c_order_product_change(db, order_id, target_product_id, current_user), get_request_id())
+    return success_response(preview_c_order_product_change(db, order_id, target_product_id, current_user, operation_scope), get_request_id())
 
 
 @router.post("/crm/c-deals/{order_id}/product-change-applications")
-@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-order:product-change-apply", default_content="提交产品变更申请")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="CREATE", action="crm:c-order:product-change-apply", default_content="鎻愪氦浜у搧鍙樻洿鐢宠")
 def create_c_order_product_change_application_route(
     order_id: int,
     payload: COrderProductChangeApplicationCreateRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change-apply")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-order:product-change-apply",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
 ):
     """Create one product change application for a C-end order."""
-    return success_response(create_c_order_product_change_application(db, order_id, payload, current_user), get_request_id(), status_code=201)
+    return success_response(create_c_order_product_change_application(db, order_id, payload, current_user, operation_scope), get_request_id(), status_code=201)
 
 
 @router.get("/crm/c-deals/{order_id}/product-change-applications")
@@ -848,7 +1283,7 @@ def list_student_replacement_candidate_orders_route(
 
 
 @router.post("/crm/c-deals/student-replacement-applications")
-@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-order:student-replacement-apply", default_content="提交订单换人申请")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="CREATE", action="crm:c-order:student-replacement-apply", default_content="鎻愪氦璁㈠崟鎹汉鐢宠")
 def create_c_order_student_replacement_application_route(
     payload: COrderStudentReplacementApplicationCreateRequest,
     db: Session = Depends(db_dependency),
@@ -856,6 +1291,16 @@ def create_c_order_student_replacement_application_route(
 ):
     """Create one student replacement application for a C-end order."""
     return success_response(create_c_order_student_replacement_application(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.get("/crm/c-deals/student-replacement-applications/{application_id}")
+def get_c_order_student_replacement_application_detail_route(
+    application_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:student-replacement:list")),
+):
+    """Get one student replacement application detail."""
+    return success_response(get_c_order_student_replacement_application_detail(db, application_id, current_user), get_request_id())
 
 
 @router.get("/crm/c-deals/{order_id}/student-replacement-applications")
@@ -869,7 +1314,7 @@ def list_c_order_student_replacement_applications_route(
 
 
 @router.post("/crm/c-deals/product-change-applications/{application_id}/extra-payment/qrcode")
-@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-order:product-change:pay", default_content="生成产品变更补款支付码")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="CREATE", action="crm:c-order:product-change:pay", default_content="鐢熸垚浜у搧鍙樻洿琛ユ鏀粯鐮?")
 def create_product_change_payment_qrcode_route(
     application_id: int,
     payload: ChinaumsBillQrCodeCreateRequest,
@@ -881,7 +1326,7 @@ def create_product_change_payment_qrcode_route(
 
 
 @router.post("/crm/c-deals/product-change-applications/{application_id}/extra-payment/sync")
-@audit_log(module="crm", module_name="CRM管理", operation_type="SYNC", action="crm:c-order:product-change:pay", default_content="同步产品变更补款状态")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="SYNC", action="crm:c-order:product-change:pay", default_content="鍚屾浜у搧鍙樻洿琛ユ鐘舵€?")
 def sync_product_change_payment_status_route(
     application_id: int,
     payload: ChinaumsPaymentSyncRequest,
@@ -893,7 +1338,7 @@ def sync_product_change_payment_status_route(
 
 
 @router.post("/crm/c-deals/product-change-applications/{application_id}/simulate-payment")
-@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:c-order:product-change:pay", default_content="模拟产品变更补款")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="UPDATE", action="crm:c-order:product-change:pay", default_content="妯℃嫙浜у搧鍙樻洿琛ユ")
 def simulate_product_change_extra_payment_route(
     application_id: int,
     db: Session = Depends(db_dependency),
@@ -904,33 +1349,46 @@ def simulate_product_change_extra_payment_route(
 
 
 @router.post("/crm/c-deals/{order_id}/refund-applications")
-@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-deal:refund-apply", default_content="提交退费申请")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="CREATE", action="crm:c-deal:refund-apply", default_content="鎻愪氦閫€璐圭敵璇?")
 def create_c_order_refund_application_route(
     order_id: int,
     payload: COrderRefundApplicationCreateRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-deal:refund-apply")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-deal:refund-apply",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
 ):
     """Create one refund application and submit approval."""
-    return success_response(create_c_order_refund_application(db, order_id, payload, current_user), get_request_id(), status_code=201)
+    return success_response(create_c_order_refund_application(db, order_id, payload, current_user, operation_scope), get_request_id(), status_code=201)
 
 
 @router.post("/crm/c-deals/refund-applications/batch")
-@audit_log(module="crm", module_name="CRM管理", operation_type="BATCH_CREATE", action="crm:c-deal:refund-apply", default_content="批量提交退费申请")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="BATCH_CREATE", action="crm:c-deal:refund-apply", default_content="鎵归噺鎻愪氦閫€璐圭敵璇?")
 def batch_create_c_order_refund_application_route(
     payload: COrderRefundApplicationBatchCreateRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-deal:refund-apply-batch")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "crm:c-deal:refund-apply-batch",
+            fallback_module="crm:c-deal:list",
+        )
+    ),
 ):
     """Batch create full-refund applications for multiple orders."""
     return success_response(
         batch_create_c_order_refund_applications(
             db,
-            payload.order_ids,
+            [item.model_dump(by_alias=False) for item in payload.items],
             payload.refund_reason,
             payload.convert_to_refund_student,
             payload.remark,
             current_user,
+            operation_scope,
         ),
         get_request_id(),
         status_code=201,
@@ -938,7 +1396,7 @@ def batch_create_c_order_refund_application_route(
 
 
 @router.post("/crm/c-deals/{order_id}/payment/sync")
-@audit_log(module="crm", module_name="CRM管理", operation_type="SYNC", action="crm:c-deal:pay-sync", default_content="同步银联支付状态")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="SYNC", action="crm:c-deal:pay-sync", default_content="鍚屾閾惰仈鏀粯鐘舵€?")
 def sync_c_deal_payment_status_route(
     order_id: int,
     payload: ChinaumsPaymentSyncRequest | None = None,
@@ -952,7 +1410,7 @@ def sync_c_deal_payment_status_route(
 
 
 @router.post("/finance/appraisal-fee-advance-payments/{advance_payment_id}/payment/qrcode")
-@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="education:lifecycle:fire-operator:appraisal-fee:advance-payment", default_content="生成代缴鉴定费支付码", is_sensitive=True)
+@audit_log(module="finance", module_name="璐㈠姟绠＄悊", operation_type="CREATE", action="education:lifecycle:fire-operator:appraisal-fee:advance-payment", default_content="鐢熸垚浠ｇ即閴村畾璐规敮浠樼爜", is_sensitive=True)
 def create_appraisal_fee_advance_payment_qrcode_route(
     advance_payment_id: int,
     payload: ChinaumsBillQrCodeCreateRequest | None = None,
@@ -975,7 +1433,7 @@ def get_appraisal_fee_advance_payment_status_route(
 
 
 @router.post("/finance/appraisal-fee-advance-payments/{advance_payment_id}/payment/sync")
-@audit_log(module="finance", module_name="财务管理", operation_type="SYNC", action="education:lifecycle:fire-operator:appraisal-fee:advance-payment", default_content="同步代缴鉴定费支付状态", is_sensitive=True)
+@audit_log(module="finance", module_name="璐㈠姟绠＄悊", operation_type="SYNC", action="education:lifecycle:fire-operator:appraisal-fee:advance-payment", default_content="鍚屾浠ｇ即閴村畾璐规敮浠樼姸鎬?", is_sensitive=True)
 def sync_appraisal_fee_advance_payment_status_route(
     advance_payment_id: int,
     payload: ChinaumsPaymentSyncRequest | None = None,
@@ -988,7 +1446,7 @@ def sync_appraisal_fee_advance_payment_status_route(
 
 
 @router.post("/finance/appraisal-fee-advance-payments/{advance_payment_id}/simulate-payment")
-@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="education:lifecycle:fire-operator:appraisal-fee:advance-payment", default_content="模拟代缴鉴定费支付", is_sensitive=True)
+@audit_log(module="finance", module_name="璐㈠姟绠＄悊", operation_type="UPDATE", action="education:lifecycle:fire-operator:appraisal-fee:advance-payment", default_content="妯℃嫙浠ｇ即閴村畾璐规敮浠?", is_sensitive=True)
 def simulate_appraisal_fee_advance_payment_route(
     advance_payment_id: int,
     db: Session = Depends(db_dependency),
@@ -999,7 +1457,7 @@ def simulate_appraisal_fee_advance_payment_route(
 
 
 @router.post("/crm/c-payments/{payment_id}/refund")
-@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-payment:refund", default_content="发起银联退款")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="CREATE", action="crm:c-payment:refund", default_content="鍙戣捣閾惰仈閫€娆?")
 def refund_c_payment_route(
     payment_id: int,
     payload: ChinaumsRefundRequest,
@@ -1018,13 +1476,37 @@ def refund_c_payment_route(
     return success_response(refund_chinaums_payment(db, payload, current_user), get_request_id(), status_code=201)
 
 
+@router.post("/crm/c-payments/{payment_id}/hanlian-sync")
+@audit_log(module="crm", module_name="CRM管理", operation_type="SYNC", action="crm:c-payment:hanlian-sync", default_content="推送学员产品信息")
+def refresh_paid_order_hanlian_sync_route(
+    payment_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-payment:hanlian-sync")),
+):
+    """Retry Hanlian Academy sync for one paid payment record."""
+    return success_response(refresh_paid_order_hanlian_sync(db, payment_id, current_user), get_request_id())
+
+
+@router.get("/crm/c-payments/{payment_id}/hanlian-sync")
+def get_paid_order_hanlian_sync_log_route(
+    payment_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-payment:hanlian-sync-log")),
+):
+    """Get the Hanlian Academy sync log for one paid payment record."""
+    return success_response(get_paid_order_hanlian_sync_log(db, payment_id, current_user), get_request_id())
+
+
 @router.get("/crm/c-contracts")
 def list_c_contracts_route(
     keyword: str | None = Query(default=None),
     status: str | None = Query(default=None),
     sign_status: str | None = Query(default=None, alias="signStatus"),
+    sign_status_group: str | None = Query(default=None, alias="signStatusGroup"),
     product_id: int | None = Query(default=None, alias="productId"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
+    created_from: str | None = Query(default=None, alias="createdFrom"),
+    created_to: str | None = Query(default=None, alias="createdTo"),
     sort_field: str | None = Query(default=None, alias="sortField"),
     sort_order: str | None = Query(default=None, alias="sortOrder"),
     page: int = Query(default=1, ge=1),
@@ -1039,8 +1521,11 @@ def list_c_contracts_route(
         keyword=keyword,
         status=status,
         sign_status=sign_status,
+        sign_status_group=sign_status_group,
         product_id=product_id,
         owner_id=owner_id,
+        created_from=created_from,
+        created_to=created_to,
         sort_field=sort_field,
         sort_order=sort_order,
         page=page,
@@ -1175,13 +1660,33 @@ def get_c_contract_detail_route(
     return success_response(get_c_contract_detail(db, contract_id, current_user), get_request_id())
 
 
-@router.post("/crm/c-contracts/{contract_id}/download-log")
+
+@router.get("/crm/c-contracts/{contract_id}/download")
 @audit_log(
     module="crm",
     module_name="CRM管理",
     operation_type="DOWNLOAD",
     action="crm:c-contract:download",
     default_content="下载C端电子合同PDF",
+    is_sensitive=True,
+)
+def download_c_contract_pdf_route(
+    contract_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-contract:download")),
+):
+    """Download one C-end electronic contract as a PDF file."""
+    content, filename = build_c_contract_pdf_download(db, contract_id, current_user)
+    return _pdf_response(content, filename)
+
+
+@router.post("/crm/c-contracts/{contract_id}/download-log")
+@audit_log(
+    module="crm",
+    module_name="CRM绠＄悊",
+    operation_type="DOWNLOAD",
+    action="crm:c-contract:download",
+    default_content="涓嬭浇C绔數瀛愬悎鍚孭DF",
     is_sensitive=True,
 )
 def record_c_contract_download_route(
@@ -1207,13 +1712,24 @@ def sign_c_contract_route(
 def list_c_payment_records_route(
     keyword: str | None = Query(default=None),
     status: str | None = Query(default=None),
+    paid_from: str | None = Query(default=None, alias="paidFrom"),
+    paid_to: str | None = Query(default=None, alias="paidTo"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-payment:list")),
 ):
     """List C-end payment records."""
-    items, total, stats = list_c_payment_records(db, current_user, keyword=keyword, status=status, page=page, page_size=page_size)
+    items, total, stats = list_c_payment_records(
+        db,
+        current_user,
+        keyword=keyword,
+        status=status,
+        paid_from=paid_from,
+        paid_to=paid_to,
+        page=page,
+        page_size=page_size,
+    )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 
@@ -1272,7 +1788,7 @@ def list_receipt_account_options_route(
 @router.get("/settings/invoice-subjects")
 def get_invoice_subjects_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_any_permission("settings:invoice-subject", "crm:c-deal:invoice-apply", "crm:contract:invoice-apply", "system:order-channel:invoice-apply")),
+    current_user: UnifiedUser = Depends(require_any_permission("settings:business-subject", "crm:c-deal:invoice-apply", "crm:contract:invoice-apply", "system:order-channel:invoice-apply")),
 ):
     """List configured invoice subjects."""
     _ = current_user
@@ -1280,19 +1796,169 @@ def get_invoice_subjects_route(
 
 
 @router.put("/settings/invoice-subjects")
-@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:invoice-subject:update", default_content="编辑开票主体配置")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:business-subject:update", default_content="编辑主体配置")
 def update_invoice_subjects_route(
     payload: SystemInvoiceSubjectsUpdateRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("settings:invoice-subject:update")),
+    current_user: UnifiedUser = Depends(require_permission("settings:business-subject:update")),
 ):
     """Update configured invoice subjects."""
     items = update_invoice_subject_options(db, payload, current_user)
     return success_response({"subjects": [item["subjectName"] for item in items], "items": items}, get_request_id())
 
 
+@router.get("/settings/business-subjects")
+def list_business_subjects_route(
+    keyword: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:business-subject")),
+):
+    """List business subjects."""
+    _ = current_user
+    items, total = list_business_subjects(db, keyword=keyword, status=status, page=page, page_size=page_size)
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/settings/business-subjects/options")
+def list_business_subject_options_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_any_permission("settings:business-subject", "settings:receipt-account", "crm:c-deal:create", "crm:c-deal:invoice-apply")),
+):
+    """List active business subject options."""
+    _ = current_user
+    return success_response(list_business_subject_options(db), get_request_id())
+
+
+@router.get("/settings/business-subjects/payment-options")
+def list_payment_business_subject_options_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_any_permission("settings:payment-channel-config", "crm:c-deal:create", "crm:c-deal:pay")),
+):
+    """List active business subjects that can be used for online payment."""
+    _ = current_user
+    return success_response(list_payment_business_subject_options(db), get_request_id())
+
+
+@router.post("/settings/business-subjects")
+@audit_log(module="settings", module_name="系统设置", operation_type="CREATE", action="settings:business-subject:create", default_content="新增主体")
+def create_business_subject_route(
+    payload: SystemBusinessSubjectSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:business-subject:create")),
+):
+    """Create one business subject."""
+    return success_response(create_business_subject(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.put("/settings/business-subjects/{subject_id}")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:business-subject:update", default_content="编辑主体")
+def update_business_subject_route(
+    subject_id: int,
+    payload: SystemBusinessSubjectSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:business-subject:update")),
+):
+    """Update one business subject."""
+    return success_response(update_business_subject(db, subject_id, payload, current_user), get_request_id())
+
+
+@router.patch("/settings/business-subjects/{subject_id}/status")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:business-subject:status", default_content="启停主体")
+def update_business_subject_status_route(
+    subject_id: int,
+    payload: SystemBusinessSubjectStatusRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:business-subject:status")),
+):
+    """Enable or disable one business subject."""
+    return success_response(update_business_subject_status(db, subject_id, payload, current_user), get_request_id())
+
+
+@router.patch("/settings/business-subjects/{subject_id}/default")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:business-subject:default", default_content="设置默认主体")
+def set_default_business_subject_route(
+    subject_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:business-subject:default")),
+):
+    """Set one active business subject as default."""
+    return success_response(set_default_business_subject(db, subject_id, current_user), get_request_id())
+
+
+@router.get("/settings/payment-channel-configs")
+def list_payment_channel_configs_route(
+    keyword: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    business_subject_id: int | None = Query(default=None, alias="businessSubjectId"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:payment-channel-config")),
+):
+    """List online payment channel configurations."""
+    _ = current_user
+    items, total = list_payment_channel_configs(
+        db,
+        keyword=keyword,
+        status=status,
+        business_subject_id=business_subject_id,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.post("/settings/payment-channel-configs")
+@audit_log(module="settings", module_name="系统设置", operation_type="CREATE", action="settings:payment-channel-config:create", default_content="新增在线支付配置")
+def create_payment_channel_config_route(
+    payload: SystemPaymentChannelConfigSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:payment-channel-config:create")),
+):
+    """Create one online payment channel configuration."""
+    return success_response(create_payment_channel_config(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.put("/settings/payment-channel-configs/{config_id}")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:payment-channel-config:update", default_content="编辑在线支付配置")
+def update_payment_channel_config_route(
+    config_id: int,
+    payload: SystemPaymentChannelConfigSaveRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:payment-channel-config:update")),
+):
+    """Update one online payment channel configuration."""
+    return success_response(update_payment_channel_config(db, config_id, payload, current_user), get_request_id())
+
+
+@router.patch("/settings/payment-channel-configs/{config_id}/status")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:payment-channel-config:status", default_content="启停在线支付配置")
+def update_payment_channel_config_status_route(
+    config_id: int,
+    payload: SystemPaymentChannelConfigStatusRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:payment-channel-config:status")),
+):
+    """Enable or disable one online payment channel configuration."""
+    return success_response(update_payment_channel_config_status(db, config_id, payload, current_user), get_request_id())
+
+
+@router.patch("/settings/payment-channel-configs/{config_id}/default")
+@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:payment-channel-config:default", default_content="设置默认在线支付配置")
+def set_default_payment_channel_config_route(
+    config_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:payment-channel-config:default")),
+):
+    """Set one online payment channel configuration as subject default."""
+    return success_response(set_default_payment_channel_config(db, config_id, current_user), get_request_id())
+
+
 @router.post("/settings/receipt-accounts")
-@audit_log(module="settings", module_name="系统设置", operation_type="CREATE", action="settings:receipt-account:create", default_content="新增收款账户", is_sensitive=True)
+@audit_log(module="settings", module_name="绯荤粺璁剧疆", operation_type="CREATE", action="settings:receipt-account:create", default_content="鏂板鏀舵璐︽埛", is_sensitive=True)
 def create_receipt_account_route(
     payload: SystemReceiptAccountCreateRequest,
     db: Session = Depends(db_dependency),
@@ -1303,7 +1969,7 @@ def create_receipt_account_route(
 
 
 @router.put("/settings/receipt-accounts/{account_id}")
-@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:receipt-account:update", default_content="编辑收款账户", is_sensitive=True)
+@audit_log(module="settings", module_name="绯荤粺璁剧疆", operation_type="UPDATE", action="settings:receipt-account:update", default_content="缂栬緫鏀舵璐︽埛", is_sensitive=True)
 def update_receipt_account_route(
     account_id: int,
     payload: SystemReceiptAccountUpdateRequest,
@@ -1315,7 +1981,7 @@ def update_receipt_account_route(
 
 
 @router.patch("/settings/receipt-accounts/{account_id}/status")
-@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:receipt-account:status", default_content="启停收款账户")
+@audit_log(module="settings", module_name="绯荤粺璁剧疆", operation_type="UPDATE", action="settings:receipt-account:status", default_content="鍚仠鏀舵璐︽埛")
 def update_receipt_account_status_route(
     account_id: int,
     payload: SystemReceiptAccountStatusRequest,
@@ -1338,7 +2004,7 @@ def list_tag_groups_route(
 
 
 @router.post("/settings/tag-groups")
-@audit_log(module="settings", module_name="系统设置", operation_type="CREATE", action="settings:tag-group:create", default_content="新增标签分组")
+@audit_log(module="settings", module_name="绯荤粺璁剧疆", operation_type="CREATE", action="settings:tag-group:create", default_content="鏂板鏍囩鍒嗙粍")
 def create_tag_group_route(
     payload: SystemTagGroupCreateRequest,
     db: Session = Depends(db_dependency),
@@ -1349,7 +2015,7 @@ def create_tag_group_route(
 
 
 @router.put("/settings/tag-groups/{group_id}")
-@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:tag-group:update", default_content="编辑标签分组")
+@audit_log(module="settings", module_name="绯荤粺璁剧疆", operation_type="UPDATE", action="settings:tag-group:update", default_content="缂栬緫鏍囩鍒嗙粍")
 def update_tag_group_route(
     group_id: int,
     payload: SystemTagGroupUpdateRequest,
@@ -1361,7 +2027,7 @@ def update_tag_group_route(
 
 
 @router.patch("/settings/tag-groups/{group_id}/status")
-@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:tag-group:status", default_content="启停标签分组")
+@audit_log(module="settings", module_name="绯荤粺璁剧疆", operation_type="UPDATE", action="settings:tag-group:status", default_content="鍚仠鏍囩鍒嗙粍")
 def update_tag_group_status_route(
     group_id: int,
     payload: SystemTagGroupStatusRequest,
@@ -1394,7 +2060,7 @@ def list_tag_options_route(
 
 
 @router.post("/settings/tag-groups/{group_id}/tags")
-@audit_log(module="settings", module_name="系统设置", operation_type="CREATE", action="settings:tag:create", default_content="新增标签")
+@audit_log(module="settings", module_name="绯荤粺璁剧疆", operation_type="CREATE", action="settings:tag:create", default_content="鏂板鏍囩")
 def create_tag_route(
     group_id: int,
     payload: SystemTagCreateRequest,
@@ -1406,7 +2072,7 @@ def create_tag_route(
 
 
 @router.put("/settings/tags/{tag_id}")
-@audit_log(module="settings", module_name="系统设置", operation_type="UPDATE", action="settings:tag:update", default_content="编辑标签")
+@audit_log(module="settings", module_name="绯荤粺璁剧疆", operation_type="UPDATE", action="settings:tag:update", default_content="缂栬緫鏍囩")
 def update_tag_route(
     tag_id: int,
     payload: SystemTagUpdateRequest,
@@ -1687,7 +2353,7 @@ def get_opportunity_detail_route(
 
 
 @router.post("/crm/opportunities/{opportunity_id}/change-stage")
-@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:opportunity:change-stage", default_content="推进商机阶段")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="UPDATE", action="crm:opportunity:change-stage", default_content="鎺ㄨ繘鍟嗘満闃舵")
 def change_opportunity_stage_route(
     opportunity_id: int,
     payload: OpportunityStageChangeRequest,
@@ -1743,6 +2409,64 @@ def update_opportunity_contact_route(
         .first()
     )
     return success_response(serialize_opportunity_contact(item, contact), get_request_id())
+
+
+@router.get("/crm/opportunities/{opportunity_id}/intelligence-records")
+def list_opportunity_intelligence_records_route(
+    opportunity_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(get_current_user),
+):
+    """List one opportunity intelligence timeline."""
+    return success_response(
+        list_opportunity_intelligence_records(db, opportunity_id, current_user),
+        get_request_id(),
+    )
+
+
+@router.post("/crm/opportunities/{opportunity_id}/intelligence-records")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:opportunity:update", default_content="新增商机情报")
+def create_opportunity_intelligence_record_route(
+    opportunity_id: int,
+    payload: OpportunityIntelligenceRecordCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:opportunity:update")),
+):
+    """Create one opportunity intelligence timeline record."""
+    item = create_opportunity_intelligence_record(db, opportunity_id, payload, current_user)
+    contact = (
+        db.query(EnterpriseContact)
+        .filter(EnterpriseContact.id == item.contact_id, EnterpriseContact.is_deleted.is_(False))
+        .first()
+    )
+    opportunity = db.query(Opportunity).filter(Opportunity.id == item.opportunity_id, Opportunity.is_deleted.is_(False)).first()
+    return success_response(
+        serialize_opportunity_intelligence_record(item, contact, opportunity),
+        get_request_id(),
+        status_code=201,
+    )
+
+
+@router.put("/crm/opportunity-intelligence-records/{intelligence_record_id}")
+@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:opportunity:update", default_content="修改商机情报")
+def update_opportunity_intelligence_record_route(
+    intelligence_record_id: int,
+    payload: OpportunityIntelligenceRecordUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:opportunity:update")),
+):
+    """Update one opportunity intelligence timeline record."""
+    item = update_opportunity_intelligence_record(db, intelligence_record_id, payload, current_user)
+    contact = (
+        db.query(EnterpriseContact)
+        .filter(EnterpriseContact.id == item.contact_id, EnterpriseContact.is_deleted.is_(False))
+        .first()
+    )
+    opportunity = db.query(Opportunity).filter(Opportunity.id == item.opportunity_id, Opportunity.is_deleted.is_(False)).first()
+    return success_response(
+        serialize_opportunity_intelligence_record(item, contact, opportunity),
+        get_request_id(),
+    )
 
 
 @router.post("/crm/opportunities/{opportunity_id}/biddings")
@@ -1931,7 +2655,7 @@ def list_contract_entities_route(
 
 
 @router.post("/crm/contract-entities")
-@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:contract:entity:create", default_content="新增签约实体")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="CREATE", action="crm:contract:entity:create", default_content="鏂板绛剧害瀹炰綋")
 def create_contract_entity_route(
     payload: ContractEntityPayload,
     db: Session = Depends(db_dependency),
@@ -1942,7 +2666,7 @@ def create_contract_entity_route(
 
 
 @router.post("/crm/contracts")
-@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:contract:create", default_content="新增合同")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="CREATE", action="crm:contract:create", default_content="鏂板鍚堝悓")
 def create_contract_route(
     payload: ContractCreateRequest,
     db: Session = Depends(db_dependency),
@@ -2005,13 +2729,13 @@ def list_contract_matchable_fund_ledgers_route(
     detail = get_contract_detail(db, contract_id, current_user)
     channel = detail.get("channel")
     if not channel:
-        raise AppError("CRM-CONTRACT-FUND-LEDGER-CHANNEL-001", "合同暂无关联渠道，不能选择收款流水", 400)
+        raise AppError("CRM-CONTRACT-FUND-LEDGER-CHANNEL-001", "鍚堝悓鏆傛棤鍏宠仈娓犻亾锛屼笉鑳介€夋嫨鏀舵娴佹按", 400)
     items, total = list_channel_matchable_fund_ledgers(db, current_user, channel_id=channel["id"], keyword=keyword, page=page, page_size=page_size)
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
 
 @router.post("/crm/contracts/{contract_id}/fund-ledger-allocations/{ledger_id}")
-@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:contract:receive-payment", default_content="合同关联渠道流水", is_sensitive=True)
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="CREATE", action="crm:contract:receive-payment", default_content="鍚堝悓鍏宠仈娓犻亾娴佹按", is_sensitive=True)
 def allocate_contract_fund_ledger_route(
     contract_id: int,
     ledger_id: int,
@@ -2023,7 +2747,7 @@ def allocate_contract_fund_ledger_route(
     detail = get_contract_detail(db, contract_id, current_user)
     channel = detail.get("channel")
     if not channel:
-        raise AppError("CRM-CONTRACT-FUND-ALLOC-001", "合同暂无关联渠道，不能关联收款流水", 400)
+        raise AppError("CRM-CONTRACT-FUND-ALLOC-001", "鍚堝悓鏆傛棤鍏宠仈娓犻亾锛屼笉鑳藉叧鑱旀敹娆炬祦姘?", 400)
     ledger = bind_fund_ledger_to_channel(
         db,
         ledger_id=ledger_id,
@@ -2056,7 +2780,7 @@ def get_opportunity_contract_route(
 
 
 @router.put("/crm/contracts/{contract_id}")
-@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:contract:update", default_content="修改合同")
+@audit_log(module="crm", module_name="CRM绠＄悊", operation_type="UPDATE", action="crm:contract:update", default_content="淇敼鍚堝悓")
 def update_contract_route(
     contract_id: int,
     payload: ContractUpdateRequest,

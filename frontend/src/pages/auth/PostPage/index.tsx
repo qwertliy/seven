@@ -82,9 +82,11 @@ function PostFormModal({
       footer={
         <div className="d-flex gap-2 justify-content-end">
           <Button onClick={onClose}>取消</Button>
-          <Button type="primary" loading={isSaving} onClick={handleSubmit}>
-            确认保存
-          </Button>
+          <PermissionControl permission={mode === "create" ? "auth:post:create" : "auth:post:update"}>
+            <Button type="primary" loading={isSaving} onClick={handleSubmit}>
+              确认保存
+            </Button>
+          </PermissionControl>
         </div>
       }
     >
@@ -392,14 +394,16 @@ function PostPage() {
         footer={
           <div className="d-flex gap-2 justify-content-end">
             <Button onClick={() => setModal({ type: "none" })}>取消</Button>
-            <Button
-              danger
-              type="primary"
-              loading={isDeleting}
-              onClick={handleDeleteConfirm}
-            >
-              确认删除
-            </Button>
+            <PermissionControl permission="auth:post:delete">
+              <Button
+                danger
+                type="primary"
+                loading={isDeleting}
+                onClick={handleDeleteConfirm}
+              >
+                确认删除
+              </Button>
+            </PermissionControl>
           </div>
         }
       >

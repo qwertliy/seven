@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from app.api.deps import db_dependency, require_permission
+from app.api.deps import db_dependency, require_any_permission, require_permission
 from app.core.exceptions import AppError
 from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
@@ -115,23 +115,27 @@ def list_finance_fund_ledgers_route(
     direction: str | None = Query(default=None),
     biz_type: str | None = Query(default=None, alias="bizType"),
     match_status: str | None = Query(default=None, alias="matchStatus"),
+    occurred_at_start: str | None = Query(default=None, alias="occurredAtStart"),
+    occurred_at_end: str | None = Query(default=None, alias="occurredAtEnd"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("finance:fund-ledger:menu")),
+    current_user: UnifiedUser = Depends(require_permission("finance:fund-ledger:view")),
 ):
     """List finance fund ledger records."""
-    items, total = list_finance_fund_ledgers(
+    items, total, stats = list_finance_fund_ledgers(
         db,
         current_user,
         keyword=keyword,
         direction=direction,
         biz_type=biz_type,
         match_status=match_status,
+        occurred_at_start=occurred_at_start,
+        occurred_at_end=occurred_at_end,
         page=page,
         page_size=page_size,
     )
-    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 
 @router.post("/finance/fund-ledgers/income")
@@ -168,7 +172,7 @@ def list_matchable_fund_ledgers_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("finance:fund-ledger:menu")),
+    current_user: UnifiedUser = Depends(require_permission("finance:fund-ledger:view")),
 ):
     """List income fund ledgers that still have available amount."""
     items, total = list_matchable_fund_ledgers(
@@ -327,13 +331,32 @@ def list_finance_invoice_applications_route(
     source_type: str | None = Query(default=None, alias="sourceType"),
     status: str | None = Query(default=None),
     statuses: list[str] | None = Query(default=None),
+    created_from: str | None = Query(default=None, alias="createdFrom"),
+    created_to: str | None = Query(default=None, alias="createdTo"),
+    created_at_start: str | None = Query(default=None, alias="createdAtStart"),
+    created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
+    issued_at_start: str | None = Query(default=None, alias="issuedAtStart"),
+    issued_at_end: str | None = Query(default=None, alias="issuedAtEnd"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:menu")),
+    current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:view")),
 ):
     """List finance invoice applications."""
-    items, total, stats = list_finance_invoice_applications(db, current_user, keyword=keyword, source_type=source_type, status=status, statuses=statuses, page=page, page_size=page_size)
+    items, total, stats = list_finance_invoice_applications(
+        db,
+        current_user,
+        keyword=keyword,
+        source_type=source_type,
+        status=status,
+        statuses=statuses,
+        created_from=created_from or created_at_start,
+        created_to=created_to or created_at_end,
+        issued_from=issued_at_start,
+        issued_to=issued_at_end,
+        page=page,
+        page_size=page_size,
+    )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
 
 
@@ -366,7 +389,7 @@ def retry_auto_issue_finance_invoice_application_route(
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:retry-auto-issue")),
 ):
-    """Retry one failed Baiwang automatic invoice issue."""
+    """Retry one failed automatic invoice issue."""
     return success_response(retry_auto_issue_finance_invoice_application(db, application_id, current_user), get_request_id())
 
 
@@ -377,29 +400,29 @@ def retry_auto_red_flush_finance_invoice_application_route(
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:retry-auto-red-flush")),
 ):
-    """Retry one failed Baiwang automatic red flush."""
+    """Retry one failed automatic red flush."""
     return success_response(retry_auto_red_flush_finance_invoice_application(db, application_id, current_user), get_request_id())
 
 
 @router.post("/finance/invoice-applications/{application_id}/sync-status")
-@audit_log(module="finance", module_name="财务管理", operation_type="SYNC", action="finance:invoice-application:sync-status", default_content="同步百望开票状态", is_sensitive=True)
+@audit_log(module="finance", module_name="财务管理", operation_type="SYNC", action="finance:invoice-application:sync-status", default_content="同步开票状态", is_sensitive=True)
 def sync_baiwang_invoice_application_status_route(
     application_id: int,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:sync-status")),
 ):
-    """Synchronize one Baiwang invoice application status."""
+    """Synchronize one invoice application status."""
     return success_response(sync_baiwang_invoice_application_status(db, application_id, current_user), get_request_id())
 
 
 @router.get("/finance/invoice-applications/{application_id}/external-records")
-@audit_log(module="finance", module_name="财务管理", operation_type="READ", action="finance:invoice-application:external-record", default_content="查看百望开票调用记录", is_sensitive=True)
+@audit_log(module="finance", module_name="财务管理", operation_type="READ", action="finance:invoice-application:external-record", default_content="查看开票调用记录", is_sensitive=True)
 def list_baiwang_invoice_external_records_route(
     application_id: int,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:external-record")),
 ):
-    """List Baiwang call records for one invoice application."""
+    """List invoice platform call records for one invoice application."""
     return success_response(list_baiwang_invoice_external_records(db, application_id, current_user), get_request_id())
 
 
@@ -432,10 +455,14 @@ def list_finance_receivables_route(
     keyword: str | None = Query(default=None),
     receivable_type: str | None = Query(default=None, alias="receivableType"),
     status: str | None = Query(default=None),
+    created_from: str | None = Query(default=None, alias="createdFrom"),
+    created_to: str | None = Query(default=None, alias="createdTo"),
+    created_at_start: str | None = Query(default=None, alias="createdAtStart"),
+    created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("finance:receivable:menu")),
+    current_user: UnifiedUser = Depends(require_permission("finance:receivable:view")),
 ):
     """List finance receivables."""
     items, total = list_finance_receivables(
@@ -444,6 +471,8 @@ def list_finance_receivables_route(
         keyword=keyword,
         receivable_type=receivable_type,
         status=status,
+        created_from=created_from or created_at_start,
+        created_to=created_to or created_at_end,
         page=page,
         page_size=page_size,
     )
@@ -528,10 +557,12 @@ def list_finance_refund_applications_route(
     approval_status: str | None = Query(default=None, alias="approvalStatus"),
     refund_status: str | None = Query(default=None, alias="refundStatus"),
     only_approved: bool = Query(default=True, alias="onlyApproved"),
+    created_at_start: str | None = Query(default=None, alias="createdAtStart"),
+    created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("finance:refund-application:menu")),
+    current_user: UnifiedUser = Depends(require_permission("finance:refund-application:view")),
 ):
     """List finance refund applications."""
     items, total = list_finance_refund_applications(
@@ -541,6 +572,8 @@ def list_finance_refund_applications_route(
         approval_status=approval_status,
         refund_status=refund_status,
         only_approved=only_approved,
+        created_from=created_at_start,
+        created_to=created_at_end,
         page=page,
         page_size=page_size,
     )
@@ -550,7 +583,7 @@ def list_finance_refund_applications_route(
 @router.get("/finance/payables/refund-applications/pending-count")
 def count_pending_finance_refund_applications_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("finance:refund-application:menu")),
+    current_user: UnifiedUser = Depends(require_permission("finance:refund-application:view")),
 ):
     """Count approved refund applications that need finance confirmation."""
     badge_counts = get_admin_badge_counts(db, current_user)
@@ -597,13 +630,24 @@ def fail_finance_refund_application_route(
 def list_finance_supplier_expenses_route(
     keyword: str | None = Query(default=None),
     payment_status: str | None = Query(default=None, alias="paymentStatus"),
+    paid_at_start: str | None = Query(default=None, alias="paidAtStart"),
+    paid_at_end: str | None = Query(default=None, alias="paidAtEnd"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("finance:supplier-expense:menu")),
+    current_user: UnifiedUser = Depends(require_permission("finance:supplier-expense:view")),
 ):
     """List supplier expenses."""
-    items, total = list_finance_supplier_expenses(db, current_user, keyword=keyword, payment_status=payment_status, page=page, page_size=page_size)
+    items, total = list_finance_supplier_expenses(
+        db,
+        current_user,
+        keyword=keyword,
+        payment_status=payment_status,
+        paid_from=paid_at_start,
+        paid_to=paid_at_end,
+        page=page,
+        page_size=page_size,
+    )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
 
@@ -614,7 +658,7 @@ def list_finance_supplier_expense_application_candidates_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:supplier-expense-apply")),
+    current_user: UnifiedUser = Depends(require_permission("education:student-order:supplier-expense-apply")),
 ):
     """List supplier expense candidate orders."""
     items, total = list_finance_supplier_expense_application_candidates(
@@ -629,11 +673,11 @@ def list_finance_supplier_expense_application_candidates_route(
 
 
 @router.post("/finance/payables/supplier-expense-applications/submit")
-@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="crm:c-deal:supplier-expense-apply", default_content="提交供应商支出申请")
+@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="education:student-order:supplier-expense-apply", default_content="提交供应商支出申请")
 def submit_finance_supplier_expense_application_request_route(
     payload: FinanceSupplierExpenseApplicationSubmitRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:supplier-expense-apply")),
+    current_user: UnifiedUser = Depends(require_permission("education:student-order:supplier-expense-apply")),
 ):
     """Create supplier expense application and submit approval."""
     return success_response(submit_finance_supplier_expense_application_request(db, payload, current_user), get_request_id(), status_code=201)
@@ -646,7 +690,7 @@ def list_finance_supplier_expense_applications_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("finance:supplier-expense-application:menu")),
+    current_user: UnifiedUser = Depends(require_permission("finance:supplier-expense-application:view")),
 ):
     """List supplier expense applications."""
     items, total = list_finance_supplier_expense_applications(
@@ -724,7 +768,7 @@ def list_finance_refund_applications_legacy_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("finance:refund-application:menu")),
+    current_user: UnifiedUser = Depends(require_permission("finance:refund-application:view")),
 ):
     """Legacy compatibility route for refund applications."""
     return list_finance_refund_applications_route(
@@ -745,10 +789,12 @@ def list_finance_rebate_applications_route(
     approval_status: str | None = Query(default=None, alias="approvalStatus"),
     payment_status: str | None = Query(default=None, alias="paymentStatus"),
     only_approved: bool = Query(default=True, alias="onlyApproved"),
+    created_at_start: str | None = Query(default=None, alias="createdAtStart"),
+    created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:menu")),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:view")),
 ):
     """List finance rebate applications."""
     items, total = list_finance_rebate_applications(
@@ -758,6 +804,8 @@ def list_finance_rebate_applications_route(
         approval_status=approval_status,
         payment_status=payment_status,
         only_approved=only_approved,
+        created_from=created_at_start,
+        created_to=created_at_end,
         page=page,
         page_size=page_size,
     )
@@ -772,7 +820,7 @@ def list_finance_rebate_application_candidates_route(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:menu")),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:view")),
 ):
     """List rebate candidate orders."""
     items, total = list_finance_rebate_application_candidates(
@@ -839,7 +887,7 @@ def pay_finance_rebate_application_route(
 def get_finance_rebate_application_detail_route(
     application_id: int,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:detail")),
+    current_user: UnifiedUser = Depends(require_permission("finance:rebate-application:view")),
 ):
     """Get finance rebate application detail."""
     return success_response(get_finance_rebate_application_detail(db, application_id, current_user), get_request_id())
@@ -850,10 +898,12 @@ def list_finance_appraisal_fee_applications_route(
     keyword: str | None = Query(default=None),
     approval_status: str | None = Query(default=None, alias="approvalStatus"),
     payment_status: str | None = Query(default=None, alias="paymentStatus"),
+    created_at_start: str | None = Query(default=None, alias="createdAtStart"),
+    created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("finance:appraisal-fee-application:menu")),
+    current_user: UnifiedUser = Depends(require_permission("finance:appraisal-fee-application:view")),
 ):
     """List finance appraisal fee applications."""
     items, total = list_finance_appraisal_fee_applications(
@@ -862,6 +912,8 @@ def list_finance_appraisal_fee_applications_route(
         keyword=keyword,
         approval_status=approval_status,
         payment_status=payment_status,
+        created_from=created_at_start,
+        created_to=created_at_end,
         page=page,
         page_size=page_size,
     )
@@ -874,6 +926,8 @@ def export_finance_appraisal_fee_applications_route(
     keyword: str | None = Query(default=None),
     approval_status: str | None = Query(default=None, alias="approvalStatus"),
     payment_status: str | None = Query(default=None, alias="paymentStatus"),
+    created_at_start: str | None = Query(default=None, alias="createdAtStart"),
+    created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("finance:appraisal-fee-application:export")),
 ):
@@ -884,6 +938,8 @@ def export_finance_appraisal_fee_applications_route(
         keyword=keyword,
         approval_status=approval_status,
         payment_status=payment_status,
+        created_from=created_at_start,
+        created_to=created_at_end,
     )
     return _csv_response("鉴定费支出列表.csv", rows)
 

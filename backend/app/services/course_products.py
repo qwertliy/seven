@@ -13,6 +13,7 @@ from app.schemas.product import (
     CourseProductCreateRequest,
     CourseProductFeeComponentRequest,
     CourseProductFeeComponentsReplaceRequest,
+    CourseProductSortUpdateRequest,
     CourseProductSkuReplaceRequest,
     CourseProductUpdateRequest,
     ProductSkuItemRequest,
@@ -55,6 +56,8 @@ def validate_product_payload(payload: CourseProductCreateRequest | CourseProduct
         raise AppError("COURSE-PRODUCT-STATUS-001", "产品状态不正确", 400)
     if payload.original_price is not None and payload.sale_price is not None and payload.original_price < payload.sale_price:
         raise AppError("COURSE-PRODUCT-PRICE-002", "划线价不能小于销售价", 400)
+    if payload.base_price is not None and payload.sale_price is not None and payload.base_price > payload.sale_price:
+        raise AppError("COURSE-PRODUCT-BASE-PRICE-001", "底价不能大于销售价", 400)
     if payload.sale_scope is not None and len(payload.sale_scope) == 0:
         raise AppError("COURSE-PRODUCT-SALE-SCOPE-001", "至少选择一个可售范围", 400)
 
@@ -112,6 +115,7 @@ def _product_snapshot(item: CourseProduct) -> dict[str, object | None]:
         "legacy_class_id": item.legacy_class_id,
         "sales_channel": item.sales_channel,
         "sale_price": str(item.sale_price) if item.sale_price is not None else None,
+        "base_price": str(item.base_price) if item.base_price is not None else None,
         "original_price": str(item.original_price) if item.original_price is not None else None,
         "is_agreement_price": item.is_agreement_price,
         "validity_type": item.validity_type,
@@ -119,6 +123,7 @@ def _product_snapshot(item: CourseProduct) -> dict[str, object | None]:
         "sale_scope": item.sale_scope or [],
         "delivery_summary": item.delivery_summary,
         "status": item.status,
+        "sort_order": item.sort_order,
         "owner_id": item.owner_id,
         "remark": item.remark,
     }
@@ -158,6 +163,7 @@ def _product_change_diff(before: dict[str, object | None], after: dict[str, obje
         ("legacy_class_id", "旧系统class_class_id", None),
         ("sales_channel", "销售渠道", SALES_CHANNEL_LABELS),
         ("sale_price", "销售价", None),
+        ("base_price", "底价", None),
         ("original_price", "划线价", None),
         ("is_agreement_price", "是否协议价", None),
         ("validity_type", "有效期类型", None),
@@ -165,6 +171,7 @@ def _product_change_diff(before: dict[str, object | None], after: dict[str, obje
         ("sale_scope", "可售范围", None),
         ("delivery_summary", "交付说明", None),
         ("status", "状态", PRODUCT_STATUS_LABELS),
+        ("sort_order", "排序", None),
         ("owner_id", "负责人", None),
         ("remark", "备注", None),
     ]
@@ -301,11 +308,28 @@ def certificate_name_map(db: Session, certificate_ids: set[int]) -> dict[int, st
     return {row_id: name for row_id, name in rows}
 
 
+def product_order_count_map(db: Session, product_ids: list[int]) -> dict[int, int]:
+    """Return non-deleted order counts grouped by product id."""
+    if not product_ids:
+        return {}
+    rows = (
+        db.query(COrder.product_id, func.count(COrder.id))
+        .filter(
+            COrder.product_id.in_(product_ids),
+            COrder.is_deleted.is_(False),
+        )
+        .group_by(COrder.product_id)
+        .all()
+    )
+    return {int(product_id): int(order_count) for product_id, order_count in rows if product_id is not None}
+
+
 def serialize_product(
     item: CourseProduct,
     certificate_name: str | None = None,
     sku_items: list[dict] | None = None,
     fee_components: list[dict] | None = None,
+    order_count: int = 0,
 ) -> dict:
     """Serialize one course product."""
     return {
@@ -319,6 +343,7 @@ def serialize_product(
         "legacyClassId": item.legacy_class_id,
         "salesChannel": item.sales_channel,
         "salePrice": money_to_str(item.sale_price),
+        "basePrice": money_to_str(item.base_price),
         "originalPrice": money_to_str(item.original_price),
         "isAgreementPrice": item.is_agreement_price,
         "validityType": item.validity_type,
@@ -326,6 +351,8 @@ def serialize_product(
         "saleScope": item.sale_scope or [],
         "deliverySummary": item.delivery_summary,
         "status": item.status,
+        "sortOrder": item.sort_order,
+        "orderCount": order_count,
         "ownerId": item.owner_id,
         "remark": item.remark,
         "skuItems": sku_items or [],
@@ -344,6 +371,8 @@ def list_products(
     status: str | None = None,
     page: int = 1,
     page_size: int = 20,
+    sort_by: str | None = None,
+    sort_order: str | None = None,
 ) -> tuple[list[CourseProduct], int]:
     """List course products with backend filters and pagination."""
     query = db.query(CourseProduct).filter(CourseProduct.is_deleted.is_(False))
@@ -371,8 +400,29 @@ def list_products(
     if status:
         query = query.filter(CourseProduct.status == status)
     total = query.count()
+    normalized_sort_order = (sort_order or "").lower()
+    is_ascending = normalized_sort_order in {"asc", "ascend", "ascending"}
+    if sort_by == "orderCount":
+        order_count_subquery = (
+            db.query(
+                COrder.product_id.label("product_id"),
+                func.count(COrder.id).label("order_count"),
+            )
+            .filter(COrder.product_id.isnot(None), COrder.is_deleted.is_(False))
+            .group_by(COrder.product_id)
+            .subquery()
+        )
+        order_count_column = func.coalesce(order_count_subquery.c.order_count, 0)
+        query = query.outerjoin(order_count_subquery, order_count_subquery.c.product_id == CourseProduct.id)
+        primary_order = order_count_column.asc() if is_ascending else order_count_column.desc()
+        order_by = [primary_order, CourseProduct.sort_order.desc(), CourseProduct.created_at.desc(), CourseProduct.id.desc()]
+    elif sort_by == "sortOrder":
+        primary_order = CourseProduct.sort_order.asc() if is_ascending else CourseProduct.sort_order.desc()
+        order_by = [primary_order, CourseProduct.created_at.desc(), CourseProduct.id.desc()]
+    else:
+        order_by = [CourseProduct.sort_order.desc(), CourseProduct.created_at.desc(), CourseProduct.id.desc()]
     rows = (
-        query.order_by(CourseProduct.created_at.desc(), CourseProduct.id.desc())
+        query.order_by(*order_by)
         .offset((page - 1) * page_size)
         .limit(page_size)
         .all()
@@ -432,6 +482,7 @@ def build_product_cascade_tree(db: Session) -> list[dict]:
             WorkDirection.sort.asc().nullsfirst(),
             WorkDirection.id.asc().nullsfirst(),
             Certificate.certificate_name.asc(),
+            CourseProduct.sort_order.desc(),
             CourseProduct.product_name.asc(),
         )
         .all()
@@ -643,7 +694,26 @@ def _replace_fee_components_without_commit(
             row = CourseProductFeeComponent(
                 product_id=product.id,
                 component_code=pending_code(),
+                component_name=item.component_name.strip(),
+                component_type=item.component_type,
+                amount=item.amount,
+                pricing_mode=item.pricing_mode,
+                revenue_included=item.revenue_included,
+                commission_included=item.commission_included,
+                refundable=item.refundable,
+                payable_required=item.payable_required,
+                payable_type=item.payable_type,
+                payout_limit=item.payout_limit if item.component_type == "APPRAISAL_FEE" else 1,
+                payee_type=normalize_text(item.payee_type),
+                payee_id=item.payee_id,
+                payee_name=normalize_text(item.payee_name),
+                payee_snapshot=item.payee_snapshot or {},
+                sort=item.sort,
+                status=item.status,
+                is_deleted=False,
                 created_by=operator_id,
+                updated_by=operator_id,
+                remark=normalize_text(item.remark),
             )
             db.add(row)
             db.flush()
@@ -651,25 +721,7 @@ def _replace_fee_components_without_commit(
                 row.component_code = ensure_unique_code(db, CourseProductFeeComponent, "component_code", input_code, row.id)
             else:
                 _set_fee_component_code(db, row)
-        row.component_name = item.component_name.strip()
-        row.component_type = item.component_type
-        row.amount = item.amount
-        row.pricing_mode = item.pricing_mode
-        row.revenue_included = item.revenue_included
-        row.commission_included = item.commission_included
-        row.refundable = item.refundable
-        row.payable_required = item.payable_required
-        row.payable_type = item.payable_type
-        row.payout_limit = item.payout_limit if item.component_type == "APPRAISAL_FEE" else 1
-        row.payee_type = normalize_text(item.payee_type)
-        row.payee_id = item.payee_id
-        row.payee_name = normalize_text(item.payee_name)
-        row.payee_snapshot = item.payee_snapshot or {}
-        row.sort = item.sort
-        row.status = item.status
-        row.is_deleted = False
         row.updated_by = operator_id
-        row.remark = normalize_text(item.remark)
         db.add(row)
         created.append(row)
     sync_product_sale_price_from_fee_components(product, created)
@@ -714,6 +766,7 @@ def create_product(db: Session, payload: CourseProductCreateRequest, operator_id
         class_tag=normalize_text(payload.class_tag),
         sales_channel=payload.sales_channel,
         sale_price=payload.sale_price,
+        base_price=payload.base_price,
         original_price=payload.original_price,
         is_agreement_price=payload.is_agreement_price,
         validity_type=normalize_text(payload.validity_type),
@@ -721,6 +774,7 @@ def create_product(db: Session, payload: CourseProductCreateRequest, operator_id
         sale_scope=payload.sale_scope or [],
         delivery_summary=normalize_text(payload.delivery_summary),
         status=payload.status,
+        sort_order=payload.sort_order or 0,
         owner_id=payload.owner_id,
         created_by=operator_id,
         updated_by=operator_id,
@@ -907,6 +961,7 @@ def update_product(db: Session, product_id: int, payload: CourseProductUpdateReq
     item.product_type = payload.product_type
     item.class_tag = normalize_text(payload.class_tag)
     item.sales_channel = payload.sales_channel
+    item.base_price = payload.base_price
     item.original_price = payload.original_price
     item.is_agreement_price = payload.is_agreement_price
     item.validity_type = normalize_text(payload.validity_type)
@@ -914,6 +969,8 @@ def update_product(db: Session, product_id: int, payload: CourseProductUpdateReq
     item.sale_scope = payload.sale_scope or []
     item.delivery_summary = normalize_text(payload.delivery_summary)
     item.status = payload.status
+    if payload.sort_order is not None:
+        item.sort_order = payload.sort_order
     item.owner_id = payload.owner_id
     item.updated_by = operator_id
     item.remark = normalize_text(payload.remark)
@@ -986,6 +1043,7 @@ def copy_product(db: Session, product_id: int, operator_id: int | None = None) -
         class_tag=source.class_tag,
         sales_channel=source.sales_channel,
         sale_price=source.sale_price,
+        base_price=source.base_price,
         original_price=source.original_price,
         is_agreement_price=source.is_agreement_price,
         validity_type=source.validity_type,
@@ -993,6 +1051,7 @@ def copy_product(db: Session, product_id: int, operator_id: int | None = None) -
         sale_scope=source.sale_scope or [],
         delivery_summary=source.delivery_summary,
         status="DRAFT",
+        sort_order=source.sort_order,
         owner_id=source.owner_id,
         created_by=operator_id,
         updated_by=operator_id,
@@ -1078,6 +1137,35 @@ def update_product_status(db: Session, product_id: int, status: str, operator_id
                 "fieldName": "状态",
                 "oldValue": _display_value(before_status, PRODUCT_STATUS_LABELS),
                 "newValue": _display_value(status, PRODUCT_STATUS_LABELS),
+            }
+        ],
+    )
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def update_product_sort_order(
+    db: Session,
+    product_id: int,
+    payload: CourseProductSortUpdateRequest,
+    operator_id: int | None = None,
+) -> CourseProduct:
+    """Update one product display sort order."""
+    item = get_product_or_404(db, product_id)
+    before_sort_order = item.sort_order
+    item.sort_order = payload.sort_order
+    item.updated_by = operator_id
+    db.add(item)
+    _audit_product(
+        item,
+        f"将产品【{item.product_name}】排序由【{before_sort_order}】改为【{payload.sort_order}】",
+        [
+            {
+                "field": "sort_order",
+                "fieldName": "排序",
+                "oldValue": str(before_sort_order),
+                "newValue": str(payload.sort_order),
             }
         ],
     )

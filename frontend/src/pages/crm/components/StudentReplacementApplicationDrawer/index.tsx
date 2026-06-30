@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Drawer, Form, Input, InputNumber, message, Radio, type TableColumnsType } from "antd";
+import { Alert, Button, Drawer, Form, Input, InputNumber, message, Radio, type TableColumnsType } from "antd";
 import DataTable from "@/components/DataTable";
 import Select from "@/components/Select";
 import {
@@ -159,14 +159,9 @@ function StudentReplacementApplicationDrawer({
       destroyOnClose
       onClose={onClose}
       extra={(
-        <button
-          type="button"
-          className="ant-btn ant-btn-primary"
-          disabled={submitting}
-          onClick={handleSubmit}
-        >
+        <Button type="primary" loading={submitting} onClick={() => void handleSubmit()}>
           发起审核
-        </button>
+        </Button>
       )}
     >
       <div className="space-y-4">

@@ -4,7 +4,7 @@ from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func
+from sqlalchemy import false, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
@@ -19,7 +19,7 @@ from app.models.approval import (
     ApprovalTrigger,
 )
 from app.models.auth import UnifiedDepartment, UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import CContract, COrder, Contract, ContractEntity, ContractProduct, Customer, EnterpriseCustomer, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
+from app.models.business import CContract, COrder, Contract, ContractEntity, ContractProduct, Customer, EnterpriseCustomer, FinanceAppraisalFeeApplicationItem, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
 from app.services.feishu_approval import (
     find_feishu_user_id,
     find_local_user_by_feishu_identity,
@@ -29,6 +29,7 @@ from app.services.feishu_approval import (
     sync_feishu_approval_task_action,
     update_feishu_approval_instance_status,
 )
+from app.services.data_scope import resolve_data_scope
 from app.services.notifications import create_notification
 
 
@@ -54,6 +55,7 @@ APPROVAL_BIZ_TYPE_LABELS = {
     "crm_c_contract": "C端合同审批",
     "finance_refund": "退费审批",
     "finance_rebate": "返费审批",
+    "finance_supplier_expense": "供应商支出审批",
     "finance_appraisal_fee": "鉴定费支出审批",
     "finance_invoice": "开票审批",
     "system_order_channel": "渠道审核",
@@ -67,6 +69,8 @@ APPROVAL_BIZ_TYPE_LABELS = {
     "finance_expense": "费用审批",
 }
 APPROVAL_TASK_NOTIFICATION_BIZ_TYPE = "approval_task"
+APPROVAL_INSTANCE_VIEW_DATA_SCOPE_MODULE = "approval:instance:view"
+APPROVAL_INSTANCE_LEGACY_DATA_SCOPE_MODULE = "approval:instance"
 CHANNEL_TYPE_LABELS = {
     "PRIVATE_ENTERPRISE": "私企",
     "STATE_OWNED_ENTERPRISE": "国企",
@@ -94,6 +98,98 @@ def _get_approval_biz_type_label(biz_type: str | None) -> str:
     """Return one human-readable label for approval business type."""
     normalized = str(biz_type or "").strip()
     return APPROVAL_BIZ_TYPE_LABELS.get(normalized, normalized or "-")
+
+
+def _apply_approval_instance_data_scope(
+    query: Any,
+    db: Session,
+    current_user: UnifiedUser | None,
+    module: str = APPROVAL_INSTANCE_VIEW_DATA_SCOPE_MODULE,
+) -> Any:
+    """Apply role data permission to approval instance queries."""
+    if current_user is None:
+        return query
+    task_for_user = (
+        db.query(ApprovalTask.id)
+        .filter(
+            ApprovalTask.instance_id == ApprovalInstance.id,
+            ApprovalTask.assignee_id == current_user.id,
+            ApprovalTask.is_deleted.is_(False),
+        )
+        .exists()
+    )
+    cc_for_user = (
+        db.query(ApprovalCcRecord.id)
+        .filter(
+            ApprovalCcRecord.instance_id == ApprovalInstance.id,
+            ApprovalCcRecord.user_id == current_user.id,
+            ApprovalCcRecord.is_deleted.is_(False),
+        )
+        .exists()
+    )
+    scope = resolve_data_scope(db, current_user, module)
+    scope_type = scope.get("type")
+    if scope_type == "ALL":
+        return query
+    if scope_type == "NONE":
+        return query.filter(false())
+    if scope_type == "SELF":
+        return query.filter(or_(ApprovalInstance.applicant_id == current_user.id, task_for_user, cc_for_user))
+    if scope_type in {"DEPT", "DEPT_AND_CHILD", "CUSTOM"}:
+        dept_ids = scope.get("deptIds") or []
+        if not dept_ids:
+            return query.filter(false())
+        task_in_dept = (
+            db.query(ApprovalTask.id)
+            .join(UnifiedUser, UnifiedUser.id == ApprovalTask.assignee_id)
+            .filter(
+                ApprovalTask.instance_id == ApprovalInstance.id,
+                ApprovalTask.is_deleted.is_(False),
+                UnifiedUser.department_id.in_(dept_ids),
+                UnifiedUser.is_deleted.is_(False),
+            )
+            .exists()
+        )
+        cc_in_dept = (
+            db.query(ApprovalCcRecord.id)
+            .join(UnifiedUser, UnifiedUser.id == ApprovalCcRecord.user_id)
+            .filter(
+                ApprovalCcRecord.instance_id == ApprovalInstance.id,
+                ApprovalCcRecord.is_deleted.is_(False),
+                UnifiedUser.department_id.in_(dept_ids),
+                UnifiedUser.is_deleted.is_(False),
+            )
+            .exists()
+        )
+        return query.filter(or_(ApprovalInstance.applicant_department_id.in_(dept_ids), task_in_dept, cc_in_dept))
+    return query.filter(ApprovalInstance.applicant_id == current_user.id)
+
+
+def _assert_approval_instance_visible(db: Session, instance_id: int, current_user: UnifiedUser | None) -> None:
+    """Raise when the current user cannot view one approval instance."""
+    if current_user is None:
+        return
+    instance_query = db.query(ApprovalInstance.id).filter(
+        ApprovalInstance.id == instance_id,
+        ApprovalInstance.is_deleted.is_(False),
+    )
+    visible = _apply_approval_instance_data_scope(
+        instance_query,
+        db,
+        current_user,
+        module=APPROVAL_INSTANCE_VIEW_DATA_SCOPE_MODULE,
+    ).first()
+    if visible is not None:
+        return
+    visible = _apply_approval_instance_data_scope(
+        instance_query,
+        db,
+        current_user,
+        module=APPROVAL_INSTANCE_LEGACY_DATA_SCOPE_MODULE,
+    ).first()
+    if visible is not None:
+        return
+    raise AppError("APPROVAL-INSTANCE-403", "无权查看该审批实例", 403)
 
 
 def _validate_condition_item(item: dict[str, Any], path: str) -> None:
@@ -732,7 +828,11 @@ def serialize_approval_definition_version(item: ApprovalDefinitionVersion) -> di
     }
 
 
-def serialize_approval_task(item: ApprovalTask, assignee_name: str | None = None) -> dict[str, Any]:
+def serialize_approval_task(
+    item: ApprovalTask,
+    assignee_name: str | None = None,
+    assignee_avatar: str | None = None,
+) -> dict[str, Any]:
     """Serialize one approval task."""
     return {
         "id": item.id,
@@ -742,6 +842,7 @@ def serialize_approval_task(item: ApprovalTask, assignee_name: str | None = None
         "assigneeType": item.assignee_type,
         "assigneeId": item.assignee_id,
         "assigneeName": assignee_name,
+        "assigneeAvatar": assignee_avatar,
         "status": item.status,
         "sequenceNo": item.sequence_no,
         "transferFromUserId": item.transfer_from_user_id,
@@ -752,12 +853,177 @@ def serialize_approval_task(item: ApprovalTask, assignee_name: str | None = None
     }
 
 
+def _serialize_pending_approval_node(
+    *,
+    instance: ApprovalInstance,
+    node: dict[str, Any],
+    sequence_no: int,
+    preview_id: int,
+    assignee_id: int | None,
+    assignee_name: str | None,
+    assignee_avatar: str | None,
+) -> dict[str, Any]:
+    """Serialize one not-yet-created approval node for process preview."""
+    return {
+        "id": preview_id,
+        "instanceId": instance.id,
+        "nodeKey": node["key"],
+        "nodeName": node.get("name") or "审批",
+        "assigneeType": node.get("assigneeRule", {}).get("type", "USER"),
+        "assigneeId": assignee_id,
+        "assigneeName": assignee_name,
+        "assigneeAvatar": assignee_avatar,
+        "status": "PENDING",
+        "sequenceNo": sequence_no,
+        "transferFromUserId": None,
+        "actionComment": None,
+        "actedAt": None,
+        "createdAt": None,
+        "updatedAt": None,
+        "previewOnly": True,
+    }
+
+
+def _walk_approval_nodes_for_instance(version: ApprovalDefinitionVersion | None, instance: ApprovalInstance) -> list[dict[str, Any]]:
+    """Return approval nodes on the runtime path selected by this instance."""
+    if version is None:
+        return []
+    dsl_json = _normalize_approval_dsl(version.dsl_json)
+    nodes = _node_map(dsl_json)
+    start_node = _get_start_node(dsl_json)
+    result: list[dict[str, Any]] = []
+    visited: set[str] = set()
+
+    def walk_from(source_key: str) -> None:
+        for target_key in _edge_targets(dsl_json, source_key):
+            node = nodes.get(target_key)
+            if node is None or node["key"] in visited:
+                continue
+            visited.add(node["key"])
+            node_type = node.get("type")
+            if node_type == "approval":
+                result.append(node)
+                walk_from(node["key"])
+                continue
+            if node_type == "parallel":
+                for branch_key in _edge_targets(dsl_json, node["key"]):
+                    branch_node = nodes.get(branch_key)
+                    if branch_node is None or branch_node["key"] in visited:
+                        continue
+                    visited.add(branch_node["key"])
+                    if branch_node.get("type") == "approval":
+                        result.append(branch_node)
+                        walk_from(branch_node["key"])
+                continue
+            if node_type == "condition":
+                selected_target = None
+                for branch in node.get("branches", []):
+                    if branch.get("isDefault"):
+                        if selected_target is None:
+                            selected_target = branch.get("targetNodeKey")
+                        continue
+                    if _evaluate_condition_group(branch.get("conditionGroup", {}), instance.variables_json):
+                        selected_target = branch.get("targetNodeKey")
+                        break
+                if selected_target:
+                    branch_node = nodes.get(selected_target)
+                    if branch_node is not None and branch_node["key"] not in visited:
+                        visited.add(branch_node["key"])
+                        if branch_node.get("type") == "approval":
+                            result.append(branch_node)
+                        walk_from(branch_node["key"])
+                continue
+            if node_type == "cc":
+                walk_from(node["key"])
+
+    visited.add(start_node["key"])
+    walk_from(start_node["key"])
+    return result
+
+
+def _build_approval_process_tasks(
+    *,
+    db: Session,
+    instance: ApprovalInstance,
+    applicant: UnifiedUser | None,
+    version: ApprovalDefinitionVersion | None,
+    tasks: list[ApprovalTask],
+    task_assignee_map: dict[int, str],
+    task_assignee_avatar_map: dict[int, str | None] | None = None,
+) -> list[dict[str, Any]]:
+    """Merge created tasks with all approval nodes configured on the selected path."""
+    serialized_tasks_by_node: dict[str, list[dict[str, Any]]] = {}
+    for task in tasks:
+        serialized_tasks_by_node.setdefault(task.node_key, []).append(
+            serialize_approval_task(
+                task,
+                task_assignee_map.get(task.assignee_id),
+                (task_assignee_avatar_map or {}).get(task.assignee_id),
+            )
+        )
+    process_tasks: list[dict[str, Any]] = []
+    used_node_keys: set[str] = set()
+    for sequence_no, node in enumerate(_walk_approval_nodes_for_instance(version, instance), start=1):
+        node_tasks = serialized_tasks_by_node.get(node["key"]) or []
+        if node_tasks:
+            process_tasks.extend(node_tasks)
+        else:
+            assignee_ids = _resolve_assignee_user_ids(db, node.get("assigneeRule", {}), applicant) if applicant else []
+            assignee_map = {
+                row.id: {"name": row.real_name, "avatar": row.avatar}
+                for row in db.query(UnifiedUser)
+                .filter(UnifiedUser.id.in_(assignee_ids or [-1]))
+                .all()
+            }
+            if assignee_ids:
+                for offset, assignee_id in enumerate(assignee_ids, start=1):
+                    process_tasks.append(
+                        _serialize_pending_approval_node(
+                            instance=instance,
+                            node=node,
+                            sequence_no=sequence_no,
+                            preview_id=-(sequence_no * 1000 + offset),
+                            assignee_id=assignee_id,
+                            assignee_name=assignee_map.get(assignee_id, {}).get("name"),
+                            assignee_avatar=assignee_map.get(assignee_id, {}).get("avatar"),
+                        )
+                    )
+            else:
+                process_tasks.append(
+                    _serialize_pending_approval_node(
+                        instance=instance,
+                        node=node,
+                        sequence_no=sequence_no,
+                        preview_id=-sequence_no,
+                        assignee_id=None,
+                        assignee_name=None,
+                        assignee_avatar=None,
+                    )
+                )
+        used_node_keys.add(node["key"])
+
+    for task in tasks:
+        if task.node_key not in used_node_keys:
+            process_tasks.append(
+                serialize_approval_task(
+                    task,
+                    task_assignee_map.get(task.assignee_id),
+                    (task_assignee_avatar_map or {}).get(task.assignee_id),
+                )
+            )
+    return process_tasks
+
+
 def serialize_approval_instance(
     item: ApprovalInstance,
     applicant_name: str | None = None,
+    applicant_avatar: str | None = None,
+    applicant_department_name: str | None = None,
     todo_count: int | None = None,
+    db: Session | None = None,
 ) -> dict[str, Any]:
     """Serialize one approval instance."""
+    snapshot_json = _serialize_instance_snapshot_json(item, db)
     return {
         "id": item.id,
         "instanceNo": item.instance_no,
@@ -773,8 +1039,11 @@ def serialize_approval_instance(
         "currentNodeName": item.current_node_name,
         "applicantId": item.applicant_id,
         "applicantName": applicant_name,
+        "applicantAvatar": applicant_avatar,
+        "applicantDepartmentId": item.applicant_department_id,
+        "applicantDepartmentName": applicant_department_name,
         "submitSource": item.submit_source,
-        "snapshotJson": item.snapshot_json,
+        "snapshotJson": snapshot_json,
         "variablesJson": item.variables_json,
         "latestAction": item.latest_action,
         "latestActionAt": item.latest_action_at,
@@ -787,6 +1056,53 @@ def serialize_approval_instance(
         "createdAt": item.created_at.isoformat() if item.created_at else None,
         "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
     }
+
+
+def _serialize_instance_snapshot_json(item: ApprovalInstance, db: Session | None = None) -> dict[str, Any]:
+    """Return display-friendly snapshot JSON for one approval instance."""
+    snapshot = deepcopy(item.snapshot_json) if isinstance(item.snapshot_json, dict) else {}
+    if item.biz_type != "finance_appraisal_fee":
+        return snapshot
+    items = snapshot.get("appraisalFeeItems") or snapshot.get("appraisal_fee_items")
+    if not isinstance(items, list):
+        return snapshot
+    normalized_items = [dict(value) for value in items if isinstance(value, dict)]
+    if db is not None:
+        order_nos = [str(value.get("orderNo") or value.get("order_no") or "").strip() for value in normalized_items]
+        order_rows = (
+            db.query(COrder.order_no, COrder.certificate_name)
+            .filter(COrder.order_no.in_([order_no for order_no in order_nos if order_no]))
+            .all()
+        )
+        certificate_map = {row.order_no: row.certificate_name for row in order_rows}
+        app_item_rows = (
+            db.query(FinanceAppraisalFeeApplicationItem.order_no, FinanceAppraisalFeeApplicationItem.source_snapshot)
+            .filter(
+                FinanceAppraisalFeeApplicationItem.application_id == item.biz_id,
+                FinanceAppraisalFeeApplicationItem.is_deleted.is_(False),
+            )
+            .all()
+        )
+        snapshot_map = {row.order_no: row.source_snapshot if isinstance(row.source_snapshot, dict) else {} for row in app_item_rows}
+        for value in normalized_items:
+            order_no = str(value.get("orderNo") or value.get("order_no") or "").strip()
+            source_snapshot = snapshot_map.get(order_no) or {}
+            value["certificateName"] = value.get("certificateName") or value.get("certificate_name") or source_snapshot.get("certificateName") or certificate_map.get(order_no)
+            value["examSite"] = value.get("examSite") or value.get("exam_site") or source_snapshot.get("examSite")
+    site_summaries = snapshot.get("siteSummaries") or snapshot.get("site_summaries")
+    if isinstance(site_summaries, list):
+        site_names = [
+            str(value.get("examSite") or value.get("exam_site") or "").strip()
+            for value in site_summaries
+            if isinstance(value, dict) and (value.get("examSite") or value.get("exam_site"))
+        ]
+        if site_names:
+            snapshot["appraisalOrgName"] = "、".join(site_names)
+    snapshot["appraisalFeeItems"] = normalized_items
+    snapshot.pop("appraisal_fee_items", None)
+    snapshot.pop("businessSubjectId", None)
+    snapshot.pop("business_subject_id", None)
+    return snapshot
 
 
 def _get_definition_or_404(db: Session, definition_id: int) -> ApprovalDefinition:
@@ -1709,11 +2025,10 @@ def _sync_c_free_service_approval_state(
         order.free_service_approval_status = "APPROVING"
     elif approval_status == "APPROVED":
         order.free_service_approval_status = "APPROVED"
-        if order.student_id is None:
-            from app.services.crm_c import create_or_bind_student_from_free_service_order
+        from app.services.crm_c import ensure_c_order_effective_side_effects
 
-            operator = db.query(UnifiedUser).filter(UnifiedUser.id == operator_id).first() if operator_id else None
-            create_or_bind_student_from_free_service_order(db, order, operator)
+        operator = db.query(UnifiedUser).filter(UnifiedUser.id == operator_id).first() if operator_id else None
+        ensure_c_order_effective_side_effects(db, order, operator, source="FREE_SERVICE_APPROVED")
     elif approval_status == "REJECTED":
         order.free_service_approval_status = "APPROVAL_REJECTED"
     elif approval_status == "CANCELED":
@@ -1744,6 +2059,20 @@ def _sync_c_service_first_approval_state(
     elif approval_status == "CANCELED":
         order.service_first_approval_status = "CANCELED"
     db.add(order)
+
+
+def _notify_service_first_deal_success_after_commit(db: Session, order_id: int, operator: UnifiedUser) -> None:
+    """Send Feishu deal success card after a service-first approval transaction commits."""
+    order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
+    if order is None:
+        return
+    from app.services.feishu_deal_success import TRIGGER_SERVICE_FIRST_APPROVED, notify_c_order_deal_success
+
+    try:
+        notify_c_order_deal_success(db, order, trigger_scene=TRIGGER_SERVICE_FIRST_APPROVED, operator=operator)
+        db.commit()
+    except Exception:
+        db.rollback()
 
 
 def _sync_c_order_fund_ledger_approval_state(
@@ -2493,6 +2822,8 @@ def submit_c_service_first_for_approval(
     db.add(instance)
     db.commit()
     db.refresh(instance)
+    if runtime["finished"]:
+        _notify_service_first_deal_success_after_commit(db, order.id, operator)
     if is_feishu_approval_enabled():
         sync_log = _create_sync_log(
             db,
@@ -2777,9 +3108,11 @@ def list_approval_instances(
     keyword: str | None,
     page: int,
     page_size: int,
+    current_user: UnifiedUser | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """List approval instances."""
     query = db.query(ApprovalInstance).filter(ApprovalInstance.is_deleted.is_(False))
+    query = _apply_approval_instance_data_scope(query, db, current_user)
     if biz_type:
         query = query.filter(ApprovalInstance.biz_type == biz_type)
     if status:
@@ -2797,10 +3130,17 @@ def list_approval_instances(
         .limit(page_size)
         .all()
     )
-    applicant_map = {
-        row.id: row.real_name
-        for row in db.query(UnifiedUser)
+    applicant_rows = (
+        db.query(UnifiedUser)
         .filter(UnifiedUser.id.in_([item.applicant_id for item in rows] or [-1]))
+        .all()
+    )
+    applicant_map = {row.id: row.real_name for row in applicant_rows}
+    department_ids = [item.applicant_department_id for item in rows if item.applicant_department_id]
+    department_map = {
+        row.id: row.name
+        for row in db.query(UnifiedDepartment)
+        .filter(UnifiedDepartment.id.in_(department_ids or [-1]), UnifiedDepartment.is_deleted.is_(False))
         .all()
     }
     todo_counts: dict[int, int] = {}
@@ -2819,6 +3159,7 @@ def list_approval_instances(
         serialize_approval_instance(
             item,
             applicant_name=applicant_map.get(item.applicant_id),
+            applicant_department_name=department_map.get(item.applicant_department_id),
             todo_count=todo_counts.get(item.id, 0),
         )
         for item in rows
@@ -2826,9 +3167,10 @@ def list_approval_instances(
     return items, total
 
 
-def get_approval_instance_stats(db: Session) -> dict[str, int]:
+def get_approval_instance_stats(db: Session, current_user: UnifiedUser | None = None) -> dict[str, int]:
     """Return summary counts for approval instance statuses."""
     query = db.query(ApprovalInstance).filter(ApprovalInstance.is_deleted.is_(False))
+    query = _apply_approval_instance_data_scope(query, db, current_user)
     return {
         "total": query.count(),
         "runningCount": query.filter(ApprovalInstance.status == "RUNNING").count(),
@@ -2838,22 +3180,52 @@ def get_approval_instance_stats(db: Session) -> dict[str, int]:
     }
 
 
-def get_approval_instance_detail(db: Session, instance_id: int) -> dict[str, Any]:
+def get_approval_instance_detail(
+    db: Session,
+    instance_id: int,
+    current_user: UnifiedUser | None = None,
+) -> dict[str, Any]:
     """Return approval instance detail with tasks, logs and cc."""
     instance = _get_instance_or_404(db, instance_id)
+    _assert_approval_instance_visible(db, instance_id, current_user)
     applicant = db.query(UnifiedUser).filter(UnifiedUser.id == instance.applicant_id).first()
+    applicant_department = (
+        db.query(UnifiedDepartment)
+        .filter(UnifiedDepartment.id == instance.applicant_department_id, UnifiedDepartment.is_deleted.is_(False))
+        .first()
+        if instance.applicant_department_id
+        else None
+    )
     tasks = (
         db.query(ApprovalTask)
         .filter(ApprovalTask.instance_id == instance_id, ApprovalTask.is_deleted.is_(False))
         .order_by(ApprovalTask.sequence_no.asc(), ApprovalTask.id.asc())
         .all()
     )
-    task_assignee_map = {
-        row.id: row.real_name
-        for row in db.query(UnifiedUser)
+    task_assignee_rows = (
+        db.query(UnifiedUser)
         .filter(UnifiedUser.id.in_([task.assignee_id for task in tasks if task.assignee_id] or [-1]))
         .all()
-    }
+    )
+    task_assignee_map = {row.id: row.real_name for row in task_assignee_rows}
+    task_assignee_avatar_map = {row.id: row.avatar for row in task_assignee_rows}
+    version = (
+        db.query(ApprovalDefinitionVersion)
+        .filter(
+            ApprovalDefinitionVersion.id == instance.version_id,
+            ApprovalDefinitionVersion.is_deleted.is_(False),
+        )
+        .first()
+    )
+    process_tasks = _build_approval_process_tasks(
+        db=db,
+        instance=instance,
+        applicant=applicant,
+        version=version,
+        tasks=tasks,
+        task_assignee_map=task_assignee_map,
+        task_assignee_avatar_map=task_assignee_avatar_map,
+    )
     logs = (
         db.query(ApprovalActionLog)
         .filter(ApprovalActionLog.instance_id == instance_id, ApprovalActionLog.is_deleted.is_(False))
@@ -2873,11 +3245,18 @@ def get_approval_instance_detail(db: Session, instance_id: int) -> dict[str, Any
         .all()
     }
     return {
-        "instance": serialize_approval_instance(instance, applicant_name=applicant.real_name if applicant else None),
-        "tasks": [serialize_approval_task(task, task_assignee_map.get(task.assignee_id)) for task in tasks],
+        "instance": serialize_approval_instance(
+            instance,
+            applicant_name=applicant.real_name if applicant else None,
+            applicant_avatar=applicant.avatar if applicant else None,
+            applicant_department_name=applicant_department.name if applicant_department else None,
+            db=db,
+        ),
+        "tasks": process_tasks,
         "logs": [
             {
                 "id": log.id,
+                "taskId": log.task_id,
                 "action": log.action,
                 "operatorId": log.operator_id,
                 "operatorName": log.operator_name,
@@ -3056,7 +3435,13 @@ def list_cc_records(db: Session, *, current_user: UnifiedUser) -> list[dict[str,
     ]
 
 
-def get_biz_approval_summary(db: Session, *, biz_type: str, biz_id: int) -> dict[str, Any]:
+def get_biz_approval_summary(
+    db: Session,
+    *,
+    biz_type: str,
+    biz_id: int,
+    current_user: UnifiedUser | None = None,
+) -> dict[str, Any]:
     """Return the latest approval summary for one business record."""
     instance = _get_latest_biz_approval_instance(db, biz_type=biz_type, biz_id=biz_id)
     if instance is None:
@@ -3065,6 +3450,7 @@ def get_biz_approval_summary(db: Session, *, biz_type: str, biz_id: int) -> dict
             "instance": None,
             "latestTask": None,
         }
+    _assert_approval_instance_visible(db, instance.id, current_user)
     latest_task = (
         db.query(ApprovalTask)
         .filter(
@@ -3086,7 +3472,13 @@ def get_biz_approval_summary(db: Session, *, biz_type: str, biz_id: int) -> dict
     }
 
 
-def list_biz_approval_history(db: Session, *, biz_type: str, biz_id: int) -> list[dict[str, Any]]:
+def list_biz_approval_history(
+    db: Session,
+    *,
+    biz_type: str,
+    biz_id: int,
+    current_user: UnifiedUser | None = None,
+) -> list[dict[str, Any]]:
     """List approval instances for one business record ordered from latest to earliest."""
     rows = (
         db.query(ApprovalInstance)
@@ -3098,14 +3490,34 @@ def list_biz_approval_history(db: Session, *, biz_type: str, biz_id: int) -> lis
         .order_by(ApprovalInstance.created_at.desc(), ApprovalInstance.id.desc())
         .all()
     )
-    applicant_map = {
-        row.id: row.real_name
-        for row in db.query(UnifiedUser)
+    if current_user is not None:
+        visible_rows = []
+        for row in rows:
+            try:
+                _assert_approval_instance_visible(db, row.id, current_user)
+            except AppError:
+                continue
+            visible_rows.append(row)
+        rows = visible_rows
+    applicant_rows = (
+        db.query(UnifiedUser)
         .filter(UnifiedUser.id.in_([item.applicant_id for item in rows] or [-1]))
+        .all()
+    )
+    applicant_map = {row.id: row.real_name for row in applicant_rows}
+    department_ids = [item.applicant_department_id for item in rows if item.applicant_department_id]
+    department_map = {
+        row.id: row.name
+        for row in db.query(UnifiedDepartment)
+        .filter(UnifiedDepartment.id.in_(department_ids or [-1]), UnifiedDepartment.is_deleted.is_(False))
         .all()
     }
     return [
-        serialize_approval_instance(item, applicant_name=applicant_map.get(item.applicant_id))
+        serialize_approval_instance(
+            item,
+            applicant_name=applicant_map.get(item.applicant_id),
+            applicant_department_name=department_map.get(item.applicant_department_id),
+        )
         for item in rows
     ]
 
@@ -3116,6 +3528,7 @@ def get_biz_approval_timeline(
     biz_type: str,
     biz_id: int,
     instance_id: int | None = None,
+    current_user: UnifiedUser | None = None,
 ) -> list[dict[str, Any]]:
     """Return approval timeline logs for one business record's latest or specified instance."""
     target_instance = None
@@ -3134,6 +3547,7 @@ def get_biz_approval_timeline(
         target_instance = _get_latest_biz_approval_instance(db, biz_type=biz_type, biz_id=biz_id)
     if target_instance is None:
         return []
+    _assert_approval_instance_visible(db, target_instance.id, current_user)
 
     rows = (
         db.query(ApprovalActionLog, ApprovalInstance)
@@ -3172,6 +3586,9 @@ def approve_task(
     operator: UnifiedUser,
 ) -> ApprovalTask:
     """Approve one pending approval task."""
+    replacement_application_to_sync: int | None = None
+    product_change_application_to_sync: int | None = None
+    service_first_order_to_notify: int | None = None
     task = _get_task_or_404(db, task_id)
     if task.assignee_id != operator.id:
         raise AppError("APPROVAL-TASK-001", "当前任务不属于你", 403)
@@ -3229,6 +3646,12 @@ def approve_task(
     )
     if runtime["finished"]:
         _finish_contract_instance(db, instance, "APPROVED", operator)
+        if instance.biz_type == "crm_c_service_first":
+            service_first_order_to_notify = instance.biz_id
+        if instance.biz_type == "crm_c_order_student_replacement":
+            replacement_application_to_sync = instance.biz_id
+        if instance.biz_type == "crm_c_order_product_change":
+            product_change_application_to_sync = instance.biz_id
     else:
         _notify_pending_approval_tasks(
             db,
@@ -3239,6 +3662,16 @@ def approve_task(
     db.add(instance)
     db.commit()
     db.refresh(task)
+    if service_first_order_to_notify is not None:
+        _notify_service_first_deal_success_after_commit(db, service_first_order_to_notify, operator)
+    if replacement_application_to_sync is not None:
+        from app.services.c_order_student_replacements import sync_student_replacement_application_to_hanlian_academy
+
+        sync_student_replacement_application_to_hanlian_academy(db, replacement_application_to_sync, operator)
+    if product_change_application_to_sync is not None:
+        from app.services.c_order_product_changes import sync_applied_product_change_to_hanlian_academy
+
+        sync_applied_product_change_to_hanlian_academy(db, product_change_application_to_sync, operator)
     if is_feishu_approval_enabled():
         try:
             sync_feishu_approval_task_action(

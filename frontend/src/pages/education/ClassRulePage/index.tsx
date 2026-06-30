@@ -8,6 +8,7 @@ import {
   Popconfirm,
   Select,
   Space,
+  Switch,
   Tag,
   message,
   type TableColumnsType,
@@ -32,6 +33,7 @@ import {
 } from "@/api/educationClasses";
 import { formatDateTimeSecond } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
+import "./index.css";
 
 const STATUS_LABELS: Record<EducationClassStatus, string> = {
   ACTIVE: "启用",
@@ -52,10 +54,12 @@ function teacherSummary(teachers: EducationClassRuleTeacher[]) {
     return "";
   }
   return (
-    <Space size={[4, 4]} wrap>
+    <Space className="class-rule-teacher-list" size={[6, 6]} wrap>
       {teachers.map((item) => (
-        <Tag key={item.teacherId}>
-          <UserProfilePopover userId={item.teacherId} name={item.teacherName || `用户${item.teacherId}`} compact />：{item.weight}
+        <Tag className="class-rule-teacher-tag" key={item.teacherId}>
+          <UserProfilePopover userId={item.teacherId} name={item.teacherName || `用户${item.teacherId}`} compact />
+          <span className="class-rule-teacher-separator">:</span>
+          <span className="class-rule-teacher-weight">{item.weight}</span>
         </Tag>
       ))}
     </Space>
@@ -77,6 +81,7 @@ function ClassRulePage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [selectedCertificateId, setSelectedCertificateId] = useState<number | undefined>();
+  const [statusUpdatingIds, setStatusUpdatingIds] = useState<Set<number>>(new Set());
 
   async function loadRules(nextPage = page, nextPageSize = pageSize) {
     setLoading(true);
@@ -165,6 +170,30 @@ function ClassRulePage() {
     void loadRules(page, pageSize);
   }
 
+  async function toggleRuleStatus(record: EducationClassRuleItem, checked: boolean) {
+    const nextStatus: EducationClassStatus = checked ? "ACTIVE" : "DISABLED";
+    setStatusUpdatingIds((prev) => new Set(prev).add(record.id));
+    try {
+      await updateEducationClassRule(record.id, {
+        ruleName: record.ruleName,
+        certificateId: record.certificateId,
+        productIds: record.productIds,
+        teachers: record.teachers.map((item) => ({ teacherId: item.teacherId, weight: item.weight })),
+        defaultCapacity: record.defaultCapacity,
+        status: nextStatus,
+        remark: record.remark,
+      });
+      messageApi.success(nextStatus === "ACTIVE" ? "分班规则已启用" : "分班规则已停用");
+      setItems((prev) => prev.map((item) => (item.id === record.id ? { ...item, status: nextStatus } : item)));
+    } finally {
+      setStatusUpdatingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(record.id);
+        return next;
+      });
+    }
+  }
+
   useEffect(() => {
     void fetchCertificateOptions().then(setCertificates);
     void loadRules(1, 10);
@@ -187,17 +216,32 @@ function ClassRulePage() {
   }, [selectedProducts, selectedTeachers]);
 
   const columns: TableColumnsType<EducationClassRuleItem> = [
-    { title: "规则名称", dataIndex: "ruleName", width: 180 },
-    { title: "证书", dataIndex: "certificateName", width: 180 },
+    { title: "规则名称", dataIndex: "ruleName", width: 220 },
+    { title: "证书", dataIndex: "certificateName", width: 260 },
     { title: "适用产品数", dataIndex: "productCount", width: 110, render: (value) => `${value || 0}个` },
-    { title: "班主任配置", dataIndex: "teachers", width: 260, render: (value: EducationClassRuleTeacher[]) => teacherSummary(value) },
-    { title: "默认容量", dataIndex: "defaultCapacity", width: 100 },
-    { title: "状态", dataIndex: "status", width: 90, render: (value: EducationClassStatus) => statusTag(value) },
-    { title: "创建时间", dataIndex: "createdAt", width: 170, render: (value) => formatDateTimeSecond(value) },
+    { title: "班主任配置", dataIndex: "teachers", width: 420, render: (value: EducationClassRuleTeacher[]) => teacherSummary(value) },
+    { title: "默认容量", dataIndex: "defaultCapacity", width: 96 },
+    {
+      title: "状态",
+      dataIndex: "status",
+      width: 112,
+      render: (value: EducationClassStatus, record) => (
+        <PermissionControl permission="education:class-rule:update" fallback={statusTag(value)}>
+          <Switch
+            checked={value === "ACTIVE"}
+            checkedChildren="启用"
+            unCheckedChildren="停用"
+            loading={statusUpdatingIds.has(record.id)}
+            onChange={(checked) => toggleRuleStatus(record, checked)}
+          />
+        </PermissionControl>
+      ),
+    },
+    { title: "创建时间", dataIndex: "createdAt", width: 168, render: (value) => formatDateTimeSecond(value) },
     {
       title: "操作",
       key: "actions",
-      width: 160,
+      width: 132,
       render: (_, record) => (
         <div className="prototype-table-actions">
           <PermissionControl permission="education:class-rule:update">
@@ -266,6 +310,7 @@ function ClassRulePage() {
 
       <div className="prototype-table-card">
         <DataTable<EducationClassRuleItem>
+          className="class-rule-table"
           rowKey="id"
           columns={columns}
           dataSource={items}
@@ -337,12 +382,16 @@ function ClassRulePage() {
                     <Form.Item {...field} name={[field.name, "weight"]} className="mb-0" rules={[{ required: true, message: "权重必填" }]}>
                       <InputNumber className="w-full" min={1} max={10000} placeholder="权重" />
                     </Form.Item>
-                    <Button icon={<DeleteOutlined />} onClick={() => remove(field.name)} />
+                    <PermissionControl permission={editingRule ? "education:class-rule:update" : "education:class-rule:create"}>
+                      <Button icon={<DeleteOutlined />} onClick={() => remove(field.name)} />
+                    </PermissionControl>
                   </div>
                 ))}
-                <Button block icon={<PlusOutlined />} onClick={() => add({ weight: 1 })}>
-                  添加班主任
-                </Button>
+                <PermissionControl permission={editingRule ? "education:class-rule:update" : "education:class-rule:create"}>
+                  <Button block icon={<PlusOutlined />} onClick={() => add({ weight: 1 })}>
+                    添加班主任
+                  </Button>
+                </PermissionControl>
               </div>
             )}
           </Form.List>

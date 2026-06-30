@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
 import {
   Avatar,
@@ -25,7 +25,7 @@ import {
   fetchDepartments,
   fetchPosts,
   fetchRoles,
-  fetchUsers,
+  fetchUserPage,
   resetUserPassword,
   syncFeishuUsers,
   updateUser,
@@ -44,7 +44,7 @@ import {
   canResetUserPassword,
 } from "@/components/auth/permission";
 import PageHeader from "@/components/PageHeader";
-import ImageUploadField from "@/components/ImageUploadField";
+import ImageAssetField from "@/components/ImageAssetField";
 import StatusTag from "@/components/StatusTag";
 import "@/styles/common.css";
 import "./index.css";
@@ -56,11 +56,32 @@ const statusLabelMap: Record<string, string> = {
   DISABLED: "禁用",
 };
 
+const DEFAULT_PAGE_SIZE = 10;
+
+type UserListFilters = {
+  username: string;
+  realName: string;
+  phone: string;
+  companyId?: number;
+  departmentId?: number;
+  postId?: number;
+  status: string;
+};
+
+function emptyUserListFilters(): UserListFilters {
+  return {
+    username: "",
+    realName: "",
+    phone: "",
+    status: "",
+  };
+}
+
 type UserFormValues = {
   username: string;
   password: string;
   realName: string;
-  avatar: string;
+  avatarFiles: FileAsset[];
   phone: string;
   email: string;
   wechat: string;
@@ -71,25 +92,6 @@ type UserFormValues = {
   roleIds: number[];
 };
 
-const TEACHER_POST_NAME = "教学老师";
-
-function WechatQrCodeUploadField(props: {
-  value?: FileAsset[];
-  onChange?: (files: FileAsset[]) => void;
-}) {
-  return (
-    <div className="user-wechat-qr-uploader">
-      <ImageUploadField
-        value={props.value}
-        onChange={props.onChange}
-        bizType="auth/user/wechat-qr"
-        label={props.value?.length ? "更换二维码图片" : "上传二维码图片"}
-        imageSize={112}
-        visibility="PUBLIC"
-      />
-    </div>
-  );
-}
 
 function UserFormModal({
   mode,
@@ -111,6 +113,13 @@ function UserFormModal({
   const [form] = Form.useForm<UserFormValues>();
   const [isSaving, setIsSaving] = useState(false);
 
+  function toFileAssets(url?: string): FileAsset[] {
+    if (!url) {
+      return [];
+    }
+    return [{ name: "图片", key: url, url }];
+  }
+
   async function handleSubmit() {
     const values = await form.validateFields();
     setIsSaving(true);
@@ -121,7 +130,7 @@ function UserFormModal({
           username: values.username.trim(),
           password: values.password,
           realName: values.realName.trim(),
-          avatar: values.avatar?.trim() || undefined,
+          avatar: values.avatarFiles?.[0]?.url || values.avatarFiles?.[0]?.key || undefined,
           phone: values.phone?.trim() || undefined,
           email: values.email?.trim() || undefined,
           wechat: values.wechat?.trim() || undefined,
@@ -155,7 +164,7 @@ function UserFormModal({
       } else {
         const updated = await updateUser(user!.id, {
           realName: values.realName.trim(),
-          avatar: values.avatar?.trim() || undefined,
+          avatar: values.avatarFiles?.[0]?.url || values.avatarFiles?.[0]?.key || undefined,
           phone: values.phone?.trim() || undefined,
           email: values.email?.trim() || undefined,
           wechat: values.wechat?.trim() || undefined,
@@ -211,33 +220,6 @@ function UserFormModal({
     value: String(p.id),
     label: p.name,
   }));
-  const postIdValue = Form.useWatch("postId", form);
-  const selectedPostName = useMemo(() => {
-    const matchedPost = posts.find((item) => String(item.id) === postIdValue);
-    return matchedPost?.name ?? "";
-  }, [postIdValue, posts]);
-  const isTeachingTeacher = selectedPostName === TEACHER_POST_NAME;
-  useEffect(() => {
-    form.validateFields(["wechat", "wechatQrCodeUrl"]).catch(() => undefined);
-  }, [form, isTeachingTeacher]);
-  const validateTeacherWechat = (_: unknown, value: string | undefined) => {
-    if (!isTeachingTeacher) {
-      return Promise.resolve();
-    }
-    if (!value?.trim()) {
-      return Promise.reject(new Error("教学老师必须填写微信号"));
-    }
-    return Promise.resolve();
-  };
-  const validateTeacherQrCode = (_: unknown, value: FileAsset[] | undefined) => {
-    if (!isTeachingTeacher) {
-      return Promise.resolve();
-    }
-    if (!value?.[0]?.url && !value?.[0]?.key) {
-      return Promise.reject(new Error("教学老师必须上传微信二维码"));
-    }
-    return Promise.resolve();
-  };
 
   return (
     <Modal
@@ -248,9 +230,11 @@ function UserFormModal({
       footer={
         <div className="d-flex gap-2 justify-content-end">
           <Button onClick={onClose}>取消</Button>
-          <Button type="primary" loading={isSaving} onClick={handleSubmit}>
-            确认保存
-          </Button>
+          <PermissionControl permission={mode === "create" ? "auth:user:create" : "auth:user:update"}>
+            <Button type="primary" loading={isSaving} onClick={handleSubmit}>
+              确认保存
+            </Button>
+          </PermissionControl>
         </div>
       }
     >
@@ -261,13 +245,11 @@ function UserFormModal({
           username: user?.username ?? "",
           password: "",
           realName: user?.realName ?? "",
-          avatar: user?.avatar ?? "",
+          avatarFiles: toFileAssets(user?.avatar),
           phone: user?.phone ?? "",
           email: user?.email ?? "",
           wechat: user?.wechat ?? "",
-          wechatQrCodeUrl: user?.wechatQrCodeUrl
-            ? [{ name: "微信二维码", key: user.wechatQrCodeUrl, url: user.wechatQrCodeUrl }]
-            : [],
+          wechatQrCodeUrl: toFileAssets(user?.wechatQrCodeUrl),
           departmentId: user?.departmentId?.toString() ?? undefined,
           postId: user?.postId?.toString() ?? undefined,
           status: user?.status ?? "ACTIVE",
@@ -324,7 +306,7 @@ function UserFormModal({
               <div className="user-form-section-header">
                 <div>
                   <div className="user-form-section-title">微信信息</div>
-                  <div className="user-form-section-desc">用于学员联系教学老师；岗位为教学老师时必填微信号和二维码图片</div>
+                  <div className="user-form-section-desc">用于学员联系教学老师，可按需维护微信号和二维码图片</div>
                 </div>
               </div>
               <Row gutter={12}>
@@ -334,28 +316,26 @@ function UserFormModal({
                     label="微信号"
                     rules={[
                       { max: 100, message: "微信号不能超过100个字符" },
-                      { validator: validateTeacherWechat },
                     ]}
                   >
                     <Input placeholder="请输入微信号" />
                   </Form.Item>
                 </Col>
                 <Col xs={24}>
-                  <Form.Item
-                    name="wechatQrCodeUrl"
-                    label="微信二维码图片"
-                    rules={[{ validator: validateTeacherQrCode }]}
-                    className="mb-0"
-                  >
-                    <WechatQrCodeUploadField />
+                  <Form.Item name="wechatQrCodeUrl" label="微信二维码图片" className="mb-0">
+                    <ImageAssetField bizType="auth/user/wechat-qr" label="上传微信二维码" visibility="PUBLIC" />
                   </Form.Item>
                 </Col>
               </Row>
             </div>
           </Col>
           <Col xs={24} md={12}>
-            <Form.Item name="avatar" label="头像地址">
-              <Input placeholder="请输入头像 URL" />
+            <Form.Item name="avatarFiles" label="头像">
+              <ImageAssetField
+                bizType="auth/user/avatar"
+                label="上传头像"
+                visibility="PUBLIC"
+              />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
@@ -434,9 +414,11 @@ function ResetPasswordModal({
       footer={
         <div className="d-flex gap-2 justify-content-end">
           <Button onClick={onClose}>取消</Button>
-          <Button type="primary" loading={isSaving} onClick={handleSubmit}>
-            确认重置
-          </Button>
+          <PermissionControl permission="auth:user:reset-password">
+            <Button type="primary" loading={isSaving} onClick={handleSubmit}>
+              确认重置
+            </Button>
+          </PermissionControl>
         </div>
       }
     >
@@ -589,16 +571,14 @@ function AiPhoneDetailModal({
 function UserPage() {
   const [messageApi, contextHolder] = message.useMessage();
   const { user: currentUser } = useAuth();
-  const [usernameKeyword, setUsernameKeyword] = useState("");
-  const [realNameKeyword, setRealNameKeyword] = useState("");
-  const [phoneKeyword, setPhoneKeyword] = useState("");
-  const [companyFilter, setCompanyFilter] = useState<number | undefined>();
-  const [departmentFilter, setDepartmentFilter] = useState<
-    number | undefined
-  >();
-  const [postFilter, setPostFilter] = useState<number | undefined>();
-  const [statusFilter, setStatusFilter] = useState("");
+  const [draftFilters, setDraftFilters] = useState<UserListFilters>(() =>
+    emptyUserListFilters()
+  );
+  const [appliedFilters, setAppliedFilters] = useState<UserListFilters>(() =>
+    emptyUserListFilters()
+  );
   const [users, setUsers] = useState<UserListItem[]>([]);
+  const [total, setTotal] = useState(0);
   const [companies, setCompanies] = useState<CompanyItem[]>([]);
   const [roles, setRoles] = useState<RoleListItem[]>([]);
   const [departments, setDepartments] = useState<DepartmentItem[]>([]);
@@ -609,25 +589,32 @@ function UserPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isSyncingFeishu, setIsSyncingFeishu] = useState(false);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
-  useEffect(() => {
-    async function loadData() {
+  const loadUsers = useCallback(
+    async (
+      nextPage: number,
+      nextPageSize: number,
+      filters: UserListFilters
+    ) => {
       setIsLoading(true);
       setErrorMessage("");
       try {
-        const [userData, companyData, roleData, departmentData, postData] =
-          await Promise.all([
-            fetchUsers(),
-            fetchCompanies(),
-            fetchRoles(),
-            fetchDepartments(),
-            fetchPosts(),
-          ]);
-        setUsers(userData.items);
-        setCompanies(companyData);
-        setRoles(roleData);
-        setDepartments(departmentData);
-        setPosts(postData);
+        const data = await fetchUserPage({
+          username: filters.username.trim() || undefined,
+          realName: filters.realName.trim() || undefined,
+          phone: filters.phone.trim() || undefined,
+          companyId: filters.companyId,
+          departmentId: filters.departmentId,
+          postId: filters.postId,
+          status: filters.status || undefined,
+          page: nextPage,
+          pageSize: nextPageSize,
+        });
+        setUsers(data.items);
+        setTotal(data.total);
+        setPage(data.page);
+        setPageSize(data.pageSize);
       } catch (error) {
         setErrorMessage(
           error instanceof Error ? error.message : "用户数据加载失败"
@@ -635,9 +622,37 @@ function UserPage() {
       } finally {
         setIsLoading(false);
       }
+    },
+    []
+  );
+
+  useEffect(() => {
+    async function loadData() {
+      setErrorMessage("");
+      try {
+        const [companyData, roleData, departmentData, postData] =
+          await Promise.all([
+            fetchCompanies(),
+            fetchRoles(),
+            fetchDepartments(),
+            fetchPosts(),
+          ]);
+        setCompanies(companyData);
+        setRoles(roleData);
+        setDepartments(departmentData);
+        setPosts(postData);
+      } catch (error) {
+        setErrorMessage(
+          error instanceof Error ? error.message : "用户基础数据加载失败"
+        );
+      }
     }
     loadData();
   }, []);
+
+  useEffect(() => {
+    void loadUsers(1, DEFAULT_PAGE_SIZE, emptyUserListFilters());
+  }, [loadUsers]);
 
   const companyMap = useMemo(
     () => new Map(companies.map((item) => [item.id, item.name])),
@@ -659,9 +674,12 @@ function UserPage() {
   const departmentOptions = useMemo(
     () =>
       departments
-        .filter((item) => !companyFilter || item.companyId === companyFilter)
+        .filter(
+          (item) =>
+            !draftFilters.companyId || item.companyId === draftFilters.companyId
+        )
         .map((item) => ({ value: item.id, label: item.name })),
-    [companyFilter, departments]
+    [departments, draftFilters.companyId]
   );
 
   const postOptions = useMemo(
@@ -669,45 +687,12 @@ function UserPage() {
     [posts]
   );
 
-  const filteredUsers = useMemo(() => {
-    return users.filter((item) => {
-      if (usernameKeyword && !item.username.includes(usernameKeyword.trim())) {
-        return false;
-      }
-      if (realNameKeyword && !item.realName.includes(realNameKeyword.trim())) {
-        return false;
-      }
-      if (phoneKeyword && !(item.phone ?? "").includes(phoneKeyword.trim())) {
-        return false;
-      }
-      if (companyFilter && item.companyId !== companyFilter) {
-        return false;
-      }
-      if (departmentFilter && item.departmentId !== departmentFilter) {
-        return false;
-      }
-      if (postFilter && item.postId !== postFilter) {
-        return false;
-      }
-      if (statusFilter && item.status !== statusFilter) return false;
-      return true;
-    });
-  }, [
-    companyFilter,
-    departmentFilter,
-    phoneKeyword,
-    postFilter,
-    realNameKeyword,
-    statusFilter,
-    usernameKeyword,
-    users,
-  ]);
-
   const columns: TableColumnsType<UserListItem> = [
     {
       title: "头像",
       dataIndex: "avatar",
-      width: 88,
+      width: 80,
+      fixed: "left",
       render: (value: string | undefined, row) => (
         <Avatar src={value} className="user-table-avatar">
           {row.realName?.slice(0, 1) ?? row.username?.slice(0, 1) ?? "用"}
@@ -715,19 +700,12 @@ function UserPage() {
       ),
     },
     { title: "用户名", dataIndex: "username", width: 140, fixed: "left" },
-    { title: "姓名", dataIndex: "realName", width: 120 },
+    { title: "姓名", dataIndex: "realName", width: 96, fixed: "left" },
     {
       title: "手机号",
       dataIndex: "phone",
       width: 140,
       render: (value?: string) => value ?? "-",
-    },
-    {
-      title: "公司",
-      dataIndex: "companyId",
-      width: 160,
-      render: (value?: number, row?: UserListItem) =>
-        row?.companyName ?? (value ? companyMap.get(value) ?? "-" : "-"),
     },
     {
       title: "所属部门",
@@ -753,6 +731,13 @@ function UserPage() {
           .filter(Boolean) as string[];
         return roleNames.join("、") || "-";
       },
+    },
+    {
+      title: "公司",
+      dataIndex: "companyId",
+      width: 240,
+      render: (value?: number, row?: UserListItem) =>
+        row?.companyName ?? (value ? companyMap.get(value) ?? "-" : "-"),
     },
     {
       title: "微信号",
@@ -888,30 +873,24 @@ function UserPage() {
   ];
 
   const resetFilters = () => {
-    setUsernameKeyword("");
-    setRealNameKeyword("");
-    setPhoneKeyword("");
-    setCompanyFilter(undefined);
-    setDepartmentFilter(undefined);
-    setPostFilter(undefined);
-    setStatusFilter("");
-    setPage(1);
+    const nextFilters = emptyUserListFilters();
+    setDraftFilters(nextFilters);
+    setAppliedFilters(nextFilters);
+    void loadUsers(1, pageSize, nextFilters);
   };
 
-  function handleUserSaved(saved: UserListItem) {
-    setUsers((prev) => {
-      const idx = prev.findIndex((u) => u.id === saved.id);
-      if (idx >= 0) {
-        const next = [...prev];
-        next[idx] = saved;
-        return next;
-      }
-      return [...prev, saved];
-    });
+  function handleSearch() {
+    const nextFilters = { ...draftFilters };
+    setAppliedFilters(nextFilters);
+    void loadUsers(1, pageSize, nextFilters);
+  }
+
+  function handleUserSaved() {
     setModal({ type: "none" });
     messageApi.success(
       modal.type === "create" ? "用户创建成功" : "用户保存成功"
     );
+    void loadUsers(modal.type === "create" ? 1 : page, pageSize, appliedFilters);
   }
 
   async function handleDeleteConfirm() {
@@ -919,9 +898,10 @@ function UserPage() {
     setIsDeleting(true);
     try {
       await deleteUser(modal.user.id);
-      setUsers((prev) => prev.filter((u) => u.id !== modal.user.id));
       setModal({ type: "none" });
       messageApi.success("用户已删除");
+      const nextPage = users.length <= 1 && page > 1 ? page - 1 : page;
+      void loadUsers(nextPage, pageSize, appliedFilters);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "删除失败");
       setModal({ type: "none" });
@@ -935,8 +915,7 @@ function UserPage() {
     setErrorMessage("");
     try {
       const result = await syncFeishuUsers();
-      const userData = await fetchUsers();
-      setUsers(userData.items);
+      void loadUsers(page, pageSize, appliedFilters);
       messageApi.success(
         `飞书同步完成，共 ${result.total} 人；新增 ${
           result.createdUsers
@@ -988,11 +967,14 @@ function UserPage() {
             <Input
               placeholder="请输入用户名"
               allowClear
-              value={usernameKeyword}
+              value={draftFilters.username}
               onChange={(event) => {
-                setUsernameKeyword(event.target.value);
-                setPage(1);
+                setDraftFilters((prev) => ({
+                  ...prev,
+                  username: event.target.value,
+                }));
               }}
+              onPressEnter={handleSearch}
             />
           </div>
           <div className="xl:col-span-1">
@@ -1000,11 +982,14 @@ function UserPage() {
             <Input
               placeholder="请输入姓名"
               allowClear
-              value={realNameKeyword}
+              value={draftFilters.realName}
               onChange={(event) => {
-                setRealNameKeyword(event.target.value);
-                setPage(1);
+                setDraftFilters((prev) => ({
+                  ...prev,
+                  realName: event.target.value,
+                }));
               }}
+              onPressEnter={handleSearch}
             />
           </div>
           <div className="xl:col-span-1">
@@ -1012,11 +997,14 @@ function UserPage() {
             <Input
               placeholder="请输入手机号"
               allowClear
-              value={phoneKeyword}
+              value={draftFilters.phone}
               onChange={(event) => {
-                setPhoneKeyword(event.target.value);
-                setPage(1);
+                setDraftFilters((prev) => ({
+                  ...prev,
+                  phone: event.target.value,
+                }));
               }}
+              onPressEnter={handleSearch}
             />
           </div>
           <div className="xl:col-span-1">
@@ -1025,10 +1013,12 @@ function UserPage() {
               searchMode="off"
               placeholder="全部状态"
               allowClear
-              value={statusFilter || undefined}
+              value={draftFilters.status || undefined}
               onChange={(value) => {
-                setStatusFilter(value ?? "");
-                setPage(1);
+                setDraftFilters((prev) => ({
+                  ...prev,
+                  status: value ?? "",
+                }));
               }}
               options={[
                 { value: "ACTIVE", label: "启用" },
@@ -1041,11 +1031,13 @@ function UserPage() {
             <Select
               placeholder="全部公司"
               allowClear
-              value={companyFilter}
+              value={draftFilters.companyId}
               onChange={(value) => {
-                setCompanyFilter(value);
-                setDepartmentFilter(undefined);
-                setPage(1);
+                setDraftFilters((prev) => ({
+                  ...prev,
+                  companyId: value,
+                  departmentId: undefined,
+                }));
               }}
               options={companies.map((item) => ({
                 value: item.id,
@@ -1058,10 +1050,12 @@ function UserPage() {
             <Select
               placeholder="全部部门"
               allowClear
-              value={departmentFilter}
+              value={draftFilters.departmentId}
               onChange={(value) => {
-                setDepartmentFilter(value);
-                setPage(1);
+                setDraftFilters((prev) => ({
+                  ...prev,
+                  departmentId: value,
+                }));
               }}
               options={departmentOptions}
             />
@@ -1071,10 +1065,12 @@ function UserPage() {
             <Select
               placeholder="全部岗位"
               allowClear
-              value={postFilter}
+              value={draftFilters.postId}
               onChange={(value) => {
-                setPostFilter(value);
-                setPage(1);
+                setDraftFilters((prev) => ({
+                  ...prev,
+                  postId: value,
+                }));
               }}
               options={postOptions}
             />
@@ -1082,7 +1078,7 @@ function UserPage() {
           <div className="xl:col-span-2">
             <label className="prototype-filter-label">操作</label>
             <Space size={8} wrap>
-              <Button type="primary" onClick={() => setPage(1)}>
+              <Button type="primary" onClick={handleSearch}>
                 <i className="bi bi-search" /> 查询
               </Button>
               <Button onClick={resetFilters}>重置</Button>
@@ -1100,17 +1096,23 @@ function UserPage() {
           className="prototype-ant-table"
           rowKey="id"
           columns={columns}
-          dataSource={filteredUsers}
+          dataSource={users}
           loading={isLoading}
-          scroll={{ x: 2260 }}
+          scroll={{ x: 2440 }}
           pagination={{
             current: page,
-            pageSize: 10,
-            total: filteredUsers.length,
+            pageSize,
+            total,
             showSizeChanger: false,
             showTotal: (total, range) =>
               `第 ${range[0]}-${range[1]} 条，共 ${total} 位用户`,
-            onChange: (nextPage) => setPage(nextPage),
+            onChange: (nextPage, nextPageSize) => {
+              void loadUsers(
+                nextPage,
+                nextPageSize || DEFAULT_PAGE_SIZE,
+                appliedFilters
+              );
+            },
           }}
           locale={{ emptyText: "暂无符合条件的数据" }}
         />
@@ -1153,6 +1155,7 @@ function UserPage() {
           onSuccess={() => {
             setModal({ type: "none" });
             messageApi.success("密码重置成功，用户需重新登录");
+            void loadUsers(page, pageSize, appliedFilters);
           }}
         />
       )}
@@ -1165,14 +1168,16 @@ function UserPage() {
         footer={
           <div className="d-flex gap-2 justify-content-end">
             <Button onClick={() => setModal({ type: "none" })}>取消</Button>
-            <Button
-              danger
-              type="primary"
-              loading={isDeleting}
-              onClick={handleDeleteConfirm}
-            >
-              确认删除
-            </Button>
+            <PermissionControl permission="auth:user:delete">
+              <Button
+                danger
+                type="primary"
+                loading={isDeleting}
+                onClick={handleDeleteConfirm}
+              >
+                确认删除
+              </Button>
+            </PermissionControl>
           </div>
         }
       >
@@ -1191,3 +1196,6 @@ function UserPage() {
 }
 
 export default UserPage;
+
+
+

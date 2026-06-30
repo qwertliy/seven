@@ -185,7 +185,10 @@ class PracticeSession(AuditMixin, Base):
     """Store one practice or mock exam session."""
 
     __tablename__ = "practice_sessions"
-    __table_args__ = (UniqueConstraint("legacy_table", "legacy_id", name="uq_practice_sessions_legacy"),)
+    __table_args__ = (
+        UniqueConstraint("legacy_table", "legacy_id", name="uq_practice_sessions_legacy"),
+        {"comment": "练习会话表"},
+    )
 
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True, nullable=False)
     practice_mode: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
@@ -214,7 +217,10 @@ class PracticeAnswer(AuditMixin, Base):
     """Store one practice answer detail."""
 
     __tablename__ = "practice_answers"
-    __table_args__ = (UniqueConstraint("legacy_table", "legacy_id", name="uq_practice_answers_legacy"),)
+    __table_args__ = (
+        UniqueConstraint("legacy_table", "legacy_id", name="uq_practice_answers_legacy"),
+        {"comment": "练习答题记录表"},
+    )
 
     session_id: Mapped[int | None] = mapped_column(ForeignKey("practice_sessions.id"), index=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True, nullable=False)
@@ -240,7 +246,10 @@ class PracticeProgressStat(AuditMixin, Base):
     """Store practice progress and round counters."""
 
     __tablename__ = "practice_progress_stats"
-    __table_args__ = (UniqueConstraint("legacy_table", "legacy_id", name="uq_practice_progress_stats_legacy"),)
+    __table_args__ = (
+        UniqueConstraint("legacy_table", "legacy_id", name="uq_practice_progress_stats_legacy"),
+        {"comment": "练习进度统计表"},
+    )
 
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True, nullable=False)
     practice_mode: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
@@ -267,7 +276,10 @@ class StudentWrongQuestion(AuditMixin, Base):
     """Store one student's wrong-question state."""
 
     __tablename__ = "student_wrong_questions"
-    __table_args__ = (UniqueConstraint("student_id", "question_id", name="uq_student_wrong_questions_student_question"),)
+    __table_args__ = (
+        UniqueConstraint("student_id", "question_id", name="uq_student_wrong_questions_student_question"),
+        {"comment": "错题记录表"},
+    )
 
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True, nullable=False)
     question_id: Mapped[int] = mapped_column(ForeignKey("questions.id"), index=True, nullable=False)
@@ -291,7 +303,10 @@ class LegacyPracticeStudentMap(AuditMixin, Base):
     """Store legacy practice student id to new student id mapping."""
 
     __tablename__ = "legacy_practice_student_map"
-    __table_args__ = (UniqueConstraint("legacy_student_id", name="uq_legacy_practice_student_map_legacy_student"),)
+    __table_args__ = (
+        UniqueConstraint("legacy_student_id", name="uq_legacy_practice_student_map_legacy_student"),
+        {"comment": "旧练习学员映射表"},
+    )
 
     legacy_student_id: Mapped[int] = mapped_column(Integer, nullable=False)
     legacy_phone: Mapped[str | None] = mapped_column(String(32), index=True)
@@ -310,6 +325,7 @@ class LegacyPracticeMigrationError(AuditMixin, Base):
     """Store recoverable practice migration exceptions."""
 
     __tablename__ = "legacy_practice_migration_errors"
+    __table_args__ = ({"comment": "旧练习迁移错误表"},)
 
     legacy_table: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
     legacy_id: Mapped[int | None] = mapped_column(Integer, index=True)

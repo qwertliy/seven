@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
 import {
   Button,
@@ -10,7 +10,7 @@ import {
   message,
   type TableColumnsType,
 } from "antd";
-import type { Dayjs } from "dayjs";
+import dayjs, { type Dayjs } from "dayjs";
 import {
   createCPayment,
   fetchCPayments,
@@ -45,6 +45,34 @@ type RefundFormValues = {
   remark?: string;
 };
 
+type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
+
+const PAID_RANGE_OPTIONS = [
+  { key: "today", label: "今日" },
+  { key: "week", label: "本周" },
+  { key: "month", label: "本月" },
+  { key: "quarter", label: "本季度" },
+  { key: "year", label: "今年" },
+] as const;
+type PaidRangeShortcutKey = (typeof PAID_RANGE_OPTIONS)[number]["key"];
+type PaidRangeKey = "all" | PaidRangeShortcutKey | undefined;
+
+function paidRangeFor(key: PaidRangeShortcutKey): DateRangeValue {
+  const now = dayjs();
+  if (key === "today") return [now.startOf("day"), now.endOf("day")];
+  if (key === "week") {
+    const start = now.startOf("day").subtract((now.day() + 6) % 7, "day");
+    return [start, start.add(6, "day").endOf("day")];
+  }
+  if (key === "month") return [now.startOf("month"), now.endOf("month")];
+  if (key === "quarter") {
+    const quarterStartMonth = Math.floor(now.month() / 3) * 3;
+    const start = now.month(quarterStartMonth).startOf("month");
+    return [start, start.add(2, "month").endOf("month")];
+  }
+  return [now.startOf("year"), now.endOf("year")];
+}
+
 /**
  * Render C-end payment records page.
  */
@@ -56,6 +84,8 @@ function CPaymentListPage() {
   const [submitting, setSubmitting] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
+  const [paidRangeKey, setPaidRangeKey] = useState<PaidRangeKey>("all");
+  const [paidRange, setPaidRange] = useState<DateRangeValue>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
@@ -65,12 +95,14 @@ function CPaymentListPage() {
   const [form] = Form.useForm<CPaymentFormValues>();
   const [refundForm] = Form.useForm<RefundFormValues>();
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const response = await fetchCPayments({
         keyword: keyword || undefined,
         status,
+        paidFrom: paidRange?.[0]?.startOf("day").toISOString(),
+        paidTo: paidRange?.[1]?.endOf("day").toISOString(),
         page,
         pageSize,
       });
@@ -84,7 +116,7 @@ function CPaymentListPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [keyword, status, paidRange, page, pageSize, messageApi]);
 
   useEffect(() => {
     void loadData();
@@ -137,6 +169,24 @@ function CPaymentListPage() {
             label={enumLabel({}, "C_PAYMENT_STATUS", value)}
           />
         ),
+      },
+      {
+        title: "学苑同步",
+        dataIndex: "hanlianAcademySyncStatus",
+        width: 140,
+        render: (_, record) => {
+          if (!record.paymentOrderId) return textOrDash(record.hanlianAcademySyncStatus);
+          if (record.hanlianAcademyStudentSyncSuccess && record.hanlianAcademyProductSyncSuccess) {
+            return <StatusTag variant="success" label="已同步" />;
+          }
+          if (record.hanlianAcademySyncStatus === "FAILED") {
+            return <StatusTag variant="danger" label="同步失败" />;
+          }
+          if (record.hanlianAcademySyncStatus === "SUCCESS") {
+            return <StatusTag variant="success" label="已同步" />;
+          }
+          return <StatusTag variant="warning" label="待同步" />;
+        },
       },
       {
         title: "收款时间",
@@ -196,9 +246,25 @@ function CPaymentListPage() {
     setQueryKey((previous) => previous + 1);
   };
 
+  const applyPaidRangeAll = () => {
+    setPaidRangeKey("all");
+    setPaidRange(null);
+    setPage(1);
+    setQueryKey((previous) => previous + 1);
+  };
+
+  const applyPaidRangeShortcut = (key: PaidRangeShortcutKey) => {
+    setPaidRangeKey(key);
+    setPaidRange(paidRangeFor(key));
+    setPage(1);
+    setQueryKey((previous) => previous + 1);
+  };
+
   const resetSearch = () => {
     setKeyword("");
     setStatus(undefined);
+    setPaidRangeKey("all");
+    setPaidRange(null);
     setPage(1);
     setQueryKey((previous) => previous + 1);
   };
@@ -293,7 +359,37 @@ function CPaymentListPage() {
             />
           </div>
         </div>
-        <div className="mt-4 flex gap-3">
+      </div>
+      <div className="crm-created-shortcut-bar">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="small"
+            type={paidRangeKey === "all" ? "primary" : "default"}
+            onClick={applyPaidRangeAll}
+          >
+            全部
+          </Button>
+          {PAID_RANGE_OPTIONS.map((option) => (
+            <Button
+              key={option.key}
+              size="small"
+              type={paidRangeKey === option.key ? "primary" : "default"}
+              onClick={() => applyPaidRangeShortcut(option.key)}
+            >
+              {option.label}
+            </Button>
+          ))}
+        </div>
+        <DatePicker.RangePicker
+          className="crm-created-range-picker"
+          value={paidRange}
+          onChange={(value) => {
+            setPaidRangeKey(value ? undefined : "all");
+            setPaidRange(value as DateRangeValue);
+          }}
+          placeholder={["收款开始", "收款结束"]}
+        />
+        <div className="crm-created-shortcut-actions">
           <Button type="primary" onClick={search}>
             查询
           </Button>

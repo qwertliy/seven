@@ -18,9 +18,23 @@ export type LoginUser = {
   username: string;
   realName: string;
   avatar?: string;
+  phone?: string;
+  email?: string;
+  wechat?: string;
+  wechatQrCodeUrl?: string;
+  companyId?: number;
+  companyName?: string;
+  departmentId?: number;
+  departmentName?: string;
+  postId?: number;
+  postName?: string;
   status: string;
+  lastLoginAt?: string;
   roleCodes: string[];
+  roleNames?: string[];
   permissionCodes: string[];
+  feishuBindingStatus?: string;
+  feishuLastSyncedAt?: string;
 };
 
 export type LoginResponse = {
@@ -32,6 +46,17 @@ export type LoginResponse = {
     refreshExpiresIn: number;
   };
   user: LoginUser;
+};
+
+export type ProfileUpdatePayload = {
+  email?: string;
+  wechat?: string;
+  wechatQrCodeUrl?: string;
+};
+
+export type PasswordChangePayload = {
+  oldPassword: string;
+  newPassword: string;
 };
 
 export type UserFormPayload = {
@@ -128,6 +153,18 @@ export type UserListResponse = {
   total: number;
 };
 
+export type UserPageQuery = {
+  username?: string;
+  realName?: string;
+  phone?: string;
+  companyId?: number;
+  departmentId?: number;
+  postId?: number;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+};
+
 export type RoleListItem = {
   id: number;
   code: string;
@@ -145,6 +182,8 @@ export type PermissionListItem = {
   code: string;
   name: string;
   type: string;
+  scopeType?: string;
+  scopeValue?: string;
   path?: string;
   component?: string;
   icon?: string;
@@ -191,6 +230,20 @@ export type DataPermissionRule = {
   module: string;
   scopeType: string;
   scopeValue?: string;
+};
+
+export type OperationPermissionScopeRule = {
+  id: number;
+  roleId: number;
+  permissionId: number;
+  scopeType: string;
+  scopeValue?: string;
+  relatedUserFields?: string[];
+  defaultUserField?: string;
+  permissionCode: string;
+  permissionName: string;
+  permissionType: string;
+  permissionParentId?: number;
 };
 
 export type CompanyItem = {
@@ -326,9 +379,33 @@ export async function fetchCurrentUser() {
   return currentUserRequest;
 }
 
+export async function updateCurrentUserProfile(payload: ProfileUpdatePayload) {
+  const response = await apiClient.patch<ApiResponse<LoginUser>>(
+    "/api/auth/me/profile",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function changeCurrentUserPassword(payload: PasswordChangePayload) {
+  const response = await apiClient.patch<ApiResponse<{ changed: boolean }>>(
+    "/api/auth/me/password",
+    payload,
+  );
+  return response.data.data;
+}
+
 export async function fetchUsers() {
   const response =
     await apiClient.get<ApiResponse<UserListResponse>>("/api/admin/users");
+  return response.data.data;
+}
+
+export async function fetchUserPage(params: UserPageQuery) {
+  const response = await apiClient.get<ApiResponse<UserListResponse>>(
+    "/api/admin/users/page",
+    { params },
+  );
   return response.data.data;
 }
 
@@ -602,6 +679,30 @@ export async function setRoleDataPermissions(
 ) {
   const response = await apiClient.put<ApiResponse<DataPermissionRule[]>>(
     `/api/admin/roles/${roleId}/data-permissions`,
+    { rules },
+  );
+  return response.data.data;
+}
+
+export async function fetchRoleOperationPermissionScopes(roleId: number) {
+  const response = await apiClient.get<ApiResponse<OperationPermissionScopeRule[]>>(
+    `/api/admin/roles/${roleId}/operation-permission-scopes`,
+  );
+  return response.data.data;
+}
+
+export async function setRoleOperationPermissionScopes(
+  roleId: number,
+  rules: Array<{
+    permissionId: number;
+    scopeType: string;
+    scopeValue?: string;
+    relatedUserFields?: string[];
+    defaultUserField?: string;
+  }>,
+) {
+  const response = await apiClient.put<ApiResponse<OperationPermissionScopeRule[]>>(
+    `/api/admin/roles/${roleId}/operation-permission-scopes`,
     { rules },
   );
   return response.data.data;

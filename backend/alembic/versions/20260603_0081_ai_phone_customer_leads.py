@@ -162,14 +162,14 @@ def upgrade() -> None:
             op.create_index(op.f(f"ix_ai_phone_customer_leads_{column}"), "ai_phone_customer_leads", [column])
 
     permissions = [
-        ("crm:ai-phone-customer-lead:menu", "客户线索", "MENU", "/crm/ai-phone/customer-leads", "CrmAiPhoneCustomerLeads", None, 12),
-        ("crm:ai-phone-customer-lead:pool", "公海池", "MENU", "/crm/ai-phone/customer-lead-pool", "CrmAiPhoneCustomerLeadPool", "crm:ai-phone-customer-lead:menu", 2),
-        ("crm:ai-phone-customer-lead:list", "查看客户线索", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 1),
-        ("crm:ai-phone-customer-lead:detail", "查看客户线索详情", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 2),
-        ("crm:ai-phone-customer-lead:assign", "分配AI手机客户线索", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 3),
-        ("crm:ai-phone-customer-lead:recycle", "回收AI手机客户线索", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 4),
-        ("crm:ai-phone-customer-lead:claim", "领取AI手机客户线索", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 5),
-        ("crm:ai-phone-customer-lead:sync", "同步AI手机客户", "BUTTON", None, None, "crm:ai-phone-customer-lead:menu", 6),
+        ("crm:ai-customer-lead:menu", "AI客户线索", "MENU", "/crm/ai-phone/customer-leads", "CrmAiPhoneCustomerLeads", None, 12),
+        ("crm:ai-customer-lead:pool", "公海池", "MENU", "/crm/ai-phone/customer-lead-pool", "CrmAiPhoneCustomerLeadPool", "crm:ai-customer-lead:menu", 2),
+        ("crm:ai-customer-lead:list", "查看客户线索", "BUTTON", None, None, "crm:ai-customer-lead:menu", 1),
+        ("crm:ai-customer-lead:detail", "查看客户线索详情", "BUTTON", None, None, "crm:ai-customer-lead:menu", 2),
+        ("crm:ai-customer-lead:assign", "分配AI手机客户线索", "BUTTON", None, None, "crm:ai-customer-lead:menu", 3),
+        ("crm:ai-customer-lead:recycle", "回收AI手机客户线索", "BUTTON", None, None, "crm:ai-customer-lead:menu", 4),
+        ("crm:ai-customer-lead:claim", "领取AI手机客户线索", "BUTTON", None, None, "crm:ai-customer-lead:menu", 5),
+        ("crm:ai-customer-lead:sync", "同步AI手机客户", "BUTTON", None, None, "crm:ai-customer-lead:menu", 6),
     ]
     for permission in permissions:
         _seed_permission(connection, *permission)
@@ -180,14 +180,14 @@ def downgrade() -> None:
     """Drop AI phone customer lead table and seeded permissions."""
     connection = op.get_bind()
     codes = [
-        "crm:ai-phone-customer-lead:claim",
-        "crm:ai-phone-customer-lead:sync",
-        "crm:ai-phone-customer-lead:recycle",
-        "crm:ai-phone-customer-lead:assign",
-        "crm:ai-phone-customer-lead:detail",
-        "crm:ai-phone-customer-lead:list",
-        "crm:ai-phone-customer-lead:pool",
-        "crm:ai-phone-customer-lead:menu",
+        "crm:ai-customer-lead:claim",
+        "crm:ai-customer-lead:sync",
+        "crm:ai-customer-lead:recycle",
+        "crm:ai-customer-lead:assign",
+        "crm:ai-customer-lead:detail",
+        "crm:ai-customer-lead:list",
+        "crm:ai-customer-lead:pool",
+        "crm:ai-customer-lead:menu",
     ]
     connection.execute(
         sa.text("DELETE FROM unified_role_permissions WHERE permission_id IN (SELECT id FROM unified_permissions WHERE code = ANY(:codes))"),

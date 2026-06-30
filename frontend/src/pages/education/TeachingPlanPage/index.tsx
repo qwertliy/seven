@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type Key } from "react";
+import { useEffect, useMemo, useState, type Key, type ReactNode } from "react";
 import {
   Button,
   DatePicker,
@@ -12,13 +12,25 @@ import {
   QRCode,
   Segmented,
   Space,
-  Statistic,
   Tabs,
   Tag,
   message,
   type TableColumnsType,
 } from "antd";
-import { PrinterOutlined, QrcodeOutlined, ReloadOutlined, SearchOutlined, UploadOutlined, UserAddOutlined } from "@ant-design/icons";
+import {
+  BookOutlined,
+  CheckCircleOutlined,
+  EyeOutlined,
+  MoreOutlined,
+  PieChartOutlined,
+  PrinterOutlined,
+  QrcodeOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+  TeamOutlined,
+  UploadOutlined,
+  UserAddOutlined,
+} from "@ant-design/icons";
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
 import DataTable from "@/components/DataTable";
@@ -27,9 +39,11 @@ import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
 import Select from "@/components/Select";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
+import StudentImportPanel from "./components/StudentImportModal";
 import {
   fetchEducationSiteOptions,
   fetchTeachingPlanDetail,
+  fetchTeachingPlanEligibleStudents,
   fetchTeachingPlanOperationLogs,
   fetchTeachingPlanPrintPreview,
   fetchTeachingPlans,
@@ -47,11 +61,12 @@ import {
   type TeachingPlanStudentAttendanceStatus,
 } from "@/api/booking";
 import type { OperationLogItem } from "@/api/operationLogs";
-import { fetchStudents, type StudentListItem, type StudentStatus } from "@/api/students";
+import type { StudentListItem, StudentStatus } from "@/api/students";
 import type { FileAsset } from "@/api/storage";
 import { formatDate, formatDateTime, formatDateTimeSecond, formatPrintDate, formatPrintDateTimeMinute, formatPrintTime, formatTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
+import "./index.css";
 
 type FilterValues = {
   keyword?: string;
@@ -195,6 +210,31 @@ function attendanceStatusTag(value: TeachingPlanStudentAttendanceStatus) {
   return <Tag color={colorMap[value]}>{ATTENDANCE_STATUS_LABELS[value]}</Tag>;
 }
 
+type TeachingPlanStatCardProps = {
+  title: string;
+  value: string | number;
+  icon: ReactNode;
+  tone: "blue" | "green" | "violet" | "amber";
+  suffix?: string;
+  helper: string;
+};
+
+function TeachingPlanStatCard({ title, value, icon, tone, suffix, helper }: TeachingPlanStatCardProps) {
+  return (
+    <div className="teaching-plan-stat-card">
+      <div className={`teaching-plan-stat-icon teaching-plan-stat-icon-${tone}`}>{icon}</div>
+      <div className="min-w-0">
+        <div className="teaching-plan-stat-title">{title}</div>
+        <div className="teaching-plan-stat-value">
+          {value}
+          {suffix ? <span className="teaching-plan-stat-suffix">{suffix}</span> : null}
+        </div>
+        <div className="teaching-plan-stat-helper">{helper}</div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Render the teaching plan page for schedule-based student pull and attendance management.
  */
@@ -310,11 +350,14 @@ function TeachingPlanPage() {
     }
   }
 
-  async function loadStudents(nextPage = studentPage, nextPageSize = studentPageSize) {
+  async function loadStudents(nextPage = studentPage, nextPageSize = studentPageSize, planId = activePlan?.id) {
+    if (!planId) {
+      return;
+    }
     setStudentLoading(true);
     try {
       const values = studentFilterForm.getFieldsValue();
-      const data = await fetchStudents({
+      const data = await fetchTeachingPlanEligibleStudents(planId, {
         keyword: values.keyword?.trim(),
         studentStatus: values.studentStatus,
         page: nextPage,
@@ -390,7 +433,12 @@ function TeachingPlanPage() {
     setSelectedStudentIds([]);
     studentFilterForm.resetFields();
     setStudentModalOpen(true);
-    void loadStudents(1, 10);
+    void loadStudents(1, 10, detail.id);
+  }
+
+  function handleStudentsImported(detail: TeachingPlanDetail) {
+    setActivePlan(detail);
+    void loadPlans(page, pageSize);
   }
 
   async function submitPullStudents() {
@@ -561,7 +609,7 @@ function TeachingPlanPage() {
       title: "出勤率",
       dataIndex: "attendanceRate",
       width: 150,
-      render: (value: number) => <Progress percent={value || 0} size="small" />,
+      render: (value: number) => <Progress className="teaching-plan-rate-progress" percent={value || 0} size="small" />,
     },
     {
       title: "纸质签到表",
@@ -574,30 +622,31 @@ function TeachingPlanPage() {
     {
       title: "操作",
       key: "actions",
-      width: 300,
+      width: 380,
       render: (_, record) => (
         <div className="prototype-table-actions">
-          <Button size="small" color="default" variant="filled" onClick={() => openDetail(record)}>
+          <Button size="small" color="default" variant="filled" icon={<EyeOutlined />} onClick={() => openDetail(record)}>
             详情
           </Button>
-          <PermissionControl permission="education:teaching-plan:pull-students">
-            <Button size="small" color="default" variant="filled" onClick={() => openPullStudentModal(record)}>
+          <PermissionControl anyOf={["education:teaching-plan:pull-students", "education:teaching-service-plan:pull-students"]}>
+            <Button size="small" color="default" variant="filled" icon={<UserAddOutlined />} onClick={() => openPullStudentModal(record)}>
               拉取学员
             </Button>
           </PermissionControl>
-          <Button size="small" color="default" variant="filled" onClick={() => setQrPlan(record)}>
+          <Button size="small" color="default" variant="filled" icon={<QrcodeOutlined />} onClick={() => setQrPlan(record)}>
             二维码
           </Button>
-          <PermissionControl permission="education:teaching-plan:upload-sheet">
-            <Button size="small" color="default" variant="filled" onClick={() => openPaperSheetModal(record)}>
+          <PermissionControl anyOf={["education:teaching-plan:upload-sheet", "education:teaching-service-plan:upload-sheet"]}>
+            <Button size="small" color="default" variant="filled" icon={<UploadOutlined />} onClick={() => openPaperSheetModal(record)}>
               上传
             </Button>
           </PermissionControl>
-          <PermissionControl permission="education:teaching-plan:print">
-            <Button size="small" color="default" variant="filled" loading={printLoadingId === record.id} onClick={() => openPrintPreview(record)}>
+          <PermissionControl anyOf={["education:teaching-plan:print", "education:teaching-service-plan:print"]}>
+            <Button size="small" color="default" variant="filled" icon={<PrinterOutlined />} loading={printLoadingId === record.id} onClick={() => openPrintPreview(record)}>
               打印
             </Button>
           </PermissionControl>
+          <Button size="small" color="default" variant="filled" icon={<MoreOutlined />} title="操作日志" onClick={() => openOperationLogs(record)} />
         </div>
       ),
     },
@@ -623,7 +672,7 @@ function TeachingPlanPage() {
       width: 110,
       render: (_, record) => (
         <div className="prototype-table-actions">
-          <PermissionControl permission="education:teaching-plan:attendance">
+          <PermissionControl anyOf={["education:teaching-plan:attendance", "education:teaching-service-plan:attendance"]}>
             <Button size="small" color="default" variant="filled" onClick={() => openAttendanceModal(record)}>
               登记
             </Button>
@@ -651,7 +700,7 @@ function TeachingPlanPage() {
   ];
 
   return (
-    <div className="prototype-page-shell">
+    <div className="prototype-page-shell teaching-plan-page">
       {contextHolder}
       <PageHeader
         title="教学计划"
@@ -664,22 +713,14 @@ function TeachingPlanPage() {
         }
       />
 
-      <div className="mb-5 grid grid-cols-1 gap-4 md:grid-cols-4">
-        <div className="rounded-[8px] bg-white p-5 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
-          <Statistic title="课程计划" value={pageStats.courseCount} />
-        </div>
-        <div className="rounded-[8px] bg-white p-5 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
-          <Statistic title="本页拉取人数" value={pageStats.pulledCount} />
-        </div>
-        <div className="rounded-[8px] bg-white p-5 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
-          <Statistic title="本页出勤人数" value={pageStats.attendedCount} />
-        </div>
-        <div className="rounded-[8px] bg-white p-5 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
-          <Statistic title="本页出勤率" value={pageStats.attendanceRate} suffix="%" precision={1} />
-        </div>
+      <div className="teaching-plan-stat-grid">
+        <TeachingPlanStatCard title="课程计划" value={pageStats.courseCount} icon={<BookOutlined />} tone="blue" helper="当前结果" />
+        <TeachingPlanStatCard title="本页拉取人数" value={pageStats.pulledCount} icon={<TeamOutlined />} tone="green" helper="本页统计" />
+        <TeachingPlanStatCard title="本页出勤人数" value={pageStats.attendedCount} icon={<CheckCircleOutlined />} tone="violet" helper="本页统计" />
+        <TeachingPlanStatCard title="本页出勤率" value={pageStats.attendanceRate.toFixed(1)} suffix="%" icon={<PieChartOutlined />} tone="amber" helper="本页统计" />
       </div>
 
-      <Form form={filterForm} className="prototype-filter-card" onKeyDown={submitOnEnter(search)}>
+      <Form form={filterForm} className="prototype-filter-card teaching-plan-filter-card" onKeyDown={submitOnEnter(search)}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3 xl:grid-cols-6">
           <Form.Item name="keyword" label="关键词" className="mb-0">
             <Input allowClear placeholder="课程 / 讲师 / 站点" />
@@ -713,7 +754,7 @@ function TeachingPlanPage() {
         </div>
       </Form>
 
-      <div className="prototype-table-card">
+      <div className="prototype-table-card teaching-plan-table-card">
         <Tabs
           activeKey={activeTab}
           items={TEACHING_PLAN_TABS.map((item) => ({
@@ -746,7 +787,7 @@ function TeachingPlanPage() {
         extra={
           activePlan ? (
             <Space wrap>
-              <PermissionControl permission="education:teaching-plan:pull-students">
+              <PermissionControl anyOf={["education:teaching-plan:pull-students", "education:teaching-service-plan:pull-students"]}>
                 <Button icon={<UserAddOutlined />} onClick={() => openPullStudentModal(activePlan)}>
                   拉取学员
                 </Button>
@@ -757,12 +798,12 @@ function TeachingPlanPage() {
               <Button onClick={() => openOperationLogs(activePlan)}>
                 操作日志
               </Button>
-              <PermissionControl permission="education:teaching-plan:upload-sheet">
+              <PermissionControl anyOf={["education:teaching-plan:upload-sheet", "education:teaching-service-plan:upload-sheet"]}>
                 <Button icon={<UploadOutlined />} onClick={() => openPaperSheetModal(activePlan)}>
                   上传纸质签到表
                 </Button>
               </PermissionControl>
-              <PermissionControl permission="education:teaching-plan:print">
+              <PermissionControl anyOf={["education:teaching-plan:print", "education:teaching-service-plan:print"]}>
                 <Button icon={<PrinterOutlined />} loading={printLoadingId === activePlan.id} onClick={() => openPrintPreview(activePlan)}>
                   打印签到表
                 </Button>
@@ -819,13 +860,13 @@ function TeachingPlanPage() {
         onCancel={() => setStudentModalOpen(false)}
         destroyOnHidden
       >
-        <Form form={studentFilterForm} className="mb-4" onKeyDown={submitOnEnter(() => loadStudents(1, studentPageSize))}>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <PermissionControl anyOf={["education:teaching-plan:import-students", "education:teaching-service-plan:import-students"]}>
+          <StudentImportPanel plan={activePlan} onImported={handleStudentsImported} />
+        </PermissionControl>
+        <Form form={studentFilterForm} className="mb-4 mt-4" onKeyDown={submitOnEnter(() => loadStudents(1, studentPageSize))}>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_auto]">
             <Form.Item name="keyword" label="关键词" className="mb-0">
               <Input allowClear placeholder="姓名 / 手机号 / 学员编号" />
-            </Form.Item>
-            <Form.Item name="studentStatus" label="学员状态" className="mb-0">
-              <Select allowClear options={STUDENT_STATUS_OPTIONS} placeholder="全部状态" />
             </Form.Item>
             <div className="flex items-end gap-3">
               <Button type="primary" icon={<SearchOutlined />} onClick={() => loadStudents(1, studentPageSize)}>
@@ -959,9 +1000,11 @@ function TeachingPlanPage() {
                 <div className="text-base font-semibold text-slate-900">签到表打印预览</div>
                 <div className="mt-1 text-xs text-slate-500">预览会按当前纸张宽度自适应，打印时自动切换为横向页面。</div>
               </div>
-              <Button type="primary" icon={<PrinterOutlined />} onClick={printSignSheet}>
-                打印
-              </Button>
+              <PermissionControl anyOf={["education:teaching-plan:print", "education:teaching-service-plan:print"]}>
+                <Button type="primary" icon={<PrinterOutlined />} onClick={printSignSheet}>
+                  打印
+                </Button>
+              </PermissionControl>
             </div>
             <TeachingPlanPrintPreview plan={activePlan} />
           </div>

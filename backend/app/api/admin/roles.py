@@ -10,6 +10,7 @@ from app.models.auth import UnifiedRole, UnifiedUser
 from app.schemas.admin_manage import (
     AssignRolePermissionsRequest,
     BatchSetDataPermissionsRequest,
+    BatchSetOperationPermissionScopesRequest,
     RoleCreateRequest,
     RoleUpdateRequest,
 )
@@ -17,8 +18,10 @@ from app.services.admin import (
     create_role,
     delete_role,
     get_role_data_permissions,
+    get_role_operation_permission_scopes,
     replace_role_permissions,
     set_role_data_permissions,
+    set_role_operation_permission_scopes,
     update_role,
 )
 
@@ -30,6 +33,23 @@ def _get_role_or_404(db: Session, role_id: int) -> UnifiedRole:
     if role is None:
         raise AppError("ROLE-NOT_FOUND-001", "角色不存在", 404)
     return role
+
+
+def _serialize_operation_permission_scope(rule) -> dict:
+    """Serialize one role operation permission scope rule."""
+    return {
+        "id": rule.id,
+        "roleId": rule.role_id,
+        "permissionId": rule.permission_id,
+        "scopeType": rule.scope_type,
+        "scopeValue": rule.scope_value,
+        "relatedUserFields": rule.related_user_fields or [],
+        "defaultUserField": rule.default_user_field,
+        "permissionCode": rule.permission.code if rule.permission else "",
+        "permissionName": rule.permission.name if rule.permission else "",
+        "permissionType": rule.permission.type if rule.permission else "",
+        "permissionParentId": rule.permission.parent_id if rule.permission else None,
+    }
 
 
 @router.get("/roles")
@@ -164,4 +184,28 @@ def set_role_data_permissions_route(
         }
         for r in rules
     ]
+    return success_response(data, get_request_id())
+
+
+@router.get("/roles/{role_id}/operation-permission-scopes")
+def get_role_operation_permission_scopes_route(
+    role_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("auth:role:set-data-permission")),
+):
+    rules = get_role_operation_permission_scopes(db, role_id)
+    data = [_serialize_operation_permission_scope(rule) for rule in rules]
+    return success_response(data, get_request_id())
+
+
+@router.put("/roles/{role_id}/operation-permission-scopes")
+def set_role_operation_permission_scopes_route(
+    role_id: int,
+    payload: BatchSetOperationPermissionScopesRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("auth:role:set-data-permission")),
+):
+    _get_role_or_404(db, role_id)
+    rules = set_role_operation_permission_scopes(db, role_id, payload)
+    data = [_serialize_operation_permission_scope(rule) for rule in rules]
     return success_response(data, get_request_id())

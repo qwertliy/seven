@@ -5,7 +5,6 @@ from datetime import datetime
 from io import BytesIO
 from typing import Any
 
-from openpyxl import Workbook
 from sqlalchemy import and_, case, func, literal, or_, select, union_all
 from sqlalchemy.orm import Session
 
@@ -592,6 +591,8 @@ def preview_student_learning_import(db: Session, current_user: UnifiedUser, rows
 
 def build_import_template_workbook() -> bytes:
     """Build the Excel import template for student learning export matching."""
+    from openpyxl import Workbook
+
     workbook = Workbook()
     worksheet = workbook.active
     worksheet.title = "导入模板"
@@ -606,6 +607,8 @@ def build_import_template_workbook() -> bytes:
 
 def _write_export_sheet(rows: list[dict[str, Any]]) -> bytes:
     """Build an Excel workbook for student learning summary export."""
+    from openpyxl import Workbook
+
     workbook = Workbook()
     worksheet = workbook.active
     worksheet.title = "学习统计"
