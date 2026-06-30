@@ -6228,6 +6228,19 @@ def sync_customer_deal_status(db: Session, customer_id: int | None, operator_id:
     db.add(customer)
 
 
+def _sync_customer_basic_info_from_deal(customer: Customer, payload: CConfirmDealRequest, operator_id: int) -> None:
+    """Apply the editable basic deal fields back to the customer record."""
+    customer.customer_name = payload.customer_name or customer.customer_name
+    customer.phone = payload.phone or customer.phone
+    customer.sex = payload.sex or customer.sex
+    customer.wechat = _normalize_text(payload.wechat) or customer.wechat
+    customer.city = _normalize_region_codes(payload.city) or customer.city
+    customer.address = _normalize_text(payload.address) or customer.address
+    customer.education = _normalize_text(payload.education) or customer.education
+    customer.lifecycle_stage = "deal"
+    customer.updated_by = operator_id
+
+
 def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: UnifiedUser) -> dict:
     """Confirm a C-end deal and create customer, order and electronic contract."""
     if payload.source_type not in {"lead", "customer", "manual"}:
@@ -6383,6 +6396,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     _check_student_certificate_conflict(db, phone, product.certificate_id)
 
     lead: Lead | None = None
+    source_customer: Customer | None = None
     if payload.source_type == "lead":
         lead = _get_lead_or_404(db, payload.source_id)
         _assert_related_access(
@@ -6404,7 +6418,17 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
 
     site = resolve_order_site(db, payload.site_id, current_user)
     deal_owner_id = lead.owner_id if lead and lead.owner_id else current_user.id
-    customer = db.query(Customer).filter(Customer.phone == phone, Customer.is_deleted.is_(False)).first()
+    if source_customer is not None:
+        duplicated_phone = (
+            db.query(Customer.id)
+            .filter(Customer.phone == phone, Customer.id != source_customer.id, Customer.is_deleted.is_(False))
+            .first()
+        )
+        if duplicated_phone:
+            raise AppError("CRM-C-DEAL-CUSTOMER-PHONE-CONFLICT-001", "手机号已存在客户，不能同步到当前客户", 409)
+        customer = source_customer
+    else:
+        customer = db.query(Customer).filter(Customer.phone == phone, Customer.is_deleted.is_(False)).first()
     if customer is None:
         customer = Customer(
             customer_name=customer_name,
@@ -6412,10 +6436,10 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             owner_id=deal_owner_id,
             customer_type=lead.customer_type if lead else None,
             sex=sex,
-            wechat=payload.wechat,
+            wechat=_normalize_text(payload.wechat),
             city=_normalize_region_codes(payload.city),
-            address=payload.address,
-            education=payload.education,
+            address=_normalize_text(payload.address),
+            education=_normalize_text(payload.education),
             lifecycle_stage="deal",
             source_code=lead.source_code if lead else "manual_deal",
             status="ACTIVE",
@@ -6426,16 +6450,8 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         db.add(customer)
         db.flush()
     else:
-        customer.customer_name = customer_name
-        customer.phone = phone
-        customer.sex = sex
-        customer.wechat = payload.wechat or customer.wechat
-        customer.city = _normalize_region_codes(payload.city) or customer.city
-        customer.address = payload.address or customer.address
-        customer.education = payload.education or customer.education
-        customer.lifecycle_stage = "deal"
+        _sync_customer_basic_info_from_deal(customer, payload, current_user.id)
         customer.owner_id = customer.owner_id or deal_owner_id
-        customer.updated_by = current_user.id
         db.add(customer)
         db.flush()
 
