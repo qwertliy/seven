@@ -19,6 +19,22 @@ class WorkTypeUpdateRequest(BaseModel):
     remark: str | None = None
 
 
+class WorkTypeCourseNameCreateRequest(BaseModel):
+    work_type_id: int = Field(alias="workTypeId")
+    course_name: str = Field(alias="courseName", min_length=1, max_length=128)
+    sort: int = 0
+    status: str = "ACTIVE"
+    remark: str | None = None
+
+
+class WorkTypeCourseNameUpdateRequest(BaseModel):
+    work_type_id: int = Field(alias="workTypeId")
+    course_name: str = Field(alias="courseName", min_length=1, max_length=128)
+    sort: int = 0
+    status: str = "ACTIVE"
+    remark: str | None = None
+
+
 class WorkLevelCreateRequest(BaseModel):
     work_type_id: int = Field(alias="workTypeId")
     name: str = Field(min_length=1, max_length=100)

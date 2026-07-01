@@ -3,11 +3,13 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
-from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
+from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType, WorkTypeCourseName
 from app.schemas.certificates import (
     CertificateCreateRequest,
     CertificateUpdateRequest,
     StatusUpdateRequest,
+    WorkTypeCourseNameCreateRequest,
+    WorkTypeCourseNameUpdateRequest,
     WorkDirectionCreateRequest,
     WorkDirectionUpdateRequest,
     WorkLevelCreateRequest,
@@ -182,6 +184,17 @@ def _get_work_type_or_404(db: Session, work_type_id: int) -> WorkType:
     return work_type
 
 
+def _get_work_type_course_name_or_404(db: Session, course_name_id: int) -> WorkTypeCourseName:
+    item = (
+        db.query(WorkTypeCourseName)
+        .filter(WorkTypeCourseName.id == course_name_id, WorkTypeCourseName.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        raise AppError("WORK-TYPE-COURSE-NAME-NOT_FOUND-001", "课程名称不存在", 404)
+    return item
+
+
 def _get_work_level_or_404(db: Session, work_level_id: int) -> WorkLevel:
     work_level = (
         db.query(WorkLevel)
@@ -334,6 +347,17 @@ def _work_type_snapshot(item: WorkType) -> dict[str, object | None]:
     }
 
 
+def _work_type_course_name_snapshot(item: WorkTypeCourseName) -> dict[str, object | None]:
+    """Return auditable course-name configuration fields."""
+    return {
+        "work_type_id": item.work_type_id,
+        "course_name": item.course_name,
+        "sort": item.sort,
+        "status": item.status,
+        "remark": item.remark,
+    }
+
+
 def _work_level_snapshot(item: WorkLevel) -> dict[str, object | None]:
     """Return auditable work-level fields."""
     return {
@@ -389,6 +413,20 @@ def serialize_work_type(work_type: WorkType) -> dict:
         "status": work_type.status,
         "remark": work_type.remark,
         "updatedAt": work_type.updated_at.isoformat() if work_type.updated_at else None,
+    }
+
+
+def serialize_work_type_course_name(item: WorkTypeCourseName, work_type_name: str | None = None) -> dict:
+    """Serialize one course-name configuration for frontend forms."""
+    return {
+        "id": item.id,
+        "workTypeId": item.work_type_id,
+        "workTypeName": work_type_name,
+        "courseName": item.course_name,
+        "sort": item.sort,
+        "status": item.status,
+        "remark": item.remark,
+        "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
     }
 
 
@@ -657,6 +695,188 @@ def update_work_type_status(db: Session, work_type_id: int, payload: StatusUpdat
     db.commit()
     db.refresh(work_type)
     return work_type
+
+
+def list_work_type_course_names(
+    db: Session,
+    work_type_id: int | None = None,
+    keyword: str | None = None,
+    status: str | None = None,
+) -> list[tuple[WorkTypeCourseName, str | None]]:
+    """List configured schedule course names with optional filters."""
+    query = (
+        db.query(WorkTypeCourseName, WorkType.name)
+        .join(WorkType, WorkType.id == WorkTypeCourseName.work_type_id)
+        .filter(WorkTypeCourseName.is_deleted.is_(False), WorkType.is_deleted.is_(False))
+    )
+    if work_type_id is not None:
+        query = query.filter(WorkTypeCourseName.work_type_id == work_type_id)
+    normalized_keyword = _normalize_text(keyword)
+    if normalized_keyword:
+        like = f"%{normalized_keyword}%"
+        query = query.filter(WorkTypeCourseName.course_name.ilike(like))
+    normalized_status = _normalize_text(status)
+    if normalized_status:
+        query = query.filter(WorkTypeCourseName.status == _normalize_status(normalized_status))
+    return (
+        query.order_by(
+            WorkType.sort.asc(),
+            WorkType.id.asc(),
+            _disabled_last_ordering(WorkTypeCourseName),
+            WorkTypeCourseName.sort.asc(),
+            WorkTypeCourseName.id.asc(),
+        )
+        .all()
+    )
+
+
+def _ensure_work_type_course_name_unique(
+    db: Session,
+    work_type_id: int,
+    course_name: str,
+    current_id: int | None = None,
+) -> None:
+    """Ensure a course name is unique under one work type."""
+    query = db.query(WorkTypeCourseName).filter(
+        WorkTypeCourseName.work_type_id == work_type_id,
+        WorkTypeCourseName.course_name == course_name,
+        WorkTypeCourseName.is_deleted.is_(False),
+    )
+    if current_id is not None:
+        query = query.filter(WorkTypeCourseName.id != current_id)
+    if query.first() is not None:
+        raise AppError("WORK-TYPE-COURSE-NAME-CONFLICT-001", "同一工种下课程名称已存在", 409)
+
+
+def create_work_type_course_name(db: Session, payload: WorkTypeCourseNameCreateRequest) -> WorkTypeCourseName:
+    """Create one schedule course-name configuration."""
+    work_type = _get_work_type_or_404(db, payload.work_type_id)
+    course_name = payload.course_name.strip()
+    _ensure_work_type_course_name_unique(db, payload.work_type_id, course_name)
+    item = WorkTypeCourseName(
+        work_type_id=payload.work_type_id,
+        course_name=course_name,
+        sort=payload.sort,
+        status=_normalize_status(payload.status),
+        remark=_normalize_text(payload.remark),
+        created_by=1,
+        updated_by=1,
+    )
+    db.add(item)
+    db.flush()
+    changes = _audit_diff(
+        {},
+        _work_type_course_name_snapshot(item),
+        [
+            ("work_type_id", "所属工种", None),
+            ("course_name", "课程名称", None),
+            ("sort", "排序", None),
+            ("status", "状态", STATUS_LABELS),
+            ("remark", "备注", None),
+        ],
+    )
+    _audit_entity(
+        "settings_work_type_course_name",
+        item.id,
+        item.course_name,
+        f"新增课程名称【{item.course_name}】（工种【{work_type.name}】）",
+        changes,
+    )
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def update_work_type_course_name(
+    db: Session,
+    course_name_id: int,
+    payload: WorkTypeCourseNameUpdateRequest,
+) -> WorkTypeCourseName:
+    """Update one schedule course-name configuration."""
+    item = _get_work_type_course_name_or_404(db, course_name_id)
+    before = _work_type_course_name_snapshot(item)
+    work_type = _get_work_type_or_404(db, payload.work_type_id)
+    course_name = payload.course_name.strip()
+    _ensure_work_type_course_name_unique(db, payload.work_type_id, course_name, current_id=course_name_id)
+    item.work_type_id = payload.work_type_id
+    item.course_name = course_name
+    item.sort = payload.sort
+    item.status = _normalize_status(payload.status)
+    item.remark = _normalize_text(payload.remark)
+    item.updated_by = 1
+    db.add(item)
+    changes = _audit_diff(
+        before,
+        _work_type_course_name_snapshot(item),
+        [
+            ("work_type_id", "所属工种", None),
+            ("course_name", "课程名称", None),
+            ("sort", "排序", None),
+            ("status", "状态", STATUS_LABELS),
+            ("remark", "备注", None),
+        ],
+    )
+    _audit_entity(
+        "settings_work_type_course_name",
+        item.id,
+        item.course_name,
+        f"修改课程名称【{item.course_name}】（工种【{work_type.name}】）",
+        changes,
+    )
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def update_work_type_course_name_status(
+    db: Session,
+    course_name_id: int,
+    payload: StatusUpdateRequest,
+) -> WorkTypeCourseName:
+    """Update the status of one schedule course-name configuration."""
+    item = _get_work_type_course_name_or_404(db, course_name_id)
+    work_type = _get_work_type_or_404(db, item.work_type_id)
+    before_status = item.status
+    item.status = _normalize_status(payload.status)
+    item.updated_by = 1
+    db.add(item)
+    changes = [
+        {
+            "field": "status",
+            "fieldName": "状态",
+            "oldValue": _display_value(before_status, STATUS_LABELS),
+            "newValue": _display_value(item.status, STATUS_LABELS),
+        },
+    ]
+    _audit_entity(
+        "settings_work_type_course_name",
+        item.id,
+        item.course_name,
+        f"将课程名称【{item.course_name}】状态由【{_display_value(before_status, STATUS_LABELS)}】改为【{_display_value(item.status, STATUS_LABELS)}】（工种【{work_type.name}】）",
+        changes,
+    )
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def delete_work_type_course_name(db: Session, course_name_id: int) -> WorkTypeCourseName:
+    """Soft delete one schedule course-name configuration."""
+    item = _get_work_type_course_name_or_404(db, course_name_id)
+    work_type = _get_work_type_or_404(db, item.work_type_id)
+    item.is_deleted = True
+    item.updated_by = 1
+    db.add(item)
+    _audit_entity(
+        "settings_work_type_course_name",
+        item.id,
+        item.course_name,
+        f"删除课程名称【{item.course_name}】（工种【{work_type.name}】）",
+        [{"field": "is_deleted", "fieldName": "删除状态", "oldValue": "否", "newValue": "是"}],
+    )
+    db.commit()
+    db.refresh(item)
+    return item
 
 
 def create_work_level(db: Session, payload: WorkLevelCreateRequest) -> WorkLevel:

@@ -46,7 +46,7 @@ import {
   type ScheduleStats,
   type ScheduleStatus,
 } from "@/api/booking";
-import { fetchCertificateOptions, type CertificateOptionItem } from "@/api/certificates";
+import { fetchWorkTypeCourseNames, fetchWorkTypes, type WorkTypeCourseNameItem, type WorkTypeItem } from "@/api/certificates";
 import { formatDate, formatDateTime, formatTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
@@ -62,7 +62,7 @@ type FilterValues = {
 };
 
 type ScheduleFormValues = Omit<EducationSchedulePayload, "startTime" | "endTime"> & {
-  teacherKey?: string;
+  teacherKeys?: string[];
   classDate?: Dayjs;
   dailyTimeRange?: [Dayjs, Dayjs];
   morningSignRange?: [Dayjs, Dayjs];
@@ -118,6 +118,7 @@ const DATE_QUICK_FILTER_OPTIONS = [
 ];
 
 const COURSE_DATE_SUFFIX_PATTERN = /-\d{8}$/;
+const DEFAULT_WORK_TYPE_NAME_KEYWORD = "消防设施操作员";
 
 const COURSE_NAME_COLOR_PALETTE = [
   { bg: "#e0f2fe", text: "#075985", border: "#bae6fd", hover: "#bae6fd" },
@@ -166,7 +167,15 @@ function getCourseNameColorStyle(courseName?: string | null): CSSProperties {
 }
 
 function getCalendarCourseTitle(item: EducationScheduleItem) {
-  return `${item.certificateShortName || stripCourseDateSuffix(item.courseName) || "未命名课程"}-${item.siteName || "未设置站点"}-${item.teacherName || "未分配"}`;
+  return `${item.courseName || "未命名课程"}-${item.siteName || "未设置站点"}-${formatTeacherNames(item)}`;
+}
+
+function formatTeacherNames(item: Pick<EducationScheduleItem, "teacherName" | "teacherNames">) {
+  const names = item.teacherNames?.filter(Boolean);
+  if (names?.length) {
+    return names.join("、");
+  }
+  return item.teacherName || "未分配";
 }
 
 function parseClockTime(value?: string) {
@@ -187,11 +196,6 @@ function stripCourseDateSuffix(value?: string | null) {
   return (value || "").replace(COURSE_DATE_SUFFIX_PATTERN, "");
 }
 
-function buildGeneratedCourseName(certificateShortName?: string, siteName?: string, classDate?: Dayjs) {
-  const dateText = classDate?.isValid() ? classDate.format("YYYYMMDD") : "yyyymmdd";
-  return [certificateShortName || "证书简称", siteName || "站点", dateText].join("-");
-}
-
 function mergeDateAndTime(classDate: Dayjs, clockTime: Dayjs) {
   return classDate.hour(clockTime.hour()).minute(clockTime.minute()).second(0).millisecond(0);
 }
@@ -206,7 +210,8 @@ function ScheduleManagementPage() {
   const [items, setItems] = useState<EducationScheduleItem[]>([]);
   const [siteOptions, setSiteOptions] = useState<EducationSiteOption[]>([]);
   const [teacherItems, setTeacherItems] = useState<EducationTeacherItem[]>([]);
-  const [certificateOptions, setCertificateOptions] = useState<CertificateOptionItem[]>([]);
+  const [workTypeOptions, setWorkTypeOptions] = useState<WorkTypeItem[]>([]);
+  const [courseNameOptions, setCourseNameOptions] = useState<WorkTypeCourseNameItem[]>([]);
   const [stats, setStats] = useState<ScheduleStats>(DEFAULT_STATS);
   const [loading, setLoading] = useState(false);
   const [calendarLoading, setCalendarLoading] = useState(false);
@@ -231,21 +236,23 @@ function ScheduleManagementPage() {
     [teacherItems],
   );
 
-  const certificateSelectOptions = useMemo(
-    () => certificateOptions.map((item) => {
-      const shortName = item.certificateShortName || item.certificateName;
-      return { label: item.certificateName, value: shortName };
-    }),
-    [certificateOptions],
+  const workTypeSelectOptions = useMemo(
+    () => workTypeOptions.map((item) => ({ label: item.name, value: item.name })),
+    [workTypeOptions],
   );
-  const watchedCertificateShortName = Form.useWatch("certificateShortName", scheduleForm);
-  const watchedSiteId = Form.useWatch("siteId", scheduleForm);
-  const watchedClassDate = Form.useWatch("classDate", scheduleForm);
-  const watchedSiteName = useMemo(
-    () => siteOptions.find((item) => item.id === watchedSiteId)?.siteName,
-    [siteOptions, watchedSiteId],
+  const selectedWorkTypeName = Form.useWatch("certificateShortName", scheduleForm);
+  const selectedWorkTypeId = useMemo(
+    () => workTypeOptions.find((item) => item.name === selectedWorkTypeName)?.id,
+    [selectedWorkTypeName, workTypeOptions],
   );
-  const generatedCourseName = buildGeneratedCourseName(watchedCertificateShortName, watchedSiteName, watchedClassDate);
+  const courseNameSelectOptions = useMemo(
+    () => courseNameOptions.map((item) => ({ label: item.courseName, value: item.courseName })),
+    [courseNameOptions],
+  );
+  const defaultWorkTypeName = useMemo(() => {
+    const matched = workTypeOptions.find((item) => item.name.includes(DEFAULT_WORK_TYPE_NAME_KEYWORD));
+    return matched?.name;
+  }, [workTypeOptions]);
 
   const calendarItemsByDate = useMemo(() => {
     const grouped = new Map<string, EducationScheduleItem[]>();
@@ -302,11 +309,28 @@ function ScheduleManagementPage() {
     }
   }
 
-  async function loadCertificateOptions() {
+  async function loadWorkTypeOptions() {
     try {
-      setCertificateOptions(await fetchCertificateOptions());
+      setWorkTypeOptions(await fetchWorkTypes({ status: "ACTIVE" }));
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "证书选项加载失败");
+      messageApi.error(error instanceof Error ? error.message : "工种选项加载失败");
+    }
+  }
+
+  async function loadCourseNameOptions(workTypeId?: number, currentCourseName?: string) {
+    if (!workTypeId) {
+      setCourseNameOptions([]);
+      return;
+    }
+    try {
+      const data = await fetchWorkTypeCourseNames({ workTypeId, status: "ACTIVE" });
+      setCourseNameOptions(data);
+      if (currentCourseName && !data.some((item) => item.courseName === currentCourseName)) {
+        setCourseNameOptions([{ id: 0, workTypeId, courseName: currentCourseName, sort: -1, status: "ACTIVE" }, ...data]);
+      }
+    } catch (error) {
+      setCourseNameOptions([]);
+      messageApi.error(error instanceof Error ? error.message : "课程名称选项加载失败");
     }
   }
 
@@ -391,24 +415,38 @@ function ScheduleManagementPage() {
   useEffect(() => {
     void loadSiteOptions();
     void loadTeacherOptions();
-    void loadCertificateOptions();
+    void loadWorkTypeOptions();
     void loadStats();
     void loadSchedules(1, pageSize);
     void loadCalendarSchedules(calendarDate);
   }, []);
 
-  function getTeacherByKey(teacherKey?: string) {
-    return teacherItems.find((item) => String(item.id) === teacherKey);
+  useEffect(() => {
+    const currentCourseName = scheduleForm.getFieldValue("courseName");
+    void loadCourseNameOptions(selectedWorkTypeId, currentCourseName);
+  }, [selectedWorkTypeId]);
+
+  useEffect(() => {
+    if (!modalOpen || editingItem || !defaultWorkTypeName) {
+      return;
+    }
+    if (!scheduleForm.getFieldValue("certificateShortName")) {
+      scheduleForm.setFieldValue("certificateShortName", defaultWorkTypeName);
+    }
+  }, [defaultWorkTypeName, editingItem, modalOpen, scheduleForm]);
+
+  function getTeachersByKeys(teacherKeys?: string[]) {
+    return (teacherKeys || [])
+      .map((key) => teacherItems.find((item) => String(item.id) === key))
+      .filter((item): item is EducationTeacherItem => Boolean(item));
   }
 
-  function getTeacherKey(record: EducationScheduleItem) {
-    const matched = teacherItems.find((item) => {
-      if (record.teacherId && item.userId === record.teacherId) {
-        return true;
-      }
-      return !record.teacherId && record.teacherName && item.teacherName === record.teacherName;
-    });
-    return matched ? String(matched.id) : undefined;
+  function getTeacherKeys(record: EducationScheduleItem) {
+    const teacherIds = new Set(record.teacherIds || (record.teacherId ? [record.teacherId] : []));
+    const teacherNames = new Set(record.teacherNames || (record.teacherName ? [record.teacherName] : []));
+    return teacherItems
+      .filter((item) => (item.userId && teacherIds.has(item.userId)) || teacherNames.has(item.teacherName))
+      .map((item) => String(item.id));
   }
 
   function openCreateModal(date?: Dayjs) {
@@ -418,11 +456,14 @@ function ScheduleManagementPage() {
     setEditingItem(null);
     scheduleForm.resetFields();
     scheduleForm.setFieldsValue({
+      courseName: "",
       courseType: "OFFLINE",
-      certificateShortName: undefined,
-      teacherKey: undefined,
+      certificateShortName: defaultWorkTypeName,
+      teacherKeys: [],
       teacherId: undefined,
       teacherName: undefined,
+      teacherIds: [],
+      teacherNames: [],
       classDate: date,
       dailyTimeRange: defaultRange ? [defaultRange[0], defaultRange[1]] : DEFAULT_DAILY_TIME_RANGE,
       morningSignRange: DEFAULT_MORNING_SIGN_RANGE,
@@ -434,15 +475,19 @@ function ScheduleManagementPage() {
   }
 
   function openEditModal(record: EducationScheduleItem) {
-    const matchedTeacherKey = getTeacherKey(record);
+    const matchedTeacherKeys = getTeacherKeys(record);
     setEditingItem(record);
+    const recordWorkTypeId = workTypeOptions.find((item) => item.name === (record.certificateShortName || stripCourseDateSuffix(record.courseName)))?.id;
+    void loadCourseNameOptions(recordWorkTypeId, record.courseName);
     scheduleForm.setFieldsValue({
       courseName: record.courseName,
       certificateShortName: record.certificateShortName || stripCourseDateSuffix(record.courseName),
       courseType: record.courseType,
-      teacherKey: matchedTeacherKey,
+      teacherKeys: matchedTeacherKeys,
       teacherId: record.teacherId,
-      teacherName: matchedTeacherKey ? record.teacherName : undefined,
+      teacherName: record.teacherName,
+      teacherIds: record.teacherIds || (record.teacherId ? [record.teacherId] : []),
+      teacherNames: record.teacherNames || (record.teacherName ? [record.teacherName] : []),
       siteId: record.siteId,
       classDate: dayjs(record.startTime),
       dailyTimeRange: [dayjs(record.startTime), dayjs(record.endTime)],
@@ -460,16 +505,20 @@ function ScheduleManagementPage() {
     setSaving(true);
     try {
       const values = await scheduleForm.validateFields();
-      const selectedTeacher = getTeacherByKey(values.teacherKey);
+      const selectedTeachers = getTeachersByKeys(values.teacherKeys);
+      const primaryTeacher = selectedTeachers[0];
+      const teacherIds = selectedTeachers.map((item) => item.userId).filter((value): value is number => typeof value === "number");
+      const teacherNames = selectedTeachers.map((item) => item.teacherName);
       const startAt = mergeDateAndTime(values.classDate!, values.dailyTimeRange![0]);
       const endAt = mergeDateAndTime(values.classDate!, values.dailyTimeRange![1]);
-      const siteName = siteOptions.find((item) => item.id === values.siteId)?.siteName;
       const payload: EducationSchedulePayload = {
-        courseName: buildGeneratedCourseName(values.certificateShortName, siteName, values.classDate),
+        courseName: values.courseName.trim(),
         certificateShortName: values.certificateShortName,
         courseType: values.courseType,
-        teacherId: selectedTeacher?.userId,
-        teacherName: selectedTeacher?.teacherName ?? values.teacherName,
+        teacherId: primaryTeacher?.userId,
+        teacherName: primaryTeacher?.teacherName,
+        teacherIds,
+        teacherNames,
         siteId: values.siteId,
         startTime: startAt.toISOString(),
         endTime: endAt.toISOString(),
@@ -531,7 +580,7 @@ function ScheduleManagementPage() {
           <Descriptions.Item label="下午签到">
             {formatClockText(record.afternoonSignStartTime)} - {formatClockText(record.afternoonSignEndTime)}
           </Descriptions.Item>
-          <Descriptions.Item label="讲师">{record.teacherName || "-"}</Descriptions.Item>
+          <Descriptions.Item label="讲师">{formatTeacherNames(record)}</Descriptions.Item>
           <Descriptions.Item label="站点">{record.siteName || "-"}</Descriptions.Item>
           <Descriptions.Item label="预约人数">
             {record.bookedCount ?? 0}/{record.capacity ?? "-"}
@@ -593,7 +642,7 @@ function ScheduleManagementPage() {
       width: 110,
       render: (value: ScheduleCourseType) => courseTypeTag(value),
     },
-    { title: "讲师", dataIndex: "teacherName", width: 100, render: (value) => value || "-" },
+    { title: "讲师", dataIndex: "teacherName", width: 140, render: (_, record) => formatTeacherNames(record) },
     { title: "站点", dataIndex: "siteName", width: 150, render: (value) => value || "-" },
     { title: "开始时间", dataIndex: "startTime", width: 170, render: (value) => formatDateTime(value) },
     { title: "结束时间", dataIndex: "endTime", width: 170, render: (value) => formatDateTime(value) },
@@ -817,33 +866,46 @@ function ScheduleManagementPage() {
           }}
           onKeyDown={submitOnEnter(submitSchedule)}
         >
-          <Form.Item name="certificateShortName" label="证书简称" rules={[{ required: true, message: "请选择证书简称" }, { max: 64, message: "证书简称不能超过64个字符" }]}>
+          <Form.Item name="certificateShortName" label="工种" rules={[{ required: true, message: "请选择工种" }, { max: 64, message: "工种不能超过64个字符" }]}>
             <Select
               allowClear
-              options={certificateSelectOptions}
-              placeholder="请选择证书简称"
-              onChange={(value) => {
-                scheduleForm.setFieldValue("courseName", buildGeneratedCourseName(value as string | undefined, watchedSiteName, watchedClassDate));
+              showSearch
+              options={workTypeSelectOptions}
+              placeholder="请选择工种"
+              onChange={() => {
+                scheduleForm.setFieldValue("courseName", undefined);
               }}
             />
           </Form.Item>
-          <Form.Item label="课程名称">
-            <Input value={generatedCourseName} disabled />
+          <Form.Item name="courseName" label="课程名称" rules={[{ required: true, message: "请输入课程名称" }, { max: 128, message: "课程名称不能超过128个字符" }]}>
+            <Select
+              allowClear
+              showSearch
+              disabled={!selectedWorkTypeId}
+              options={courseNameSelectOptions}
+              placeholder={selectedWorkTypeId ? "请选择课程名称" : "请先选择工种"}
+            />
           </Form.Item>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Form.Item name="courseType" label="课程类型" rules={[{ required: true, message: "请选择课程类型" }]}>
               <Select options={COURSE_TYPE_OPTIONS} />
             </Form.Item>
-            <Form.Item name="teacherKey" label="讲师" rules={[{ required: true, message: "请选择讲师" }]}>
+            <Form.Item name="teacherKeys" label="讲师" rules={[{ required: true, message: "请选择讲师" }]}>
               <Select
+                mode="multiple"
                 allowClear
                 options={teacherSelectOptions}
                 placeholder="请选择讲师"
                 onChange={(value) => {
-                  const teacher = getTeacherByKey(value as string | undefined);
+                  const teachers = getTeachersByKeys(value as string[]);
+                  const primaryTeacher = teachers[0];
+                  const teacherIds = teachers.map((item) => item.userId).filter((item): item is number => typeof item === "number");
+                  const teacherNames = teachers.map((item) => item.teacherName);
                   scheduleForm.setFieldsValue({
-                    teacherId: teacher?.userId,
-                    teacherName: teacher?.teacherName,
+                    teacherId: primaryTeacher?.userId,
+                    teacherName: primaryTeacher?.teacherName,
+                    teacherIds,
+                    teacherNames,
                   });
                 }}
               />

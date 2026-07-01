@@ -234,6 +234,8 @@ def serialize_site(item: EducationSite) -> dict[str, Any]:
 
 def serialize_schedule(item: EducationSchedule) -> dict[str, Any]:
     """Serialize one education schedule row."""
+    teacher_ids = item.teacher_ids or ([item.teacher_id] if item.teacher_id is not None else [])
+    teacher_names = item.teacher_names or ([item.teacher_name] if item.teacher_name else [])
     return {
         "id": item.id,
         "courseName": item.course_name,
@@ -241,6 +243,8 @@ def serialize_schedule(item: EducationSchedule) -> dict[str, Any]:
         "courseType": item.course_type,
         "teacherId": item.teacher_id,
         "teacherName": item.teacher_name,
+        "teacherIds": teacher_ids,
+        "teacherNames": teacher_names,
         "siteId": item.site_id,
         "siteName": item.site_name,
         "startTime": _serialize_time(item.start_time),
@@ -289,12 +293,14 @@ def serialize_teaching_plan(item: EducationSchedule, rows: list[EducationSchedul
 
 def serialize_public_schedule_signing(item: EducationSchedule) -> dict[str, Any]:
     """Serialize public schedule sign-in course information."""
+    teacher_names = item.teacher_names or ([item.teacher_name] if item.teacher_name else [])
     return {
         "id": item.id,
         "courseName": item.course_name,
         "certificateShortName": item.certificate_short_name or _certificate_short_name_from_course(item.course_name),
         "courseType": item.course_type,
-        "teacherName": item.teacher_name,
+        "teacherName": "、".join(teacher_names) if teacher_names else item.teacher_name,
+        "teacherNames": teacher_names,
         "siteName": item.site_name,
         "startTime": _serialize_time(item.start_time),
         "endTime": _serialize_time(item.end_time),
@@ -336,6 +342,8 @@ def serialize_checkin_record(item: EducationScheduleStudent, schedule: Education
         "courseType": schedule.course_type,
         "teacherId": schedule.teacher_id,
         "teacherName": schedule.teacher_name,
+        "teacherIds": schedule.teacher_ids or ([schedule.teacher_id] if schedule.teacher_id is not None else []),
+        "teacherNames": schedule.teacher_names or ([schedule.teacher_name] if schedule.teacher_name else []),
         "siteId": schedule.site_id,
         "siteName": schedule.site_name,
         "startTime": _serialize_time(schedule.start_time),
@@ -792,6 +800,36 @@ def _resolve_teacher_snapshot(db: Session, teacher_id: int | None, teacher_name:
         return None, _normalize_text(teacher_name)
     user = _get_user_or_404(db, teacher_id)
     return user.id, user.real_name
+
+
+def _resolve_schedule_teacher_snapshots(
+    db: Session,
+    payload: EducationScheduleCreateRequest | EducationScheduleUpdateRequest,
+) -> tuple[int | None, str | None, list[int], list[str]]:
+    """Resolve primary and multi-teacher snapshots for one schedule payload."""
+    teacher_ids = [int(teacher_id) for teacher_id in dict.fromkeys(payload.teacher_ids or []) if teacher_id]
+    if not teacher_ids and payload.teacher_id is not None:
+        teacher_ids = [payload.teacher_id]
+    if teacher_ids:
+        request_teacher_names = payload.teacher_names or []
+        users = (
+            db.query(UnifiedUser)
+            .filter(UnifiedUser.id.in_(teacher_ids), UnifiedUser.is_deleted.is_(False), UnifiedUser.status == "ACTIVE")
+            .all()
+        )
+        user_map = {user.id: user for user in users}
+        missing_ids = [teacher_id for teacher_id in teacher_ids if teacher_id not in user_map]
+        if missing_ids:
+            raise AppError("EDU-SCHEDULE-TEACHER-NOT-FOUND-001", f"讲师不存在或已停用：{missing_ids[:10]}", 404)
+        fallback_names = [user_map[teacher_id].real_name or user_map[teacher_id].username for teacher_id in teacher_ids]
+        teacher_names = request_teacher_names or fallback_names
+        primary_name = _normalize_text(payload.teacher_name) or teacher_names[0]
+        return teacher_ids[0], primary_name, teacher_ids, teacher_names
+    teacher_names = payload.teacher_names or []
+    teacher_name = _normalize_text(teacher_names[0] if teacher_names else payload.teacher_name)
+    if teacher_name is None:
+        return None, None, [], []
+    return None, teacher_name, [], teacher_names or [teacher_name]
 
 
 def _assert_site_code_unique(db: Session, site_code: str, exclude_id: int | None = None) -> None:
@@ -2116,13 +2154,15 @@ def list_schedules(
             or_(
                 EducationSchedule.course_name.ilike(like),
                 EducationSchedule.teacher_name.ilike(like),
+                cast(EducationSchedule.teacher_names, String).ilike(like),
                 EducationSchedule.site_name.ilike(like),
             )
         )
     if course_type:
         query = query.filter(EducationSchedule.course_type == course_type)
     if teacher_name:
-        query = query.filter(EducationSchedule.teacher_name.ilike(f"%{teacher_name.strip()}%"))
+        like = f"%{teacher_name.strip()}%"
+        query = query.filter(or_(EducationSchedule.teacher_name.ilike(like), cast(EducationSchedule.teacher_names, String).ilike(like)))
     if site_id is not None:
         query = query.filter(EducationSchedule.site_id == site_id)
     if status:
@@ -2847,18 +2887,23 @@ def create_schedule(db: Session, payload: EducationScheduleCreateRequest, operat
     _validate_schedule_time(payload.start_time, payload.end_time)
     sign_windows = _normalize_schedule_sign_windows(payload)
     site_id, site_name = _resolve_site_snapshot(db, payload.site_id)
-    teacher_id, teacher_name = _resolve_teacher_snapshot(db, payload.teacher_id, payload.teacher_name)
-    if teacher_id is None and _normalize_text(teacher_name) is None:
+    teacher_id, teacher_name, teacher_ids, teacher_names = _resolve_schedule_teacher_snapshots(db, payload)
+    if teacher_id is None and _normalize_text(teacher_name) is None and not teacher_names:
         raise AppError("EDU-SCHEDULE-TEACHER-REQUIRED-001", "请选择讲师", 400)
-    certificate_short_name = _normalize_text(payload.certificate_short_name or payload.course_name)
+    course_name = _normalize_text(payload.course_name)
+    if course_name is None:
+        raise AppError("EDU-SCHEDULE-COURSE-NAME-001", "请输入课程名称", 400)
+    certificate_short_name = _normalize_text(payload.certificate_short_name)
     if certificate_short_name is None:
-        raise AppError("EDU-SCHEDULE-CERTIFICATE-SHORT-NAME-002", "请选择证书简称", 400)
+        raise AppError("EDU-SCHEDULE-CERTIFICATE-SHORT-NAME-002", "请选择工种", 400)
     item = EducationSchedule(
-        course_name=_schedule_course_name(certificate_short_name, site_name, payload.start_time),
+        course_name=course_name,
         certificate_short_name=certificate_short_name,
         course_type=payload.course_type,
         teacher_id=teacher_id,
         teacher_name=teacher_name,
+        teacher_ids=teacher_ids,
+        teacher_names=teacher_names,
         site_id=site_id,
         site_name=site_name,
         start_time=payload.start_time,
@@ -3041,17 +3086,22 @@ def update_schedule(db: Session, schedule_id: int, payload: EducationScheduleUpd
     _validate_schedule_time(payload.start_time, payload.end_time)
     sign_windows = _normalize_schedule_sign_windows(payload)
     site_id, site_name = _resolve_site_snapshot(db, payload.site_id)
-    teacher_id, teacher_name = _resolve_teacher_snapshot(db, payload.teacher_id, payload.teacher_name)
-    if teacher_id is None and _normalize_text(teacher_name) is None:
+    teacher_id, teacher_name, teacher_ids, teacher_names = _resolve_schedule_teacher_snapshots(db, payload)
+    if teacher_id is None and _normalize_text(teacher_name) is None and not teacher_names:
         raise AppError("EDU-SCHEDULE-TEACHER-REQUIRED-002", "请选择讲师", 400)
-    certificate_short_name = _normalize_text(payload.certificate_short_name or payload.course_name)
+    course_name = _normalize_text(payload.course_name)
+    if course_name is None:
+        raise AppError("EDU-SCHEDULE-COURSE-NAME-002", "请输入课程名称", 400)
+    certificate_short_name = _normalize_text(payload.certificate_short_name)
     if certificate_short_name is None:
-        raise AppError("EDU-SCHEDULE-CERTIFICATE-SHORT-NAME-003", "请选择证书简称", 400)
-    item.course_name = _schedule_course_name(certificate_short_name, site_name, payload.start_time)
+        raise AppError("EDU-SCHEDULE-CERTIFICATE-SHORT-NAME-003", "请选择工种", 400)
+    item.course_name = course_name
     item.certificate_short_name = certificate_short_name
     item.course_type = payload.course_type
     item.teacher_id = teacher_id
     item.teacher_name = teacher_name
+    item.teacher_ids = teacher_ids
+    item.teacher_names = teacher_names
     item.site_id = site_id
     item.site_name = site_name
     item.start_time = payload.start_time

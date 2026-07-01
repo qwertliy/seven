@@ -125,7 +125,7 @@ from app.models.business import (
     SystemSupplierPaymentAccount,
     SystemSupplierProductPrice,
 )
-from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
+from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType, WorkTypeCourseName
 from app.models.education_lifecycle import (
     EducationExamArrangement,
     EducationExamRule,
@@ -331,4 +331,5 @@ __all__ = [
     "WorkMaterialTemplate",
     "WorkMaterialTemplateField",
     "WorkType",
+    "WorkTypeCourseName",
 ]
