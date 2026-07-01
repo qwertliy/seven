@@ -33,13 +33,6 @@ function normalizeNotificationLink(linkUrl?: string) {
   if (!linkUrl) {
     return undefined;
   }
-  if (linkUrl.startsWith("/approval/instances?")) {
-    const params = new URLSearchParams(linkUrl.split("?")[1] || "");
-    const instanceId = params.get("instanceId");
-    if (instanceId) {
-      return `/approval/todo?instanceId=${encodeURIComponent(instanceId)}`;
-    }
-  }
   return linkUrl;
 }
 

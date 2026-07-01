@@ -22,10 +22,11 @@ from app.models.auth import UnifiedUser
 from app.services.ai_phone import AiPhoneClient, _normalize_mobile
 from app.services.ai_phone_customers import get_ai_phone_customer_detail, _json_array_text_ilike, _parse_datetime, _to_iso, serialize_ai_phone_customer, sync_ai_phone_customers
 from app.services.ai_phone_customers import _fill_customer_row as fill_customer_row
-from app.services.crm import _get_scope_user_ids
+from app.services.data_scope import resolve_operation_data_scope
 
 
-AI_PHONE_CUSTOMER_LEAD_SCOPE_MODULE = "crm:ai-customer-lead:list"
+AI_PHONE_CUSTOMER_LEAD_SCOPE_PERMISSION = "crm:ai-customer-lead:view"
+AI_PHONE_CUSTOMER_LEAD_SCOPE_FALLBACK_MODULE = "crm:ai-customer-lead:view"
 
 
 VALID_VIEWS = {"pending", "assigned", "pool"}
@@ -150,7 +151,7 @@ def _apply_ai_phone_customer_lead_scope(query: Any, db: Session, current_user: U
     """Apply related-user data scope to AI phone customer lead queries."""
     if current_user is None:
         return query
-    _, visible_user_ids = _get_scope_user_ids(db, current_user, AI_PHONE_CUSTOMER_LEAD_SCOPE_MODULE)
+    _, visible_user_ids = _get_ai_phone_customer_lead_scope_user_ids(db, current_user)
     if visible_user_ids is None:
         return query
     if not visible_user_ids:
@@ -168,6 +169,38 @@ def _apply_ai_phone_customer_lead_scope(query: Any, db: Session, current_user: U
             AiPhoneCustomerLead.created_by.in_(sorted_ids),
         )
     )
+
+
+def _get_ai_phone_customer_lead_scope_user_ids(db: Session, current_user: UnifiedUser) -> tuple[dict[str, Any], set[int] | None]:
+    """Resolve visible user ids for AI phone customer lead pages from the view permission scope."""
+    scope = resolve_operation_data_scope(
+        db,
+        current_user,
+        AI_PHONE_CUSTOMER_LEAD_SCOPE_PERMISSION,
+        AI_PHONE_CUSTOMER_LEAD_SCOPE_FALLBACK_MODULE,
+    )
+    scope_type = scope.get("type")
+    if scope_type == "ALL":
+        return scope, None
+    if scope_type == "NONE":
+        return scope, set()
+    if scope_type == "SELF":
+        return scope, {current_user.id}
+
+    dept_ids = scope.get("deptIds", [])
+    if not dept_ids:
+        return scope, set()
+    user_ids = {
+        row[0]
+        for row in db.query(UnifiedUser.id)
+        .filter(
+            UnifiedUser.department_id.in_(dept_ids),
+            UnifiedUser.is_deleted.is_(False),
+            UnifiedUser.status == "ACTIVE",
+        )
+        .all()
+    }
+    return scope, user_ids
 
 
 def assign_ai_phone_customer_leads(db: Session, payload: dict[str, Any], current_user: UnifiedUser) -> dict[str, Any]:

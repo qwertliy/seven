@@ -493,6 +493,8 @@ export type COrderItem = {
   canApplyProductChangeByScope?: boolean;
   orderEffectStatus?: string;
   orderEffectReason?: string;
+  canceledAt?: string;
+  cancelReason?: string;
   sourceType?: string;
   sourceId?: number;
   studentMaterialSnapshot?: Record<string, unknown>;
@@ -669,6 +671,7 @@ export type CPaymentHanlianSyncRecord = {
 };
 
 export type CPaymentHanlianSyncLog = {
+  success?: boolean;
   syncRecordExisted?: boolean;
   previousSyncStatus?: string;
   order?: COrderItem;
@@ -3060,7 +3063,12 @@ export async function confirmCDeal(payload: CConfirmDealPayload) {
   return response.data.data;
 }
 
-export async function fetchCDealProductOptions(params?: { keyword?: string; studentId?: number; limit?: number }) {
+export async function fetchCDealProductOptions(params?: {
+  keyword?: string;
+  phone?: string;
+  idCardNo?: string;
+  limit?: number;
+}) {
   const response = await apiClient.get<ApiResponse<CDealProductOption[]>>(
     "/api/admin/crm/c-deals/product-options",
     { params },
@@ -3076,7 +3084,7 @@ export async function fetchCDealStudentMatch(params: { phone?: string; idCardNo?
   return response.data.data;
 }
 
-export async function fetchCDeals(params?: {
+export type CDealQueryParams = {
   keyword?: string;
   status?: string;
   paymentStatus?: string;
@@ -3099,12 +3107,22 @@ export async function fetchCDeals(params?: {
   sortOrder?: "ascend" | "descend";
   page?: number;
   pageSize?: number;
-}) {
+};
+
+export async function fetchCDeals(params?: CDealQueryParams) {
   const response = await apiClient.get<ApiResponse<COrderListResponse>>(
     "/api/admin/crm/c-deals",
     { params },
   );
   return response.data.data;
+}
+
+export async function exportCDeals(params?: Omit<CDealQueryParams, "page" | "pageSize">) {
+  const response = await apiClient.get<Blob>("/api/admin/crm/c-deals/export", {
+    params,
+    responseType: "blob",
+  });
+  return response.data;
 }
 
 export async function fetchCDealDetail(id: number) {

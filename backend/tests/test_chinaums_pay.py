@@ -2,19 +2,22 @@ from __future__ import annotations
 
 import os
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
 from sqlalchemy.orm import sessionmaker
 import pytest
 from fastapi.testclient import TestClient
 
 import app.models.approval  # noqa: F401
+from app.api.deps import db_dependency, get_current_user
 from app.core.exceptions import AppError
 from app.core.config import get_settings
 from app.db.base import Base
 from app.core.app import create_app
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance
-from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
+from app.models.auth import UnifiedPermission, UnifiedRole, UnifiedRolePermission, UnifiedUser, UnifiedUserRole
 from app.models.business import COrder, COrderFeeItem, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderProductChangeApplication, COrderRefundApplication, COrderStudentReplacementApplication, Customer, FeishuDealSuccessNotification, FinanceAppraisalFeeApplication, FinanceFundLedger, HanlianAcademyStudentSyncRecord, Student, SystemBusinessSubject, SystemPaymentChannelConfig, SystemReceiptAccount
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.education_lifecycle import EducationExamArrangement
@@ -38,6 +41,49 @@ from app.services.finance import create_payment_channel_config
 from app.schemas.admin_manage import SystemPaymentChannelConfigSaveRequest
 
 
+def _payment_config_snapshot(subject_id: int = 1, config_id: int = 1) -> dict:
+    """Return one complete backend payment config snapshot for tests."""
+    return {
+        "id": config_id,
+        "businessSubjectId": subject_id,
+        "configCode": f"PAYCFG{subject_id}",
+        "configName": f"支付配置{subject_id}",
+        "channelType": "CHINAUMS_BILLS_QR",
+        "merchantNo": "mid",
+        "terminalNo": "tid",
+        "msgSrcId": "103A",
+        "notifyUrl": "https://example.test/api/public/payments/chinaums/notify",
+        "returnUrl": "https://fns.hlxfjy.cn/",
+        "settings": {
+            "apiBase": "https://test-api-open.chinaums.com",
+            "appId": "app",
+            "appKey": "key",
+            "commKey": "comm",
+            "env": "test",
+            "instMid": "QRPAYDEFAULT",
+            "orderPaymentTestAmountCent": 1,
+        },
+    }
+
+
+def _payment_channel_config_payload(subject_id: int, config_code: str, config_name: str) -> dict:
+    """Return one valid payment config save payload."""
+    return {
+        "businessSubjectId": subject_id,
+        "configCode": config_code,
+        "configName": config_name,
+        "channelType": "CHINAUMS_BILLS_QR",
+        "merchantNo": "mid",
+        "terminalNo": "tid",
+        "msgSrcId": "103A",
+        "notifyUrl": "https://example.test/api/public/payments/chinaums/notify",
+        "returnUrl": "https://fns.hlxfjy.cn/",
+        "settings": _payment_config_snapshot(subject_id)["settings"],
+        "status": "ACTIVE",
+        "sortOrder": 0,
+    }
+
+
 class _FakeChinaumsClient:
     """Provide deterministic gateway behavior for payment service tests."""
 
@@ -47,8 +93,12 @@ class _FakeChinaumsClient:
     last_path: str | None = None
     last_payload: dict[str, object] | None = None
 
-    def __init__(self, *_args, **_kwargs) -> None:
-        self._settings = get_settings()
+    def __init__(self, overrides: dict[str, object] | None = None, **_kwargs) -> None:
+        from app.services.chinaums_pay_client import CHINAUMS_DEFAULTS
+
+        values = dict(CHINAUMS_DEFAULTS)
+        values.update({key: value for key, value in (overrides or {}).items() if value is not None and value != ""})
+        self._settings = SimpleNamespace(**values)
 
     def post(self, path: str, payload: dict[str, object]) -> dict:
         """Return the configured response and record one remote call."""
@@ -64,7 +114,11 @@ class _FakeChinaumsClient:
 
 def _make_db():
     """Create one isolated SQLite database for Chinaums payment tests."""
-    engine = create_engine("sqlite+pysqlite:///:memory:")
+    engine = create_engine(
+        "sqlite+pysqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     Base.metadata.create_all(engine)
     SessionLocal = sessionmaker(bind=engine)
     db = SessionLocal()
@@ -123,6 +177,11 @@ def _seed_payment_order(db, *, order_amount: float = 1280.0) -> tuple[COrder, CP
     payment_order = CPaymentOrder(
         payment_no="PO202605190001",
         order_id=order.id,
+        business_subject_id=1,
+        business_subject_name="支付主体1",
+        business_subject_snapshot={"id": 1, "subjectName": "支付主体1"},
+        payment_config_id=1,
+        payment_config_snapshot=_payment_config_snapshot(),
         provider="CHINAUMS",
         channel="BILLS_QR",
         bill_no="MSG202605190001",
@@ -152,6 +211,7 @@ def _seed_business_subject(db, subject_id: int, subject_name: str) -> SystemBusi
         special_invoice_type_code="01",
         default_tax_rate=0.06,
         goods_code="3070201020000000000",
+        drawer="测试开票人",
         paper_invoice_flag="N",
         auto_send_pdf_to_student=False,
         is_default=False,
@@ -164,6 +224,83 @@ def _seed_business_subject(db, subject_id: int, subject_name: str) -> SystemBusi
     db.add(subject)
     db.commit()
     return subject
+
+
+def _override_app_dependencies(app, db, user: UnifiedUser) -> None:
+    """Use the in-memory test database and user for FastAPI route tests."""
+    def override_db():
+        yield db
+
+    app.dependency_overrides[db_dependency] = override_db
+    app.dependency_overrides[get_current_user] = lambda: user
+
+
+def _grant_permissions(db, user: UnifiedUser, *codes: str) -> None:
+    """Grant permission codes to one seeded user through a test role."""
+    role = UnifiedRole(
+        code=f"TEST_ROLE_{user.id}",
+        name="测试角色",
+        data_scope="ALL",
+        status="ACTIVE",
+        is_system=False,
+        is_deleted=False,
+    )
+    db.add(role)
+    db.flush()
+    db.add(UnifiedUserRole(user_id=user.id, role_id=role.id))
+    for index, code in enumerate(codes, start=1):
+        permission = UnifiedPermission(
+            code=code,
+            name=code,
+            type="BUTTON",
+            status="ACTIVE",
+            sort=index,
+            is_deleted=False,
+        )
+        db.add(permission)
+        db.flush()
+        db.add(UnifiedRolePermission(role_id=role.id, permission_id=permission.id))
+    db.commit()
+
+
+def _seed_invoice_approval_definition(db, user_id: int = 1) -> None:
+    """Seed one minimal invoice approval definition for invoice submission tests."""
+    definition = ApprovalDefinition(
+        code="FINANCE_INVOICE_APPROVAL",
+        name="开票审批",
+        biz_type="finance_invoice",
+        category="finance",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user_id,
+        updated_by=user_id,
+    )
+    db.add(definition)
+    db.flush()
+    dsl_json = {
+        "nodes": [
+            {"key": "start", "type": "start", "name": "开始"},
+            {"key": "end", "type": "end", "name": "结束"},
+        ],
+        "edges": [{"source": "start", "target": "end"}],
+        "variables": [],
+        "settings": {},
+    }
+    version = ApprovalDefinitionVersion(
+        definition_id=definition.id,
+        version_no=1,
+        status="PUBLISHED",
+        dsl_json=dsl_json,
+        variables_schema=[],
+        is_deleted=False,
+        created_by=user_id,
+        updated_by=user_id,
+    )
+    db.add(version)
+    db.flush()
+    definition.current_version_id = version.id
+    db.add(definition)
+    db.commit()
 
 
 def _seed_receipt_account(db, subject_id: int, subject_name: str, *, account_name: str = "重庆锦辉职业培训学校收款账户", account_no: str = "6222020202020202") -> SystemReceiptAccount:
@@ -191,7 +328,8 @@ def _seed_receipt_account(db, subject_id: int, subject_name: str, *, account_nam
 
 def _seed_payment_config(db, subject_id: int = 1) -> SystemPaymentChannelConfig:
     """Seed one active default online payment config for qrcode tests."""
-    _seed_business_subject(db, subject_id, f"支付主体{subject_id}")
+    if db.get(SystemBusinessSubject, subject_id) is None:
+        _seed_business_subject(db, subject_id, f"支付主体{subject_id}")
     config = SystemPaymentChannelConfig(
         business_subject_id=subject_id,
         config_code=f"PAYCFG{subject_id}",
@@ -200,12 +338,10 @@ def _seed_payment_config(db, subject_id: int = 1) -> SystemPaymentChannelConfig:
         merchant_no="mid",
         terminal_no="tid",
         msg_src_id="103A",
+        notify_url="https://example.test/api/public/payments/chinaums/notify",
+        return_url="https://fns.hlxfjy.cn/",
         settings={
-            "appId": "app",
-            "appKey": "key",
-            "commKey": "comm",
-            "env": "test",
-            "orderPaymentTestAmountCent": 1,
+            **_payment_config_snapshot(subject_id)["settings"],
         },
         is_default=True,
         status="ACTIVE",
@@ -443,16 +579,6 @@ def _seed_paid_appraisal_order(db, *, order_no: str, student_no: str, subject_id
 
 def test_local_payment_status_does_not_call_gateway(monkeypatch) -> None:
     """Verify status polling only reads local data."""
-    os.environ.update(
-        {
-            "CHINAUMS_APP_ID": "app",
-            "CHINAUMS_APP_KEY": "key",
-            "CHINAUMS_MID": "mid",
-            "CHINAUMS_TID": "tid",
-            "CHINAUMS_COMM_KEY": "comm",
-        }
-    )
-    get_settings.cache_clear()
     db = _make_db()
     try:
         user = _seed_user(db)
@@ -471,19 +597,6 @@ def test_local_payment_status_does_not_call_gateway(monkeypatch) -> None:
 
 def test_create_qrcode_uses_timestamp_expire_time_and_fallback_url(monkeypatch) -> None:
     """Verify qrcode creation sends Chinaums timestamp fields and returns a usable payment link."""
-    os.environ.update(
-        {
-            "CHINAUMS_APP_ID": "app",
-            "CHINAUMS_APP_KEY": "key",
-            "CHINAUMS_MID": "mid",
-            "CHINAUMS_TID": "tid",
-            "CHINAUMS_COMM_KEY": "comm",
-            "CHINAUMS_ENV": "test",
-            "CHINAUMS_RETURN_URL": "https://fns.hlxfjy.cn/",
-            "CHINAUMS_ORDER_PAYMENT_TEST_AMOUNT_CENT": "1",
-        }
-    )
-    get_settings.cache_clear()
     db = _make_db()
     try:
         user = _seed_user(db)
@@ -508,27 +621,11 @@ def test_create_qrcode_uses_timestamp_expire_time_and_fallback_url(monkeypatch) 
         assert result["billQRCode"].startswith("https://qr-test2.chinaums.com/bills/qrCode.do?id=")
         assert result["billQRCode"].endswith(str(_FakeChinaumsClient.last_payload["qrCodeId"]))
     finally:
-        os.environ.pop("CHINAUMS_ORDER_PAYMENT_TEST_AMOUNT_CENT", None)
-        os.environ.pop("CHINAUMS_RETURN_URL", None)
-        get_settings.cache_clear()
         db.close()
 
 
 def test_create_qrcode_prefers_order_bound_business_subject(monkeypatch) -> None:
     """Verify an order-bound subject is reused when creating a Chinaums payment QR code."""
-    os.environ.update(
-        {
-            "CHINAUMS_APP_ID": "app",
-            "CHINAUMS_APP_KEY": "key",
-            "CHINAUMS_MID": "mid",
-            "CHINAUMS_TID": "tid",
-            "CHINAUMS_COMM_KEY": "comm",
-            "CHINAUMS_ENV": "test",
-            "CHINAUMS_RETURN_URL": "https://fns.hlxfjy.cn/",
-            "CHINAUMS_ORDER_PAYMENT_TEST_AMOUNT_CENT": "1",
-        }
-    )
-    get_settings.cache_clear()
     db = _make_db()
     try:
         user = _seed_user(db)
@@ -557,27 +654,11 @@ def test_create_qrcode_prefers_order_bound_business_subject(monkeypatch) -> None
         assert result["billQRCode"] == "https://pay.example/new"
         assert db.query(CPaymentOrder).filter(CPaymentOrder.id == result["paymentOrderId"]).one().business_subject_id == 12
     finally:
-        os.environ.pop("CHINAUMS_ORDER_PAYMENT_TEST_AMOUNT_CENT", None)
-        os.environ.pop("CHINAUMS_RETURN_URL", None)
-        get_settings.cache_clear()
         db.close()
 
 
 def test_create_qrcode_ignores_active_order_when_test_amount_changes(monkeypatch) -> None:
     """Verify online test amount creates a fresh QR order instead of reusing old full-amount QR."""
-    os.environ.update(
-        {
-            "CHINAUMS_APP_ID": "app",
-            "CHINAUMS_APP_KEY": "key",
-            "CHINAUMS_MID": "mid",
-            "CHINAUMS_TID": "tid",
-            "CHINAUMS_COMM_KEY": "comm",
-            "CHINAUMS_ENV": "test",
-            "CHINAUMS_RETURN_URL": "https://fns.hlxfjy.cn/",
-            "CHINAUMS_ORDER_PAYMENT_TEST_AMOUNT_CENT": "1",
-        }
-    )
-    get_settings.cache_clear()
     db = _make_db()
     try:
         user = _seed_user(db)
@@ -597,25 +678,11 @@ def test_create_qrcode_ignores_active_order_when_test_amount_changes(monkeypatch
         assert result["paymentOrderId"] != old_payment_order.id
         assert result["billQRCode"] == "https://pay.example/new"
     finally:
-        os.environ.pop("CHINAUMS_ORDER_PAYMENT_TEST_AMOUNT_CENT", None)
-        os.environ.pop("CHINAUMS_RETURN_URL", None)
-        get_settings.cache_clear()
         db.close()
 
 
 def test_create_appraisal_advance_qrcode_uses_source_order_payment_subject(monkeypatch) -> None:
     """Verify advance payment QR uses the source order's payment subject."""
-    os.environ.update(
-        {
-            "CHINAUMS_APP_ID": "app",
-            "CHINAUMS_APP_KEY": "key",
-            "CHINAUMS_MID": "mid",
-            "CHINAUMS_TID": "tid",
-            "CHINAUMS_COMM_KEY": "comm",
-            "CHINAUMS_ENV": "test",
-        }
-    )
-    get_settings.cache_clear()
     db = _make_db()
     try:
         user = _seed_user(db)
@@ -648,14 +715,7 @@ def test_create_appraisal_advance_qrcode_uses_source_order_payment_subject(monke
             business_subject_name="支付主体2",
             business_subject_snapshot={"id": 2, "subjectName": "支付主体2"},
             payment_config_id=1,
-            payment_config_snapshot={
-                "id": 1,
-                "businessSubjectId": 2,
-                "merchantNo": "mid",
-                "terminalNo": "tid",
-                "msgSrcId": "103A",
-                "settings": {"appId": "app", "appKey": "key", "commKey": "comm", "env": "test"},
-            },
+            payment_config_snapshot=_payment_config_snapshot(2, 1),
             provider="CHINAUMS",
             channel="BILLS_QR",
             bill_no="MSG202606220001",
@@ -689,17 +749,6 @@ def test_create_appraisal_advance_qrcode_uses_source_order_payment_subject(monke
 
 def test_create_appraisal_advance_qrcode_uses_source_order_receipt_account_subject(monkeypatch) -> None:
     """Verify advance payment QR can resolve subject from the source order receipt account."""
-    os.environ.update(
-        {
-            "CHINAUMS_APP_ID": "app",
-            "CHINAUMS_APP_KEY": "key",
-            "CHINAUMS_MID": "mid",
-            "CHINAUMS_TID": "tid",
-            "CHINAUMS_COMM_KEY": "comm",
-            "CHINAUMS_ENV": "test",
-        }
-    )
-    get_settings.cache_clear()
     db = _make_db()
     try:
         user = _seed_user(db)
@@ -767,17 +816,6 @@ def test_create_appraisal_advance_qrcode_uses_source_order_receipt_account_subje
 
 def test_create_appraisal_advance_qrcode_errors_when_source_subject_missing_payment_config(monkeypatch) -> None:
     """Verify advance payment QR fails clearly when the source payment subject has no online config."""
-    os.environ.update(
-        {
-            "CHINAUMS_APP_ID": "app",
-            "CHINAUMS_APP_KEY": "key",
-            "CHINAUMS_MID": "mid",
-            "CHINAUMS_TID": "tid",
-            "CHINAUMS_COMM_KEY": "comm",
-            "CHINAUMS_ENV": "test",
-        }
-    )
-    get_settings.cache_clear()
     db = _make_db()
     try:
         user = _seed_user(db)
@@ -933,6 +971,7 @@ def test_invoice_order_candidate_resolves_subject_from_ledger_receipt_account() 
         _seed_business_subject(db, 12, "重庆瀚联科技有限公司")
         _seed_business_subject(db, 13, "重庆锦辉职业培训学校")
         user = _seed_user(db)
+        _seed_invoice_approval_definition(db, user.id)
         db.add_all(
             [
                 SystemReceiptAccount(
@@ -1062,10 +1101,11 @@ def test_invoice_order_candidate_resolves_subject_from_ledger_receipt_account() 
             "invoiceTitle": "张三",
             "invoiceType": "NORMAL",
             "personIdNo": "110101199001011234",
+            "advanceReason": "测试提前开票",
             "items": [{"orderId": order.id, "fundLedgerId": ledger_jinhui.id, "requestedAmount": 7800}],
         }
         result = submit_finance_invoice_order_approval_request(db, FinanceInvoiceOrderApprovalSubmitRequest.model_validate(payload), user)
-        assert result["request"]["invoiceSubjectName"] == "重庆锦辉职业培训学校"
+        assert result["invoiceSubjectName"] == "重庆锦辉职业培训学校"
     finally:
         db.close()
 
@@ -1077,6 +1117,7 @@ def test_submit_invoice_approval_request_keeps_selected_candidates_initialized()
         user = _seed_user(db)
         order, _payment_order = _seed_payment_order(db)
         _seed_business_subject(db, 1, "支付主体1")
+        _seed_invoice_approval_definition(db, user.id)
         payload = FinanceInvoiceOrderApprovalSubmitRequest.model_validate(
             {
                 "applicationMode": "SINGLE",
@@ -1086,13 +1127,14 @@ def test_submit_invoice_approval_request_keeps_selected_candidates_initialized()
                 "personIdNo": "110101199001011234",
                 "items": [{"orderId": order.id, "requestedAmount": 100}],
                 "buyerMobile": "13800138000",
+                "advanceReason": "测试提前开票",
             }
         )
 
         result = submit_finance_invoice_order_approval_request(db, payload, user)
 
-        assert result["request"]["sourceNo"] == order.order_no
-        assert result["request"]["invoiceSubjectName"] == "支付主体1"
+        assert result["sourceNo"] == order.order_no
+        assert result["invoiceSubjectName"] == "支付主体1"
     finally:
         db.close()
 
@@ -1107,14 +1149,7 @@ def test_create_payment_channel_config_rejects_duplicate_code() -> None:
         create_payment_channel_config(
             db,
             SystemPaymentChannelConfigSaveRequest.model_validate(
-                {
-                    "businessSubjectId": 11,
-                    "configCode": "PAYCHINAUMSDEFAULT",
-                    "configName": "配置A",
-                    "channelType": "CHINAUMS_BILLS_QR",
-                    "status": "ACTIVE",
-                    "sortOrder": 0,
-                }
+                _payment_channel_config_payload(11, "PAYCHINAUMSDEFAULT", "配置A")
             ),
             user,
         )
@@ -1122,14 +1157,7 @@ def test_create_payment_channel_config_rejects_duplicate_code() -> None:
             create_payment_channel_config(
                 db,
                 SystemPaymentChannelConfigSaveRequest.model_validate(
-                    {
-                        "businessSubjectId": 12,
-                        "configCode": "PAYCHINAUMSDEFAULT",
-                        "configName": "配置B",
-                        "channelType": "CHINAUMS_BILLS_QR",
-                        "status": "ACTIVE",
-                        "sortOrder": 0,
-                    }
+                    _payment_channel_config_payload(12, "PAYCHINAUMSDEFAULT", "配置B")
                 ),
                 user,
             )
@@ -1139,16 +1167,6 @@ def test_create_payment_channel_config_rejects_duplicate_code() -> None:
 
 def test_sync_paid_status_finalizes_order(monkeypatch) -> None:
     """Verify remote paid status creates one payment record and marks the order paid."""
-    os.environ.update(
-        {
-            "CHINAUMS_APP_ID": "app",
-            "CHINAUMS_APP_KEY": "key",
-            "CHINAUMS_MID": "mid",
-            "CHINAUMS_TID": "tid",
-            "CHINAUMS_COMM_KEY": "comm",
-        }
-    )
-    get_settings.cache_clear()
     db = _make_db()
     try:
         user = _seed_user(db)
@@ -1508,23 +1526,15 @@ def test_bank_transfer_payment_sends_feishu_deal_success_card(monkeypatch) -> No
 
 def test_create_c_deal_payment_qrcode_keeps_selected_business_subject(monkeypatch) -> None:
     """Verify payment QR creation respects the selected payment subject."""
-    os.environ.update(
-        {
-            "CHINAUMS_APP_ID": "app",
-            "CHINAUMS_APP_KEY": "key",
-            "CHINAUMS_MID": "mid",
-            "CHINAUMS_TID": "tid",
-            "CHINAUMS_COMM_KEY": "comm",
-        }
-    )
-    get_settings.cache_clear()
     db = _make_db()
     try:
         user = _seed_user(db)
         order, _payment_order = _seed_payment_order(db)
+        _grant_permissions(db, user, "crm:c-deal:pay")
         _seed_payment_config(db, subject_id=12)
         _seed_payment_config(db, subject_id=13)
         app = create_app()
+        _override_app_dependencies(app, db, user)
         client = TestClient(app)
         _FakeChinaumsClient.response = {"success": True, "billQRCode": "https://example.test/pay"}
         monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
@@ -1932,11 +1942,10 @@ def _seed_subject_receipt_account_and_payment_config(db, *, subject_id: int = 13
         merchant_no="mid",
         terminal_no="tid",
         msg_src_id="103A",
+        notify_url="https://example.test/api/public/payments/chinaums/notify",
+        return_url="https://fns.hlxfjy.cn/",
         settings={
-            "appId": "app",
-            "appKey": "key",
-            "commKey": "comm",
-            "env": "test",
+            **_payment_config_snapshot(subject.id)["settings"],
         },
         is_default=True,
         status="ACTIVE",
@@ -2833,16 +2842,6 @@ def test_order_ledger_hides_legacy_income_fund_ledger_when_payment_record_exists
 
 def test_sync_status_raises_on_gateway_business_error(monkeypatch) -> None:
     """Verify query business errors are surfaced instead of being stored as WAIT_PAY."""
-    os.environ.update(
-        {
-            "CHINAUMS_APP_ID": "app",
-            "CHINAUMS_APP_KEY": "key",
-            "CHINAUMS_MID": "mid",
-            "CHINAUMS_TID": "tid",
-            "CHINAUMS_COMM_KEY": "comm",
-        }
-    )
-    get_settings.cache_clear()
     db = _make_db()
     try:
         user = _seed_user(db)
@@ -2865,16 +2864,6 @@ def test_sync_status_raises_on_gateway_business_error(monkeypatch) -> None:
 
 def test_notify_is_idempotent(monkeypatch) -> None:
     """Verify a duplicate notifyId does not create duplicate payment records."""
-    os.environ.update(
-        {
-            "CHINAUMS_APP_ID": "app",
-            "CHINAUMS_APP_KEY": "key",
-            "CHINAUMS_MID": "mid",
-            "CHINAUMS_TID": "tid",
-            "CHINAUMS_COMM_KEY": "comm",
-        }
-    )
-    get_settings.cache_clear()
     db = _make_db()
     try:
         order, payment_order = _seed_payment_order(db)
@@ -2904,20 +2893,14 @@ def test_notify_is_idempotent(monkeypatch) -> None:
 
 def test_public_notify_route_accepts_form_payload(monkeypatch) -> None:
     """Verify the public callback accepts Chinaums form-encoded payloads and returns plain SUCCESS."""
-    os.environ.update(
-        {
-            "CHINAUMS_APP_ID": "app",
-            "CHINAUMS_APP_KEY": "key",
-            "CHINAUMS_MID": "mid",
-            "CHINAUMS_TID": "tid",
-            "CHINAUMS_COMM_KEY": "comm",
-        }
-    )
-    get_settings.cache_clear()
     app = create_app()
-    client = TestClient(app)
     db = _make_db()
     try:
+        def override_db():
+            yield db
+
+        app.dependency_overrides[db_dependency] = override_db
+        client = TestClient(app)
         order, payment_order = _seed_payment_order(db)
         _FakeChinaumsClient.verify_result = True
         monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
@@ -2941,16 +2924,6 @@ def test_public_notify_route_accepts_form_payload(monkeypatch) -> None:
 
 def test_refund_calls_gateway_and_updates_status(monkeypatch) -> None:
     """Verify refund starts from payment record and persists gateway response."""
-    os.environ.update(
-        {
-            "CHINAUMS_APP_ID": "app",
-            "CHINAUMS_APP_KEY": "key",
-            "CHINAUMS_MID": "mid",
-            "CHINAUMS_TID": "tid",
-            "CHINAUMS_COMM_KEY": "comm",
-        }
-    )
-    get_settings.cache_clear()
     db = _make_db()
     try:
         user = _seed_user(db)

@@ -6,33 +6,39 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401
 from app.api.deps import db_dependency, get_current_user
 from app.main import app
 from app.services import ai_phone
 from app.services import ai_phone_messages
-from app.models.auth import UnifiedPermission, UnifiedRole, UnifiedRolePermission, UnifiedUserRole
+from app.models.auth import DataPermissionRule, OperationPermissionRule, UnifiedPermission, UnifiedRole, UnifiedRolePermission, UnifiedUser, UnifiedUserRole
 from app.models.ai_phone import (
     AiPhoneCallRecord,
     AiPhoneCallRecordDetail,
     AiPhoneCallRecordMatch,
     AiPhoneDepartment,
+    AiPhoneCustomer,
     AiPhoneEmployee,
     AiPhoneSmsRecord,
     AiPhoneVisitRecord,
     AiPhoneWechatCallRecord,
 )
 from app.db.base import Base
-from app.models.auth import UnifiedUser
 from app.models.business import Customer, FollowRecord, Lead
 from fastapi.testclient import TestClient
+from app.services.ai_phone_customers import list_ai_phone_customers
 
 
 @pytest.fixture()
 def db_session():
     """Create an isolated in-memory database for AI phone tests."""
-    engine = create_engine("sqlite+pysqlite:///:memory:")
+    engine = create_engine(
+        "sqlite+pysqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     Base.metadata.create_all(engine)
     SessionLocal = sessionmaker(bind=engine)
     db = SessionLocal()
@@ -132,6 +138,7 @@ def test_ai_phone_customer_lead_owner_options_use_crm_permission_only(db_session
     )
     db_session.add_all([role, permission, user, employee])
     db_session.flush()
+    user_id = user.id
     db_session.add_all(
         [
             UnifiedUserRole(user_id=user.id, role_id=role.id),
@@ -141,11 +148,11 @@ def test_ai_phone_customer_lead_owner_options_use_crm_permission_only(db_session
     db_session.commit()
 
     client = TestClient(app)
-    app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=user_id)
     app.dependency_overrides[db_dependency] = lambda: db_session
 
     try:
-        response = client.get("/api/admin/crm/ai-phone/customer-leads/owner-options?page=1&pageSize=100")
+        response = client.get("/api/admin/ai-phone/customer-leads/owner-options?page=1&pageSize=100")
     finally:
         app.dependency_overrides.clear()
 
@@ -153,6 +160,76 @@ def test_ai_phone_customer_lead_owner_options_use_crm_permission_only(db_session
     payload = response.json()["data"]
     assert payload["total"] == 1
     assert payload["items"][0]["employeeName"] == "王负责人"
+
+
+def test_ai_phone_customer_list_respects_view_operation_scope(db_session: Session) -> None:
+    """Verify AI phone customer list honors SELF scope configured on the view permission."""
+    role = UnifiedRole(code="CRM_AI_PHONE_SCOPE_ROLE", name="AI客户线索范围角色", status="ACTIVE", is_system=False, is_deleted=False)
+    permission = UnifiedPermission(
+        code="crm:ai-customer-lead:view",
+        name="查看AI客户线索",
+        type="BUTTON",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    current_user = UnifiedUser(
+        username="scope_user",
+        password_hash="x",
+        real_name="范围用户",
+        status="ACTIVE",
+        token_version=0,
+        is_deleted=False,
+    )
+    other_user = UnifiedUser(
+        username="other_user",
+        password_hash="x",
+        real_name="其他用户",
+        status="ACTIVE",
+        token_version=0,
+        is_deleted=False,
+    )
+    db_session.add_all([role, permission, current_user, other_user])
+    db_session.flush()
+    db_session.add_all(
+        [
+            UnifiedUserRole(user_id=current_user.id, role_id=role.id),
+            UnifiedRolePermission(role_id=role.id, permission_id=permission.id),
+            OperationPermissionRule(
+                role_id=role.id,
+                permission_id=permission.id,
+                scope_type="SELF",
+                status="ACTIVE",
+            ),
+            AiPhoneCustomer(
+                external_id="CUST001",
+                customer_name="本人客户",
+                customer_phone="13800000001",
+                normalized_phone="13800000001",
+                local_user_id=current_user.id,
+                creator_local_user_id=current_user.id,
+                created_by=current_user.id,
+                is_deleted=False,
+            ),
+            AiPhoneCustomer(
+                external_id="CUST002",
+                customer_name="他人客户",
+                customer_phone="13800000002",
+                normalized_phone="13800000002",
+                local_user_id=other_user.id,
+                creator_local_user_id=other_user.id,
+                created_by=other_user.id,
+                is_deleted=False,
+            ),
+        ]
+    )
+    db_session.commit()
+
+    result = list_ai_phone_customers(db_session, current_user=current_user, page=1, page_size=10)
+
+    assert result["total"] == 1
+    assert [item["customerName"] for item in result["items"]] == ["本人客户"]
 
 
 def test_sync_ai_phone_employees_upserts_local_cache(monkeypatch, db_session: Session) -> None:

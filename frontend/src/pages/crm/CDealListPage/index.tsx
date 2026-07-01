@@ -18,9 +18,11 @@ import {
   fetchCDealHanlianSyncLogDetail,
   fetchCDeals,
   fetchMatchableFundLedgers,
+  exportCDeals,
   refreshCDealHanlianSync,
   signCContract,
   type CContractSignInitiation,
+  type CDealQueryParams,
   type CPaymentHanlianSyncRecord,
   type CPaymentHanlianSyncLog,
   type FieldOptionGroups,
@@ -279,6 +281,7 @@ function CDealListPage() {
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [queryKey, setQueryKey] = useState(0);
+  const [exporting, setExporting] = useState(false);
   const [approvalOrder, setApprovalOrder] = useState<COrderItem | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [refundOrder, setRefundOrder] = useState<COrderItem | null>(null);
@@ -364,13 +367,18 @@ function CDealListPage() {
       cancelText: "返回",
       centered: true,
       onOk: async () => {
-        const normalizedReason = reason.trim();
-        if (!normalizedReason) {
-          throw new Error("取消原因不能为空");
+        try {
+          const normalizedReason = reason.trim();
+          if (!normalizedReason) {
+            throw new Error("取消原因不能为空");
+          }
+          await cancelCDealOrder(record.id, { reason: normalizedReason });
+          messageApi.success("订单已取消");
+          setQueryKey((previous) => previous + 1);
+        } catch (error) {
+          messageApi.error(error instanceof Error ? error.message : "取消订单失败");
+          throw error;
         }
-        await cancelCDealOrder(record.id, { reason: normalizedReason });
-        messageApi.success("订单已取消");
-        setQueryKey((previous) => previous + 1);
       },
     });
   };
@@ -558,35 +566,59 @@ function CDealListPage() {
     }
   };
 
+  const buildSubmittedQueryParams = (): Omit<CDealQueryParams, "page" | "pageSize"> => ({
+    keyword: submittedFilters.keyword || undefined,
+    siteId: submittedFilters.siteId,
+    channelId: submittedFilters.channelId,
+    hasInvoice: submittedFilters.hasInvoice,
+    productId: submittedFilters.productSelection?.productId,
+    certificateId: submittedFilters.productSelection?.certificateId,
+    workTypeId: submittedFilters.productSelection?.workTypeId,
+    workLevelId: submittedFilters.productSelection?.workLevelId,
+    workDirectionId: submittedFilters.productSelection?.workDirectionId,
+    ownerId: ownerScopeType === "SELF" ? undefined : submittedFilters.ownerId,
+    createdAtStart: submittedFilters.createdAtRange?.[0]?.startOf("day").toISOString(),
+    createdAtEnd: submittedFilters.createdAtRange?.[1]?.endOf("day").toISOString(),
+    paidAtStart: submittedFilters.paidAtRange?.[0]?.startOf("day").toISOString(),
+    paidAtEnd: submittedFilters.paidAtRange?.[1]?.endOf("day").toISOString(),
+    invoiceStatus: submittedFilters.invoiceStatus,
+    sortField: createdAtSortOrder ? "createdAt" : undefined,
+    sortOrder: createdAtSortOrder,
+  });
+
+  const downloadBlob = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   const loadData = async () => {
     setLoading(true);
     try {
-      const baseParams = {
-        keyword: submittedFilters.keyword || undefined,
-        siteId: submittedFilters.siteId,
-        channelId: submittedFilters.channelId,
-        hasInvoice: submittedFilters.hasInvoice,
-        productId: submittedFilters.productSelection?.productId,
-        certificateId: submittedFilters.productSelection?.certificateId,
-        workTypeId: submittedFilters.productSelection?.workTypeId,
-        workLevelId: submittedFilters.productSelection?.workLevelId,
-        workDirectionId: submittedFilters.productSelection?.workDirectionId,
-        ownerId: ownerScopeType === "SELF" ? undefined : submittedFilters.ownerId,
-        createdAtStart: submittedFilters.createdAtRange?.[0]?.startOf("day").toISOString(),
-        createdAtEnd: submittedFilters.createdAtRange?.[1]?.endOf("day").toISOString(),
-        paidAtStart: submittedFilters.paidAtRange?.[0]?.startOf("day").toISOString(),
-        paidAtEnd: submittedFilters.paidAtRange?.[1]?.endOf("day").toISOString(),
-        invoiceStatus: submittedFilters.invoiceStatus,
-      };
-      const response = await fetchCDeals({
-        ...baseParams,
-        status: submittedFilters.status,
-        sortField: createdAtSortOrder ? "createdAt" : undefined,
-        sortOrder: createdAtSortOrder,
-        page,
-        pageSize,
-      });
-      const statusCounts = response.stats.statusCounts ?? {};
+      const baseParams = buildSubmittedQueryParams();
+      const [response, statusCountResponse] = await Promise.all([
+        fetchCDeals({
+          ...baseParams,
+          status: submittedFilters.status,
+          page,
+          pageSize,
+        }),
+        submittedFilters.status
+          ? fetchCDeals({
+              ...baseParams,
+              page: 1,
+              pageSize: 1,
+            })
+          : Promise.resolve(null),
+      ]);
+      const statusCounts = (
+        statusCountResponse?.stats.statusCounts
+        ?? response.stats.statusCounts
+        ?? {}
+      );
       setItems(response.items);
       setStats({
         ...response.stats,
@@ -929,6 +961,22 @@ function CDealListPage() {
     });
   };
 
+  const exportData = async () => {
+    setExporting(true);
+    try {
+      const blob = await exportCDeals({
+        ...buildSubmittedQueryParams(),
+        status: submittedFilters.status,
+      });
+      downloadBlob(blob, `成交订单列表-${new Date().toISOString().slice(0, 10)}.csv`);
+      messageApi.success("成交订单列表已导出");
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "导出成交订单列表失败");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleTableChange: TableProps<COrderItem>["onChange"] = (pagination, _filters, sorter) => {
     const nextSorter = Array.isArray(sorter) ? sorter[0] : sorter;
     setPage(pagination.current || 1);
@@ -1114,7 +1162,12 @@ function CDealListPage() {
           </Button>
         </PermissionControl>
         <PermissionControl permission="crm:c-deal:export">
-          <Button className="c-deal-action-button c-deal-action-export" icon={<i className="bi bi-download" />}>
+          <Button
+            className="c-deal-action-button c-deal-action-export"
+            icon={<i className="bi bi-download" />}
+            loading={exporting}
+            onClick={exportData}
+          >
             导出
           </Button>
         </PermissionControl>

@@ -182,13 +182,18 @@ function StudentOrderListPage() {
       cancelText: "返回",
       centered: true,
       onOk: async () => {
-        const normalizedReason = reason.trim();
-        if (!normalizedReason) {
-          throw new Error("取消原因不能为空");
+        try {
+          const normalizedReason = reason.trim();
+          if (!normalizedReason) {
+            throw new Error("取消原因不能为空");
+          }
+          await cancelCDealOrder(record.id, { reason: normalizedReason });
+          messageApi.success("订单已取消");
+          void loadOrders();
+        } catch (error) {
+          messageApi.error(error instanceof Error ? error.message : "取消订单失败");
+          throw error;
         }
-        await cancelCDealOrder(record.id, { reason: normalizedReason });
-        messageApi.success("订单已取消");
-        void loadOrders();
       },
     });
   }
@@ -458,7 +463,7 @@ function StudentOrderListPage() {
               <Input allowClear placeholder="订单号/学员姓名/电话/身份证" />
             </Form.Item>
             <Form.Item label="班主任" name="teacherId" className="mb-0">
-              <AcademicTeacherSelect allowClear placeholder="全部班主任" />
+              <AcademicTeacherSelect allowClear includeInactive placeholder="全部班主任" />
             </Form.Item>
             <Form.Item label="证书/产品" name="productSelection" className="mb-0">
               <ProductCascadeSelector placeholder="工种/等级/方向/证书/产品" />

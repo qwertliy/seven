@@ -1054,7 +1054,7 @@ def _c_order_display_status_expr():
 
 
 def _check_student_certificate_conflict(db: Session, phone: str, certificate_id: int | None) -> None:
-    """Raise when the same student already owns an effective order for the selected certificate."""
+    """Raise when the same student or phone already has an active order for the selected certificate."""
     if certificate_id is None:
         return
     certificate_name = (
@@ -1064,23 +1064,30 @@ def _check_student_certificate_conflict(db: Session, phone: str, certificate_id:
     )
     conflict_name = certificate_name or "证书"
     student = db.query(Student).filter(Student.phone == phone, Student.is_deleted.is_(False)).first()
-    if student is None:
+    conditions = [COrder.phone == phone]
+    if student is not None:
+        conditions.append(COrder.student_id == student.id)
+    if not conditions:
         return
     orders = (
-        _c_order_query(db)
-        .filter(COrder.student_id == student.id, COrder.is_deleted.is_(False), COrder.certificate_id == certificate_id)
+        db.query(COrder)
+        .filter(
+            COrder.is_deleted.is_(False),
+            COrder.certificate_id == certificate_id,
+            or_(*conditions),
+        )
         .order_by(COrder.created_at.desc(), COrder.id.desc())
         .all()
     )
     for order in orders:
-        if _order_is_effective(order):
+        if _order_blocks_certificate_redeal(order):
             raise AppError(
                 "CRM-C-DEAL-STUDENT-CONFLICT-001",
-                f"该学员已经存在有效的{conflict_name}订单",
+                f"该手机号已经存在有效的{conflict_name}订单",
                 409,
                 details={
-                    "studentId": student.id,
-                    "studentName": student.student_name,
+                    "studentId": student.id if student else order.student_id,
+                    "studentName": student.student_name if student else order.customer_name,
                     "orderId": order.id,
                     "orderNo": order.order_no,
                     "certificateId": certificate_id,
@@ -1088,18 +1095,86 @@ def _check_student_certificate_conflict(db: Session, phone: str, certificate_id:
             )
 
 
+def _order_blocks_certificate_redeal(order: COrder) -> bool:
+    """Return whether one order should block another deal for the same certificate."""
+    if order.is_deleted:
+        return False
+    if order.order_effect_status == "INVALID":
+        return False
+    if order.status in {"CANCELED", "CANCELLED"}:
+        return False
+    if order.refund_status in {"REFUNDED", "REFUND_SUCCESS"}:
+        return False
+    return True
+
+
+def _blocking_certificate_order_filter():
+    """Return SQL filters for orders that block duplicate certificate deals."""
+    return (
+        COrder.is_deleted.is_(False),
+        COrder.certificate_id.is_not(None),
+        or_(COrder.order_effect_status.is_(None), COrder.order_effect_status != "INVALID"),
+        or_(COrder.status.is_(None), COrder.status.notin_(["CANCELED", "CANCELLED"])),
+        or_(COrder.refund_status.is_(None), COrder.refund_status.notin_(["REFUNDED", "REFUND_SUCCESS"])),
+    )
+
+
 def _student_related_certificate_ids(db: Session, student_id: int) -> set[int]:
     """Return certificate ids from existing related orders for one student."""
     rows = (
-        _c_order_query(db)
+        db.query(COrder.certificate_id)
         .filter(
             COrder.student_id == student_id,
-            COrder.is_deleted.is_(False),
-            COrder.certificate_id.is_not(None),
-            COrder.status.notin_(["CANCELED", "CANCELLED"]),
-            or_(COrder.refund_status.is_(None), COrder.refund_status.notin_(["REFUNDED", "REFUND_SUCCESS"])),
+            *_blocking_certificate_order_filter(),
         )
-        .with_entities(COrder.certificate_id)
+        .all()
+    )
+    return {int(row[0]) for row in rows if row[0]}
+
+
+def _deal_identity_related_certificate_ids(
+    db: Session,
+    *,
+    student_id: int | None = None,
+    phone: str | None = None,
+    id_card_no: str | None = None,
+) -> set[int]:
+    """Return certificate ids already ordered by the selected deal identity."""
+    normalized_phone = _normalize_phone(phone)
+    normalized_id_card_no = _normalize_text(id_card_no)
+    student_ids: set[int] = set()
+    if student_id:
+        student_ids.add(student_id)
+        student_identity = (
+            db.query(Student.phone, Student.id_card_no)
+            .filter(Student.id == student_id, Student.is_deleted.is_(False))
+            .first()
+        )
+        if student_identity:
+            normalized_phone = normalized_phone or _normalize_phone(student_identity.phone)
+            normalized_id_card_no = normalized_id_card_no or _normalize_text(student_identity.id_card_no)
+    if normalized_phone or normalized_id_card_no:
+        query = db.query(Student.id).filter(Student.is_deleted.is_(False))
+        identity_conditions = []
+        if normalized_phone:
+            identity_conditions.append(Student.phone == normalized_phone)
+        if normalized_id_card_no:
+            identity_conditions.append(Student.id_card_no == normalized_id_card_no.upper())
+        if identity_conditions:
+            student_ids.update(row[0] for row in query.filter(or_(*identity_conditions)).all())
+    order_conditions = []
+    if student_ids:
+        order_conditions.append(COrder.student_id.in_(sorted(student_ids)))
+    if normalized_phone:
+        order_conditions.append(COrder.phone == normalized_phone)
+    if not order_conditions:
+        return set()
+    rows = (
+        db.query(COrder.certificate_id)
+        .filter(
+            or_(*order_conditions),
+            *_blocking_certificate_order_filter(),
+        )
         .all()
     )
     return {int(row[0]) for row in rows if row[0]}
@@ -2116,6 +2191,40 @@ def _build_c_customer_export_row(item: dict, labels: dict[str, dict[str, str]]) 
     }
 
 
+def _build_c_order_export_row(item: dict, labels: dict[str, dict[str, str]]) -> dict[str, object]:
+    """Return one C-end deal order row with Chinese CSV headers."""
+    latest_approval = item.get("latestApproval") if isinstance(item.get("latestApproval"), dict) else {}
+    return {
+        "订单编号": _export_text(item.get("orderNo")),
+        "客户姓名": _export_text(item.get("customerName")),
+        "手机号": _export_text(item.get("phone")),
+        "身份证号": _export_text(item.get("idCardNo")),
+        "报名项目": _export_text(item.get("productName")),
+        "证书": _export_text(item.get("certificateName")),
+        "成交金额": _export_text(item.get("amount")),
+        "已收金额": _export_text(item.get("paidAmount")),
+        "已退金额": _export_text(item.get("refundedAmount")),
+        "订单状态": _label(labels, "C_ORDER_STATUS", item.get("status")),
+        "支付状态": _label(labels, "C_PAYMENT_STATUS", item.get("paymentStatus")),
+        "支付方式": _label(labels, "DEAL_PAY_METHOD", item.get("dealPayMethod")),
+        "开票状态": _label(labels, "C_INVOICE_STATUS", item.get("invoiceStatus")),
+        "已开票金额": _export_text(item.get("issuedInvoiceAmount")),
+        "审批中开票金额": _export_text(item.get("approvingInvoiceAmount")),
+        "成交渠道": _export_text(item.get("channelName")),
+        "成交站点": _export_text(item.get("siteName")),
+        "所属公司": _export_text(item.get("companyName")),
+        "负责人": _export_text(item.get("ownerName")),
+        "支付时间": _export_text(item.get("paidAt")),
+        "合同编号": _export_text(item.get("contractNo")),
+        "合同状态": _label(labels, "C_CONTRACT_STATUS", item.get("contractStatus")),
+        "签署状态": _label(labels, "C_SIGN_STATUS", item.get("signStatus")),
+        "最新审批": _export_text(latest_approval.get("bizTypeLabel")),
+        "审批状态": _export_text(latest_approval.get("status")),
+        "创建时间": _export_text(item.get("createdAt")),
+        "备注": _export_text(item.get("remark")),
+    }
+
+
 def serialize_assignment_record(item: LeadAssignmentRecord, lead: Lead | None = None) -> dict:
     """Serialize one lead assignment operation record."""
     return {
@@ -2951,6 +3060,35 @@ def list_c_order_ledger_records(
     allocation_map: dict[int, list[FinanceFundLedgerAllocation]] = {}
     for allocation in allocation_rows:
         allocation_map.setdefault(allocation.fund_ledger_id, []).append(allocation)
+    payment_records = (
+        db.query(CPaymentRecord)
+        .filter(CPaymentRecord.order_id == order.id, CPaymentRecord.is_deleted.is_(False))
+        .order_by(CPaymentRecord.paid_at.desc().nullslast(), CPaymentRecord.id.desc())
+        .all()
+    )
+    payment_record_nos = {
+        value
+        for row in payment_records
+        for value in (row.payment_no, row.transaction_no)
+        if value
+    }
+    for row in payment_records:
+        _suppress_order_ledger_value_pair(suppression, "fund_ledger_payment_nos", row.payment_no, row.transaction_no)
+        items.append(
+            {
+                "id": f"payment_record_{row.id}",
+                "recordType": "PAYMENT_RECORD",
+                "recordTypeLabel": "收款记录",
+                "recordNo": row.payment_no,
+                "direction": "INCOME",
+                "amount": _money(row.amount),
+                "status": row.status,
+                "counterpartyName": order.customer_name,
+                "occurredAt": _serialize_timestamp(row.paid_at) or _serialize_timestamp(row.created_at),
+                "sourceNo": row.transaction_no,
+                "remark": row.remark,
+            }
+        )
     fund_ledgers = (
         db.query(FinanceFundLedger)
         .filter(FinanceFundLedger.id.in_(related_ledger_ids or {-1}), FinanceFundLedger.is_deleted.is_(False))
@@ -2986,6 +3124,14 @@ def list_c_order_ledger_records(
             order_payment_phase_labels[row.id] = ("ORDER_PAYMENT", "订单收款")
     for row in fund_ledgers:
         if _is_order_ledger_suppressed(suppression, "fund_ledger_ids", row.id, "fund_ledger_sources", row.source_table, row.source_id):
+            continue
+        if row.direction == "INCOME" and row.biz_type not in {"C_ORDER_PAYMENT_DEPOSIT", "C_ORDER_PAYMENT_TAIL"} and (
+            row.ledger_no in payment_record_nos
+            or row.source_no in payment_record_nos
+            or row.transaction_no in payment_record_nos
+            or (row.source_table, row.source_no) in suppression["fund_ledger_payment_nos"]
+            or (row.source_table, row.transaction_no) in suppression["fund_ledger_payment_nos"]
+        ):
             continue
         allocation_amount = sum((_money(item.allocated_amount) for item in allocation_map.get(row.id, [])), 0)
         display_amount = allocation_amount if allocation_amount > 0 else _money(row.amount)
@@ -6137,22 +6283,33 @@ def _order_channel_base_price(db: Session, product_id: int, channel_id: int | No
     return _as_float(row[0]) if row else None
 
 
-def list_c_deal_product_options(db: Session, keyword: str | None = None, limit: int = 50, student_id: int | None = None) -> list[dict]:
+def list_c_deal_product_options(
+    db: Session,
+    keyword: str | None = None,
+    limit: int = 50,
+    student_id: int | None = None,
+    phone: str | None = None,
+    id_card_no: str | None = None,
+) -> list[dict]:
     """List on-shelf product package options for C-end deal confirmation."""
     normalized = _normalize_text(keyword)
     query = db.query(CourseProduct).filter(
         CourseProduct.is_deleted.is_(False),
         CourseProduct.status == "ON_SHELF",
     )
-    if student_id:
-        excluded_certificate_ids = _student_related_certificate_ids(db, student_id)
-        if excluded_certificate_ids:
-            query = query.filter(
-                or_(
-                    CourseProduct.certificate_id.is_(None),
-                    CourseProduct.certificate_id.notin_(sorted(excluded_certificate_ids)),
-                )
+    excluded_certificate_ids = _deal_identity_related_certificate_ids(
+        db,
+        student_id=student_id,
+        phone=phone,
+        id_card_no=id_card_no,
+    )
+    if excluded_certificate_ids:
+        query = query.filter(
+            or_(
+                CourseProduct.certificate_id.is_(None),
+                CourseProduct.certificate_id.notin_(sorted(excluded_certificate_ids)),
             )
+        )
     if normalized:
         like = f"%{normalized}%"
         query = query.filter(or_(CourseProduct.product_name.ilike(like), CourseProduct.product_code.ilike(like)))
@@ -7485,6 +7642,63 @@ def list_c_orders(
         } | product_change_summary_map.get(row.id, {"hasActiveProductChange": False})
         for row in rows
     ], total, stats
+
+
+def export_c_orders(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    status: str | None = None,
+    payment_status: str | None = None,
+    invoice_status: str | None = None,
+    company_id: int | None = None,
+    site_id: int | None = None,
+    channel_id: int | None = None,
+    product_id: int | None = None,
+    certificate_id: int | None = None,
+    work_type_id: int | None = None,
+    work_level_id: int | None = None,
+    work_direction_id: int | None = None,
+    owner_id: int | None = None,
+    has_invoice: bool | None = None,
+    created_at_start: str | None = None,
+    created_at_end: str | None = None,
+    paid_at_start: str | None = None,
+    paid_at_end: str | None = None,
+    sort_field: str | None = None,
+    sort_order: str | None = None,
+) -> list[dict[str, object]]:
+    """Export C-end deal orders using the same filters and data scope as the list page."""
+    items, total, _ = list_c_orders(
+        db,
+        current_user=current_user,
+        keyword=keyword,
+        status=status,
+        payment_status=payment_status,
+        invoice_status=invoice_status,
+        company_id=company_id,
+        site_id=site_id,
+        channel_id=channel_id,
+        product_id=product_id,
+        certificate_id=certificate_id,
+        work_type_id=work_type_id,
+        work_level_id=work_level_id,
+        work_direction_id=work_direction_id,
+        owner_id=owner_id,
+        has_invoice=has_invoice,
+        created_at_start=created_at_start,
+        created_at_end=created_at_end,
+        paid_at_start=paid_at_start,
+        paid_at_end=paid_at_end,
+        sort_field=sort_field,
+        sort_order=sort_order,
+        page=1,
+        page_size=CRM_C_EXPORT_LIMIT,
+    )
+    labels = _option_label_map(db)
+    set_audit_target("crm_c_order", "export", "成交订单列表导出")
+    set_audit_content(f"导出成交订单列表，共{min(total, CRM_C_EXPORT_LIMIT)}条")
+    return [_build_c_order_export_row(item, labels) for item in items]
 
 
 def list_c_contracts(

@@ -487,6 +487,15 @@ def _can_access_student_by_related_order(db: Session, student_id: int, visible_u
     return exists is not None
 
 
+def _student_related_order_conditions(student: Student) -> list:
+    """Return order identity conditions related to one student profile."""
+    conditions = [COrder.student_id == student.id]
+    normalized_phone = (student.phone or "").strip()
+    if normalized_phone:
+        conditions.append(COrder.phone == normalized_phone)
+    return conditions
+
+
 def _student_order_counts(db: Session, student_ids: list[int]) -> dict[int, int]:
     """Return non-deleted order counts keyed by student id."""
     if not student_ids:
@@ -1695,7 +1704,10 @@ def get_student_detail(db: Session, current_user: UnifiedUser, student_id: int) 
     set_audit_content(f"查看学员【{item.student_name}】详情和学习记录")
     orders = (
         db.query(COrder)
-        .filter(COrder.student_id == student_id, COrder.is_deleted.is_(False))
+        .filter(
+            or_(*_student_related_order_conditions(item)),
+            COrder.is_deleted.is_(False),
+        )
         .order_by(COrder.created_at.desc(), COrder.id.desc())
         .all()
     )

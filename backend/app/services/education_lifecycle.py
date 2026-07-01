@@ -163,6 +163,11 @@ def _active_lifecycle_order_conditions() -> tuple[Any, ...]:
     return (
         COrder.is_deleted.is_(False),
         or_(COrder.order_effect_status.is_(None), COrder.order_effect_status == "VALID"),
+        or_(
+            COrder.payment_status == "PAID",
+            (COrder.payment_status == "FREE_SERVICE") & (COrder.free_service_approval_status == "APPROVED"),
+            (COrder.service_first.is_(True)) & (COrder.service_first_approval_status == "APPROVED"),
+        ),
     )
 
 
@@ -171,6 +176,11 @@ def _active_lifecycle_order_sql_conditions(alias: str = "o") -> list[str]:
     return [
         f"{alias}.is_deleted = false",
         f"COALESCE({alias}.order_effect_status, 'VALID') = 'VALID'",
+        "("
+        f"{alias}.payment_status = 'PAID' "
+        f"OR ({alias}.payment_status = 'FREE_SERVICE' AND {alias}.free_service_approval_status = 'APPROVED') "
+        f"OR ({alias}.service_first = true AND {alias}.service_first_approval_status = 'APPROVED')"
+        ")",
     ]
 
 

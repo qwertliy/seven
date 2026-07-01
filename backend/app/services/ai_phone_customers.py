@@ -25,11 +25,12 @@ from app.models.ai_phone import (
 )
 from app.models.auth import UnifiedUser
 from app.services.ai_phone import AiPhoneClient
-from app.services.crm import _get_scope_user_ids
+from app.services.data_scope import resolve_operation_data_scope
 
 AI_PHONE_CUSTOMER_DETAIL_TTL_HOURS = 24
 AI_PHONE_CUSTOMER_TIMEZONE = ZoneInfo("Asia/Shanghai")
-AI_PHONE_CUSTOMER_SCOPE_MODULE = "crm:ai-customer-lead:list"
+AI_PHONE_CUSTOMER_SCOPE_PERMISSION = "crm:ai-customer-lead:view"
+AI_PHONE_CUSTOMER_SCOPE_FALLBACK_MODULE = "crm:ai-customer-lead:view"
 
 
 def list_ai_phone_customer_departments(db: Session) -> list[dict[str, Any]]:
@@ -193,7 +194,7 @@ def _apply_ai_phone_customer_scope(query: Any, db: Session, current_user: Unifie
     """Apply related-user data scope to AI phone customer queries."""
     if current_user is None:
         return query
-    _, visible_user_ids = _get_scope_user_ids(db, current_user, AI_PHONE_CUSTOMER_SCOPE_MODULE)
+    _, visible_user_ids = _get_ai_phone_customer_scope_user_ids(db, current_user)
     if visible_user_ids is None:
         return query
     if not visible_user_ids:
@@ -212,7 +213,7 @@ def _assert_ai_phone_customer_scope(db: Session, current_user: UnifiedUser | Non
     """Assert the current user can access one AI phone customer row."""
     if current_user is None:
         return
-    _, visible_user_ids = _get_scope_user_ids(db, current_user, AI_PHONE_CUSTOMER_SCOPE_MODULE)
+    _, visible_user_ids = _get_ai_phone_customer_scope_user_ids(db, current_user)
     if visible_user_ids is None:
         return
     candidate_ids = {
@@ -223,6 +224,38 @@ def _assert_ai_phone_customer_scope(db: Session, current_user: UnifiedUser | Non
     if candidate_ids & visible_user_ids:
         return
     raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
+
+
+def _get_ai_phone_customer_scope_user_ids(db: Session, current_user: UnifiedUser) -> tuple[dict[str, Any], set[int] | None]:
+    """Resolve visible user ids for AI phone customer pages from the view permission scope."""
+    scope = resolve_operation_data_scope(
+        db,
+        current_user,
+        AI_PHONE_CUSTOMER_SCOPE_PERMISSION,
+        AI_PHONE_CUSTOMER_SCOPE_FALLBACK_MODULE,
+    )
+    scope_type = scope.get("type")
+    if scope_type == "ALL":
+        return scope, None
+    if scope_type == "NONE":
+        return scope, set()
+    if scope_type == "SELF":
+        return scope, {current_user.id}
+
+    dept_ids = scope.get("deptIds", [])
+    if not dept_ids:
+        return scope, set()
+    user_ids = {
+        row[0]
+        for row in db.query(UnifiedUser.id)
+        .filter(
+            UnifiedUser.department_id.in_(dept_ids),
+            UnifiedUser.is_deleted.is_(False),
+            UnifiedUser.status == "ACTIVE",
+        )
+        .all()
+    }
+    return scope, user_ids
 
 
 def _local_user_name_matches(user_id_column: Any, pattern: str) -> Any:
