@@ -1227,6 +1227,12 @@ function ApprovalDetailDrawer({
               "discount_reason",
               "extraPaymentAmount",
               "extra_payment_amount",
+              "extraPaymentPaid",
+              "extra_payment_paid",
+              "extraFundLedgerId",
+              "extra_fund_ledger_id",
+              "extraPaymentOrderId",
+              "extra_payment_order_id",
               "refundAmount",
               "refund_amount",
               "actualRefundableAmount",
@@ -1292,6 +1298,10 @@ function ApprovalDetailDrawer({
     "extraPaymentAmount",
     "extra_payment_amount",
   );
+  const productChangeExtraPaymentPaid = Boolean(
+    snapshotValue(productChangeSnapshot, "extraPaymentPaid", "extra_payment_paid") ||
+      snapshotValue(productChangeSnapshot, "extraFundLedgerId", "extra_fund_ledger_id"),
+  );
   const productChangeRefundAmount = snapshotNumber(
     productChangeSnapshot,
     "refundAmount",
@@ -1312,7 +1322,9 @@ function ApprovalDetailDrawer({
     productChangeRefundAmount > 0
       ? "需退款"
       : productChangeExtraPaymentAmount > 0
-        ? "需补款"
+        ? productChangeExtraPaymentPaid
+          ? "已补款"
+          : "需补款"
         : "无需补退";
   const productChangeSettlementAmount =
     productChangeRefundAmount > 0
@@ -2521,7 +2533,7 @@ function ApprovalDetailDrawer({
                   ) : null}
                   {productChangeExtraPaymentAmount > 0 ? (
                     <ApprovalInfoLine
-                      label="需补款金额"
+                      label={productChangeExtraPaymentPaid ? "已补款金额" : "需补款金额"}
                       value={formatCurrency(productChangeExtraPaymentAmount)}
                       tone="payment"
                       strong

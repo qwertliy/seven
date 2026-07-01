@@ -1286,6 +1286,8 @@ export type COrderProductChangeApplication = COrderProductChangePreview & {
   changeStatus: string;
   approvalInstanceId?: number;
   extraPaymentOrderId?: number;
+  extraFundLedgerId?: number;
+  extraPaymentPaid?: boolean;
   refundApplicationId?: number;
   changeReason: string;
   failureReason?: string;

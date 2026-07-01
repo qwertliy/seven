@@ -293,6 +293,15 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "contractNo": "合同编号",
 }
 
+PRODUCT_CHANGE_PAYMENT_MARKER_KEYS = {
+    "extraPaymentPaid",
+    "extra_payment_paid",
+    "extraFundLedgerId",
+    "extra_fund_ledger_id",
+    "extraPaymentOrderId",
+    "extra_payment_order_id",
+}
+
 SNAPSHOT_VALUE_LABELS: dict[str, dict[str, str]] = {
     "signMethod": {
         "E_SIGN": "电子签",
@@ -720,14 +729,26 @@ def format_snapshot_value(key: Any, value: Any) -> str:
 def build_snapshot_display_items(snapshot: dict[str, Any] | None) -> list[dict[str, str]]:
     """Build ordered display items from one approval snapshot payload."""
     items: list[dict[str, str]] = []
-    for key, raw_value in (snapshot or {}).items():
+    snapshot_payload = snapshot or {}
+    product_change_extra_payment_paid = bool(
+        snapshot_payload.get("extraPaymentPaid")
+        or snapshot_payload.get("extra_payment_paid")
+        or snapshot_payload.get("extraFundLedgerId")
+        or snapshot_payload.get("extra_fund_ledger_id")
+    )
+    for key, raw_value in snapshot_payload.items():
+        if key in PRODUCT_CHANGE_PAYMENT_MARKER_KEYS:
+            continue
         value = format_snapshot_value(key, raw_value)
         if not value:
             continue
+        label = humanize_snapshot_key(key)
+        if product_change_extra_payment_paid and key in {"extraPaymentAmount", "extra_payment_amount"}:
+            label = "已补款金额"
         items.append(
             {
                 "key": str(key),
-                "label": humanize_snapshot_key(key),
+                "label": label,
                 "value": value,
             }
         )

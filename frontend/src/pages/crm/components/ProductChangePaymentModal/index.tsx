@@ -43,7 +43,9 @@ function ProductChangePaymentModal({
   const [simulating, setSimulating] = useState(false);
 
   const paymentUrl = payment?.billQRCode || "";
-  const paid = payment?.status === "PAID" || payment?.productChangeApplication?.changeStatus === "APPLIED" || item?.changeStatus === "APPLIED";
+  const latestApplication = payment?.productChangeApplication || item;
+  const applied = latestApplication?.changeStatus === "APPLIED";
+  const paid = payment?.status === "PAID" || applied;
   const isDev = import.meta.env.DEV;
   const expireText = useMemo(() => (payment?.expireAt ? formatDateTime(payment.expireAt) : "-"), [payment?.expireAt]);
 
@@ -88,7 +90,11 @@ function ProductChangePaymentModal({
       const result = await syncProductChangePaymentStatus(item.id);
       setPayment(result);
       if (result.status === "PAID" || result.productChangeApplication.changeStatus === "APPLIED") {
-        messageApi.success("补款已确认，产品变更已生效");
+        messageApi.success(
+          result.productChangeApplication.changeStatus === "APPLIED"
+            ? "补款已确认，产品变更已生效"
+            : "补款已确认，已发起审批，审批通过后自动生效",
+        );
         await onPaid?.(result.productChangeApplication);
       } else {
         messageApi.success("补款状态已同步");
@@ -112,7 +118,11 @@ function ProductChangePaymentModal({
     try {
       const result = await simulateProductChangePayment(item.id);
       setPayment(result);
-      messageApi.success("模拟补款已完成，产品变更已生效");
+      messageApi.success(
+        result.productChangeApplication.changeStatus === "APPLIED"
+          ? "模拟补款已完成，产品变更已生效"
+          : "模拟补款已完成，已发起审批，审批通过后自动生效",
+      );
       await onPaid?.(result.productChangeApplication);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "模拟补款失败");
@@ -153,7 +163,11 @@ function ProductChangePaymentModal({
           </div>
 
           {paid ? (
-            <Alert type="success" showIcon message="产品变更补款已完成" />
+            <Alert
+              type="success"
+              showIcon
+              message={applied ? "产品变更补款已完成并生效" : "产品变更补款已完成，已发起审批，审批通过后自动生效"}
+            />
           ) : (
             <div className="flex flex-col items-center gap-4">
               <div className="rounded-[8px] border border-slate-100 bg-white p-4">

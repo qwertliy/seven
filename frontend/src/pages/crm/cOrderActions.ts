@@ -2,6 +2,7 @@ import type { CConfirmDealPayload, COrderItem } from "@/api/crm";
 
 const ACTIVE_REFUND_STATUSES = ["PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"];
 const PAYABLE_ORDER_STATUSES = new Set(["PENDING_PAY", "PARTIAL_PAID", "EFFECTIVE_PENDING_PAYMENT", "PENDING_EXTRA_PAYMENT"]);
+const PRODUCT_CHANGE_EXTRA_PAYMENT_STATUSES = new Set(["PENDING_EXTRA_PAYMENT", "EXTRA_PAYMENT_PENDING_CONFIRM"]);
 const SIGNABLE_CONTRACT_STATUSES = new Set(["APPROVED", "ACTIVE"]);
 const CANCELLED_ORDER_STATUSES = new Set(["CANCELLED", "CANCELED"]);
 
@@ -27,6 +28,7 @@ export function canStartCOrderContractSign(order?: COrderItem | null) {
  */
 export function canShowCOrderOnlinePay(order?: COrderItem | null) {
   if (!order) return false;
+  if (PRODUCT_CHANGE_EXTRA_PAYMENT_STATUSES.has(order.latestProductChangeStatus || "")) return false;
   if (needsCOrderContractSign(order)) return false;
   if (CANCELLED_ORDER_STATUSES.has(order.status || "") || CANCELLED_ORDER_STATUSES.has(order.paymentStatus || "")) return false;
   if (order.status === "FREE_SERVICE") return false;
