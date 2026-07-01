@@ -24,6 +24,7 @@ type StudentProfilePopoverProps = {
   certificateName?: string | null;
   className?: string;
   maskPhone?: boolean;
+  maskIdCard?: boolean;
 };
 
 const STUDENT_STATUS_LABELS: Record<StudentStatus, string> = {
@@ -126,6 +127,7 @@ function StudentProfilePopover({
   certificateName,
   className,
   maskPhone = false,
+  maskIdCard = false,
 }: StudentProfilePopoverProps) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -223,7 +225,15 @@ function StudentProfilePopover({
                       copySuccessMessage="手机号已复制"
                       copyErrorMessage="复制手机号失败"
                     />
-                    <span>身份证：{displayIdCardNo}</span>
+                    <MaskedCopyText
+                      value={displayIdCardNo === "-" ? "" : displayIdCardNo}
+                      masked={maskIdCard}
+                      maskType="idCard"
+                      prefix="身份证："
+                      tooltipTitle="点击复制身份证号"
+                      copySuccessMessage="身份证号已复制"
+                      copyErrorMessage="复制身份证号失败"
+                    />
                     <span>证书：{displayCertificateName}</span>
                   </div>
                 </div>

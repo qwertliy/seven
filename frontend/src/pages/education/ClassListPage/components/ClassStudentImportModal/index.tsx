@@ -3,6 +3,7 @@ import { Button, Modal, Space, Tag, Upload, message, type TableColumnsType, type
 import { Download, UploadCloud } from "lucide-react";
 import * as XLSX from "xlsx";
 import DataTable from "@/components/DataTable";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import PermissionControl from "@/components/auth/PermissionControl";
 import {
   confirmEducationClassStudentImport,
@@ -200,7 +201,21 @@ function ClassStudentImportModal({ classItem, open, onClose, onImported }: Class
   const columns: TableColumnsType<EducationClassStudentImportPreviewRow> = [
     { title: "行号", dataIndex: "rowNo", width: 80, render: (value) => `第${value}行` },
     { title: "学员名称", dataIndex: "studentName", width: 130, render: (value) => value || "-" },
-    { title: "身份证号", dataIndex: "idCardNo", width: 180, render: (value) => value || "-" },
+    {
+      title: "身份证号",
+      dataIndex: "idCardNo",
+      width: 180,
+      render: (value) => (
+        <MaskedCopyText
+          value={value}
+          masked
+          maskType="idCard"
+          tooltipTitle="点击复制身份证号"
+          copySuccessMessage="身份证号已复制"
+          copyErrorMessage="复制身份证号失败"
+        />
+      ),
+    },
     { title: "证书名称", dataIndex: "certificateName", width: 180, render: (value) => value || "-" },
     { title: "结果", dataIndex: "status", width: 100, render: resultStatusTag },
     { title: "失败原因", dataIndex: "reason", width: 220, render: (value) => value || "-" },

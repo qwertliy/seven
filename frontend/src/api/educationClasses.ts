@@ -40,12 +40,15 @@ export type EducationClassStudent = {
   classId: number;
   studentId: number;
   orderId?: number;
+  orderHeadTeacherId?: number;
+  orderHeadTeacherName?: string;
   productId?: number;
   productName?: string;
   certificateId?: number;
   certificateName?: string;
   studentName: string;
   phone?: string;
+  idCardNo?: string;
   joinedAt?: string;
   joinMethod: string;
   status: string;
@@ -73,6 +76,7 @@ export type EligibleClassStudent = {
   studentId: number;
   studentName: string;
   phone?: string;
+  idCardNo?: string;
   productId?: number;
   productName?: string;
   certificateId?: number;

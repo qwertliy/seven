@@ -12,6 +12,7 @@ from app.reconciliation.runner import (
     print_legacy_exam_summary,
     print_legacy_cost_summary,
     print_legacy_teaching_summary,
+    print_legacy_teaching_class_summary,
     print_legacy_course_learning_summary,
     print_legacy_course_learning_verify,
     print_course_sku_verify,
@@ -32,6 +33,7 @@ from app.reconciliation.runner import (
     run_legacy_exam_sync,
     run_legacy_cost_sync,
     run_legacy_teaching_sync,
+    run_legacy_teaching_class_sync,
     run_legacy_course_learning_sync,
     run_course_sku_sync,
     run_order_student_link_sync,
@@ -130,6 +132,18 @@ if __name__ == "__main__":
         run_legacy_teaching_sync(
             output_path=args.output,
             min_legacy_plan_id=args.min_legacy_plan_id or args.min_id,
+        )
+    elif command == "summary-legacy-teaching-classes":
+        print_legacy_teaching_class_summary()
+    elif command == "sync-legacy-teaching-classes":
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--min-id", type=int, default=None)
+        parser.add_argument("--min-legacy-class-id", type=int, default=None)
+        parser.add_argument("--output", type=str, default=None)
+        args = parser.parse_args(sys.argv[2:])
+        run_legacy_teaching_class_sync(
+            output_path=args.output,
+            min_legacy_class_id=args.min_legacy_class_id or args.min_id,
         )
     elif command == "sync-legacy-costs":
         parser = argparse.ArgumentParser()

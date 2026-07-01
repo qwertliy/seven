@@ -20,6 +20,10 @@ from app.reconciliation.c_crm_migrator import (
 from app.reconciliation.exam_migrator import export_legacy_exam_sql, get_legacy_exam_source_counts, sync_legacy_exams
 from app.reconciliation.legacy_cost_migrator import get_legacy_cost_source_counts, sync_legacy_costs
 from app.reconciliation.legacy_teaching_sql_exporter import export_legacy_teaching_sql, get_legacy_teaching_source_counts
+from app.reconciliation.legacy_teaching_class_sql_exporter import (
+    export_legacy_teaching_class_sql,
+    get_legacy_teaching_class_source_counts,
+)
 from app.reconciliation.course_learning_migrator import (
     get_legacy_course_learning_source_counts,
     sync_legacy_course_learning_data,
@@ -256,6 +260,24 @@ def print_legacy_teaching_summary() -> None:
     print(f"- matched target students: {counts.matched_target_students}")
 
 
+def print_legacy_teaching_class_summary() -> None:
+    """Print legacy teaching class source counts."""
+    counts = get_legacy_teaching_class_source_counts()
+    print("Legacy teaching class source summary:")
+    print(f"- source classes total: {counts.source_classes_total}")
+    print(f"- source classes active: {counts.source_classes_active}")
+    print(f"- source order rows: {counts.source_order_rows}")
+    print(f"- matched orders: {counts.matched_orders}")
+    print(f"- matched students: {counts.matched_students}")
+    print(f"- unmatched head teachers: {counts.unmatched_head_teachers}")
+    print(f"- unmatched order teachers: {counts.unmatched_order_teachers}")
+    print(f"- teacher mismatch orders: {counts.teacher_mismatch_orders}")
+    print(f"- derived classes: {counts.derived_classes}")
+    print(f"- missing target orders: {counts.missing_target_orders}")
+    print(f"- missing target students: {counts.missing_target_students}")
+    print(f"- students with multiple classes: {counts.students_with_multiple_classes}")
+
+
 def print_legacy_course_learning_summary() -> None:
     """Print legacy course learning source counts."""
     counts = get_legacy_course_learning_source_counts()
@@ -450,6 +472,40 @@ def run_legacy_teaching_sync(
     print(f"- unmatched teachers: {len(summary.unmatched_teachers)}")
     print(f"- attendance status counts: {summary.attendance_status_counts}")
     print(f"- sign source counts: {summary.sign_source_counts}")
+
+
+def run_legacy_teaching_class_sync(
+    output_path: str | None = None,
+    min_legacy_class_id: int | None = None,
+) -> None:
+    """Export legacy teaching class migration SQL."""
+    output, summary = export_legacy_teaching_class_sql(
+        output_path=output_path,
+        min_legacy_class_id=min_legacy_class_id,
+    )
+    print("Legacy teaching class migration SQL exported.")
+    print(f"- output: {output}")
+    print("- import: psql -v ON_ERROR_STOP=1 -f <output.sql>")
+    if min_legacy_class_id is not None:
+        print(f"- min legacy class id: {min_legacy_class_id}")
+    print(f"- source classes: {summary.source_classes}")
+    print(f"- source order rows: {summary.source_order_rows}")
+    print(f"- classes staged: {summary.classes_staged}")
+    print(f"- orders staged: {summary.orders_staged}")
+    print(f"- matched orders: {summary.matched_orders}")
+    print(f"- matched students: {summary.matched_students}")
+    print(f"- missing target orders: {summary.missing_target_orders}")
+    print(f"- missing target students: {summary.missing_target_students}")
+    print(f"- students with multiple classes: {summary.students_with_multiple_classes}")
+    print(f"- teacher mismatch orders: {summary.teacher_mismatch_orders}")
+    print(f"- derived classes: {summary.derived_classes}")
+    print(f"- class status counts: {summary.class_status_counts}")
+    print(f"- unmatched head teachers: {len(summary.unmatched_head_teachers)}")
+    if summary.unmatched_head_teachers:
+        print(f"- unmatched head teachers sample: {summary.unmatched_head_teachers[:10]}")
+    print(f"- unmatched order teachers: {len(summary.unmatched_order_teachers)}")
+    if summary.unmatched_order_teachers:
+        print(f"- unmatched order teachers sample: {summary.unmatched_order_teachers[:10]}")
 
 
 def run_legacy_cost_sync(
