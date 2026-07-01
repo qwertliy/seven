@@ -488,7 +488,7 @@ def _write_scheduled_job_log(
             success=success,
             status_code=200 if success else 500,
             result_code="SUCCESS" if success else "FAILED",
-            result_message=result_message[:255],
+            result_message=result_message,
             ip=None,
             user_agent=None,
             duration_ms=duration_ms,

@@ -683,3 +683,40 @@ def test_fapiaoyun_callback_route_does_not_write_audit_log(monkeypatch) -> None:
     finally:
         app.dependency_overrides.clear()
         db.close()
+
+
+def test_fapiaoyun_callback_route_writes_system_log_on_error(monkeypatch) -> None:
+    """Verify a failed invoice callback is persisted in the system log."""
+    app = create_app()
+    engine, db = _make_shared_db()
+    try:
+        app.dependency_overrides[db_dependency] = lambda: db
+        monkeypatch.setattr("app.api.routes_public.SessionLocal", sessionmaker(bind=engine))
+
+        client = TestClient(app)
+        response = client.post(
+            "/api/public/invoices/callback",
+            json={
+                "requestId": "missing-request",
+                "interfaceCode": "INVOICE.OPEN",
+                "data": {
+                    "billNo": "KP404",
+                    "invoiceStatus": "2",
+                    "invoiceNum": "12345678",
+                },
+            },
+        )
+
+        assert response.status_code == 404
+        row = db.query(SystemLog).order_by(SystemLog.id.desc()).first()
+        assert row is not None
+        assert row.module == "finance"
+        assert row.action == "invoice:callback"
+        assert row.success is False
+        assert row.status_code == 404
+        assert row.result_code == "FAPIAOYUN-CALLBACK-APPLICATION-404"
+        assert row.content == "发票通知回调失败"
+        assert "KP404" in (row.request_params or "")
+    finally:
+        app.dependency_overrides.clear()
+        db.close()

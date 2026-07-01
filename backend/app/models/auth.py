@@ -256,7 +256,7 @@ class SystemLog(TimestampMixin, Base):
     success: Mapped[bool | None] = mapped_column(Boolean, index=True)
     status_code: Mapped[int | None] = mapped_column(Integer)
     result_code: Mapped[str | None] = mapped_column(String(64))
-    result_message: Mapped[str | None] = mapped_column(String(255))
+    result_message: Mapped[str | None] = mapped_column(Text, comment="结果消息")
     ip: Mapped[str | None] = mapped_column(String(64))
     user_agent: Mapped[str | None] = mapped_column(String(255))
     duration_ms: Mapped[int | None] = mapped_column(Integer)
