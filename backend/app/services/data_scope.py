@@ -17,6 +17,21 @@ DATA_SCOPE_MODULE_ALIASES = {
     "crm:c-deal:list": ("crm:c-deal:list", "crm:c-deal", "crm:deal"),
     "crm:c-contract:list": ("crm:c-contract:list", "crm:c-deal:list"),
     "crm:c-payment:list": ("crm:c-payment:list", "crm:c-deal:list"),
+    "crm:ai-customer-lead:list": (
+        "crm:ai-customer-lead:list",
+        "crm:ai-customer-lead:view",
+        "crm:ai-customer-lead:menu",
+    ),
+    "crm:ai-customer-lead:view": (
+        "crm:ai-customer-lead:view",
+        "crm:ai-customer-lead:list",
+        "crm:ai-customer-lead:menu",
+    ),
+    "crm:ai-customer-lead:menu": (
+        "crm:ai-customer-lead:menu",
+        "crm:ai-customer-lead:view",
+        "crm:ai-customer-lead:list",
+    ),
     "education:lifecycle:menu": ("education:lifecycle:menu", "education:lifecycle:view"),
     "education:lifecycle:view": ("education:lifecycle:view", "education:lifecycle:menu"),
     "education:lifecycle:fire-operator:menu": (
