@@ -1422,6 +1422,7 @@ function FireOperatorLifecyclePanel({
             <Form.Item name="teacherId" label="教务老师" className="mb-0">
               <AcademicTeacherSelect
                 allowClear
+                includeInactive
                 placeholder="全部教务老师"
                 onChange={(value) => setTeacherId(typeof value === "number" ? value : undefined)}
               />

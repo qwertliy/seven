@@ -544,7 +544,7 @@ function ClassListPage() {
             <Input allowClear placeholder="班级名称 / 班级号" />
           </Form.Item>
           <Form.Item name="headTeacherId" label="班主任" className="mb-0">
-            <AcademicTeacherSelect allowClear placeholder="全部班主任" />
+            <AcademicTeacherSelect allowClear includeInactive placeholder="全部班主任" />
           </Form.Item>
           <Form.Item name="status" label="状态" className="mb-0">
             <Select allowClear options={STATUS_OPTIONS} placeholder="全部状态" />

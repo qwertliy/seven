@@ -281,7 +281,7 @@ function ExamScoreManagementPage() {
               <Input allowClear prefix={<SearchOutlined />} placeholder="姓名 / 电话 / 身份证 / 订单号" />
             </Form.Item>
             <Form.Item name="teacherId" label="教务老师" className="mb-0">
-              <AcademicTeacherSelect allowClear placeholder="全部教务老师" />
+              <AcademicTeacherSelect allowClear includeInactive placeholder="全部教务老师" />
             </Form.Item>
             <Form.Item name="examStatus" label="考试状态" className="mb-0">
               <Select allowClear options={EXAM_STATUS_OPTIONS} placeholder="全部状态" />
