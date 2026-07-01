@@ -2191,6 +2191,40 @@ def _build_c_customer_export_row(item: dict, labels: dict[str, dict[str, str]]) 
     }
 
 
+def _build_c_order_export_row(item: dict, labels: dict[str, dict[str, str]]) -> dict[str, object]:
+    """Return one C-end deal order row with Chinese CSV headers."""
+    latest_approval = item.get("latestApproval") if isinstance(item.get("latestApproval"), dict) else {}
+    return {
+        "订单编号": _export_text(item.get("orderNo")),
+        "客户姓名": _export_text(item.get("customerName")),
+        "手机号": _export_text(item.get("phone")),
+        "身份证号": _export_text(item.get("idCardNo")),
+        "报名项目": _export_text(item.get("productName")),
+        "证书": _export_text(item.get("certificateName")),
+        "成交金额": _export_text(item.get("amount")),
+        "已收金额": _export_text(item.get("paidAmount")),
+        "已退金额": _export_text(item.get("refundedAmount")),
+        "订单状态": _label(labels, "C_ORDER_STATUS", item.get("status")),
+        "支付状态": _label(labels, "C_PAYMENT_STATUS", item.get("paymentStatus")),
+        "支付方式": _label(labels, "DEAL_PAY_METHOD", item.get("dealPayMethod")),
+        "开票状态": _label(labels, "C_INVOICE_STATUS", item.get("invoiceStatus")),
+        "已开票金额": _export_text(item.get("issuedInvoiceAmount")),
+        "审批中开票金额": _export_text(item.get("approvingInvoiceAmount")),
+        "成交渠道": _export_text(item.get("channelName")),
+        "成交站点": _export_text(item.get("siteName")),
+        "所属公司": _export_text(item.get("companyName")),
+        "负责人": _export_text(item.get("ownerName")),
+        "支付时间": _export_text(item.get("paidAt")),
+        "合同编号": _export_text(item.get("contractNo")),
+        "合同状态": _label(labels, "C_CONTRACT_STATUS", item.get("contractStatus")),
+        "签署状态": _label(labels, "C_SIGN_STATUS", item.get("signStatus")),
+        "最新审批": _export_text(latest_approval.get("bizTypeLabel")),
+        "审批状态": _export_text(latest_approval.get("status")),
+        "创建时间": _export_text(item.get("createdAt")),
+        "备注": _export_text(item.get("remark")),
+    }
+
+
 def serialize_assignment_record(item: LeadAssignmentRecord, lead: Lead | None = None) -> dict:
     """Serialize one lead assignment operation record."""
     return {
@@ -7571,6 +7605,63 @@ def list_c_orders(
         } | product_change_summary_map.get(row.id, {"hasActiveProductChange": False})
         for row in rows
     ], total, stats
+
+
+def export_c_orders(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    status: str | None = None,
+    payment_status: str | None = None,
+    invoice_status: str | None = None,
+    company_id: int | None = None,
+    site_id: int | None = None,
+    channel_id: int | None = None,
+    product_id: int | None = None,
+    certificate_id: int | None = None,
+    work_type_id: int | None = None,
+    work_level_id: int | None = None,
+    work_direction_id: int | None = None,
+    owner_id: int | None = None,
+    has_invoice: bool | None = None,
+    created_at_start: str | None = None,
+    created_at_end: str | None = None,
+    paid_at_start: str | None = None,
+    paid_at_end: str | None = None,
+    sort_field: str | None = None,
+    sort_order: str | None = None,
+) -> list[dict[str, object]]:
+    """Export C-end deal orders using the same filters and data scope as the list page."""
+    items, total, _ = list_c_orders(
+        db,
+        current_user=current_user,
+        keyword=keyword,
+        status=status,
+        payment_status=payment_status,
+        invoice_status=invoice_status,
+        company_id=company_id,
+        site_id=site_id,
+        channel_id=channel_id,
+        product_id=product_id,
+        certificate_id=certificate_id,
+        work_type_id=work_type_id,
+        work_level_id=work_level_id,
+        work_direction_id=work_direction_id,
+        owner_id=owner_id,
+        has_invoice=has_invoice,
+        created_at_start=created_at_start,
+        created_at_end=created_at_end,
+        paid_at_start=paid_at_start,
+        paid_at_end=paid_at_end,
+        sort_field=sort_field,
+        sort_order=sort_order,
+        page=1,
+        page_size=CRM_C_EXPORT_LIMIT,
+    )
+    labels = _option_label_map(db)
+    set_audit_target("crm_c_order", "export", "成交订单列表导出")
+    set_audit_content(f"导出成交订单列表，共{min(total, CRM_C_EXPORT_LIMIT)}条")
+    return [_build_c_order_export_row(item, labels) for item in items]
 
 
 def list_c_contracts(
