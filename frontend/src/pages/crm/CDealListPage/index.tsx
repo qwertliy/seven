@@ -26,6 +26,7 @@ import {
   type FieldOptionGroups,
   type FinanceFundLedgerItem,
   type COrderItem,
+  type COrderProductChangeApplication,
   type OptionItem,
 } from "@/api/crm";
 import { fetchOrganizationSiteOptions, type OrganizationSiteItem } from "@/api/auth";
@@ -35,6 +36,7 @@ import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModa
 import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
 import ProductChangeApplicationDrawer from "@/pages/crm/components/ProductChangeApplicationDrawer";
+import ProductChangePaymentModal from "@/pages/crm/components/ProductChangePaymentModal";
 import StudentReplacementApplicationDrawer from "@/pages/crm/components/StudentReplacementApplicationDrawer";
 import COrderActions from "@/pages/crm/components/COrderActions";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
@@ -281,6 +283,7 @@ function CDealListPage() {
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [refundOrder, setRefundOrder] = useState<COrderItem | null>(null);
   const [productChangeOrder, setProductChangeOrder] = useState<COrderItem | null>(null);
+  const [productChangePaying, setProductChangePaying] = useState<COrderProductChangeApplication | null>(null);
   const [studentReplacementOrder, setStudentReplacementOrder] = useState<COrderItem | null>(null);
   const [ledgerOrder, setLedgerOrder] = useState<COrderItem | null>(null);
   const [detailOrder, setDetailOrder] = useState<COrderItem | null>(null);
@@ -1557,9 +1560,24 @@ function CDealListPage() {
         order={productChangeOrder}
         users={users}
         onClose={() => setProductChangeOrder(null)}
-        onSuccess={() => {
+        onSuccess={(item) => {
           setProductChangeOrder(null);
           void loadData();
+          if (Number(item.extraPaymentAmount || 0) > 0) {
+            setProductChangePaying(item);
+          }
+        }}
+      />
+      <ProductChangePaymentModal
+        open={Boolean(productChangePaying)}
+        item={productChangePaying}
+        onClose={() => setProductChangePaying(null)}
+        onPaid={(item) => {
+          setProductChangePaying(null);
+          void loadData();
+          if (detailOrder?.id === item.orderId) {
+            setDetailOrder(null);
+          }
         }}
       />
       <StudentReplacementApplicationDrawer

@@ -1112,14 +1112,8 @@ def _serialize_product_change_snapshot_json(
     snapshot: dict[str, Any],
     db: Session | None = None,
 ) -> dict[str, Any]:
-    """Return a product-change snapshot with student basics for old approvals."""
+    """Return a product-change snapshot with current payment markers and student basics."""
     if db is None:
-        return snapshot
-    if (
-        (snapshot.get("studentName") or snapshot.get("student_name"))
-        and (snapshot.get("phone") or snapshot.get("studentPhone") or snapshot.get("student_phone"))
-        and ("idCardNo" in snapshot or "id_card_no" in snapshot)
-    ):
         return snapshot
     application = (
         db.query(COrderProductChangeApplication)
@@ -1129,6 +1123,16 @@ def _serialize_product_change_snapshot_json(
         )
         .first()
     )
+    if application is not None:
+        snapshot["extraPaymentPaid"] = application.extra_fund_ledger_id is not None
+        snapshot["extraFundLedgerId"] = application.extra_fund_ledger_id
+        snapshot["extraPaymentOrderId"] = application.extra_payment_order_id
+    if (
+        (snapshot.get("studentName") or snapshot.get("student_name"))
+        and (snapshot.get("phone") or snapshot.get("studentPhone") or snapshot.get("student_phone"))
+        and ("idCardNo" in snapshot or "id_card_no" in snapshot)
+    ):
+        return snapshot
     order = (
         db.query(COrder)
         .filter(COrder.id == application.order_id, COrder.is_deleted.is_(False))

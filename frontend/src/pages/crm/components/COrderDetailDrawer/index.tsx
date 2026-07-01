@@ -63,8 +63,12 @@ function productChangeStatusVariant(status?: string) {
   return "info" as const;
 }
 
+function productChangeExtraPaymentLabel(item: COrderProductChangeApplication) {
+  return item.extraPaymentPaid || item.extraFundLedgerId ? "已补款" : "需补款";
+}
+
 const HIDDEN_PRODUCT_CHANGE_STATUSES = new Set(["APPROVAL_REJECTED"]);
-const DEAL_PAY_METHOD_LABELS = { ONLINE: "在线支付", BANK_TRANSFER: "对公转账", FREE_SERVICE: "免费服务" };
+const PRODUCT_CHANGE_EXTRA_PAYMENT_STATUSES = new Set(["PENDING_EXTRA_PAYMENT", "EXTRA_PAYMENT_PENDING_CONFIRM"]);
 
 function isOrdinaryTailPaymentOrder(order?: COrderItem | null) {
   // Non-deposit partial orders use tail-payment linking instead of deposit wording.
@@ -123,8 +127,9 @@ function COrderDetailDrawer({
   const [tailForm] = Form.useForm<{ settledAmount?: number; remark?: string }>();
   const product = detailOrder?.productDetail;
   const visibleProductChangeApplications = productChangeApplications.filter((item) => !HIDDEN_PRODUCT_CHANGE_STATUSES.has(item.changeStatus));
+  const hasProductChangeExtraPayment = visibleProductChangeApplications.some((item) => PRODUCT_CHANGE_EXTRA_PAYMENT_STATUSES.has(item.changeStatus));
   const canLinkTailPayment = isOrdinaryTailPaymentOrder(detailOrder);
-  const canPay = canShowCOrderOnlinePay(detailOrder) && !canLinkTailPayment;
+  const canPay = canShowCOrderOnlinePay(detailOrder) && !canLinkTailPayment && !hasProductChangeExtraPayment;
   const canStartContractSign = canStartCOrderContractSign(detailOrder);
   const canStartContractSignAction = canStartContractSign && !canLinkTailPayment;
   const canCancel = canCancelCOrder(detailOrder);
@@ -636,7 +641,7 @@ function COrderDetailDrawer({
                         <div>目标产品价格：{formatCurrency(item.targetTotalAmount)}</div>
                         <div>成交价格：{formatCurrency(item.dealPrice ?? item.targetTotalAmount)}</div>
                         <div>总差价：{formatCurrency(item.totalDiffAmount)}</div>
-                        <div>需补款：{formatCurrency(item.extraPaymentAmount)}</div>
+                        <div>{productChangeExtraPaymentLabel(item)}：{formatCurrency(item.extraPaymentAmount)}</div>
                         <div>需退款：{formatCurrency(item.refundAmount)}</div>
                         <div>内部推荐：{textOrDash(item.internalReferrerName)}</div>
                       </div>
@@ -852,7 +857,7 @@ function COrderDetailDrawer({
                     <div>目标产品价格：{formatCurrency(item.targetTotalAmount)}</div>
                     <div>成交价格：{formatCurrency(item.dealPrice ?? item.targetTotalAmount)}</div>
                     <div>总差价：{formatCurrency(item.totalDiffAmount)}</div>
-                    <div>需补款：{formatCurrency(item.extraPaymentAmount)}</div>
+                    <div>{productChangeExtraPaymentLabel(item)}：{formatCurrency(item.extraPaymentAmount)}</div>
                     <div>需退款：{formatCurrency(item.refundAmount)}</div>
                     <div>内部推荐：{textOrDash(item.internalReferrerName)}</div>
                   </div>

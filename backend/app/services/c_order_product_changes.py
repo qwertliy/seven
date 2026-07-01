@@ -112,6 +112,17 @@ def _sync_order_status_for_extra_payment(db: Session, item: COrderProductChangeA
     db.add(order)
 
 
+def _restore_order_status_after_extra_payment_wait(db: Session, item: COrderProductChangeApplication, operator_id: int | None) -> None:
+    """Restore the source order when product-change extra payment no longer waits for payment."""
+    order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+    if order is None or order.status != "PENDING_EXTRA_PAYMENT":
+        return
+    order.status = "PAID"
+    order.payment_status = "PAID"
+    order.updated_by = operator_id
+    db.add(order)
+
+
 def _active_receipt_account_by_id(db: Session, receipt_account_id: int | None) -> SystemReceiptAccount | None:
     """Return one active receipt account by id."""
     if receipt_account_id is None:
@@ -720,6 +731,9 @@ def _build_change_snapshot(db: Session, item: COrderProductChangeApplication, ap
         "discountAmount": _money(item.discount_amount),
         "discountReason": item.discount_reason,
         "extraPaymentAmount": _money(item.extra_payment_amount),
+        "extraPaymentPaid": item.extra_fund_ledger_id is not None,
+        "extraFundLedgerId": item.extra_fund_ledger_id,
+        "extraPaymentOrderId": item.extra_payment_order_id,
         "refundAmount": _money(item.refund_amount),
         "actualRefundableAmount": _money(item.actual_refundable_amount),
         "blockedRefundAmount": _money(item.blocked_refund_amount),
@@ -753,8 +767,8 @@ def _build_change_variables(item: COrderProductChangeApplication, applicant: Uni
     }
 
 
-def _submit_change_approval(db: Session, item: COrderProductChangeApplication, applicant: UnifiedUser) -> ApprovalInstance:
-    """Create product change approval instance."""
+def _active_change_approval_version(db: Session) -> tuple[ApprovalDefinition, ApprovalDefinitionVersion]:
+    """Return active product-change approval definition and version."""
     definition = (
         db.query(ApprovalDefinition)
         .filter(
@@ -770,6 +784,27 @@ def _submit_change_approval(db: Session, item: COrderProductChangeApplication, a
     version = db.query(ApprovalDefinitionVersion).filter(ApprovalDefinitionVersion.id == definition.current_version_id).first()
     if version is None:
         raise AppError("C-ORDER-PRODUCT-CHANGE-APPROVAL-002", "产品变更审批版本不存在", 400)
+    return definition, version
+
+
+def _product_change_approval_applicant(db: Session, item: COrderProductChangeApplication, operator: UnifiedUser | None) -> UnifiedUser:
+    """Resolve the user that should submit product-change approval after payment."""
+    if operator is not None:
+        return operator
+    applicant_id = _operator_id(None, item.created_by, item.updated_by, item.owner_id)
+    applicant = db.query(UnifiedUser).filter(UnifiedUser.id == applicant_id, UnifiedUser.is_deleted.is_(False)).first()
+    if applicant is None:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-APPROVAL-USER-404", "产品变更审批发起人不存在", 404)
+    return applicant
+
+
+def _submit_change_approval(db: Session, item: COrderProductChangeApplication, applicant: UnifiedUser) -> ApprovalInstance:
+    """Create product change approval instance."""
+    if item.approval_instance_id:
+        existing = db.query(ApprovalInstance).filter(ApprovalInstance.id == item.approval_instance_id).first()
+        if existing is not None:
+            return existing
+    definition, version = _active_change_approval_version(db)
     from app.services.approval_engine import _create_action_log, _generate_instance_no, _get_start_node, _next_runtime_steps, _notify_pending_approval_tasks
 
     instance = ApprovalInstance(
@@ -808,7 +843,10 @@ def _submit_change_approval(db: Session, item: COrderProductChangeApplication, a
         instance.status = "APPROVED"
     item.approval_instance_id = instance.id
     item.approval_status = "APPROVING" if instance.status == "RUNNING" else "APPROVED"
-    item.change_status = "APPROVING" if instance.status == "RUNNING" else "READY_TO_APPLY"
+    if instance.status == "RUNNING" and _to_decimal(item.extra_payment_amount) > 0 and not item.extra_fund_ledger_id:
+        item.change_status = "PENDING_EXTRA_PAYMENT"
+    else:
+        item.change_status = "APPROVING" if instance.status == "RUNNING" else "READY_TO_APPLY"
     db.add_all([item, instance])
     _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=applicant.id)
     return instance
@@ -821,7 +859,7 @@ def create_c_order_product_change_application(
     current_user: UnifiedUser,
     operation_scope: dict[str, Any] | None = None,
 ) -> dict:
-    """Create product change application and submit approval."""
+    """Create product change application and submit approval when no extra payment is needed."""
     started_at = perf_counter()
     timings: dict[str, int] = {}
     order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
@@ -904,11 +942,17 @@ def create_c_order_product_change_application(
     db.add(item)
     db.flush()
     timings["applicationFlushMs"] = int((perf_counter() - started_at) * 1000)
-    _submit_change_approval(db, item, current_user)
-    timings["approvalSubmitMs"] = int((perf_counter() - started_at) * 1000)
-    if item.approval_status == "APPROVED":
-        _route_after_approval(db, item, current_user)
-        timings["autoApplyMs"] = int((perf_counter() - started_at) * 1000)
+    if _to_decimal(item.extra_payment_amount) > 0:
+        _active_change_approval_version(db)
+        item.change_status = "PENDING_EXTRA_PAYMENT"
+        _sync_order_status_for_extra_payment(db, item, current_user.id)
+        timings["approvalReadyMs"] = int((perf_counter() - started_at) * 1000)
+    else:
+        _submit_change_approval(db, item, current_user)
+        timings["approvalSubmitMs"] = int((perf_counter() - started_at) * 1000)
+        if item.approval_status == "APPROVED":
+            _route_after_approval(db, item, current_user)
+            timings["autoApplyMs"] = int((perf_counter() - started_at) * 1000)
     db.commit()
     if item.change_status == "APPLIED":
         sync_applied_product_change_to_hanlian_academy(db, item.id, current_user)
@@ -974,6 +1018,8 @@ def serialize_product_change_application(item: COrderProductChangeApplication) -
         "changeStatus": item.change_status,
         "approvalInstanceId": item.approval_instance_id,
         "extraPaymentOrderId": item.extra_payment_order_id,
+        "extraFundLedgerId": item.extra_fund_ledger_id,
+        "extraPaymentPaid": item.extra_fund_ledger_id is not None,
         "refundApplicationId": item.refund_application_id,
         "changeReason": item.change_reason,
         "failureReason": item.failure_reason,
@@ -1002,7 +1048,11 @@ def _route_after_approval(db: Session, item: COrderProductChangeApplication, ope
     diff = _to_decimal(item.total_diff_amount)
     extra_payment = _to_decimal(item.extra_payment_amount)
     if diff > 0 and extra_payment > 0:
-        item.change_status = "PENDING_EXTRA_PAYMENT"
+        if item.extra_fund_ledger_id:
+            item.change_status = "READY_TO_APPLY"
+            _apply_product_change(db, item, operator)
+        else:
+            item.change_status = "PENDING_EXTRA_PAYMENT"
     elif diff < 0:
         _create_product_change_refund(db, item, operator)
     else:
@@ -1021,14 +1071,20 @@ def handle_product_change_approval_finished(db: Session, instance: ApprovalInsta
     if target_status == "REJECTED":
         item.approval_status = "APPROVAL_REJECTED"
         item.change_status = "APPROVAL_REJECTED"
+        if item.extra_fund_ledger_id:
+            item.failure_reason = "审批驳回，产品变更补款已收取，请线下核对退款或重新发起变更"
         item.updated_by = operator.id
         db.add(item)
+        _restore_order_status_after_extra_payment_wait(db, item, operator.id)
         return
     if target_status == "CANCELED":
         item.approval_status = "CANCELLED"
         item.change_status = "CANCELLED"
+        if item.extra_fund_ledger_id:
+            item.failure_reason = "审批取消，产品变更补款已收取，请线下核对退款或重新发起变更"
         item.updated_by = operator.id
         db.add(item)
+        _restore_order_status_after_extra_payment_wait(db, item, operator.id)
         return
     if target_status != "APPROVED":
         return
@@ -1368,9 +1424,16 @@ def _finalize_product_change_extra_payment(
     item.change_status = "READY_TO_APPLY"
     item.updated_by = operator_id
     db.add_all([payment_order, item])
-    _apply_product_change(db, item, operator)
+    if item.approval_status == "PENDING_APPROVAL":
+        applicant = _product_change_approval_applicant(db, item, operator)
+        _submit_change_approval(db, item, applicant)
+    if item.approval_status == "APPROVED":
+        _apply_product_change(db, item, operator)
+    else:
+        _restore_order_status_after_extra_payment_wait(db, item, operator_id)
     db.commit()
-    sync_applied_product_change_to_hanlian_academy(db, item.id, operator)
+    if item.change_status == "APPLIED":
+        sync_applied_product_change_to_hanlian_academy(db, item.id, operator)
 
 
 def simulate_product_change_extra_payment(db: Session, application_id: int, current_user: UnifiedUser) -> dict:
