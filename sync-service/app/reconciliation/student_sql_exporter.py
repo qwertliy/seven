@@ -49,7 +49,6 @@ from app.reconciliation.student_migrator import (
     _target_reserved_student_phones,
     _latest_row,
     _legacy_education_level,
-    LEGACY_ORDER_DEFAULT_SITE_ID,
     LEGACY_ORDER_DEFAULT_SITE_NAME,
 )
 
@@ -171,7 +170,6 @@ class StudentOrderSqlWriter:
     def write_header(self, min_legacy_student_id: int | None) -> None:
         """Write SQL prelude, schema guards and staging-table definitions."""
         default_site_name = LEGACY_ORDER_DEFAULT_SITE_NAME.replace("'", "''")
-        default_site_id = LEGACY_ORDER_DEFAULT_SITE_ID
         self._handle.write(
             f"""-- 学员与订单迁移离线导入 SQL
 -- 生成方式：PYTHONPATH=sync-service python sync-service/app/main.py sync-students
@@ -260,13 +258,13 @@ CREATE INDEX IF NOT EXISTS ix_c_orders_site_id ON c_orders (site_id);
 
 CREATE TEMP TABLE tmp_legacy_student_migration_default_site AS
 SELECT
-    COALESCE((
+    (
         SELECT id
         FROM education_sites
-        WHERE site_name = '{default_site_name}' AND is_deleted = FALSE
-        ORDER BY id
+        WHERE is_deleted = FALSE
+        ORDER BY CASE WHEN site_name = '{default_site_name}' THEN 0 ELSE 1 END, is_default DESC, sort ASC, id ASC
         LIMIT 1
-    ), {default_site_id})::integer AS site_id,
+    )::integer AS site_id,
     '{default_site_name}'::varchar(128) AS site_name_snapshot;
 
 """
@@ -557,7 +555,7 @@ INSERT INTO customers (
     source_code, is_deleted, created_by, updated_by, remark, created_at, updated_at
 )
 SELECT
-    mc.customer_name, mc.owner_id, mc.phone, mc.sex, mc.age, mc.company_name, 'ACTIVE',
+    mc.customer_name, mc.owner_id, mc.phone, mc.sex, mc.age, mc.company_name, 'DEAL',
     'legacy_student', FALSE, 1, 1, mc.remark, mc.created_at, mc.updated_at
 FROM (
     SELECT DISTINCT ON (phone) *
@@ -570,6 +568,19 @@ WHERE NOT EXISTS (
     FROM customers c
     WHERE c.phone = mc.phone AND c.is_deleted = FALSE
 );
+
+UPDATE customers c
+SET status = 'DEAL',
+    updated_by = 1,
+    updated_at = NOW()
+FROM (
+    SELECT DISTINCT phone
+    FROM tmp_legacy_student_migration_customers
+    WHERE phone IS NOT NULL AND phone <> ''
+) mc
+WHERE c.phone = mc.phone
+  AND c.is_deleted = FALSE
+  AND c.status <> 'DEAL';
 
 CREATE TEMP TABLE tmp_legacy_student_migration_order_resolved AS
 SELECT
@@ -646,7 +657,7 @@ INSERT INTO c_orders (
     order_no, customer_id, student_id, owner_id, source_owner_id,
     customer_name, phone, product_id, product_name, course_name,
     certificate_type, certificate_id, certificate_name,
-    amount, paid_amount, payment_status, status, source_type, source_id,
+    amount, paid_amount, payment_status, status, deposit_enabled, source_type, source_id,
     legacy_student_id, legacy_student_num, legacy_class_id, enrollment_status,
     student_order_type, exam_status, exam_next_action, certificate_status, receivable_amount,
     unpaid_amount, paid_at, invoice_status, refund_status, teacher_id,
@@ -658,7 +669,7 @@ SELECT
     r.order_no, r.customer_id, r.student_id, r.owner_id, r.source_owner_id,
     r.customer_name, r.phone, r.product_id, r.product_name, r.course_name,
     r.certificate_type, r.certificate_id, r.certificate_name,
-    r.amount, r.paid_amount, r.payment_status, r.status, 'legacy_student', r.source_id,
+    r.amount, r.paid_amount, r.payment_status, r.status, FALSE, 'legacy_student', r.source_id,
     r.legacy_student_id, r.legacy_student_num, r.legacy_class_id, r.enrollment_status,
     r.student_order_type, r.exam_status, r.exam_next_action, r.certificate_status, r.receivable_amount,
     r.unpaid_amount, r.paid_at, r.invoice_status, r.refund_status, r.teacher_id,
@@ -700,32 +711,6 @@ DO UPDATE SET
     updated_by = 1,
     remark = EXCLUDED.remark,
     updated_at = EXCLUDED.updated_at;
-
-WITH channel_updates AS (
-    UPDATE c_orders co
-    SET channel_id = ch.id,
-        channel_assigned_at = COALESCE(co.channel_assigned_at, NOW()),
-        channel_assigned_by = COALESCE(co.channel_assigned_by, 1),
-        legacy_payload = (
-            COALESCE(co.legacy_payload::jsonb, '{{}}'::jsonb)
-            || jsonb_build_object('ditch_class_id', NULLIF(r.legacy_payload->>'ditch_class_id', '')::integer)
-        )::json,
-        updated_at = NOW(),
-        updated_by = 1
-    FROM tmp_legacy_student_migration_order_resolved r
-    JOIN system_order_channels ch
-      ON ch.legacy_id = NULLIF(r.legacy_payload->>'ditch_class_id', '')::integer
-     AND ch.is_deleted = FALSE
-    WHERE co.legacy_student_id = r.legacy_student_id
-      AND co.source_type = 'legacy_student'
-      AND co.is_deleted = FALSE
-      AND r.legacy_payload ? 'ditch_class_id'
-      AND NULLIF(r.legacy_payload->>'ditch_class_id', '') IS NOT NULL
-      AND co.channel_id IS NULL
-    RETURNING co.id
-)
-SELECT 'legacy_student_order_channels' AS migration_step, COUNT(*) AS linked_count
-FROM channel_updates;
 
 WITH updated AS (
     UPDATE c_orders co
