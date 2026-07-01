@@ -520,7 +520,15 @@ def list_classes_route(
     current_user: UnifiedUser = Depends(require_permission("education:class:view")),
 ):
     """List education classes with backend pagination."""
-    rows, total = list_classes(db, keyword=keyword, head_teacher_id=head_teacher_id, status=status, page=page, page_size=page_size)
+    rows, total = list_classes(
+        db,
+        keyword=keyword,
+        head_teacher_id=head_teacher_id,
+        status=status,
+        current_user=current_user,
+        page=page,
+        page_size=page_size,
+    )
     qr_code_map = get_head_teacher_wechat_qr_code_map(db, [item.head_teacher_id for item in rows])
     return success_response({"items": [serialize_class(item, qr_code_map.get(item.head_teacher_id)) for item in rows], "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
@@ -541,7 +549,7 @@ def get_class_detail_route(
     current_user: UnifiedUser = Depends(require_permission("education:class:view")),
 ):
     """Return one education class detail."""
-    return success_response(get_class_detail(db, class_id), get_request_id())
+    return success_response(get_class_detail(db, class_id, current_user), get_request_id())
 
 
 @router.get("/education/classes/{class_id}/students/export")
@@ -559,7 +567,7 @@ def export_class_students_route(
     current_user: UnifiedUser = Depends(require_permission("education:class:student:export")),
 ):
     """Export all students in one education class."""
-    return _xlsx_response(export_class_students_workbook(db, class_id), "班级学员信息.xlsx")
+    return _xlsx_response(export_class_students_workbook(db, class_id, current_user), "班级学员信息.xlsx")
 
 
 @router.get("/education/classes/{class_id}/eligible-students")
@@ -573,7 +581,15 @@ def list_class_eligible_students_route(
     current_user: UnifiedUser = Depends(require_permission("education:class:student:add")),
 ):
     """List enrolled students eligible to be pulled into one class."""
-    rows, total = list_class_eligible_students(db, class_id, keyword=keyword, product_id=product_id, page=page, page_size=page_size)
+    rows, total = list_class_eligible_students(
+        db,
+        class_id,
+        keyword=keyword,
+        product_id=product_id,
+        current_user=current_user,
+        page=page,
+        page_size=page_size,
+    )
     return success_response({"items": rows, "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
 
@@ -586,7 +602,7 @@ def list_class_operation_logs_route(
     current_user: UnifiedUser = Depends(require_permission("education:class:view")),
 ):
     """Return operation logs for one education class."""
-    rows, total = list_class_operation_logs(db, class_id, page=page, page_size=page_size)
+    rows, total = list_class_operation_logs(db, class_id, current_user, page=page, page_size=page_size)
     return success_response({"items": rows, "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
 
