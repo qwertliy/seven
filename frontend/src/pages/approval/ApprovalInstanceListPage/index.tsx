@@ -13,6 +13,7 @@ import {
   type COrderStudentReplacementApplicationDetail,
 } from "@/api/crm";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
+import { APPROVAL_BIZ_TYPE_OPTIONS } from "@/components/approval/approvalBizTypes";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import useAuth from "@/components/auth/useAuth";
 import { openApprovalPrintWindow, renderApprovalPrintWindow } from "@/components/approval/approvalPrint";
@@ -292,16 +293,9 @@ function ApprovalInstanceListPage() {
             <label className="prototype-filter-label">业务类型</label>
             <Select
               allowClear
-              searchMode="off"
               value={bizType}
               onChange={setBizType}
-              options={[
-                { label: "合同审批", value: "crm_contract" },
-                { label: "C端合同审批", value: "crm_c_contract" },
-                { label: "免费服务审批", value: "crm_c_free_service" },
-                { label: "供应商支出审批", value: "finance_supplier_expense" },
-                { label: "费用审批", value: "finance_expense" },
-              ]}
+              options={APPROVAL_BIZ_TYPE_OPTIONS}
             />
           </div>
           <div>
@@ -365,7 +359,6 @@ function ApprovalInstanceListPage() {
 }
 
 export default ApprovalInstanceListPage;
-
 
 
 

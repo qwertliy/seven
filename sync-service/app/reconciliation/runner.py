@@ -7,6 +7,7 @@ from app.reconciliation.channel_migrator import (
     sync_order_channels,
     verify_channel_migration,
 )
+from app.reconciliation.channel_sql_exporter import export_channel_migration_sql
 from app.reconciliation.c_crm_migrator import (
     clear_c_crm_data,
     get_c_crm_source_counts,
@@ -105,16 +106,16 @@ def print_channel_summary() -> None:
     print(f"- prices: {counts.source_prices}")
 
 
-def run_channel_sync() -> None:
-    """Sync legacy order channels and channel product prices."""
-    result = sync_order_channels()
-    print("Legacy channel migration completed.")
+def run_channel_sync(output_path: str | None = None, force: bool = False) -> None:
+    """Export legacy order channel and student order channel migration SQL."""
+    output, result = export_channel_migration_sql(output_path=output_path, force=force)
+    print("Legacy channel migration SQL exported.")
+    print(f"- output: {output}")
     print(f"- source channels: {result.source_channels}")
     print(f"- source prices: {result.source_prices}")
-    print(f"- channels upserted: {result.channels_upserted}")
-    print(f"- prices upserted: {result.prices_upserted}")
-    print(f"- missing products: {len(result.missing_products)}")
-    print(f"- missing channels: {len(result.missing_channels)}")
+    print(f"- source student channel rows: {result.source_student_channel_rows}")
+    print(f"- source users: {result.source_users}")
+    print(f"- force existing order channels: {force}")
 
 
 def run_student_order_channel_sync(force: bool = False) -> None:

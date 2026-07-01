@@ -30,7 +30,7 @@ from app.services.feishu_approval import (
     update_feishu_approval_instance_status,
 )
 from app.services.data_scope import resolve_data_scope, resolve_operation_data_scope
-from app.services.notifications import create_notification
+from app.services.notifications import create_notification, send_feishu_notification
 
 
 APPROVAL_DEFINITION_STATUSES = {"DRAFT", "ACTIVE", "INACTIVE"}
@@ -2269,6 +2269,35 @@ def _notify_pending_approval_tasks(
         )
 
 
+def _create_rejected_result_notification(
+    db: Session,
+    *,
+    instance: ApprovalInstance,
+    applicant: UnifiedUser,
+    operator: UnifiedUser,
+    reason: str | None,
+) -> None:
+    """Notify the applicant after an approval instance is rejected."""
+    normalized_reason = _normalize_text(reason) or "未填写驳回原因"
+    notification = create_notification(
+        db,
+        message_type="APPROVAL",
+        title=f"审批被驳回：{instance.title}",
+        content=f"你提交的 {instance.title} 已被 {operator.real_name} 驳回，驳回原因：{normalized_reason}",
+        receiver_id=applicant.id,
+        sender_id=operator.id,
+        biz_type="approval_instance",
+        biz_id=instance.id,
+        link_url=_build_approval_detail_link(instance.id),
+        operator_id=operator.id,
+    )
+    try:
+        send_feishu_notification(db, notification)
+    except Exception:
+        # 飞书发送失败已写入投递日志，不阻断审批驳回主流程。
+        return
+
+
 def _next_runtime_steps(
     *,
     db: Session,
@@ -3148,9 +3177,10 @@ def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_st
     if target_status == "APPROVED":
         contract.status = "APPROVED"
         _activate_approved_contract_period(contract)
-        from app.services.crm import sync_b_contract_channel
+        if contract.entity_id:
+            from app.services.crm import sync_b_contract_channel
 
-        sync_b_contract_channel(db, contract, operator.id)
+            sync_b_contract_channel(db, contract, operator.id)
     db.add(contract)
 
 
@@ -3829,6 +3859,9 @@ def reject_task(
     instance = _get_instance_or_404(db, task.instance_id)
     if instance.status != "RUNNING":
         raise AppError("APPROVAL-TASK-007", "审批实例已结束", 400)
+    applicant = db.query(UnifiedUser).filter(UnifiedUser.id == instance.applicant_id).first()
+    if applicant is None:
+        raise AppError("APPROVAL-TASK-011", "审批发起人不存在", 400)
     task.status = "REJECTED"
     task.action_comment = _normalize_text(comment)
     task.acted_at = _now_iso()
@@ -3860,6 +3893,13 @@ def reject_task(
         task_id=task.id,
     )
     _finish_contract_instance(db, instance, "REJECTED", operator)
+    _create_rejected_result_notification(
+        db,
+        instance=instance,
+        applicant=applicant,
+        operator=operator,
+        reason=comment,
+    )
     db.commit()
     db.refresh(task)
     if is_feishu_approval_enabled():

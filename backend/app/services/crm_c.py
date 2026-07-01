@@ -3060,6 +3060,35 @@ def list_c_order_ledger_records(
     allocation_map: dict[int, list[FinanceFundLedgerAllocation]] = {}
     for allocation in allocation_rows:
         allocation_map.setdefault(allocation.fund_ledger_id, []).append(allocation)
+    payment_records = (
+        db.query(CPaymentRecord)
+        .filter(CPaymentRecord.order_id == order.id, CPaymentRecord.is_deleted.is_(False))
+        .order_by(CPaymentRecord.paid_at.desc().nullslast(), CPaymentRecord.id.desc())
+        .all()
+    )
+    payment_record_nos = {
+        value
+        for row in payment_records
+        for value in (row.payment_no, row.transaction_no)
+        if value
+    }
+    for row in payment_records:
+        _suppress_order_ledger_value_pair(suppression, "fund_ledger_payment_nos", row.payment_no, row.transaction_no)
+        items.append(
+            {
+                "id": f"payment_record_{row.id}",
+                "recordType": "PAYMENT_RECORD",
+                "recordTypeLabel": "收款记录",
+                "recordNo": row.payment_no,
+                "direction": "INCOME",
+                "amount": _money(row.amount),
+                "status": row.status,
+                "counterpartyName": order.customer_name,
+                "occurredAt": _serialize_timestamp(row.paid_at) or _serialize_timestamp(row.created_at),
+                "sourceNo": row.transaction_no,
+                "remark": row.remark,
+            }
+        )
     fund_ledgers = (
         db.query(FinanceFundLedger)
         .filter(FinanceFundLedger.id.in_(related_ledger_ids or {-1}), FinanceFundLedger.is_deleted.is_(False))
@@ -3095,6 +3124,14 @@ def list_c_order_ledger_records(
             order_payment_phase_labels[row.id] = ("ORDER_PAYMENT", "订单收款")
     for row in fund_ledgers:
         if _is_order_ledger_suppressed(suppression, "fund_ledger_ids", row.id, "fund_ledger_sources", row.source_table, row.source_id):
+            continue
+        if row.direction == "INCOME" and row.biz_type not in {"C_ORDER_PAYMENT_DEPOSIT", "C_ORDER_PAYMENT_TAIL"} and (
+            row.ledger_no in payment_record_nos
+            or row.source_no in payment_record_nos
+            or row.transaction_no in payment_record_nos
+            or (row.source_table, row.source_no) in suppression["fund_ledger_payment_nos"]
+            or (row.source_table, row.transaction_no) in suppression["fund_ledger_payment_nos"]
+        ):
             continue
         allocation_amount = sum((_money(item.allocated_amount) for item in allocation_map.get(row.id, [])), 0)
         display_amount = allocation_amount if allocation_amount > 0 else _money(row.amount)

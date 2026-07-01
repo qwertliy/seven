@@ -150,6 +150,30 @@ def _chinaums_client_from_snapshot(snapshot: dict | None = None) -> ChinaumsPayC
     return ChinaumsPayClient(overrides)
 
 
+def _payment_config_snapshot_for_order(db: Session, payment_order: CPaymentOrder | None) -> dict:
+    """Return the stored or current backend payment config snapshot for one payment order."""
+    if payment_order is None:
+        raise AppError("CHINAUMS-CONFIG-ORDER-001", "支付单不存在，无法读取银联商务配置", 404)
+    snapshot = _coerce_mapping(payment_order.payment_config_snapshot)
+    if snapshot:
+        return snapshot
+    payment_config: SystemPaymentChannelConfig | None = None
+    if payment_order.payment_config_id:
+        payment_config = (
+            db.query(SystemPaymentChannelConfig)
+            .filter(
+                SystemPaymentChannelConfig.id == payment_order.payment_config_id,
+                SystemPaymentChannelConfig.is_deleted.is_(False),
+            )
+            .first()
+        )
+    if payment_config is None and payment_order.business_subject_id:
+        payment_config = _default_payment_config_for_subject(db, payment_order.business_subject_id)
+    if payment_config is None:
+        raise AppError("CHINAUMS-CONFIG-ORDER-002", "支付单未关联后台在线支付配置，请先补齐支付配置", 500)
+    return _payment_config_snapshot(payment_config)
+
+
 def _default_payment_config_for_subject(db: Session, subject_id: int | None) -> SystemPaymentChannelConfig | None:
     """Return the default active Chinaums payment config for one subject or globally."""
     query = db.query(SystemPaymentChannelConfig).filter(
@@ -1281,7 +1305,7 @@ def sync_chinaums_payment_status(db: Session, payload: ChinaumsPaymentSyncReques
     if payment_order is None:
         raise AppError("CHINAUMS-PAY-ORDER-404", "该订单尚未生成支付单", 404)
 
-    client = _chinaums_client_from_snapshot(payment_order.payment_config_snapshot)
+    client = _chinaums_client_from_snapshot(_payment_config_snapshot_for_order(db, payment_order))
     china_now = _china_now()
     query_payload = {
         "requestTimestamp": china_now.strftime("%Y-%m-%d %H:%M:%S"),
@@ -1333,7 +1357,7 @@ def sync_appraisal_fee_advance_payment_status(db: Session, advance_payment_id: i
     payment_order = _active_target_payment_order(db, APPRAISAL_ADVANCE_TARGET_TYPE, advance.id) or _latest_target_payment_order(db, APPRAISAL_ADVANCE_TARGET_TYPE, advance.id)
     if payment_order is None:
         raise AppError("CHINAUMS-ADVANCE-PAY-ORDER-404", "该代缴单据尚未生成支付单", 404)
-    client = ChinaumsPayClient()
+    client = _chinaums_client_from_snapshot(_payment_config_snapshot_for_order(db, payment_order))
     china_now = _china_now()
     query_payload = {
         "requestTimestamp": china_now.strftime("%Y-%m-%d %H:%M:%S"),
@@ -1387,7 +1411,10 @@ def simulate_appraisal_fee_advance_payment(db: Session, advance_payment_id: int,
         raise AppError("CHINAUMS-ADVANCE-SIMULATE-001", "代缴鉴定费已支付，无需重复支付", 409)
     payment_order = _active_target_payment_order(db, APPRAISAL_ADVANCE_TARGET_TYPE, advance.id) or _latest_target_payment_order(db, APPRAISAL_ADVANCE_TARGET_TYPE, advance.id)
     if payment_order is None:
-        client = ChinaumsPayClient()
+        source_order = _get_c_order_or_404(db, advance.source_order_id)
+        _, payment_config = _advance_payment_config_for_source_order(db, source_order)
+        payment_config_snapshot = _payment_config_snapshot(payment_config)
+        client = _chinaums_client_from_snapshot(payment_config_snapshot)
         china_now = _china_now()
         payment_order = CPaymentOrder(
             payment_no=_generate_biz_no(db, CPaymentOrder, "payment_no", "PO"),
@@ -1395,6 +1422,9 @@ def simulate_appraisal_fee_advance_payment(db: Session, advance_payment_id: int,
             target_type=APPRAISAL_ADVANCE_TARGET_TYPE,
             target_id=advance.id,
             target_no=advance.advance_no,
+            business_subject_id=payment_config.business_subject_id,
+            payment_config_id=payment_config.id,
+            payment_config_snapshot=payment_config_snapshot,
             provider="CHINAUMS",
             channel="BILLS_QR",
             bill_no=_bill_no(client),
@@ -1436,7 +1466,7 @@ def handle_chinaums_payment_notify(db: Session, payload: ChinaumsPaymentNotifyPa
 
     normalized_raw = _parse_notify_raw_body(raw_body)
     payment_order = db.query(CPaymentOrder).filter(CPaymentOrder.bill_no == payload.bill_no).first()
-    client = _chinaums_client_from_snapshot(payment_order.payment_config_snapshot if payment_order else None)
+    client = _chinaums_client_from_snapshot(_payment_config_snapshot_for_order(db, payment_order))
     if not client.verify_notify_sign(normalized_raw):
         notification = CPaymentNotification(
             payment_order_id=payment_order.id if payment_order else None,
@@ -1817,7 +1847,7 @@ def refund_chinaums_payment(db: Session, payload: ChinaumsRefundRequest, current
     db.add(refund)
     db.flush()
 
-    client = ChinaumsPayClient()
+    client = _chinaums_client_from_snapshot(_payment_config_snapshot_for_order(db, payment_order))
     china_now = _china_now()
     request_payload = {
         "requestTimestamp": china_now.strftime("%Y-%m-%d %H:%M:%S"),

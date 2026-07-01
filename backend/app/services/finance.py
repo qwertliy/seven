@@ -1869,6 +1869,26 @@ def _apply_payment_channel_config_payload(row: SystemPaymentChannelConfig, paylo
     status = (payload.status or "ACTIVE").upper()
     if status not in {"ACTIVE", "DISABLED"}:
         raise AppError("SETTINGS-PAYMENT-CONFIG-STATUS-001", "支付配置状态不合法", 400)
+    settings = payload.settings or {}
+    required_settings = {
+        "apiBase": "接口地址",
+        "appId": "开放平台 App ID",
+        "appKey": "开放平台 App Key",
+        "commKey": "通讯密钥",
+        "instMid": "业务类型",
+        "env": "环境",
+    }
+    missing_settings = [label for key, label in required_settings.items() if not _normalize_text(settings.get(key))]
+    required_fields = {
+        "merchantNo": (payload.merchant_no, "商户号"),
+        "terminalNo": (payload.terminal_no, "终端号"),
+        "msgSrcId": (payload.msg_src_id, "来源号"),
+        "notifyUrl": (payload.notify_url, "回调地址"),
+        "returnUrl": (payload.return_url, "返回地址"),
+    }
+    missing_fields = [label for value, label in required_fields.values() if not _normalize_text(value)]
+    if missing_fields or missing_settings:
+        raise AppError("SETTINGS-PAYMENT-CONFIG-REQUIRED-001", f"银联商务配置不完整：{', '.join(missing_fields + missing_settings)}", 400)
     row.business_subject_id = payload.business_subject_id
     row.config_name = _normalize_text(payload.config_name) or ""
     row.channel_type = (_normalize_text(payload.channel_type) or "CHINAUMS_BILLS_QR").upper()
@@ -1877,7 +1897,7 @@ def _apply_payment_channel_config_payload(row: SystemPaymentChannelConfig, paylo
     row.msg_src_id = _normalize_text(payload.msg_src_id)
     row.notify_url = _normalize_text(payload.notify_url)
     row.return_url = _normalize_text(payload.return_url)
-    row.settings = payload.settings or {}
+    row.settings = settings
     row.is_default = bool(payload.is_default)
     row.status = status
     row.sort_order = payload.sort_order or 0
@@ -3387,17 +3407,6 @@ def submit_finance_invoice_order_approval_request(db: Session, payload, current_
     payload.advance_invoice = application_mode == "SINGLE" and len(payload.items) == 1
     if payload.advance_invoice and application_mode != "SINGLE":
         raise AppError("FINANCE-INVOICE-ADVANCE-002", "批量开票不支持提前开票", 400)
-    if batch_invoice_mode == "INDEPENDENT":
-        for payload_item in payload.items:
-            item_payload = _invoice_payload_from_item(
-                payload,
-                FinanceInvoiceApprovalRequestItem(
-                    source_snapshot={"invoiceInfo": _invoice_info_snapshot_from_order_item(payload, payload_item)}
-                ),
-            )
-            _validate_invoice_tax_fields(item_payload)
-    else:
-        _validate_invoice_tax_fields(payload)
     order_ids = [int(item.order_id) for item in payload.items]
     unique_order_ids = sorted(set(order_ids))
     orders = _filter_operation_scoped_orders(db, current_user, C_ORDER_INVOICE_APPLY_PERMISSION).filter(COrder.id.in_(unique_order_ids)).all()
@@ -3411,10 +3420,23 @@ def submit_finance_invoice_order_approval_request(db: Session, payload, current_
     for payload_item, order, _candidate in selected_candidates:
         if not _normalize_text(payload_item.buyer_mobile):
             payload_item.buyer_mobile = _order_buyer_mobile_for_invoice(db, order)
+    if not _normalize_text(getattr(payload, "buyer_mobile", None)) and len(selected_candidates) == 1:
+        payload.buyer_mobile = selected_candidates[0][0].buyer_mobile
     subject_id = _assert_single_business_subject(
         {candidate.get("businessSubjectId") for _, _, candidate in selected_candidates}
     )
     seller_snapshot = _invoice_subject_snapshot_from_subject(db, subject_id)
+    if batch_invoice_mode == "INDEPENDENT":
+        for payload_item in payload.items:
+            item_payload = _invoice_payload_from_item(
+                payload,
+                FinanceInvoiceApprovalRequestItem(
+                    source_snapshot={"invoiceInfo": _invoice_info_snapshot_from_order_item(payload, payload_item)}
+                ),
+            )
+            _validate_invoice_tax_fields(item_payload, seller_snapshot)
+    else:
+        _validate_invoice_tax_fields(payload, seller_snapshot)
     _validate_invoice_subject_for_current_platform(seller_snapshot)
     if application_mode == "BATCH" and any(order.payment_status == "UNPAID" for order in order_map.values()):
         raise AppError("FINANCE-INVOICE-BATCH-UNPAID-001", "未支付订单不可参与批量开票", 400)

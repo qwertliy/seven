@@ -6,7 +6,7 @@ from sqlalchemy.orm import sessionmaker
 import app.models.approval  # noqa: F401
 from app.db.base import Base
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance, ApprovalSyncLog, ApprovalTask
-from app.models.auth import DataPermissionRule, UnifiedCompany, UnifiedDepartment, UnifiedPermission, UnifiedRole, UnifiedRolePermission, UnifiedUser, UnifiedUserRole
+from app.models.auth import DataPermissionRule, OperationPermissionRule, UnifiedCompany, UnifiedDepartment, UnifiedPermission, UnifiedRole, UnifiedRolePermission, UnifiedUser, UnifiedUserRole
 from app.models.business import COrder, Contract, ContractProduct, Customer, FinanceFundLedger, FinanceFundLedgerAllocation, Notification
 from app.services import feishu_approval
 from app.services.approval_engine import (
@@ -15,6 +15,7 @@ from app.services.approval_engine import (
     get_approval_instance_stats,
     list_approval_instances,
     publish_approval_definition_version,
+    reject_task,
     submit_c_order_fund_ledger_for_approval,
     submit_contract_for_approval,
 )
@@ -549,6 +550,46 @@ def test_condition_branch_without_edge_can_continue_after_approval(monkeypatch) 
         db.close()
 
 
+def test_reject_task_notifies_applicant_with_reason(monkeypatch) -> None:
+    """Verify rejecting an approval sends site and Feishu notifications to the applicant."""
+    db = _db_session()
+    sent_notifications: list[int] = []
+    try:
+        monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+        monkeypatch.setattr(
+            "app.services.approval_engine.send_feishu_notification",
+            lambda _db, notification: sent_notifications.append(notification.id) or {"sent": True},
+        )
+        applicant, manager, _general_manager = _seed_approval_contract_flow(db)
+        instance = submit_contract_for_approval(
+            db,
+            contract_id=1,
+            operator=applicant,
+            submit_source="MANUAL",
+            comment="提交审批",
+        )
+        task = db.query(ApprovalTask).filter(ApprovalTask.assignee_id == manager.id).one()
+
+        reject_task(db, task_id=task.id, comment="资料不完整", operator=manager)
+
+        notification = (
+            db.query(Notification)
+            .filter(
+                Notification.receiver_id == applicant.id,
+                Notification.biz_type == "approval_instance",
+                Notification.biz_id == instance.id,
+            )
+            .one()
+        )
+        assert notification.title == f"审批被驳回：{instance.title}"
+        assert "资料不完整" in notification.content
+        assert notification.sender_id == manager.id
+        assert notification.link_url == f"/approval/todo?instanceId={instance.id}"
+        assert sent_notifications == [notification.id]
+    finally:
+        db.close()
+
+
 def test_approval_instance_data_scope_filters_related_records(monkeypatch) -> None:
     """Verify approval instance data permission includes applicant and approver relations."""
     db = _db_session()
@@ -693,6 +734,12 @@ def test_approval_instance_view_scope_does_not_leak_legacy_unowned_instances(mon
                     scope_type="SELF",
                     status="ACTIVE",
                 ),
+                OperationPermissionRule(
+                    role_id=role.id,
+                    permission_id=10,
+                    scope_type="SELF",
+                    status="ACTIVE",
+                ),
                 ApprovalDefinition(
                     id=2,
                     code="LEGACY_APPROVAL",
@@ -738,6 +785,13 @@ def test_approval_instance_view_scope_does_not_leak_legacy_unowned_instances(mon
             ]
         )
         db.commit()
+        visible_instance = submit_contract_for_approval(
+            db,
+            contract_id=1,
+            operator=applicant,
+            submit_source="MANUAL",
+            comment="提交审批",
+        )
 
         items, total = list_approval_instances(
             db,
@@ -751,7 +805,7 @@ def test_approval_instance_view_scope_does_not_leak_legacy_unowned_instances(mon
         )
 
         assert total == 1
-        assert [item["id"] for item in items] == [1]
+        assert [item["id"] for item in items] == [visible_instance.id]
         assert all(item["id"] != 2 for item in items)
     finally:
         db.close()
