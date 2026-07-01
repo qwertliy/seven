@@ -6935,6 +6935,9 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     receipt_account = None
     deposit_enabled = bool(payload.deposit_enabled)
     deposit_amount = _money(payload.deposit_amount) if payload.deposit_amount is not None else None
+    deal_pay_method = (payload.deal_pay_method or "ONLINE").strip().upper()
+    if deal_pay_method not in DEAL_PAY_METHODS:
+        raise AppError("CRM-C-DEAL-PAY-METHOD-001", "成交支付方式不合法", 400)
     if payload.channel_id:
         channel = (
             db.query(SystemOrderChannel)
@@ -6948,23 +6951,20 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         )
         if channel is None:
             raise AppError("CRM-C-DEAL-CHANNEL-001", "请选择已审核通过且启用的成交渠道", 400)
-        deal_pay_method = (payload.deal_pay_method or "ONLINE").strip().upper()
-        if deal_pay_method not in DEAL_PAY_METHODS:
-            raise AppError("CRM-C-DEAL-PAY-METHOD-001", "成交支付方式不合法", 400)
-        if deal_pay_method == "BANK_TRANSFER":
-            if payload.receipt_account_id is None:
-                raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-001", "对公转账请选择到账账户", 400)
-            receipt_account = (
-                db.query(SystemReceiptAccount)
-                .filter(
-                    SystemReceiptAccount.id == payload.receipt_account_id,
-                    SystemReceiptAccount.is_deleted.is_(False),
-                    SystemReceiptAccount.status == "ACTIVE",
-                )
-                .first()
+    if deal_pay_method == "BANK_TRANSFER":
+        if payload.receipt_account_id is None:
+            raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-001", "对公转账请选择到账账户", 400)
+        receipt_account = (
+            db.query(SystemReceiptAccount)
+            .filter(
+                SystemReceiptAccount.id == payload.receipt_account_id,
+                SystemReceiptAccount.is_deleted.is_(False),
+                SystemReceiptAccount.status == "ACTIVE",
             )
-            if receipt_account is None:
-                raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-002", "请选择启用中的到账账户", 400)
+            .first()
+        )
+        if receipt_account is None:
+            raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-002", "请选择启用中的到账账户", 400)
     if payload.supplier_product_price_id:
         supplier_price = (
             db.query(SystemSupplierProductPrice)
@@ -7018,7 +7018,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             raise AppError("CRM-C-DEAL-BUSINESS-SUBJECT-001", "到账账户未配置主体，请先到主体管理补充", 400)
         _active_business_subject_or_404(db, receipt_account.business_subject_id)
     payment_business_subject = None
-    if payload.business_subject_id is not None and (payload.deal_pay_method or "ONLINE").strip().upper() == "ONLINE":
+    if payload.business_subject_id is not None and deal_pay_method == "ONLINE":
         payment_business_subject = _active_business_subject_or_404(db, payload.business_subject_id)
     order_amount = 0 if is_free_service else payload.amount
     if not is_free_service and order_amount <= 0:
