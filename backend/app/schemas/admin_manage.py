@@ -37,6 +37,12 @@ class FinanceReceivableConfirmIncomeRequest(BaseModel):
     remark: str | None = Field(default=None, max_length=1000)
 
 
+class FinanceReceivableBatchConfirmOrderTailRequest(BaseModel):
+    order_ids: list[int] = Field(alias="orderIds", min_length=1, max_length=100)
+    fund_ledger_id: int = Field(alias="fundLedgerId")
+    remark: str | None = Field(default=None, max_length=1000)
+
+
 class FinanceFundLedgerIncomeCreateRequest(BaseModel):
     receipt_account_id: int = Field(alias="receiptAccountId")
     channel_id: int | None = Field(default=None, alias="channelId")

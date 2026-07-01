@@ -865,7 +865,7 @@ function LeadDetailPage() {
         open={Boolean(orderDetail)}
         order={orderDetail}
         onClose={() => setOrderDetail(null)}
-        onPay={(order) => canShowCOrderOnlinePay(order) && setPaymentOrder(order)}
+        onPay={setPaymentOrder}
       />
       <ChinaumsPaymentModal
         open={Boolean(paymentOrder)}

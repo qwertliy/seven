@@ -262,6 +262,7 @@ function DealOrderList({
           orderEffectReason={record.orderEffectReason}
           paidAmount={record.paidAmount}
           refundedAmount={record.refundedAmount}
+          depositEnabled={record.depositEnabled}
         />
       ),
     },
@@ -859,7 +860,7 @@ function CustomerDetailPage() {
         open={Boolean(orderDetail)}
         order={orderDetail}
         onClose={() => setOrderDetail(null)}
-        onPay={(order) => canShowCOrderOnlinePay(order) && setPaymentOrder(order)}
+        onPay={setPaymentOrder}
       />
       <ChinaumsPaymentModal
         open={Boolean(paymentOrder)}

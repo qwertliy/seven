@@ -15,7 +15,7 @@ from app.db.base import Base
 from app.core.app import create_app
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance
 from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import COrder, COrderFeeItem, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderProductChangeApplication, COrderRefundApplication, Customer, FeishuDealSuccessNotification, FinanceAppraisalFeeApplication, FinanceFundLedger, HanlianAcademyStudentSyncRecord, Student, SystemBusinessSubject, SystemPaymentChannelConfig, SystemReceiptAccount
+from app.models.business import COrder, COrderFeeItem, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderProductChangeApplication, COrderRefundApplication, COrderStudentReplacementApplication, Customer, FeishuDealSuccessNotification, FinanceAppraisalFeeApplication, FinanceFundLedger, HanlianAcademyStudentSyncRecord, Student, SystemBusinessSubject, SystemPaymentChannelConfig, SystemReceiptAccount
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.education_lifecycle import EducationExamArrangement
 from app.models.product import CourseProduct, CourseProductFeeComponent
@@ -1638,6 +1638,67 @@ def test_student_replacement_syncs_to_hanlian_academy(monkeypatch) -> None:
         get_settings.cache_clear()
 
 
+def test_student_replacement_target_order_waits_extra_payment_when_source_has_balance(monkeypatch) -> None:
+    """Verify approved student replacement marks the new order as product-change extra-payment pending."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db, order_amount=4380)
+        source_student = Student(
+            student_no="STU202606300001",
+            student_name="张三",
+            phone="13800138000",
+            id_card_no="510100199001010000",
+            gender="1",
+            student_status="ACTIVE",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add(source_student)
+        db.flush()
+        order.student_id = source_student.id
+        order.paid_amount = 1000
+        order.unpaid_amount = 3380
+        order.payment_status = "PARTIAL"
+        order.status = "EFFECTIVE_PENDING_PAYMENT"
+        order.student_material_snapshot = {"studentName": "张三", "phone": "13800138000", "idCardNo": "510100199001010000", "sex": "1"}
+        db.commit()
+        item = COrderStudentReplacementApplication(
+            application_no="SR202606300001",
+            source_order_id=order.id,
+            source_order_no=order.order_no,
+            source_student_id=source_student.id,
+            source_student_name_snapshot=source_student.student_name,
+            source_phone_snapshot=source_student.phone,
+            target_student_name="李四",
+            target_phone="13900139000",
+            target_id_card_no="510100199201010000",
+            target_gender="2",
+            application_status="APPROVED",
+            before_snapshot={"order": {"orderNo": order.order_no}},
+            after_snapshot={"targetStudent": {"studentName": "李四"}},
+            replacement_reason="换人测试",
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add(item)
+        db.commit()
+        monkeypatch.setattr("app.services.booking.trigger_auto_class_assignment_for_order", lambda *_args, **_kwargs: None)
+        from app.services.c_order_student_replacements import apply_c_order_student_replacement
+
+        apply_c_order_student_replacement(db, item, user)
+        db.commit()
+
+        target_order = db.query(COrder).filter(COrder.source_type == "STUDENT_REPLACEMENT", COrder.source_id == item.id).one()
+        assert target_order.status == "PENDING_EXTRA_PAYMENT"
+        assert target_order.payment_status == "PARTIAL"
+        assert float(target_order.paid_amount) == 1000
+        assert float(target_order.unpaid_amount) == 3380
+    finally:
+        db.close()
+
+
 def _seed_product_change_dimension_data(db, user: UnifiedUser) -> dict[str, object]:
     """Seed certificates and products for product-change Hanlian Academy tests."""
     fire = WorkType(name="消防设施操作员", code="FIRE", legacy_id=1, status="ACTIVE", is_deleted=False, created_by=user.id, updated_by=user.id)
@@ -1807,6 +1868,347 @@ def _seed_product_change_application(db, user: UnifiedUser, order: COrder, targe
     db.add(item)
     db.commit()
     return item
+
+
+def _seed_subject_receipt_account_and_payment_config(db, *, subject_id: int = 13, subject_name: str = "重庆锦辉职业培训学校") -> tuple[SystemReceiptAccount, SystemPaymentChannelConfig]:
+    """Seed one payment subject with matching receipt account and Chinaums config."""
+    subject = _seed_business_subject(db, subject_id, subject_name)
+    receipt_account = SystemReceiptAccount(
+        business_subject_id=subject.id,
+        business_subject_name=subject.subject_name,
+        business_subject_snapshot={"id": subject.id, "subjectName": subject.subject_name},
+        account_name="锦辉：扫码支付",
+        bank_name="测试银行",
+        account_no="6222020202029231",
+        account_no_masked="6222****9231",
+        account_type="BANK",
+        is_default=True,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    payment_config = SystemPaymentChannelConfig(
+        business_subject_id=subject.id,
+        config_code=f"PCPAYCFG{subject.id}",
+        config_name=f"{subject.subject_name}银联配置",
+        channel_type="CHINAUMS_BILLS_QR",
+        merchant_no="mid",
+        terminal_no="tid",
+        msg_src_id="103A",
+        settings={
+            "appId": "app",
+            "appKey": "key",
+            "commKey": "comm",
+            "env": "test",
+        },
+        is_default=True,
+        status="ACTIVE",
+        is_deleted=False,
+        sort_order=0,
+        created_by=1,
+        updated_by=1,
+    )
+    db.add_all([receipt_account, payment_config])
+    db.commit()
+    return receipt_account, payment_config
+
+
+def test_product_change_qrcode_uses_source_order_receipt_account_subject(monkeypatch) -> None:
+    """Verify product-change extra-payment QR code uses the source order receipt account subject."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        data = _seed_product_change_dimension_data(db, user)
+        order, old_payment_order = _seed_payment_order(db)
+        receipt_account, payment_config = _seed_subject_receipt_account_and_payment_config(db)
+        order.product_id = data["source_product"].id
+        order.product_name = data["source_product"].product_name
+        order.certificate_id = data["source_certificate"].id
+        order.certificate_name = data["source_certificate"].certificate_name
+        order.receipt_account_id = receipt_account.id
+        order.receipt_account_snapshot = {"id": receipt_account.id, "accountName": receipt_account.account_name}
+        order.payment_business_subject_id = None
+        order.payment_business_subject_name = None
+        order.paid_amount = order.amount
+        order.payment_status = "PAID"
+        order.status = "PAID"
+        old_payment_order.status = "CLOSED"
+        old_payment_order.bill_qrcode = None
+        db.commit()
+        item = _seed_product_change_application(db, user, order, data["level_product"], data["level_certificate"], total_diff=4380)
+        item.change_status = "PENDING_EXTRA_PAYMENT"
+        db.commit()
+        _FakeChinaumsClient.response = {"errCode": "SUCCESS", "billQRCode": "https://pay.example/product-change"}
+        _FakeChinaumsClient.post_called = 0
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+        from app.services.c_order_product_changes import create_product_change_payment_qrcode
+
+        result = create_product_change_payment_qrcode(db, item.id, 30, user)
+
+        payment_order = db.query(CPaymentOrder).filter(CPaymentOrder.id == result["paymentOrderId"]).one()
+        db.refresh(order)
+        assert _FakeChinaumsClient.post_called == 1
+        assert payment_order.business_subject_id == 13
+        assert payment_order.business_subject_name == "重庆锦辉职业培训学校"
+        assert payment_order.payment_config_id == payment_config.id
+        assert payment_order.payment_config_snapshot["businessSubjectId"] == 13
+        assert order.payment_business_subject_id == 13
+        assert order.status == "PENDING_EXTRA_PAYMENT"
+        assert order.payment_status == "PARTIAL"
+    finally:
+        db.close()
+
+
+def test_product_change_extra_payment_marks_source_order_pending() -> None:
+    """Verify product-change extra-payment approval updates the source order status."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        data = _seed_product_change_dimension_data(db, user)
+        order, _payment_order = _seed_payment_order(db)
+        order.product_id = data["source_product"].id
+        order.product_name = data["source_product"].product_name
+        order.certificate_id = data["source_certificate"].id
+        order.certificate_name = data["source_certificate"].certificate_name
+        order.paid_amount = order.amount
+        order.payment_status = "PAID"
+        order.status = "PAID"
+        db.commit()
+        item = _seed_product_change_application(db, user, order, data["level_product"], data["level_certificate"], total_diff=400)
+        from app.services.c_order_product_changes import _route_after_approval
+
+        _route_after_approval(db, item, user)
+        db.commit()
+        db.refresh(order)
+        db.refresh(item)
+
+        assert item.change_status == "PENDING_EXTRA_PAYMENT"
+        assert order.status == "PENDING_EXTRA_PAYMENT"
+        assert order.payment_status == "PARTIAL"
+    finally:
+        db.close()
+
+
+def test_product_change_extra_payment_submits_approval_after_payment() -> None:
+    """Verify product-change extra payment submits approval after payment and applies only after approval."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        data = _seed_product_change_dimension_data(db, user)
+        order, _payment_order = _seed_payment_order(db)
+        order.product_id = data["source_product"].id
+        order.product_name = data["source_product"].product_name
+        order.certificate_id = data["source_certificate"].id
+        order.certificate_name = data["source_certificate"].certificate_name
+        order.paid_amount = order.amount
+        order.payment_status = "PAID"
+        order.status = "PAID"
+        db.commit()
+        item = _seed_product_change_application(db, user, order, data["level_product"], data["level_certificate"], total_diff=400)
+        definition = ApprovalDefinition(
+            code="CRM_C_ORDER_PRODUCT_CHANGE_APPROVAL",
+            name="产品变更审批",
+            biz_type="crm_c_order_product_change",
+            category="crm",
+            status="ACTIVE",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add(definition)
+        db.flush()
+        version = ApprovalDefinitionVersion(
+            definition_id=definition.id,
+            version_no=1,
+            status="PUBLISHED",
+            dsl_json={
+                "nodes": [
+                    {"key": "start", "type": "start", "name": "开始"},
+                    {
+                        "key": "approver",
+                        "type": "approval",
+                        "name": "审批人",
+                        "assigneeRule": {"type": "USER", "userIds": [user.id]},
+                    },
+                    {"key": "end", "type": "end", "name": "结束"},
+                ],
+                "edges": [
+                    {"source": "start", "target": "approver"},
+                    {"source": "approver", "target": "end"},
+                ],
+                "variables": [],
+            },
+            variables_schema=[],
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add(version)
+        db.flush()
+        definition.current_version_id = version.id
+        item.approval_status = "PENDING_APPROVAL"
+        item.change_status = "PENDING_EXTRA_PAYMENT"
+        db.commit()
+        from app.services.c_order_product_changes import handle_product_change_approval_finished, simulate_product_change_extra_payment
+
+        simulate_product_change_extra_payment(db, item.id, user)
+        db.refresh(order)
+        db.refresh(item)
+
+        assert item.approval_status == "APPROVING"
+        assert item.change_status == "APPROVING"
+        assert item.approval_instance_id is not None
+        assert item.extra_fund_ledger_id is not None
+        assert order.product_id == data["source_product"].id
+        assert order.product_name == data["source_product"].product_name
+        assert order.status == "PAID"
+        assert order.payment_status == "PAID"
+
+        approval = db.query(ApprovalInstance).filter(ApprovalInstance.id == item.approval_instance_id).one()
+        approval.snapshot_json = {
+            key: value
+            for key, value in approval.snapshot_json.items()
+            if key not in {"extraPaymentPaid", "extraFundLedgerId", "extraPaymentOrderId"}
+        }
+        db.commit()
+        from app.services.approval_engine import get_approval_instance_detail
+
+        approval_detail = get_approval_instance_detail(db, item.approval_instance_id)
+        approval_snapshot = approval_detail["instance"]["snapshotJson"]
+        assert approval_snapshot["extraPaymentPaid"] is True
+        assert approval_snapshot["extraFundLedgerId"] == item.extra_fund_ledger_id
+
+        handle_product_change_approval_finished(db, ApprovalInstance(biz_id=item.id), "APPROVED", user)
+        db.commit()
+        db.refresh(order)
+        db.refresh(item)
+
+        assert item.approval_status == "APPROVED"
+        assert item.change_status == "APPLIED"
+        assert order.product_id == data["level_product"].id
+        assert order.product_name == data["level_product"].product_name
+        assert order.status == "PAID"
+        assert order.payment_status == "PAID"
+    finally:
+        db.close()
+
+
+def test_product_change_summary_overrides_paid_order_status_for_display() -> None:
+    """Verify list payload shows paid orders as pending when product-change extra payment is active."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        data = _seed_product_change_dimension_data(db, user)
+        order, _payment_order = _seed_payment_order(db)
+        order.product_id = data["source_product"].id
+        order.product_name = data["source_product"].product_name
+        order.certificate_id = data["source_certificate"].id
+        order.certificate_name = data["source_certificate"].certificate_name
+        order.paid_amount = order.amount
+        order.payment_status = "PAID"
+        order.status = "PAID"
+        db.commit()
+        item = _seed_product_change_application(db, user, order, data["level_product"], data["level_certificate"], total_diff=400)
+        item.change_status = "PENDING_EXTRA_PAYMENT"
+        db.commit()
+        from app.services.crm_c import _c_order_product_change_summary_map
+
+        summary = _c_order_product_change_summary_map(db, [order.id])
+
+        assert summary[order.id]["status"] == "PENDING_EXTRA_PAYMENT"
+        assert summary[order.id]["paymentStatus"] == "PARTIAL"
+        assert summary[order.id]["hasActiveProductChange"] is True
+    finally:
+        db.close()
+
+
+def test_product_change_extra_payment_ledger_uses_source_order_receipt_account(monkeypatch) -> None:
+    """Verify product-change extra-payment ledger keeps the source order receipt account."""
+    monkeypatch.setattr(
+        "app.services.c_order_product_changes.sync_applied_product_change_to_hanlian_academy",
+        lambda *_args, **_kwargs: None,
+    )
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        data = _seed_product_change_dimension_data(db, user)
+        order, _old_payment_order = _seed_payment_order(db)
+        receipt_account, _payment_config = _seed_subject_receipt_account_and_payment_config(db)
+        order.product_id = data["source_product"].id
+        order.product_name = data["source_product"].product_name
+        order.certificate_id = data["source_certificate"].id
+        order.certificate_name = data["source_certificate"].certificate_name
+        order.receipt_account_id = receipt_account.id
+        order.receipt_account_snapshot = {"id": receipt_account.id, "accountName": receipt_account.account_name}
+        order.payment_business_subject_id = None
+        order.payment_business_subject_name = None
+        db.commit()
+        item = _seed_product_change_application(db, user, order, data["level_product"], data["level_certificate"], total_diff=4380)
+        item.change_status = "PENDING_EXTRA_PAYMENT"
+        db.commit()
+        from app.services.c_order_product_changes import simulate_product_change_extra_payment
+
+        simulate_product_change_extra_payment(db, item.id, user)
+
+        ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.source_table == "c_order_product_change_applications", FinanceFundLedger.source_id == item.id).one()
+        assert ledger.account_name == "锦辉：扫码支付"
+        assert ledger.account_no_masked == "6222****9231"
+        assert ledger.raw_payload["receiptAccountId"] == receipt_account.id
+        assert ledger.raw_payload["businessSubjectId"] == 13
+        assert ledger.raw_payload["businessSubjectName"] == "重庆锦辉职业培训学校"
+    finally:
+        db.close()
+
+
+def test_product_change_invoice_subject_falls_back_to_source_order_receipt_account() -> None:
+    """Verify existing product-change ledgers without receipt id can still resolve invoice subject."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _old_payment_order = _seed_payment_order(db)
+        receipt_account, _payment_config = _seed_subject_receipt_account_and_payment_config(db)
+        order.receipt_account_id = receipt_account.id
+        order.receipt_account_snapshot = {"id": receipt_account.id, "accountName": receipt_account.account_name}
+        order.payment_business_subject_id = None
+        order.payment_business_subject_name = None
+        db.commit()
+        ledger = FinanceFundLedger(
+            ledger_no="LS202606300001",
+            direction="INCOME",
+            amount=4380,
+            occurred_at=datetime.now(UTC),
+            biz_type="PRODUCT_CHANGE_EXTRA_PAYMENT",
+            source_table="c_order_product_change_applications",
+            source_no="PC202606300004",
+            order_id=order.id,
+            counterparty_type="CUSTOMER",
+            counterparty_id=order.customer_id,
+            counterparty_name=order.customer_name,
+            customer_id=order.customer_id,
+            pay_method="CHINAUMS_BILLS_QR",
+            account_name=order.customer_name,
+            account_no_masked=None,
+            transaction_no="SIM-PC-PC202606300004",
+            raw_payload={"receiptAccountId": None, "fallbackAccountName": order.customer_name},
+            match_status="MATCHED",
+            confirm_status="CONFIRMED",
+            settled_amount=4380,
+            unsettled_amount=0,
+            owner_id=order.owner_id,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add(ledger)
+        db.commit()
+        from app.services.finance import _invoice_subject_snapshot_from_ledger
+
+        snapshot = _invoice_subject_snapshot_from_ledger(db, ledger)
+
+        assert snapshot["invoiceSubjectId"] == 13
+        assert snapshot["invoiceSubjectName"] == "重庆锦辉职业培训学校"
+    finally:
+        db.close()
 
 
 def test_product_change_can_reuse_soft_deleted_fee_component_after_multiple_changes(monkeypatch) -> None:

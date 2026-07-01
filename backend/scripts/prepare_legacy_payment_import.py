@@ -359,6 +359,11 @@ def order_status_for_amount(total_amount: Decimal, paid_amount: Decimal, *, serv
     return "EFFECTIVE_PENDING_PAYMENT" if service_first else "PENDING_PAY"
 
 
+def service_first_for_amount(paid_amount: Decimal, unpaid_amount: Decimal) -> bool:
+    """Return whether 已考未收 should be represented as a service-first order."""
+    return unpaid_amount > 0 and paid_amount <= 0
+
+
 def order_correction_action(row: dict[str, Any], order: dict[str, Any], status: str, batch_no: str) -> dict[str, Any]:
     """Build one order correction action from a matched summary row."""
     if status == "ZERO_MARK_REFUNDED_ORDER" or has_refund_marker(row):
@@ -375,16 +380,19 @@ def order_correction_action(row: dict[str, Any], order: dict[str, Any], status: 
         action = "修正为退费订单"
     elif row.get("examUnpaidAmount", Decimal("0.00")) > Decimal("0.00"):
         target_amount = service_first_order_amount(row)
+        paid_amount = money(row.get("totalAmount"))
+        unpaid_amount = money(row.get("examUnpaidAmount"))
+        service_first = service_first_for_amount(paid_amount, unpaid_amount)
         target = {
             "amount": money_text(target_amount),
-            "paidAmount": money_text(row.get("totalAmount")),
-            "unpaidAmount": money_text(row.get("examUnpaidAmount")),
-            "paymentStatus": payment_status_for_amount(target_amount, money(row.get("totalAmount"))),
-            "status": order_status_for_amount(target_amount, money(row.get("totalAmount")), service_first=True),
-            "serviceFirst": True,
-            "serviceFirstReason": f"历史台账已考未收补录，批次 {batch_no}",
+            "paidAmount": money_text(paid_amount),
+            "unpaidAmount": money_text(unpaid_amount),
+            "paymentStatus": payment_status_for_amount(target_amount, paid_amount),
+            "status": order_status_for_amount(target_amount, paid_amount, service_first=service_first),
+            "serviceFirst": service_first,
+            "serviceFirstReason": f"历史台账已考未收补录，批次 {batch_no}" if service_first else None,
         }
-        action = "修正为先服务后收费订单"
+        action = "修正为先服务后收费订单" if service_first else "修正为部分支付订单"
     elif status == "ZERO_MARK_FREE_SERVICE_ORDER" or row.get("totalAmount") == Decimal("0.00"):
         target = {
             "amount": "0.00",
@@ -502,16 +510,17 @@ def grouped_order_correction_action(order: dict[str, Any], rows: list[dict[str, 
         action = "按聚合台账修正为退费订单"
     elif has_service_first:
         target_amount = income_amount + exam_unpaid_amount
+        service_first = service_first_for_amount(income_amount, exam_unpaid_amount)
         target = {
             "amount": money_text(target_amount),
             "paidAmount": money_text(income_amount),
             "unpaidAmount": money_text(exam_unpaid_amount),
             "paymentStatus": payment_status_for_amount(target_amount, income_amount),
-            "status": order_status_for_amount(target_amount, income_amount, service_first=True),
-            "serviceFirst": True,
-            "serviceFirstReason": f"历史台账已考未收补录，批次 {batch_no}",
+            "status": order_status_for_amount(target_amount, income_amount, service_first=service_first),
+            "serviceFirst": service_first,
+            "serviceFirstReason": f"历史台账已考未收补录，批次 {batch_no}" if service_first else None,
         }
-        action = "按聚合台账修正为先服务后收费订单"
+        action = "按聚合台账修正为先服务后收费订单" if service_first else "按聚合台账修正为部分支付订单"
     elif income_amount == 0:
         target = {
             "amount": "0.00",

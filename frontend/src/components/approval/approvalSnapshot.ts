@@ -136,6 +136,9 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
   crm_c_order_product_change: [
     "applicationNo",
     "orderNo",
+    "studentName",
+    "phone",
+    "idCardNo",
     "sourceProductName",
     "targetProductName",
     "sourceTotalAmount",
@@ -202,6 +205,8 @@ const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   student_name: "学员姓名",
   studentNo: "学员编号",
   student_no: "学员编号",
+  studentId: "学员ID",
+  student_id: "学员ID",
   applicationType: "申请类型编码",
   applicationTypeLabel: "申请类型",
   changeSummary: "变更摘要",
@@ -245,7 +250,7 @@ const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   extraPaymentBeforeDiscount: "优惠前需补款金额",
   discountAmount: "优惠抵扣金额",
   discountReason: "优惠抵扣原因",
-  extraPaymentAmount: "需补款金额",
+  extraPaymentAmount: "补款金额",
   actualRefundableAmount: "实际可退金额",
   blockedRefundAmount: "不可退金额",
   revenueDiffAmount: "计收入差额",
@@ -410,6 +415,11 @@ const C_ORDER_FUND_LEDGER_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
 const C_ORDER_PRODUCT_CHANGE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   applicationNo: "申请单号",
   orderNo: "订单编号",
+  studentId: "学员ID",
+  studentNo: "学员编号",
+  studentName: "学员姓名",
+  phone: "手机号",
+  idCardNo: "身份证号",
   sourceProductName: "原产品",
   targetProductName: "目标产品",
   sourceTotalAmount: "原费用合计",
@@ -419,7 +429,7 @@ const C_ORDER_PRODUCT_CHANGE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   extraPaymentBeforeDiscount: "优惠前需补款金额",
   discountAmount: "优惠抵扣金额",
   discountReason: "优惠抵扣原因",
-  extraPaymentAmount: "需补款金额",
+  extraPaymentAmount: "补款金额",
   refundAmount: "需退款金额",
   actualRefundableAmount: "实际可退金额",
   blockedRefundAmount: "不可退金额",
@@ -1194,11 +1204,27 @@ export function buildApprovalSnapshotDisplayItems(
   instance?: Pick<ApprovalInstanceItem, "bizType" | "snapshotJson"> | null,
 ): ApprovalSnapshotDisplayItem[] {
   const snapshot = instance?.snapshotJson || {};
+  const isProductChange = instance?.bizType === "crm_c_order_product_change";
+  const productChangeExtraPaymentPaid = Boolean(
+    snapshot.extraPaymentPaid ||
+      snapshot.extra_payment_paid ||
+      snapshot.extraFundLedgerId ||
+      snapshot.extra_fund_ledger_id,
+  );
   const preferredFieldKeys =
     QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE[instance?.bizType || ""] || [];
   const hiddenKeys = new Set(
-    instance?.bizType === "crm_c_order_product_change"
-      ? ["riskSnapshot", "feeDiffItems"]
+    isProductChange
+      ? [
+          "riskSnapshot",
+          "feeDiffItems",
+          "extraPaymentPaid",
+          "extra_payment_paid",
+          "extraFundLedgerId",
+          "extra_fund_ledger_id",
+          "extraPaymentOrderId",
+          "extra_payment_order_id",
+        ]
       : instance?.bizType === "education_student_basic_change" || instance?.bizType === "education_student_replacement"
         ? ["changeSummary", "diffItems", "beforeSnapshot", "afterSnapshot"]
         : [],
@@ -1212,7 +1238,12 @@ export function buildApprovalSnapshotDisplayItems(
   return [...orderedEntries, ...remainingEntries]
     .map(([key, value]) => ({
       key,
-      label: getApprovalSnapshotFieldLabel(instance?.bizType, key),
+      label:
+        isProductChange &&
+        productChangeExtraPaymentPaid &&
+        (key === "extraPaymentAmount" || key === "extra_payment_amount")
+          ? "已补款金额"
+          : getApprovalSnapshotFieldLabel(instance?.bizType, key),
       value: formatApprovalSnapshotValue(key, value),
     }))
     .filter((item) => item.value !== "-");

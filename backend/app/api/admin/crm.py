@@ -80,7 +80,7 @@ from app.schemas.crm import (
 from app.schemas.admin_manage import FinanceFundLedgerAllocationRequest, SystemInvoiceSubjectsUpdateRequest
 from app.schemas.admin_manage import SystemBusinessSubjectSaveRequest, SystemBusinessSubjectStatusRequest
 from app.schemas.admin_manage import SystemPaymentChannelConfigSaveRequest, SystemPaymentChannelConfigStatusRequest
-from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
+from app.schemas.chinaums_pay import ChinaumsBatchBillQrCodeCreateRequest, ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.services.crm_c import (
     add_c_contract_template_variable,
     assign_c_lead,
@@ -173,6 +173,7 @@ from app.services.business_reports import (
 from app.services.recruitment_targets import get_recruitment_targets, save_recruitment_targets
 from app.services.chinaums_pay import (
     create_appraisal_fee_advance_payment_qrcode,
+    create_batch_chinaums_payment_qrcode,
     create_chinaums_payment_qrcode,
     get_appraisal_fee_advance_payment_status,
     get_chinaums_payment_status,
@@ -1168,6 +1169,17 @@ def create_c_deal_payment_qrcode_route(
         }
     )
     return success_response(create_chinaums_payment_qrcode(db, payload, current_user), get_request_id())
+
+
+@router.post("/crm/c-deals/payment/qrcode/batch")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-deal:pay", default_content="批量生成银联支付码")
+def create_batch_c_deal_payment_qrcode_route(
+    payload: ChinaumsBatchBillQrCodeCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:pay")),
+):
+    """Create one Chinaums payment QR code for multiple C-end deal orders."""
+    return success_response(create_batch_chinaums_payment_qrcode(db, payload, current_user), get_request_id())
 
 
 @router.get("/crm/c-deals/{order_id}/payment/status")

@@ -24,6 +24,9 @@ from app.models.business import (
     FinanceAppraisalFeeApplication,
     FinanceAppraisalFeeApplicationItem,
     FinanceSupplierExpense,
+    Student,
+    SystemInvoiceSubject,
+    SystemReceiptAccount,
 )
 from app.models.certificate import Certificate
 from app.models.education_lifecycle import EducationExamArrangement
@@ -31,17 +34,22 @@ from app.models.product import CourseProduct, CourseProductFeeComponent
 from app.schemas.chinaums_pay import ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.schemas.crm import COrderProductChangeApplicationCreateRequest
 from app.services.chinaums_pay import (
+    _active_subject_for_payment_config,
     _assert_success_response,
     _bill_no,
     _bill_qrcode_url,
     _china_now,
+    _business_subject_snapshot,
     _coerce_mapping,
+    _chinaums_client_from_snapshot,
+    _default_payment_config_for_subject,
+    _payment_config_snapshot,
+    _payment_subject_id_from_source_order,
     _receipt_account_for_subject,
     _payment_status_from_bill_status,
     _qr_code_id,
     refund_chinaums_payment,
 )
-from app.services.chinaums_pay_client import ChinaumsPayClient
 from app.services.crm_c import assert_c_order_operation_scope, _assert_c_order_access, _generate_biz_no, _money, _normalize_text, _now_iso
 from app.services.course_products import ensure_product_fee_snapshot
 
@@ -58,6 +66,7 @@ ACTIVE_CHANGE_STATUSES = {
 }
 
 NORMAL_REFUND_STATUSES = {"REFUND_SUCCESS", "REFUNDING", "FINANCE_PENDING", "SUPPLIER_REFUND_PENDING"}
+PRODUCT_CHANGE_EXTRA_PAYMENT_ORDER_STATUSES = {"PENDING_EXTRA_PAYMENT", "EXTRA_PAYMENT_PENDING_CONFIRM"}
 
 
 def _to_decimal(value: object | None) -> Decimal:
@@ -88,6 +97,100 @@ def _operator_id(operator: UnifiedUser | None, *fallback_ids: int | None) -> int
         if fallback_id:
             return fallback_id
     return 1
+
+
+def _sync_order_status_for_extra_payment(db: Session, item: COrderProductChangeApplication, operator_id: int | None) -> None:
+    """Reflect active product-change extra-payment state on the source order."""
+    if item.change_status not in PRODUCT_CHANGE_EXTRA_PAYMENT_ORDER_STATUSES:
+        return
+    order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+    if order is None:
+        return
+    order.status = "PENDING_EXTRA_PAYMENT"
+    order.payment_status = "PARTIAL" if _to_decimal(order.paid_amount) > Decimal("0.00") else "UNPAID"
+    order.updated_by = operator_id
+    db.add(order)
+
+
+def _restore_order_status_after_extra_payment_wait(db: Session, item: COrderProductChangeApplication, operator_id: int | None) -> None:
+    """Restore the source order when product-change extra payment no longer waits for payment."""
+    order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+    if order is None or order.status != "PENDING_EXTRA_PAYMENT":
+        return
+    order.status = "PAID"
+    order.payment_status = "PAID"
+    order.updated_by = operator_id
+    db.add(order)
+
+
+def _active_receipt_account_by_id(db: Session, receipt_account_id: int | None) -> SystemReceiptAccount | None:
+    """Return one active receipt account by id."""
+    if receipt_account_id is None:
+        return None
+    return (
+        db.query(SystemReceiptAccount)
+        .filter(
+            SystemReceiptAccount.id == receipt_account_id,
+            SystemReceiptAccount.is_deleted.is_(False),
+            SystemReceiptAccount.status == "ACTIVE",
+        )
+        .first()
+    )
+
+
+def _product_change_payment_subject_id(db: Session, order: COrder, payment_order: CPaymentOrder | None = None) -> int | None:
+    """Resolve the payment subject for a product-change extra payment."""
+    if payment_order is not None and payment_order.business_subject_id:
+        return payment_order.business_subject_id
+    if order.payment_business_subject_id:
+        return order.payment_business_subject_id
+    receipt_account = _active_receipt_account_by_id(db, order.receipt_account_id)
+    if receipt_account is not None and receipt_account.business_subject_id:
+        return receipt_account.business_subject_id
+    return _payment_subject_id_from_source_order(db, order)
+
+
+def _active_business_subject_or_none(db: Session, subject_id: int | None) -> SystemInvoiceSubject | None:
+    """Return one active payment business subject."""
+    if subject_id is None:
+        return None
+    return (
+        db.query(SystemInvoiceSubject)
+        .filter(
+            SystemInvoiceSubject.id == subject_id,
+            SystemInvoiceSubject.status == "ACTIVE",
+            SystemInvoiceSubject.is_deleted.is_(False),
+        )
+        .first()
+    )
+
+
+def _ensure_order_payment_subject(db: Session, order: COrder, payment_order: CPaymentOrder | None = None) -> SystemInvoiceSubject | None:
+    """Resolve and persist the product-change payment subject on the source order and payment order."""
+    subject = _active_business_subject_or_none(db, _product_change_payment_subject_id(db, order, payment_order))
+    if subject is None:
+        return None
+    snapshot = _business_subject_snapshot(subject)
+    if order.payment_business_subject_id != subject.id:
+        order.payment_business_subject_id = subject.id
+        order.payment_business_subject_name = subject.subject_name
+        order.payment_business_subject_snapshot = snapshot
+        db.add(order)
+    if payment_order is not None and payment_order.business_subject_id != subject.id:
+        payment_order.business_subject_id = subject.id
+        payment_order.business_subject_name = subject.subject_name
+        payment_order.business_subject_snapshot = snapshot
+        db.add(payment_order)
+    return subject
+
+
+def _receipt_account_for_product_change_payment(db: Session, order: COrder, payment_order: CPaymentOrder | None = None) -> SystemReceiptAccount | None:
+    """Return the receipt account that should carry product-change extra-payment ledgers."""
+    subject = _ensure_order_payment_subject(db, order, payment_order)
+    receipt_account = _active_receipt_account_by_id(db, order.receipt_account_id)
+    if receipt_account is not None and (subject is None or receipt_account.business_subject_id == subject.id):
+        return receipt_account
+    return _receipt_account_for_subject(db, subject.id if subject else None)
 
 
 def _department_name(db: Session, department_id: int | None) -> str | None:
@@ -602,11 +705,22 @@ def preview_c_order_product_change(
     return _preview_payload(db, order, target_product_id)
 
 
-def _build_change_snapshot(item: COrderProductChangeApplication, applicant: UnifiedUser) -> dict[str, Any]:
+def _build_change_snapshot(db: Session, item: COrderProductChangeApplication, applicant: UnifiedUser) -> dict[str, Any]:
     """Build approval snapshot for product change."""
+    order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+    student = (
+        db.query(Student).filter(Student.id == item.student_id, Student.is_deleted.is_(False)).first()
+        if item.student_id
+        else None
+    )
     return {
         "applicationNo": item.application_no,
         "orderNo": item.order_no,
+        "studentId": student.id if student else item.student_id,
+        "studentNo": student.student_no if student else None,
+        "studentName": student.student_name if student else (order.customer_name if order else None),
+        "phone": student.phone if student else (order.phone if order else None),
+        "idCardNo": student.id_card_no if student else None,
         "sourceProductName": item.source_product_name,
         "targetProductName": item.target_product_name,
         "sourceTotalAmount": _money(item.source_total_amount),
@@ -617,6 +731,9 @@ def _build_change_snapshot(item: COrderProductChangeApplication, applicant: Unif
         "discountAmount": _money(item.discount_amount),
         "discountReason": item.discount_reason,
         "extraPaymentAmount": _money(item.extra_payment_amount),
+        "extraPaymentPaid": item.extra_fund_ledger_id is not None,
+        "extraFundLedgerId": item.extra_fund_ledger_id,
+        "extraPaymentOrderId": item.extra_payment_order_id,
         "refundAmount": _money(item.refund_amount),
         "actualRefundableAmount": _money(item.actual_refundable_amount),
         "blockedRefundAmount": _money(item.blocked_refund_amount),
@@ -650,8 +767,8 @@ def _build_change_variables(item: COrderProductChangeApplication, applicant: Uni
     }
 
 
-def _submit_change_approval(db: Session, item: COrderProductChangeApplication, applicant: UnifiedUser) -> ApprovalInstance:
-    """Create product change approval instance."""
+def _active_change_approval_version(db: Session) -> tuple[ApprovalDefinition, ApprovalDefinitionVersion]:
+    """Return active product-change approval definition and version."""
     definition = (
         db.query(ApprovalDefinition)
         .filter(
@@ -667,6 +784,27 @@ def _submit_change_approval(db: Session, item: COrderProductChangeApplication, a
     version = db.query(ApprovalDefinitionVersion).filter(ApprovalDefinitionVersion.id == definition.current_version_id).first()
     if version is None:
         raise AppError("C-ORDER-PRODUCT-CHANGE-APPROVAL-002", "产品变更审批版本不存在", 400)
+    return definition, version
+
+
+def _product_change_approval_applicant(db: Session, item: COrderProductChangeApplication, operator: UnifiedUser | None) -> UnifiedUser:
+    """Resolve the user that should submit product-change approval after payment."""
+    if operator is not None:
+        return operator
+    applicant_id = _operator_id(None, item.created_by, item.updated_by, item.owner_id)
+    applicant = db.query(UnifiedUser).filter(UnifiedUser.id == applicant_id, UnifiedUser.is_deleted.is_(False)).first()
+    if applicant is None:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-APPROVAL-USER-404", "产品变更审批发起人不存在", 404)
+    return applicant
+
+
+def _submit_change_approval(db: Session, item: COrderProductChangeApplication, applicant: UnifiedUser) -> ApprovalInstance:
+    """Create product change approval instance."""
+    if item.approval_instance_id:
+        existing = db.query(ApprovalInstance).filter(ApprovalInstance.id == item.approval_instance_id).first()
+        if existing is not None:
+            return existing
+    definition, version = _active_change_approval_version(db)
     from app.services.approval_engine import _create_action_log, _generate_instance_no, _get_start_node, _next_runtime_steps, _notify_pending_approval_tasks
 
     instance = ApprovalInstance(
@@ -681,7 +819,7 @@ def _submit_change_approval(db: Session, item: COrderProductChangeApplication, a
         applicant_id=applicant.id,
         applicant_department_id=applicant.department_id,
         submit_source="MANUAL",
-        snapshot_json=_build_change_snapshot(item, applicant),
+        snapshot_json=_build_change_snapshot(db, item, applicant),
         variables_json=_build_change_variables(item, applicant),
         latest_action="SUBMIT",
         latest_action_at=_now_iso(),
@@ -705,7 +843,10 @@ def _submit_change_approval(db: Session, item: COrderProductChangeApplication, a
         instance.status = "APPROVED"
     item.approval_instance_id = instance.id
     item.approval_status = "APPROVING" if instance.status == "RUNNING" else "APPROVED"
-    item.change_status = "APPROVING" if instance.status == "RUNNING" else "READY_TO_APPLY"
+    if instance.status == "RUNNING" and _to_decimal(item.extra_payment_amount) > 0 and not item.extra_fund_ledger_id:
+        item.change_status = "PENDING_EXTRA_PAYMENT"
+    else:
+        item.change_status = "APPROVING" if instance.status == "RUNNING" else "READY_TO_APPLY"
     db.add_all([item, instance])
     _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=applicant.id)
     return instance
@@ -718,7 +859,7 @@ def create_c_order_product_change_application(
     current_user: UnifiedUser,
     operation_scope: dict[str, Any] | None = None,
 ) -> dict:
-    """Create product change application and submit approval."""
+    """Create product change application and submit approval when no extra payment is needed."""
     started_at = perf_counter()
     timings: dict[str, int] = {}
     order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
@@ -801,11 +942,17 @@ def create_c_order_product_change_application(
     db.add(item)
     db.flush()
     timings["applicationFlushMs"] = int((perf_counter() - started_at) * 1000)
-    _submit_change_approval(db, item, current_user)
-    timings["approvalSubmitMs"] = int((perf_counter() - started_at) * 1000)
-    if item.approval_status == "APPROVED":
-        _route_after_approval(db, item, current_user)
-        timings["autoApplyMs"] = int((perf_counter() - started_at) * 1000)
+    if _to_decimal(item.extra_payment_amount) > 0:
+        _active_change_approval_version(db)
+        item.change_status = "PENDING_EXTRA_PAYMENT"
+        _sync_order_status_for_extra_payment(db, item, current_user.id)
+        timings["approvalReadyMs"] = int((perf_counter() - started_at) * 1000)
+    else:
+        _submit_change_approval(db, item, current_user)
+        timings["approvalSubmitMs"] = int((perf_counter() - started_at) * 1000)
+        if item.approval_status == "APPROVED":
+            _route_after_approval(db, item, current_user)
+            timings["autoApplyMs"] = int((perf_counter() - started_at) * 1000)
     db.commit()
     if item.change_status == "APPLIED":
         sync_applied_product_change_to_hanlian_academy(db, item.id, current_user)
@@ -871,6 +1018,8 @@ def serialize_product_change_application(item: COrderProductChangeApplication) -
         "changeStatus": item.change_status,
         "approvalInstanceId": item.approval_instance_id,
         "extraPaymentOrderId": item.extra_payment_order_id,
+        "extraFundLedgerId": item.extra_fund_ledger_id,
+        "extraPaymentPaid": item.extra_fund_ledger_id is not None,
         "refundApplicationId": item.refund_application_id,
         "changeReason": item.change_reason,
         "failureReason": item.failure_reason,
@@ -899,7 +1048,11 @@ def _route_after_approval(db: Session, item: COrderProductChangeApplication, ope
     diff = _to_decimal(item.total_diff_amount)
     extra_payment = _to_decimal(item.extra_payment_amount)
     if diff > 0 and extra_payment > 0:
-        item.change_status = "PENDING_EXTRA_PAYMENT"
+        if item.extra_fund_ledger_id:
+            item.change_status = "READY_TO_APPLY"
+            _apply_product_change(db, item, operator)
+        else:
+            item.change_status = "PENDING_EXTRA_PAYMENT"
     elif diff < 0:
         _create_product_change_refund(db, item, operator)
     else:
@@ -907,6 +1060,7 @@ def _route_after_approval(db: Session, item: COrderProductChangeApplication, ope
         _apply_product_change(db, item, operator)
     item.updated_by = operator.id
     db.add(item)
+    _sync_order_status_for_extra_payment(db, item, operator.id)
 
 
 def handle_product_change_approval_finished(db: Session, instance: ApprovalInstance, target_status: str, operator: UnifiedUser) -> None:
@@ -917,14 +1071,20 @@ def handle_product_change_approval_finished(db: Session, instance: ApprovalInsta
     if target_status == "REJECTED":
         item.approval_status = "APPROVAL_REJECTED"
         item.change_status = "APPROVAL_REJECTED"
+        if item.extra_fund_ledger_id:
+            item.failure_reason = "审批驳回，产品变更补款已收取，请线下核对退款或重新发起变更"
         item.updated_by = operator.id
         db.add(item)
+        _restore_order_status_after_extra_payment_wait(db, item, operator.id)
         return
     if target_status == "CANCELED":
         item.approval_status = "CANCELLED"
         item.change_status = "CANCELLED"
+        if item.extra_fund_ledger_id:
+            item.failure_reason = "审批取消，产品变更补款已收取，请线下核对退款或重新发起变更"
         item.updated_by = operator.id
         db.add(item)
+        _restore_order_status_after_extra_payment_wait(db, item, operator.id)
         return
     if target_status != "APPROVED":
         return
@@ -1044,12 +1204,28 @@ def create_product_change_payment_qrcode(db: Session, application_id: int, expir
     _assert_c_order_access(db, current_user, order)
     if item.change_status not in {"PENDING_EXTRA_PAYMENT", "EXTRA_PAYMENT_PENDING_CONFIRM"}:
         raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-STATUS", "当前产品变更申请无需补款", 400)
+    subject = _ensure_order_payment_subject(db, order)
+    if subject is None:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-SUBJECT-001", "原订单未找到支付主体，无法生成补款支付码", 400)
+    payment_config = _default_payment_config_for_subject(db, subject.id)
+    if payment_config is None:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-CONFIG-001", f"支付主体【{subject.subject_name}】未配置启用的在线支付参数", 400)
+    payment_subject = _active_subject_for_payment_config(db, payment_config)
+    payment_config_snapshot = _payment_config_snapshot(payment_config)
     active = None
     if item.extra_payment_order_id:
         active = db.query(CPaymentOrder).filter(CPaymentOrder.id == item.extra_payment_order_id).first()
-    if active and active.status not in {"PAID", "CLOSED"} and active.expire_at and active.expire_at > _now_utc() and active.bill_qrcode:
+    if (
+        active
+        and active.status not in {"PAID", "CLOSED"}
+        and active.expire_at
+        and active.expire_at > _now_utc()
+        and active.bill_qrcode
+        and active.business_subject_id == payment_subject.id
+        and active.payment_config_id == payment_config.id
+    ):
         return {**_serialize_payment_order(active), "productChangeApplication": serialize_product_change_application(item)}
-    client = ChinaumsPayClient()
+    client = _chinaums_client_from_snapshot(payment_config_snapshot)
     china_now = _china_now()
     payment_order = CPaymentOrder(
         payment_no=_generate_biz_no(db, CPaymentOrder, "payment_no", "PO"),
@@ -1057,6 +1233,11 @@ def create_product_change_payment_qrcode(db: Session, application_id: int, expir
         target_type="C_ORDER_PRODUCT_CHANGE",
         target_id=item.id,
         target_no=item.application_no,
+        business_subject_id=payment_subject.id,
+        business_subject_name=payment_subject.subject_name,
+        business_subject_snapshot=_business_subject_snapshot(payment_subject),
+        payment_config_id=payment_config.id,
+        payment_config_snapshot=payment_config_snapshot,
         provider="CHINAUMS",
         channel="BILLS_QR",
         bill_no=_bill_no(client),
@@ -1092,10 +1273,15 @@ def create_product_change_payment_qrcode(db: Session, application_id: int, expir
     payment_order.bill_qrcode = response.get("billQRCode") or response.get("billQrcode") or response.get("qrCodeUrl") or _bill_qrcode_url(client, payment_order.qr_code_id)
     db.add(payment_order)
     db.flush()
+    order.payment_business_subject_id = payment_subject.id
+    order.payment_business_subject_name = payment_subject.subject_name
+    order.payment_business_subject_snapshot = _business_subject_snapshot(payment_subject)
     item.extra_payment_order_id = payment_order.id
     item.change_status = "EXTRA_PAYMENT_PENDING_CONFIRM"
     item.updated_by = current_user.id
+    db.add(order)
     db.add(item)
+    _sync_order_status_for_extra_payment(db, item, current_user.id)
     db.commit()
     set_audit_target("c_order_product_change_application", item.id, item.application_no)
     set_audit_content(f"为订单产品变更申请【{item.application_no}】生成补款支付码，金额：¥{_money(item.extra_payment_amount)}")
@@ -1128,7 +1314,7 @@ def sync_product_change_payment_status(db: Session, application_id: int, payload
     payment_order = db.query(CPaymentOrder).filter(CPaymentOrder.id == item.extra_payment_order_id).first() if item.extra_payment_order_id else None
     if payment_order is None:
         raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-404", "产品变更补款支付单不存在", 404)
-    client = ChinaumsPayClient()
+    client = _chinaums_client_from_snapshot(payment_order.payment_config_snapshot)
     china_now = _china_now()
     query_payload = {
         "requestTimestamp": china_now.strftime("%Y-%m-%d %H:%M:%S"),
@@ -1187,7 +1373,7 @@ def _finalize_product_change_extra_payment(
         updated_by=operator_id,
         remark=remark,
     )
-    receipt_account = _receipt_account_for_subject(db, order.payment_business_subject_id)
+    receipt_account = _receipt_account_for_product_change_payment(db, order, payment_order)
     ledger = FinanceFundLedger(
         ledger_no=_generate_biz_no(db, FinanceFundLedger, "ledger_no", "LS"),
         direction="INCOME",
@@ -1225,17 +1411,29 @@ def _finalize_product_change_extra_payment(
     )
     db.add_all([payment_record, ledger])
     db.flush()
+    subject = _ensure_order_payment_subject(db, order, payment_order)
     payment_order.status = "PAID"
     payment_order.paid_at = paid_at
     payment_order.pay_seq_id = payment_record.transaction_no
     payment_order.updated_by = operator_id
+    if subject is not None:
+        payment_order.business_subject_id = subject.id
+        payment_order.business_subject_name = subject.subject_name
+        payment_order.business_subject_snapshot = _business_subject_snapshot(subject)
     item.extra_fund_ledger_id = ledger.id
     item.change_status = "READY_TO_APPLY"
     item.updated_by = operator_id
     db.add_all([payment_order, item])
-    _apply_product_change(db, item, operator)
+    if item.approval_status == "PENDING_APPROVAL":
+        applicant = _product_change_approval_applicant(db, item, operator)
+        _submit_change_approval(db, item, applicant)
+    if item.approval_status == "APPROVED":
+        _apply_product_change(db, item, operator)
+    else:
+        _restore_order_status_after_extra_payment_wait(db, item, operator_id)
     db.commit()
-    sync_applied_product_change_to_hanlian_academy(db, item.id, operator)
+    if item.change_status == "APPLIED":
+        sync_applied_product_change_to_hanlian_academy(db, item.id, operator)
 
 
 def simulate_product_change_extra_payment(db: Session, application_id: int, current_user: UnifiedUser) -> dict:
@@ -1250,6 +1448,7 @@ def simulate_product_change_extra_payment(db: Session, application_id: int, curr
     if item.change_status not in {"PENDING_EXTRA_PAYMENT", "EXTRA_PAYMENT_PENDING_CONFIRM"}:
         raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-STATUS", "当前产品变更申请无需补款", 400)
     payment_order = db.query(CPaymentOrder).filter(CPaymentOrder.id == item.extra_payment_order_id).first() if item.extra_payment_order_id else None
+    subject = _ensure_order_payment_subject(db, order, payment_order)
     if payment_order is None:
         payment_order = CPaymentOrder(
             payment_no=_generate_biz_no(db, CPaymentOrder, "payment_no", "PO"),
@@ -1257,6 +1456,9 @@ def simulate_product_change_extra_payment(db: Session, application_id: int, curr
             target_type="C_ORDER_PRODUCT_CHANGE",
             target_id=item.id,
             target_no=item.application_no,
+            business_subject_id=subject.id if subject else None,
+            business_subject_name=subject.subject_name if subject else None,
+            business_subject_snapshot=_business_subject_snapshot(subject),
             provider="CHINAUMS",
             channel="BILLS_QR",
             bill_no=f"SIMPC{item.application_no}",
@@ -1272,6 +1474,10 @@ def simulate_product_change_extra_payment(db: Session, application_id: int, curr
         db.add(payment_order)
         db.flush()
         item.extra_payment_order_id = payment_order.id
+        item.change_status = "EXTRA_PAYMENT_PENDING_CONFIRM"
+        item.updated_by = current_user.id
+        db.add(item)
+        _sync_order_status_for_extra_payment(db, item, current_user.id)
     bill_payment = {
         "totalAmount": payment_order.amount_cent,
         "paySeqId": f"SIM-PC-{item.application_no}",

@@ -1,4 +1,6 @@
-﻿from sqlalchemy import func, select, text
+﻿import logging
+
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -25,6 +27,9 @@ from app.models.education_lifecycle import (
 )
 from app.models.scheduled_job import ScheduledJob
 from app.models.business import SystemOrderChannel
+
+
+logger = logging.getLogger(__name__)
 
 
 LEGACY_PERMISSION_CODE_MAPPING = {
@@ -485,6 +490,42 @@ def align_postgres_sequences(db: Session) -> None:
             )
 
 
+def _reset_postgres_startup_timeouts(db: Session) -> None:
+    """Reset startup-only PostgreSQL timeout settings for the current transaction."""
+    dialect_name = db.bind.dialect.name if db.bind is not None else ""
+    if dialect_name != "postgresql":
+        return
+
+    db.execute(text("SET LOCAL statement_timeout = DEFAULT"))
+    db.execute(text("SET LOCAL lock_timeout = DEFAULT"))
+
+
+def _is_lock_timeout_error(exc: SQLAlchemyError) -> bool:
+    """Return whether a SQLAlchemy error was raised by PostgreSQL lock timeout."""
+    orig = getattr(exc, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", None)
+    if sqlstate == "55P03":
+        return True
+    return "due to lock timeout" in str(exc)
+
+
+def _seed_fire_signup_material_template_with_lock_guard(db: Session) -> None:
+    """Seed fire signup material template without letting a transient row lock break startup."""
+    db.flush()
+    try:
+        with db.begin_nested():
+            dialect_name = db.bind.dialect.name if db.bind is not None else ""
+            if dialect_name == "postgresql":
+                db.execute(text("SET LOCAL lock_timeout = '5000ms'"))
+            seed_fire_signup_material_template(db)
+            if dialect_name == "postgresql":
+                db.execute(text("SET LOCAL lock_timeout = DEFAULT"))
+    except SQLAlchemyError as exc:
+        if not _is_lock_timeout_error(exc):
+            raise
+        logger.warning("跳过消防报名资料模板初始化，数据库行锁暂不可用：%s", exc)
+
+
 def seed_fire_signup_material_template(db: Session) -> None:
     """Seed fire-operator signup material fields and bind them to the work template."""
     work_type = (
@@ -573,12 +614,12 @@ def seed_fire_signup_material_template(db: Session) -> None:
         .filter(WorkMaterialTemplateField.template_id == template.id)
         .all()
     }
-    removed_field_ids = [
-        item.id
-        for item in db.query(StudentMaterialField.id)
+    removed_fields = (
+        db.query(StudentMaterialField.id, StudentMaterialField.status, StudentMaterialField.is_deleted)
         .filter(StudentMaterialField.field_code.in_(REMOVED_FIRE_SIGNUP_MATERIAL_FIELD_CODES))
         .all()
-    ]
+    )
+    removed_field_ids = [item.id for item in removed_fields]
     if removed_field_ids:
         (
             db.query(WorkMaterialTemplateField)
@@ -588,9 +629,22 @@ def seed_fire_signup_material_template(db: Session) -> None:
             )
             .delete(synchronize_session=False)
         )
+        removed_field_ids_needing_update = [
+            item.id for item in removed_fields if item.status != "DISABLED" or not item.is_deleted
+        ]
+    else:
+        removed_field_ids_needing_update = []
+    if removed_field_ids_needing_update:
         (
             db.query(StudentMaterialField)
-            .filter(StudentMaterialField.id.in_(removed_field_ids))
+            .filter(
+                StudentMaterialField.id.in_(removed_field_ids_needing_update),
+                or_(
+                    StudentMaterialField.status != "DISABLED",
+                    StudentMaterialField.status.is_(None),
+                    StudentMaterialField.is_deleted.is_(False),
+                ),
+            )
             .update(
                 {
                     StudentMaterialField.status: "DISABLED",
@@ -631,6 +685,8 @@ def seed_initial_data(db: Session) -> None:
         align_postgres_sequences(db)
     except SQLAlchemyError:
         db.rollback()
+    else:
+        _reset_postgres_startup_timeouts(db)
     settings = get_settings()
 
     company = db.query(UnifiedCompany).filter(UnifiedCompany.code == "COMPANY_1").first()
@@ -2175,7 +2231,7 @@ def seed_initial_data(db: Session) -> None:
 
     seed_builtin_approval_definitions(db)
     seed_ai_phone_field_options(db)
-    seed_fire_signup_material_template(db)
+    _seed_fire_signup_material_template_with_lock_guard(db)
 
     special_channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.channel_code == "SPECIAL", SystemOrderChannel.is_deleted.is_(False)).first()
     if special_channel is None:

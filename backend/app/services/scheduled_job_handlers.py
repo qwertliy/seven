@@ -944,7 +944,7 @@ class COrderExpireCancelHandler:
                 COrder.expire_at.is_not(None),
                 COrder.expire_at <= now,
                 COrder.payment_status == "UNPAID",
-                COrder.status.notin_(["CANCELLED", "CANCELED", "PAID", "PARTIAL_PAID", "PARTIAL", "FREE_SERVICE"]),
+                COrder.status.notin_(["CANCELLED", "CANCELED", "PAID", "PARTIAL_PAID", "PARTIAL", "FREE_SERVICE", "PENDING_EXTRA_PAYMENT"]),
             )
             .order_by(COrder.expire_at.asc().nullsfirst(), COrder.id.asc())
             .limit(batch_size)

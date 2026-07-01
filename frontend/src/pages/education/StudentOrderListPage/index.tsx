@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Button, Card, DatePicker, Drawer, Form, Input, Modal, Space, Spin, Statistic, message, type TableColumnsType } from "antd";
+import { Button, Card, DatePicker, Drawer, Form, Input, Modal, Space, Spin, Statistic, Tooltip, message, type TableColumnsType } from "antd";
 import { Download, RefreshCw, Search, Send, Truck } from "lucide-react";
-import type { CContractItem, CContractSignInitiation, COrderItem, OptionItem } from "@/api/crm";
+import type { CContractItem, CContractSignInitiation, COrderItem, COrderProductChangeApplication, OptionItem } from "@/api/crm";
 import { cancelCDealOrder, fetchCCrmMetaOptions, fetchCContractDetail } from "@/api/crm";
 import { fetchStudentOrders, type StudentOrderListItem, type StudentOrderListStats } from "@/api/students";
 import COrderStatusTag from "@/components/COrderStatusTag";
@@ -20,6 +20,7 @@ import ChinaumsPaymentModal from "@/pages/crm/components/ChinaumsPaymentModal";
 import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModal";
 import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
 import ProductChangeApplicationDrawer from "@/pages/crm/components/ProductChangeApplicationDrawer";
+import ProductChangePaymentModal from "@/pages/crm/components/ProductChangePaymentModal";
 import StudentReplacementApplicationDrawer from "@/pages/crm/components/StudentReplacementApplicationDrawer";
 import COrderActions from "@/pages/crm/components/COrderActions";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
@@ -69,6 +70,7 @@ function StudentOrderListPage() {
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [refundOrder, setRefundOrder] = useState<COrderItem | null>(null);
   const [productChangeOrder, setProductChangeOrder] = useState<COrderItem | null>(null);
+  const [productChangePaying, setProductChangePaying] = useState<COrderProductChangeApplication | null>(null);
   const [studentReplacementOrder, setStudentReplacementOrder] = useState<COrderItem | null>(null);
   const [ledgerOrder, setLedgerOrder] = useState<COrderItem | null>(null);
   const [detailOrder, setDetailOrder] = useState<COrderItem | null>(null);
@@ -247,6 +249,25 @@ function StudentOrderListPage() {
       ),
     },
     {
+      title: "班级名称",
+      dataIndex: "className",
+      width: 180,
+      render: (value?: string) =>
+        value ? (
+          <Tooltip title={value}>
+            <span className="block max-w-[180px] truncate text-slate-800">{value}</span>
+          </Tooltip>
+        ) : (
+          "-"
+        ),
+    },
+    {
+      title: "班主任",
+      dataIndex: "teacherName",
+      width: 150,
+      render: (_, record) => <UserProfilePopover userId={record.teacherId} name={record.teacherName} fallback="未分配" />,
+    },
+    {
       title: "订单金额",
       dataIndex: "amount",
       width: 130,
@@ -347,12 +368,6 @@ function StudentOrderListPage() {
       dataIndex: "ownerName",
       width: 150,
       render: (_, record) => <UserProfilePopover userId={record.ownerId} name={record.ownerName} fallback="-" />,
-    },
-    {
-      title: "班主任",
-      dataIndex: "teacherName",
-      width: 150,
-      render: (_, record) => <UserProfilePopover userId={record.teacherId} name={record.teacherName} fallback="未分配" />,
     },
     {
       title: "生效时间",
@@ -563,9 +578,21 @@ function StudentOrderListPage() {
         order={productChangeOrder}
         users={users}
         onClose={() => setProductChangeOrder(null)}
-        onSuccess={async () => {
+        onSuccess={async (item) => {
           setProductChangeOrder(null);
           await loadOrders();
+          if (Number(item.extraPaymentAmount || 0) > 0) {
+            setProductChangePaying(item);
+          }
+        }}
+      />
+      <ProductChangePaymentModal
+        open={Boolean(productChangePaying)}
+        item={productChangePaying}
+        onClose={() => setProductChangePaying(null)}
+        onPaid={async () => {
+          await loadOrders();
+          setProductChangePaying(null);
         }}
       />
       <StudentReplacementApplicationDrawer
