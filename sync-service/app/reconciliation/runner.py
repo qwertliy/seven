@@ -19,6 +19,7 @@ from app.reconciliation.c_crm_migrator import (
 )
 from app.reconciliation.exam_migrator import export_legacy_exam_sql, get_legacy_exam_source_counts, sync_legacy_exams
 from app.reconciliation.legacy_cost_migrator import get_legacy_cost_source_counts, sync_legacy_costs
+from app.reconciliation.legacy_teaching_sql_exporter import export_legacy_teaching_sql, get_legacy_teaching_source_counts
 from app.reconciliation.course_learning_migrator import (
     get_legacy_course_learning_source_counts,
     sync_legacy_course_learning_data,
@@ -239,6 +240,22 @@ def print_legacy_cost_summary() -> None:
     print(f"- source payout amount: {counts.source_payout_amount}")
 
 
+def print_legacy_teaching_summary() -> None:
+    """Print legacy teaching plan and check-in source counts."""
+    counts = get_legacy_teaching_source_counts()
+    print("Legacy teaching source summary:")
+    print(f"- source plans total: {counts.source_plans_total}")
+    print(f"- source plans active: {counts.source_plans_active}")
+    print(f"- source evaluates total: {counts.source_evaluates_total}")
+    print(f"- source evaluates active: {counts.source_evaluates_active}")
+    print(f"- source evaluate plans: {counts.source_evaluate_plan_count}")
+    print(f"- source evaluate students: {counts.source_evaluate_student_count}")
+    print(f"- source attended rows: {counts.attended_count}")
+    print(f"- source pending rows: {counts.pending_count}")
+    print(f"- matched legacy students: {counts.matched_legacy_students}")
+    print(f"- matched target students: {counts.matched_target_students}")
+
+
 def print_legacy_course_learning_summary() -> None:
     """Print legacy course learning source counts."""
     counts = get_legacy_course_learning_source_counts()
@@ -403,6 +420,36 @@ def run_legacy_exam_sync(
     stat_label = "upserted" if direct else "planned"
     print(f"- arrangements {stat_label}: {result.arrangement_rows_upserted}")
     print(f"- score rows {stat_label}: {result.score_rows_upserted}")
+
+
+def run_legacy_teaching_sync(
+    output_path: str | None = None,
+    min_legacy_plan_id: int | None = None,
+) -> None:
+    """Export legacy teaching plan and check-in migration SQL."""
+    output, summary = export_legacy_teaching_sql(
+        output_path=output_path,
+        min_legacy_plan_id=min_legacy_plan_id,
+    )
+    print("Legacy teaching migration SQL exported.")
+    print(f"- output: {output}")
+    print("- import: psql -v ON_ERROR_STOP=1 -f <output.sql>")
+    if min_legacy_plan_id is not None:
+        print(f"- min legacy plan id: {min_legacy_plan_id}")
+    print(f"- source plans: {summary.source_plans}")
+    print(f"- source evaluates: {summary.source_evaluates}")
+    print(f"- plans staged: {summary.plans_staged}")
+    print(f"- teachers staged: {summary.teachers_staged}")
+    print(f"- teachers existing: {summary.teachers_existing}")
+    print(f"- teachers to create: {summary.teachers_to_create}")
+    print(f"- students staged: {summary.students_staged}")
+    print(f"- matched students: {summary.matched_students}")
+    print(f"- skipped unmatched students: {summary.skipped_unmatched_students}")
+    print(f"- skipped missing plan: {summary.skipped_missing_plan}")
+    print(f"- matched teachers: {summary.matched_teachers}")
+    print(f"- unmatched teachers: {len(summary.unmatched_teachers)}")
+    print(f"- attendance status counts: {summary.attendance_status_counts}")
+    print(f"- sign source counts: {summary.sign_source_counts}")
 
 
 def run_legacy_cost_sync(

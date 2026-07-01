@@ -11,6 +11,7 @@ from app.reconciliation.runner import (
     print_sync_plan,
     print_legacy_exam_summary,
     print_legacy_cost_summary,
+    print_legacy_teaching_summary,
     print_legacy_course_learning_summary,
     print_legacy_course_learning_verify,
     print_course_sku_verify,
@@ -30,6 +31,7 @@ from app.reconciliation.runner import (
     run_student_order_channel_sync,
     run_legacy_exam_sync,
     run_legacy_cost_sync,
+    run_legacy_teaching_sync,
     run_legacy_course_learning_sync,
     run_course_sku_sync,
     run_order_student_link_sync,
@@ -117,6 +119,18 @@ if __name__ == "__main__":
         )
     elif command == "summary-legacy-costs":
         print_legacy_cost_summary()
+    elif command == "summary-legacy-teaching":
+        print_legacy_teaching_summary()
+    elif command == "sync-legacy-teaching":
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--min-id", type=int, default=None)
+        parser.add_argument("--min-legacy-plan-id", type=int, default=None)
+        parser.add_argument("--output", type=str, default=None)
+        args = parser.parse_args(sys.argv[2:])
+        run_legacy_teaching_sync(
+            output_path=args.output,
+            min_legacy_plan_id=args.min_legacy_plan_id or args.min_id,
+        )
     elif command == "sync-legacy-costs":
         parser = argparse.ArgumentParser()
         parser.add_argument("--sample-limit", type=int, default=None)
