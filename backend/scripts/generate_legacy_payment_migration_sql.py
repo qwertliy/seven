@@ -10,6 +10,8 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
+import sys
 from collections import Counter
 from datetime import datetime
 from decimal import Decimal
@@ -32,6 +34,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--batch-no", default="", help="迁移批次号，不传则按当前时间生成")
     parser.add_argument("--operator-id", type=int, default=DEFAULT_OPERATOR_ID, help="迁移操作人用户 ID")
     parser.add_argument("--chunk-size", type=int, default=CHUNK_SIZE, help="VALUES 分段大小")
+    parser.add_argument("--refresh-plan", action="store_true", help="生成 SQL 前先按当前规则重新生成导入计划")
     return parser.parse_args()
 
 
@@ -39,6 +42,19 @@ def load_plan(path: Path) -> dict[str, Any]:
     """Load the JSON import plan from disk."""
     with path.open("r", encoding="utf-8") as handle:
         return json.load(handle)
+
+
+def refresh_plan(path: Path, batch_no: str) -> None:
+    """Regenerate the dry-run import plan with current preparation rules."""
+    command = [
+        sys.executable,
+        str(Path(__file__).with_name("prepare_legacy_payment_import.py")),
+        "--output",
+        str(path),
+        "--batch-no",
+        batch_no,
+    ]
+    subprocess.run(command, check=True)
 
 
 def sql_string(value: Any) -> str:
@@ -1606,10 +1622,12 @@ def generate_sql_files(plan: dict[str, Any], *, output_dir: Path, batch_no: str,
 def main() -> None:
     """Run the SQL generation command."""
     args = parse_args()
+    batch_no = args.batch_no.strip() or f"LEGACYPAY{datetime.now().strftime('%Y%m%d%H%M%S')}"
+    if args.refresh_plan:
+        refresh_plan(args.plan, batch_no)
     plan = load_plan(args.plan)
     if (plan.get("summary") or {}).get("executeBlocked"):
         raise SystemExit("导入计划仍有阻断项，已拒绝生成迁移 SQL")
-    batch_no = args.batch_no.strip() or f"LEGACYPAY{datetime.now().strftime('%Y%m%d%H%M%S')}"
     output_paths = generate_sql_files(
         plan,
         output_dir=args.output_dir,

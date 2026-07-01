@@ -9,6 +9,7 @@ from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.approval import ApprovalInstance
 from app.models.auth import UnifiedUser
+from app.models.booking import EducationClass
 from app.models.business import (
     COrder,
     CContract,
@@ -99,6 +100,19 @@ def _student_order_contract_map(db: Session, order_ids: list[int]) -> dict[int, 
     for row in rows:
         result.setdefault(row.order_id, row)
     return result
+
+
+def _student_order_class_name_map(db: Session, class_ids: list[int]) -> dict[int, str]:
+    """Return active education class names keyed by class id."""
+    normalized_class_ids = [int(class_id) for class_id in dict.fromkeys(class_ids) if class_id]
+    if not normalized_class_ids:
+        return {}
+    rows = (
+        db.query(EducationClass.id, EducationClass.class_name)
+        .filter(EducationClass.id.in_(normalized_class_ids), EducationClass.is_deleted.is_(False))
+        .all()
+    )
+    return {row.id: row.class_name for row in rows}
 
 
 def _student_order_product_change_summary_map(db: Session, order_ids: list[int]) -> dict[int, dict]:
@@ -699,6 +713,7 @@ def _serialize_student_order_list_item(
     student: Student | None,
     owner_name: str | None,
     teacher_name: str | None,
+    class_name: str | None = None,
     supplier_expense_status: dict | None = None,
     contract: CContract | None = None,
     invoice_amounts: dict[str, float] | None = None,
@@ -781,6 +796,8 @@ def _serialize_student_order_list_item(
         "ownerName": owner_name,
         "teacherId": item.teacher_id,
         "teacherName": teacher_name,
+        "classId": item.teaching_class_id,
+        "className": class_name,
         "sourceType": item.source_type,
         "sourceId": item.source_id,
         "supplierId": item.supplier_id,
@@ -898,6 +915,7 @@ def list_student_orders(
     }
     user_ids = {row.owner_id for row in rows if row.owner_id} | {row.teacher_id for row in rows if row.teacher_id}
     user_map = _get_user_profile_map(db, user_ids)
+    class_name_map = _student_order_class_name_map(db, [row.teaching_class_id for row in rows if row.teaching_class_id])
     supplier_expense_status_map = _supplier_expense_order_status_map(db, [row.id for row in rows])
     order_ids = [row.id for row in rows]
     contract_map = _student_order_contract_map(db, order_ids)
@@ -917,7 +935,8 @@ def list_student_orders(
             student_map.get(row.student_id or -1),
             user_map.get(row.owner_id or -1, {}).get("name"),
             user_map.get(row.teacher_id or -1, {}).get("name"),
-            supplier_expense_status_map.get(row.id),
+            class_name=class_name_map.get(row.teaching_class_id or -1),
+            supplier_expense_status=supplier_expense_status_map.get(row.id),
             contract=contract_map.get(row.id),
             invoice_amounts=invoice_amount_map.get(row.id),
             product_change_summary=product_change_map.get(row.id),

@@ -275,6 +275,8 @@ export type StudentOrderListItem = COrderItem & {
   refundStatus?: string;
   ownerId?: number;
   ownerName?: string;
+  classId?: number;
+  className?: string;
   teacherId?: number;
   teacherName?: string;
   sourceType?: string;

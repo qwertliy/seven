@@ -8,7 +8,7 @@ import time
 import uuid
 from collections.abc import Mapping
 from types import SimpleNamespace
-from urllib import request
+from urllib import error, request
 
 from app.core.config import get_settings
 from app.core.exceptions import AppError
@@ -100,6 +100,14 @@ class ChinaumsPayClient:
             with request.urlopen(req, timeout=self._timeout) as resp:
                 text = resp.read().decode("utf-8")
                 return json.loads(text)
+        except error.HTTPError as exc:  # pragma: no cover - network/runtime guard
+            response_text = ""
+            try:
+                response_text = exc.read().decode("utf-8", errors="replace")
+            except Exception:
+                response_text = ""
+            detail = f"HTTP Error {exc.code}: {response_text}" if response_text else f"HTTP Error {exc.code}:"
+            raise AppError("CHINAUMS-HTTP-001", f"银联商务接口调用失败：{detail}", 502) from exc
         except Exception as exc:  # pragma: no cover - network/runtime guard
             raise AppError("CHINAUMS-HTTP-001", f"银联商务接口调用失败：{exc}", 502) from exc
 

@@ -1286,6 +1286,8 @@ export type COrderProductChangeApplication = COrderProductChangePreview & {
   changeStatus: string;
   approvalInstanceId?: number;
   extraPaymentOrderId?: number;
+  extraFundLedgerId?: number;
+  extraPaymentPaid?: boolean;
   refundApplicationId?: number;
   changeReason: string;
   failureReason?: string;
@@ -3167,6 +3169,26 @@ export async function createCDealPaymentQrCode(
   return response.data.data;
 }
 
+export async function createBatchCDealPaymentQrCode(payload: {
+  orderIds: number[];
+  businessSubjectId?: number;
+  expireMinutes?: number;
+  remark?: string;
+}) {
+  const response = await apiClient.post<ApiResponse<{
+    paymentOrderId: number;
+    paymentNo: string;
+    billNo: string;
+    billDate: string;
+    billQRCode?: string;
+    expireAt?: string;
+    status: string;
+    amountCent?: number;
+    orders: COrderItem[];
+  }>>("/api/admin/crm/c-deals/payment/qrcode/batch", payload);
+  return response.data.data;
+}
+
 export async function fetchCDealPaymentStatus(id: number) {
   const response = await apiClient.get<ApiResponse<ChinaumsPaymentOrderStatus>>(
     `/api/admin/crm/c-deals/${id}/payment/status`,
@@ -3745,6 +3767,7 @@ export async function fetchFinanceReceivables(params?: {
   keyword?: string;
   receivableType?: string;
   status?: string;
+  orderId?: number;
   createdFrom?: string;
   createdTo?: string;
   createdAtStart?: string;
@@ -3798,6 +3821,27 @@ export async function confirmFinanceReceivableIncome(id: number, payload: {
     `/api/admin/finance/receivables/${id}/confirm-income`,
     payload,
   );
+  return response.data.data;
+}
+
+export async function batchConfirmOrderTailReceivables(payload: {
+  orderIds: number[];
+  fundLedgerId: number;
+  remark?: string;
+}) {
+  const response = await apiClient.post<ApiResponse<{
+    fundLedgerId: number;
+    ledgerNo: string;
+    totalAmount: number;
+    items: Array<{
+      orderId: number;
+      orderNo: string;
+      receivableId: number;
+      receivableNo: string;
+      allocatedAmount: number;
+      allocationId: number;
+    }>;
+  }>>("/api/admin/finance/receivables/batch-confirm-order-tail", payload);
   return response.data.data;
 }
 

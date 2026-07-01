@@ -1990,6 +1990,110 @@ def test_product_change_extra_payment_marks_source_order_pending() -> None:
         db.close()
 
 
+def test_product_change_extra_payment_submits_approval_after_payment() -> None:
+    """Verify product-change extra payment submits approval after payment and applies only after approval."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        data = _seed_product_change_dimension_data(db, user)
+        order, _payment_order = _seed_payment_order(db)
+        order.product_id = data["source_product"].id
+        order.product_name = data["source_product"].product_name
+        order.certificate_id = data["source_certificate"].id
+        order.certificate_name = data["source_certificate"].certificate_name
+        order.paid_amount = order.amount
+        order.payment_status = "PAID"
+        order.status = "PAID"
+        db.commit()
+        item = _seed_product_change_application(db, user, order, data["level_product"], data["level_certificate"], total_diff=400)
+        definition = ApprovalDefinition(
+            code="CRM_C_ORDER_PRODUCT_CHANGE_APPROVAL",
+            name="产品变更审批",
+            biz_type="crm_c_order_product_change",
+            category="crm",
+            status="ACTIVE",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add(definition)
+        db.flush()
+        version = ApprovalDefinitionVersion(
+            definition_id=definition.id,
+            version_no=1,
+            status="PUBLISHED",
+            dsl_json={
+                "nodes": [
+                    {"key": "start", "type": "start", "name": "开始"},
+                    {
+                        "key": "approver",
+                        "type": "approval",
+                        "name": "审批人",
+                        "assigneeRule": {"type": "USER", "userIds": [user.id]},
+                    },
+                    {"key": "end", "type": "end", "name": "结束"},
+                ],
+                "edges": [
+                    {"source": "start", "target": "approver"},
+                    {"source": "approver", "target": "end"},
+                ],
+                "variables": [],
+            },
+            variables_schema=[],
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add(version)
+        db.flush()
+        definition.current_version_id = version.id
+        item.approval_status = "PENDING_APPROVAL"
+        item.change_status = "PENDING_EXTRA_PAYMENT"
+        db.commit()
+        from app.services.c_order_product_changes import handle_product_change_approval_finished, simulate_product_change_extra_payment
+
+        simulate_product_change_extra_payment(db, item.id, user)
+        db.refresh(order)
+        db.refresh(item)
+
+        assert item.approval_status == "APPROVING"
+        assert item.change_status == "APPROVING"
+        assert item.approval_instance_id is not None
+        assert item.extra_fund_ledger_id is not None
+        assert order.product_id == data["source_product"].id
+        assert order.product_name == data["source_product"].product_name
+        assert order.status == "PAID"
+        assert order.payment_status == "PAID"
+
+        approval = db.query(ApprovalInstance).filter(ApprovalInstance.id == item.approval_instance_id).one()
+        approval.snapshot_json = {
+            key: value
+            for key, value in approval.snapshot_json.items()
+            if key not in {"extraPaymentPaid", "extraFundLedgerId", "extraPaymentOrderId"}
+        }
+        db.commit()
+        from app.services.approval_engine import get_approval_instance_detail
+
+        approval_detail = get_approval_instance_detail(db, item.approval_instance_id)
+        approval_snapshot = approval_detail["instance"]["snapshotJson"]
+        assert approval_snapshot["extraPaymentPaid"] is True
+        assert approval_snapshot["extraFundLedgerId"] == item.extra_fund_ledger_id
+
+        handle_product_change_approval_finished(db, ApprovalInstance(biz_id=item.id), "APPROVED", user)
+        db.commit()
+        db.refresh(order)
+        db.refresh(item)
+
+        assert item.approval_status == "APPROVED"
+        assert item.change_status == "APPLIED"
+        assert order.product_id == data["level_product"].id
+        assert order.product_name == data["level_product"].product_name
+        assert order.status == "PAID"
+        assert order.payment_status == "PAID"
+    finally:
+        db.close()
+
+
 def test_product_change_summary_overrides_paid_order_status_for_display() -> None:
     """Verify list payload shows paid orders as pending when product-change extra payment is active."""
     db = _make_db()

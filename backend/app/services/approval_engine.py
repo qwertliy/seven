@@ -19,7 +19,7 @@ from app.models.approval import (
     ApprovalTrigger,
 )
 from app.models.auth import UnifiedDepartment, UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import CContract, COrder, Contract, ContractEntity, ContractProduct, Customer, EnterpriseCustomer, FinanceAppraisalFeeApplicationItem, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
+from app.models.business import CContract, COrder, COrderProductChangeApplication, Contract, ContractEntity, ContractProduct, Customer, EnterpriseCustomer, FinanceAppraisalFeeApplicationItem, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
 from app.services.feishu_approval import (
     find_feishu_user_id,
     find_local_user_by_feishu_identity,
@@ -1061,6 +1061,8 @@ def serialize_approval_instance(
 def _serialize_instance_snapshot_json(item: ApprovalInstance, db: Session | None = None) -> dict[str, Any]:
     """Return display-friendly snapshot JSON for one approval instance."""
     snapshot = deepcopy(item.snapshot_json) if isinstance(item.snapshot_json, dict) else {}
+    if item.biz_type == "crm_c_order_product_change":
+        return _serialize_product_change_snapshot_json(item, snapshot, db)
     if item.biz_type != "finance_appraisal_fee":
         return snapshot
     items = snapshot.get("appraisalFeeItems") or snapshot.get("appraisal_fee_items")
@@ -1102,6 +1104,59 @@ def _serialize_instance_snapshot_json(item: ApprovalInstance, db: Session | None
     snapshot.pop("appraisal_fee_items", None)
     snapshot.pop("businessSubjectId", None)
     snapshot.pop("business_subject_id", None)
+    return snapshot
+
+
+def _serialize_product_change_snapshot_json(
+    item: ApprovalInstance,
+    snapshot: dict[str, Any],
+    db: Session | None = None,
+) -> dict[str, Any]:
+    """Return a product-change snapshot with current payment markers and student basics."""
+    if db is None:
+        return snapshot
+    application = (
+        db.query(COrderProductChangeApplication)
+        .filter(
+            COrderProductChangeApplication.id == item.biz_id,
+            COrderProductChangeApplication.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if application is not None:
+        snapshot["extraPaymentPaid"] = application.extra_fund_ledger_id is not None
+        snapshot["extraFundLedgerId"] = application.extra_fund_ledger_id
+        snapshot["extraPaymentOrderId"] = application.extra_payment_order_id
+    if (
+        (snapshot.get("studentName") or snapshot.get("student_name"))
+        and (snapshot.get("phone") or snapshot.get("studentPhone") or snapshot.get("student_phone"))
+        and ("idCardNo" in snapshot or "id_card_no" in snapshot)
+    ):
+        return snapshot
+    order = (
+        db.query(COrder)
+        .filter(COrder.id == application.order_id, COrder.is_deleted.is_(False))
+        .first()
+        if application
+        else None
+    )
+    student_id = application.student_id if application else None
+    if student_id is None and order is not None:
+        student_id = order.student_id
+    if order is None and student_id is None:
+        return snapshot
+    student = (
+        db.query(Student)
+        .filter(Student.id == student_id, Student.is_deleted.is_(False))
+        .first()
+        if student_id
+        else None
+    )
+    snapshot.setdefault("studentId", student.id if student else student_id)
+    snapshot.setdefault("studentNo", student.student_no if student else None)
+    snapshot.setdefault("studentName", student.student_name if student else (order.customer_name if order else None))
+    snapshot.setdefault("phone", student.phone if student else (order.phone if order else None))
+    snapshot.setdefault("idCardNo", student.id_card_no if student else None)
     return snapshot
 
 

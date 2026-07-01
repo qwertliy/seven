@@ -18,7 +18,7 @@ from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.ai_phone import AiPhoneEmployee
-from app.models.auth import UnifiedUser, UnifiedUserWechatProfile
+from app.models.auth import OperationPermissionRule, UnifiedPermission, UnifiedUser, UnifiedUserRole, UnifiedUserWechatProfile
 from app.models.booking import EducationClass
 from app.models.business import (
     CContract,
@@ -78,7 +78,7 @@ from app.services.course_products import (
     serialize_product,
 )
 from app.services.booking import resolve_order_site
-from app.services.data_scope import resolve_operation_data_scope
+from app.services.data_scope import get_dept_and_children, resolve_data_scope, resolve_operation_data_scope
 from app.schemas.crm import (
     CCrmAiPhoneSyncRequest,
     CCustomerCreateRequest,
@@ -174,6 +174,7 @@ C_ORDER_ROW_OPERATION_SCOPE_PERMISSIONS = (
 )
 C_ORDER_CANCELLED_STATUSES = {"CANCELLED", "CANCELED"}
 CRM_C_EXPORT_LIMIT = 10000
+DATA_SCOPE_RANK = {"ALL": 0, "DEPT_AND_CHILD": 1, "DEPT": 2, "CUSTOM": 3, "SELF": 4, "NONE": 5}
 
 STUDENT_REGION_LABELS = {
     "MAIN_CITY": "主城",
@@ -493,6 +494,25 @@ def _order_approving_invoice_amount(db: Session | None, order_id: int | None) ->
         .scalar()
     )
     return _decimal_money(value)
+
+
+def _derive_c_order_invoice_status(
+    stored_status: str | None,
+    paid_amount: Decimal,
+    issued_amount: Decimal,
+    approving_amount: Decimal,
+    has_red_flushed_invoice: bool,
+) -> str:
+    """Derive the C-order invoice display status from live invoice amounts."""
+    if approving_amount > Decimal("0.00"):
+        return "INVOICE_APPROVING"
+    if issued_amount <= Decimal("0.00"):
+        return "RED_FLUSHED" if has_red_flushed_invoice else "NOT_INVOICED"
+    if paid_amount > Decimal("0.00") and issued_amount >= paid_amount:
+        return "INVOICED"
+    if stored_status == "RED_FLUSHED":
+        return "RED_FLUSHED"
+    return "PARTIAL_INVOICED"
 
 
 def _c_order_existing_columns(db: Session) -> list[Any]:
@@ -2151,12 +2171,17 @@ def serialize_c_order(
     """Serialize one C-end deal order."""
     issued_invoice_amount = _decimal_money(invoice_summary.get("issuedInvoiceAmount")) if invoice_summary else _order_effective_invoice_amount(db, item.id)
     approving_invoice_amount = _decimal_money(invoice_summary.get("approvingInvoiceAmount")) if invoice_summary else _order_approving_invoice_amount(db, item.id)
-    invoice_status = item.invoice_status if item.invoice_status not in {None, "", "NONE"} else "NOT_INVOICED"
+    paid_amount = _decimal_money(item.paid_amount)
     has_red_flushed_invoice = bool(invoice_summary.get("hasRedFlushedInvoice")) if invoice_summary else _order_has_red_flushed_invoice(db, item.id)
-    if issued_invoice_amount <= Decimal("0.00") and approving_invoice_amount <= Decimal("0.00") and has_red_flushed_invoice:
-        invoice_status = "RED_FLUSHED"
+    invoice_status = _derive_c_order_invoice_status(
+        item.invoice_status if item.invoice_status not in {None, "", "NONE"} else None,
+        paid_amount,
+        issued_invoice_amount,
+        approving_invoice_amount,
+        has_red_flushed_invoice,
+    )
     available_invoice_amount = max(
-        _decimal_money(item.paid_amount) - issued_invoice_amount - approving_invoice_amount,
+        paid_amount - issued_invoice_amount - approving_invoice_amount,
         Decimal("0.00"),
     )
     student_snapshot = item.student_material_snapshot if isinstance(item.student_material_snapshot, dict) else {}
@@ -6455,6 +6480,104 @@ def _scope_visible_user_ids_from_payload(db: Session, current_user: UnifiedUser,
     }
 
 
+def _operation_scope_payload(
+    scope_type: str | None,
+    scope_value: str | None,
+    current_user: UnifiedUser,
+    db: Session,
+    related_user_fields: list[str] | None = None,
+    default_user_field: str | None = None,
+) -> dict[str, Any]:
+    """Convert saved operation scope columns into the runtime payload format."""
+    normalized_scope_type = scope_type or "SELF"
+    payload: dict[str, Any]
+    if normalized_scope_type == "ALL":
+        payload = {"type": "ALL"}
+    elif normalized_scope_type == "DEPT_AND_CHILD":
+        payload = {
+            "type": "DEPT_AND_CHILD",
+            "deptIds": get_dept_and_children(db, current_user.department_id) if current_user.department_id else [],
+        }
+    elif normalized_scope_type == "DEPT":
+        payload = {"type": "DEPT", "deptIds": [current_user.department_id] if current_user.department_id else []}
+    elif normalized_scope_type == "CUSTOM":
+        payload = {
+            "type": "CUSTOM",
+            "deptIds": [int(item) for item in (scope_value or "").split(",") if item.strip().isdigit()],
+        }
+    elif normalized_scope_type == "NONE":
+        payload = {"type": "NONE"}
+    else:
+        payload = {"type": "SELF", "userId": current_user.id}
+    if related_user_fields:
+        payload["relatedUserFields"] = related_user_fields
+    if default_user_field:
+        payload["defaultUserField"] = default_user_field
+    return payload
+
+
+def _resolve_operation_scope_map(
+    db: Session,
+    current_user: UnifiedUser,
+    permission_codes: list[str],
+    fallback_module: str,
+) -> dict[str, dict[str, Any]]:
+    """Resolve operation data scopes for multiple permissions in one pass."""
+    normalized_codes = [code for code in dict.fromkeys(permission_codes) if code]
+    if not normalized_codes:
+        return {}
+    fallback_scope = resolve_data_scope(db, current_user, fallback_module)
+    role_ids = [
+        row.role_id
+        for row in db.query(UnifiedUserRole).filter(UnifiedUserRole.user_id == current_user.id).all()
+    ]
+    if not role_ids:
+        return {code: fallback_scope for code in normalized_codes}
+
+    permission_rows = (
+        db.query(UnifiedPermission.id, UnifiedPermission.code)
+        .filter(
+            UnifiedPermission.code.in_(normalized_codes),
+            UnifiedPermission.is_deleted.is_(False),
+        )
+        .all()
+    )
+    permission_id_to_code = {row.id: row.code for row in permission_rows}
+    permission_code_to_id = {row.code: row.id for row in permission_rows}
+    result = {code: fallback_scope for code in normalized_codes}
+    if not permission_id_to_code:
+        return result
+
+    best_rules: dict[int, OperationPermissionRule] = {}
+    rules = (
+        db.query(OperationPermissionRule)
+        .filter(
+            OperationPermissionRule.role_id.in_(role_ids),
+            OperationPermissionRule.permission_id.in_(permission_id_to_code),
+            OperationPermissionRule.status == "ACTIVE",
+        )
+        .all()
+    )
+    for rule in rules:
+        current_rule = best_rules.get(rule.permission_id)
+        if current_rule is None or DATA_SCOPE_RANK.get(rule.scope_type, 99) < DATA_SCOPE_RANK.get(current_rule.scope_type, 99):
+            best_rules[rule.permission_id] = rule
+
+    for code, permission_id in permission_code_to_id.items():
+        rule = best_rules.get(permission_id)
+        if rule is None:
+            continue
+        result[code] = _operation_scope_payload(
+            rule.scope_type,
+            rule.scope_value,
+            current_user,
+            db,
+            related_user_fields=rule.related_user_fields,
+            default_user_field=rule.default_user_field,
+        )
+    return result
+
+
 def c_order_operation_scoped_ids(
     db: Session,
     current_user: UnifiedUser,
@@ -6469,11 +6592,54 @@ def c_order_operation_scoped_ids(
         return set()
     scope = operation_scope or resolve_operation_data_scope(db, current_user, permission_code, fallback_module)
     visible_user_ids = _scope_visible_user_ids_from_payload(db, current_user, scope)
+    if visible_user_ids is None:
+        return set(normalized_order_ids)
+    if not visible_user_ids:
+        return set()
     query = db.query(COrder.id).filter(COrder.id.in_(normalized_order_ids), COrder.is_deleted.is_(False))
     return {
         row[0]
         for row in _apply_related_scope(query, COrder.owner_id, COrder.created_by, visible_user_ids).all()
     }
+
+
+def c_order_operation_scoped_id_map(
+    db: Session,
+    current_user: UnifiedUser,
+    order_ids: list[int],
+    permission_codes: list[str],
+    fallback_module: str = "crm:c-deal:list",
+) -> dict[str, set[int]]:
+    """Return allowed C-order ids for multiple operation permissions."""
+    normalized_order_ids = [order_id for order_id in dict.fromkeys(order_ids) if order_id]
+    normalized_permission_codes = [code for code in dict.fromkeys(permission_codes) if code]
+    if not normalized_permission_codes:
+        return {}
+    if not normalized_order_ids:
+        return {code: set() for code in normalized_permission_codes}
+
+    scope_map = _resolve_operation_scope_map(db, current_user, normalized_permission_codes, fallback_module)
+    result: dict[str, set[int]] = {}
+    grouped_permission_codes: dict[tuple[int, ...], list[str]] = {}
+    for permission_code in normalized_permission_codes:
+        visible_user_ids = _scope_visible_user_ids_from_payload(db, current_user, scope_map.get(permission_code, {"type": "SELF"}))
+        if visible_user_ids is None:
+            result[permission_code] = set(normalized_order_ids)
+            continue
+        if not visible_user_ids:
+            result[permission_code] = set()
+            continue
+        grouped_permission_codes.setdefault(tuple(sorted(visible_user_ids)), []).append(permission_code)
+
+    for visible_user_ids_key, codes in grouped_permission_codes.items():
+        query = db.query(COrder.id).filter(COrder.id.in_(normalized_order_ids), COrder.is_deleted.is_(False))
+        scoped_ids = {
+            row[0]
+            for row in _apply_related_scope(query, COrder.owner_id, COrder.created_by, set(visible_user_ids_key)).all()
+        }
+        for permission_code in codes:
+            result[permission_code] = scoped_ids
+    return result
 
 
 def assert_c_order_operation_scope(
@@ -7158,8 +7324,9 @@ def list_c_orders(
     ]
     query = _c_order_query(db).filter(*base_conditions)
     summary_query = _c_order_query(db).filter(*base_conditions)
-    query = _apply_c_order_scope(query, current_user, db)
-    summary_query = _apply_c_order_scope(summary_query, current_user, db)
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, CRM_C_SCOPE_MODULES["deal"])
+    query = _apply_related_scope(query, COrder.owner_id, COrder.created_by, visible_user_ids)
+    summary_query = _apply_related_scope(summary_query, COrder.owner_id, COrder.created_by, visible_user_ids)
     display_status_expr = _c_order_display_status_expr()
     normalized_keyword = _normalize_text(keyword)
     if normalized_keyword:
@@ -7259,16 +7426,13 @@ def list_c_orders(
     payment_subject_map = _c_order_payment_subject_map(db, rows)
     head_teacher_map = _c_order_head_teacher_map(db, rows)
     row_order_ids = [row.id for row in rows]
-    operation_scoped_id_map = {
-        permission_code: c_order_operation_scoped_ids(
-            db,
-            current_user,
-            row_order_ids,
-            permission_code,
-            CRM_C_SCOPE_MODULES["deal"],
-        )
-        for permission_code in C_ORDER_ROW_OPERATION_SCOPE_PERMISSIONS
-    }
+    operation_scoped_id_map = c_order_operation_scoped_id_map(
+        db,
+        current_user,
+        row_order_ids,
+        list(C_ORDER_ROW_OPERATION_SCOPE_PERMISSIONS),
+        CRM_C_SCOPE_MODULES["deal"],
+    )
     student_id_card_map = {
         row.id: row.id_card_no
         for row in db.query(Student.id, Student.id_card_no)
