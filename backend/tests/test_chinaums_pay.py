@@ -2898,6 +2898,9 @@ def test_refund_calls_gateway_and_updates_status(monkeypatch) -> None:
         order, payment_order = _seed_payment_order(db)
         payment_order.status = "PAID"
         payment_order.pay_seq_id = "pay001"
+        payment_config_snapshot = _payment_config_snapshot()
+        payment_config_snapshot["msgSrcId"] = "3JY4"
+        payment_order.payment_config_snapshot = payment_config_snapshot
         payment_record = CPaymentRecord(
             payment_no="CP202605190001",
             order_id=order.id,
@@ -2937,6 +2940,8 @@ def test_refund_calls_gateway_and_updates_status(monkeypatch) -> None:
         assert result["refundStatus"] == "SUCCESS"
         assert refund.refund_status == "SUCCESS"
         assert refund.request_payload["refundOrderId"] == refund.refund_no
+        assert refund.refund_no.startswith("3JY4")
+        assert _FakeChinaumsClient.last_payload["refundOrderId"].startswith("3JY4")
         assert payment_order.status == "REFUNDED"
         assert order.status == "REFUNDED"
         assert order.payment_status == "REFUNDED"
