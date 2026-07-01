@@ -19,6 +19,22 @@ class WorkType(AuditMixin, Base):
     remark: Mapped[str | None] = mapped_column(Text)
 
 
+class WorkTypeCourseName(AuditMixin, Base):
+    __tablename__ = "work_type_course_names"
+    __table_args__ = (
+        UniqueConstraint("work_type_id", "course_name", name="uq_work_type_course_names_type_name"),
+    )
+
+    work_type_id: Mapped[int] = mapped_column(ForeignKey("work_types.id"), nullable=False, index=True, comment="工种类型ID")
+    course_name: Mapped[str] = mapped_column(String(128), nullable=False, comment="课程名称")
+    sort: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="排序")
+    status: Mapped[str] = mapped_column(String(20), default="ACTIVE", nullable=False, comment="状态")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否删除")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+    remark: Mapped[str | None] = mapped_column(Text, comment="备注")
+
+
 class WorkLevel(AuditMixin, Base):
     __tablename__ = "work_levels"
     __table_args__ = (

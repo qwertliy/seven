@@ -1,8 +1,20 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Alert, Button, Collapse, ColorPicker, Form, Input, InputNumber, Modal, Space, Switch, Tag, Tooltip, message, type TableColumnsType } from "antd";
+import { Alert, Button, Collapse, ColorPicker, Form, Input, InputNumber, Modal, Popconfirm, Space, Switch, Tag, Tooltip, message, type TableColumnsType } from "antd";
 import { Edit3, GripVertical, Search } from "lucide-react";
 import DataTable from "@/components/DataTable";
 import { useSearchParams } from "react-router-dom";
+import {
+  deleteWorkTypeCourseName,
+  createWorkTypeCourseName,
+  fetchWorkTypeCourseNames,
+  fetchWorkTypes,
+  updateWorkTypeCourseName,
+  updateWorkTypeCourseNameStatus,
+  type StatusValue,
+  type WorkTypeCourseNameFormPayload,
+  type WorkTypeCourseNameItem,
+  type WorkTypeItem,
+} from "@/api/certificates";
 import {
   createBusinessSubject,
   createPaymentChannelConfig,
@@ -63,6 +75,7 @@ type SettingsTabKey =
   | "tag"
   | "business-subject"
   | "payment-channel-config"
+  | "course-name"
   | "dictionary"
   | "site"
   | "student-material"
@@ -104,6 +117,7 @@ const SETTINGS_TABS: Array<{
   { key: "tag", label: "标签管理", permission: "settings:tag" },
   { key: "business-subject", label: "主体管理", permission: "settings:business-subject" },
   { key: "payment-channel-config", label: "在线支付配置", permission: "settings:payment-channel-config" },
+  { key: "course-name", label: "课程名称管理", permission: "settings:course-name" },
   { key: "dictionary", label: "数据字典", permission: "settings:field" },
   { key: "site", label: "站点管理", permission: "settings:crm-lead-rule" },
   { key: "student-material", label: "学员资料", permission: "education:student-material:menu" },
@@ -1794,6 +1808,284 @@ function TagManagementPanel() {
   );
 }
 
+type CourseNameFormValues = WorkTypeCourseNameFormPayload;
+
+function CourseNameManagementPanel() {
+  const [messageApi, contextHolder] = message.useMessage();
+  const [form] = Form.useForm<CourseNameFormValues>();
+  const [workTypes, setWorkTypes] = useState<WorkTypeItem[]>([]);
+  const [courseNames, setCourseNames] = useState<WorkTypeCourseNameItem[]>([]);
+  const [workTypeKeyword, setWorkTypeKeyword] = useState("");
+  const [courseKeyword, setCourseKeyword] = useState("");
+  const [selectedWorkTypeId, setSelectedWorkTypeId] = useState<number>();
+  const [loadingWorkTypes, setLoadingWorkTypes] = useState(false);
+  const [loadingCourseNames, setLoadingCourseNames] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<WorkTypeCourseNameItem | null>(null);
+
+  const selectedWorkType = workTypes.find((item) => item.id === selectedWorkTypeId);
+  const workTypeOptions = useMemo(
+    () => workTypes.map((item) => ({ label: item.name, value: item.id })),
+    [workTypes],
+  );
+
+  async function loadWorkTypes(nextSelectedId?: number) {
+    setLoadingWorkTypes(true);
+    try {
+      const data = await fetchWorkTypes({ keyword: workTypeKeyword || undefined, status: "ACTIVE" });
+      setWorkTypes(data);
+      const preferredId = nextSelectedId || selectedWorkTypeId;
+      const fallbackId = data.find((item) => item.name.includes("消防设施操作员"))?.id || data[0]?.id;
+      setSelectedWorkTypeId(data.some((item) => item.id === preferredId) ? preferredId : fallbackId);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载工种失败");
+    } finally {
+      setLoadingWorkTypes(false);
+    }
+  }
+
+  async function loadCourseNames() {
+    if (!selectedWorkTypeId) {
+      setCourseNames([]);
+      return;
+    }
+    setLoadingCourseNames(true);
+    try {
+      const data = await fetchWorkTypeCourseNames({
+        workTypeId: selectedWorkTypeId,
+        keyword: courseKeyword || undefined,
+      });
+      setCourseNames(data);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载课程名称失败");
+    } finally {
+      setLoadingCourseNames(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadWorkTypes();
+  }, []);
+
+  useEffect(() => {
+    void loadCourseNames();
+  }, [selectedWorkTypeId]);
+
+  function openCreate() {
+    if (!selectedWorkTypeId) {
+      messageApi.warning("请先选择工种");
+      return;
+    }
+    setEditingItem(null);
+    form.setFieldsValue({
+      workTypeId: selectedWorkTypeId,
+      courseName: "",
+      sort: courseNames.length,
+      status: "ACTIVE",
+      remark: undefined,
+    });
+    setModalOpen(true);
+  }
+
+  function openEdit(record: WorkTypeCourseNameItem) {
+    setEditingItem(record);
+    form.setFieldsValue({
+      workTypeId: record.workTypeId,
+      courseName: record.courseName,
+      sort: record.sort,
+      status: record.status,
+      remark: record.remark,
+    });
+    setModalOpen(true);
+  }
+
+  async function submitCourseName() {
+    const values = await form.validateFields();
+    const payload: WorkTypeCourseNameFormPayload = {
+      ...values,
+      courseName: values.courseName.trim(),
+      remark: values.remark?.trim() || undefined,
+    };
+    try {
+      const saved = editingItem
+        ? await updateWorkTypeCourseName(editingItem.id, payload)
+        : await createWorkTypeCourseName(payload);
+      messageApi.success(editingItem ? "课程名称已更新" : "课程名称已新增");
+      setModalOpen(false);
+      if (saved.workTypeId !== selectedWorkTypeId) {
+        setSelectedWorkTypeId(saved.workTypeId);
+      } else {
+        await loadCourseNames();
+      }
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "保存课程名称失败");
+    }
+  }
+
+  async function changeStatus(record: WorkTypeCourseNameItem) {
+    const nextStatus: StatusValue = record.status === "ACTIVE" ? "DISABLED" : "ACTIVE";
+    try {
+      await updateWorkTypeCourseNameStatus(record.id, nextStatus);
+      messageApi.success(nextStatus === "ACTIVE" ? "课程名称已启用" : "课程名称已停用");
+      await loadCourseNames();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "更新课程名称状态失败");
+    }
+  }
+
+  async function removeCourseName(record: WorkTypeCourseNameItem) {
+    try {
+      await deleteWorkTypeCourseName(record.id);
+      messageApi.success("课程名称已删除");
+      await loadCourseNames();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "删除课程名称失败");
+    }
+  }
+
+  const columns: TableColumnsType<WorkTypeCourseNameItem> = [
+    { title: "排序", dataIndex: "sort", width: 80 },
+    { title: "课程名称", dataIndex: "courseName", width: 260, fixed: "left" },
+    {
+      title: "状态",
+      dataIndex: "status",
+      width: 100,
+      render: (value: StatusValue) => <Tag color={value === "ACTIVE" ? "green" : "default"}>{statusLabel(value)}</Tag>,
+    },
+    { title: "备注", dataIndex: "remark", width: 220, render: (value?: string) => value || "-" },
+    { title: "更新时间", dataIndex: "updatedAt", width: 180, render: formatDateTime },
+    {
+      title: "操作",
+      key: "actions",
+      width: 210,
+      fixed: "right",
+      render: (_, record) => (
+        <div className="prototype-table-actions">
+          <PermissionControl permission="settings:course-name:update">
+            <Button size="small" color="default" variant="filled" onClick={() => openEdit(record)}>
+              编辑
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="settings:course-name:status">
+            <Button size="small" color={record.status === "ACTIVE" ? "danger" : "default"} variant="filled" onClick={() => changeStatus(record)}>
+              {record.status === "ACTIVE" ? "停用" : "启用"}
+            </Button>
+          </PermissionControl>
+          <PermissionControl permission="settings:course-name:delete">
+            <Popconfirm title="确认删除该课程名称？" onConfirm={() => removeCourseName(record)}>
+              <Button size="small" color="danger" variant="filled">
+                删除
+              </Button>
+            </Popconfirm>
+          </PermissionControl>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      {contextHolder}
+      <div className="rounded-[8px] border border-slate-100 bg-white shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
+        <div className="grid grid-cols-1 lg:grid-cols-[320px_minmax(0,1fr)]">
+          <aside className="border-b border-slate-100 lg:border-b-0 lg:border-r">
+            <div className="flex gap-3 p-4">
+              <Input
+                allowClear
+                placeholder="搜索工种"
+                prefix={<Search size={15} className="text-slate-400" />}
+                value={workTypeKeyword}
+                onChange={(event) => setWorkTypeKeyword(event.target.value)}
+                onPressEnter={() => void loadWorkTypes()}
+              />
+              <Button onClick={() => void loadWorkTypes()}>查询</Button>
+            </div>
+            <div className="max-h-[600px] overflow-auto px-2 pb-4">
+              {loadingWorkTypes ? <div className="p-4 text-sm text-slate-400">加载中</div> : null}
+              {workTypes.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`mb-1 flex w-full items-center justify-between gap-3 rounded-[6px] px-3 py-3 text-left text-sm transition ${
+                    selectedWorkTypeId === item.id ? "bg-blue-50 text-[#2F66FF]" : "text-slate-600 hover:bg-slate-50"
+                  }`}
+                  onClick={() => setSelectedWorkTypeId(item.id)}
+                >
+                  <span className="truncate">{item.name}</span>
+                  <Tag color={item.status === "ACTIVE" ? "green" : "default"}>{statusLabel(item.status)}</Tag>
+                </button>
+              ))}
+            </div>
+          </aside>
+          <main className="min-w-0 p-4">
+            {selectedWorkType ? (
+              <>
+                <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+                  <div>
+                    <div className="text-xl font-semibold text-slate-900">{selectedWorkType.name}</div>
+                    <div className="mt-2 text-sm text-slate-500">维护该工种在排课管理中可选的课程名称</div>
+                  </div>
+                  <Space wrap>
+                    <Input
+                      allowClear
+                      className="w-[240px]"
+                      placeholder="搜索课程名称"
+                      value={courseKeyword}
+                      onChange={(event) => setCourseKeyword(event.target.value)}
+                      onPressEnter={() => void loadCourseNames()}
+                    />
+                    <Button onClick={() => void loadCourseNames()}>查询</Button>
+                    <PermissionControl permission="settings:course-name:create">
+                      <Button type="primary" onClick={openCreate}>
+                        新增课程名称
+                      </Button>
+                    </PermissionControl>
+                  </Space>
+                </div>
+                <DataTable<WorkTypeCourseNameItem>
+                  rowKey="id"
+                  columns={columns}
+                  dataSource={courseNames}
+                  loading={loadingCourseNames}
+                  pagination={false}
+                  scroll={{ x: 980 }}
+                />
+              </>
+            ) : (
+              <div className="flex min-h-[260px] items-center justify-center text-sm text-slate-400">暂无工种</div>
+            )}
+          </main>
+        </div>
+      </div>
+      <Modal
+        destroyOnHidden
+        open={modalOpen}
+        title={editingItem ? "编辑课程名称" : "新增课程名称"}
+        onCancel={() => setModalOpen(false)}
+        onOk={submitCourseName}
+      >
+        <Form form={form} layout="vertical" onKeyDown={submitOnEnter(submitCourseName)}>
+          <Form.Item name="workTypeId" label="工种" rules={[{ required: true, message: "请选择工种" }]}>
+            <Select showSearch options={workTypeOptions} placeholder="请选择工种" />
+          </Form.Item>
+          <Form.Item name="courseName" label="课程名称" rules={[{ required: true, message: "请输入课程名称" }, { max: 128, message: "课程名称不能超过128个字符" }]}>
+            <Input allowClear placeholder="请输入课程名称" />
+          </Form.Item>
+          <Form.Item name="sort" label="排序" rules={[{ required: true, message: "请输入排序" }]}>
+            <InputNumber min={0} max={9999} className="w-full" />
+          </Form.Item>
+          <Form.Item name="status" label="状态" rules={[{ required: true, message: "请选择状态" }]}>
+            <Select searchMode="off" options={[{ label: "启用", value: "ACTIVE" }, { label: "停用", value: "DISABLED" }]} />
+          </Form.Item>
+          <Form.Item name="remark" label="备注" rules={[{ max: 1000, message: "备注不能超过1000个字符" }]}>
+            <Input.TextArea rows={3} placeholder="请输入备注" />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </div>
+  );
+}
+
 /**
  * Unified system settings page, matching the settings prototype tabs.
  */
@@ -2106,6 +2398,9 @@ function SystemSettingsPage() {
     if (activeTab === "payment-channel-config") {
       return <PaymentChannelConfigPanel />;
     }
+    if (activeTab === "course-name") {
+      return <CourseNameManagementPanel />;
+    }
     if (activeTab === "lead-rule") {
       return renderLeadRules();
     }
@@ -2124,7 +2419,7 @@ function SystemSettingsPage() {
       <PageHeader
         title="系统设置"
         actions={
-          !["dictionary", "site", "student-material", "exam-rule", "receipt-account", "tag", "business-subject", "payment-channel-config"].includes(activeTab) ? (
+          !["dictionary", "site", "student-material", "exam-rule", "receipt-account", "tag", "business-subject", "payment-channel-config", "course-name"].includes(activeTab) ? (
             <PermissionControl permission="settings:crm-lead-rule:update">
               <Button type="primary" loading={loading} onClick={submit}>
                 保存设置
@@ -2149,7 +2444,7 @@ function SystemSettingsPage() {
           </button>
         ))}
       </div>
-      {["dictionary", "site", "student-material", "exam-rule", "receipt-account", "tag", "business-subject", "payment-channel-config"].includes(activeTab) ? (
+      {["dictionary", "site", "student-material", "exam-rule", "receipt-account", "tag", "business-subject", "payment-channel-config", "course-name"].includes(activeTab) ? (
         renderActiveTab()
       ) : (
         <Form

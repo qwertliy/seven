@@ -50,6 +50,8 @@ class EducationScheduleBaseRequest(BaseModel):
     course_type: str = Field(alias="courseType", min_length=1, max_length=32)
     teacher_id: int | None = Field(default=None, alias="teacherId")
     teacher_name: str | None = Field(default=None, alias="teacherName", max_length=64)
+    teacher_ids: list[int] = Field(default_factory=list, alias="teacherIds", max_length=20)
+    teacher_names: list[str] = Field(default_factory=list, alias="teacherNames", max_length=20)
     site_id: int = Field(alias="siteId")
     start_time: datetime = Field(alias="startTime")
     end_time: datetime = Field(alias="endTime")
@@ -70,6 +72,12 @@ class EducationScheduleBaseRequest(BaseModel):
         if not normalized:
             raise ValueError("不能为空")
         return normalized
+
+    @field_validator("teacher_names")
+    @classmethod
+    def strip_teacher_names(cls, value: list[str]) -> list[str]:
+        """Normalize teacher name snapshots for multi-teacher schedules."""
+        return [item.strip() for item in value if item and item.strip()]
 
 
 class EducationScheduleCreateRequest(EducationScheduleBaseRequest):
