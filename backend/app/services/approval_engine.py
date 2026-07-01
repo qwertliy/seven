@@ -29,7 +29,7 @@ from app.services.feishu_approval import (
     sync_feishu_approval_task_action,
     update_feishu_approval_instance_status,
 )
-from app.services.data_scope import resolve_data_scope
+from app.services.data_scope import resolve_data_scope, resolve_operation_data_scope
 from app.services.notifications import create_notification
 
 
@@ -127,7 +127,15 @@ def _apply_approval_instance_data_scope(
         )
         .exists()
     )
-    scope = resolve_data_scope(db, current_user, module)
+    if module == APPROVAL_INSTANCE_VIEW_DATA_SCOPE_MODULE:
+        scope = resolve_operation_data_scope(
+            db,
+            current_user,
+            APPROVAL_INSTANCE_VIEW_DATA_SCOPE_MODULE,
+            APPROVAL_INSTANCE_LEGACY_DATA_SCOPE_MODULE,
+        )
+    else:
+        scope = resolve_data_scope(db, current_user, module)
     scope_type = scope.get("type")
     if scope_type == "ALL":
         return query
@@ -178,14 +186,6 @@ def _assert_approval_instance_visible(db: Session, instance_id: int, current_use
         db,
         current_user,
         module=APPROVAL_INSTANCE_VIEW_DATA_SCOPE_MODULE,
-    ).first()
-    if visible is not None:
-        return
-    visible = _apply_approval_instance_data_scope(
-        instance_query,
-        db,
-        current_user,
-        module=APPROVAL_INSTANCE_LEGACY_DATA_SCOPE_MODULE,
     ).first()
     if visible is not None:
         return

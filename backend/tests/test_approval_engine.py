@@ -5,8 +5,8 @@ from sqlalchemy.orm import sessionmaker
 
 import app.models.approval  # noqa: F401
 from app.db.base import Base
-from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalSyncLog, ApprovalTask
-from app.models.auth import DataPermissionRule, UnifiedCompany, UnifiedDepartment, UnifiedRole, UnifiedUser, UnifiedUserRole
+from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance, ApprovalSyncLog, ApprovalTask
+from app.models.auth import DataPermissionRule, UnifiedCompany, UnifiedDepartment, UnifiedPermission, UnifiedRole, UnifiedRolePermission, UnifiedUser, UnifiedUserRole
 from app.models.business import COrder, Contract, ContractProduct, Customer, FinanceFundLedger, FinanceFundLedgerAllocation, Notification
 from app.services import feishu_approval
 from app.services.approval_engine import (
@@ -655,6 +655,104 @@ def test_approval_instance_data_scope_filters_related_records(monkeypatch) -> No
             assert False, "Expected hidden approval instance to be rejected"
         except AppError as exc:
             assert exc.status_code == 403
+    finally:
+        db.close()
+
+
+def test_approval_instance_view_scope_does_not_leak_legacy_unowned_instances(monkeypatch) -> None:
+    """Verify approval instance view scope still hides historical records without applicants."""
+    db = _db_session()
+    try:
+        monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+        applicant, manager, _general_manager = _seed_approval_contract_flow(db)
+        role = UnifiedRole(
+            id=10,
+            code="APPROVAL_SELF_VIEW",
+            name="审批实例查看角色",
+            data_scope="ALL",
+            status="ACTIVE",
+            is_system=False,
+            is_deleted=False,
+        )
+        db.add_all(
+            [
+                UnifiedPermission(
+                    id=10,
+                    code="approval:instance:view",
+                    name="审批实例查看",
+                    type="BUTTON",
+                    status="ACTIVE",
+                    is_deleted=False,
+                ),
+                role,
+                UnifiedUserRole(user_id=manager.id, role_id=role.id),
+                UnifiedRolePermission(role_id=role.id, permission_id=10),
+                DataPermissionRule(
+                    role_id=role.id,
+                    module="approval:instance:view",
+                    scope_type="SELF",
+                    status="ACTIVE",
+                ),
+                ApprovalDefinition(
+                    id=2,
+                    code="LEGACY_APPROVAL",
+                    name="历史审批",
+                    biz_type="crm_contract",
+                    category="crm",
+                    status="ACTIVE",
+                    current_version_id=1,
+                    is_deleted=False,
+                    created_by=1,
+                    updated_by=1,
+                ),
+                ApprovalDefinitionVersion(
+                    id=2,
+                    definition_id=2,
+                    version_no=1,
+                    status="PUBLISHED",
+                    dsl_json={"meta": {}, "nodes": [], "edges": [], "variables": [], "settings": {}},
+                    variables_schema=[],
+                    is_deleted=False,
+                    created_by=1,
+                    updated_by=1,
+                ),
+                ApprovalInstance(
+                    id=2,
+                    instance_no="AP202606300002",
+                    definition_id=2,
+                    version_id=2,
+                    biz_type="crm_contract",
+                    biz_id=2,
+                    biz_code="HT-2026-002",
+                    title="历史审批实例",
+                    status="RUNNING",
+                    applicant_id=1,
+                    applicant_department_id=1,
+                    submit_source="MANUAL",
+                    snapshot_json={},
+                    variables_json={},
+                    is_deleted=False,
+                    created_by=1,
+                    updated_by=1,
+                ),
+            ]
+        )
+        db.commit()
+
+        items, total = list_approval_instances(
+            db,
+            biz_type=None,
+            status=None,
+            applicant_id=None,
+            keyword=None,
+            page=1,
+            page_size=10,
+            current_user=manager,
+        )
+
+        assert total == 1
+        assert [item["id"] for item in items] == [1]
+        assert all(item["id"] != 2 for item in items)
     finally:
         db.close()
 
