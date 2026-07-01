@@ -7353,11 +7353,12 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         },
     )
     channel_map = _c_order_channel_map(db, [order])
+    owner_map = _get_user_profile_map(db, {order.owner_id} if order.owner_id else set())
     return {
         "order": serialize_c_order(
             order,
             contract=contract,
-            owner_name=current_user.real_name,
+            owner_name=owner_map.get(order.owner_id, {}).get("name"),
             channel=channel_map.get(order.channel_id),
             db=db,
         ),
@@ -7407,6 +7408,7 @@ def _cancel_c_order_internal(
     db.refresh(order)
     contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
     channel_map = _c_order_channel_map(db, [order])
+    owner_map = _get_user_profile_map(db, {order.owner_id} if order.owner_id else set())
     _audit_target(
         "crm_c_deal",
         order.id,
@@ -7421,7 +7423,12 @@ def _cancel_c_order_internal(
         },
     )
     return {
-        "order": serialize_c_order(order, contract=contract, owner_name=(operator.real_name if operator else None), channel=channel_map.get(order.channel_id)),
+        "order": serialize_c_order(
+            order,
+            contract=contract,
+            owner_name=owner_map.get(order.owner_id, {}).get("name"),
+            channel=channel_map.get(order.channel_id),
+        ),
     }
 
 
@@ -8372,11 +8379,12 @@ def simulate_c_order_payment(db: Session, order_id: int, current_user: UnifiedUs
     customer = db.query(Customer).filter(Customer.id == order.customer_id).first()
     contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
     channel_map = _c_order_channel_map(db, [order])
+    owner_map = _get_user_profile_map(db, {order.owner_id} if order.owner_id else set())
     return {
         "order": serialize_c_order(
             order,
             contract,
-            current_user.real_name,
+            owner_map.get(order.owner_id, {}).get("name"),
             fee_items=order_fee_item_map(db, [order.id]).get(order.id),
             channel=channel_map.get(order.channel_id),
             db=db,
@@ -8397,11 +8405,12 @@ def get_c_order_detail(db: Session, current_user: UnifiedUser, order_id: int) ->
     fee_item_map = order_fee_item_map(db, [order.id])
     advance_payment_orders = _advance_payment_orders_for_order(db, order.id)
     student_replacement = _c_order_student_replacement_detail(db, current_user, order)
+    owner_map = _get_user_profile_map(db, {order.owner_id} if order.owner_id else set())
     return {
         "order": serialize_c_order(
             order,
             contract=contract,
-            owner_name=current_user.real_name,
+            owner_name=owner_map.get(order.owner_id, {}).get("name"),
             product_detail=product_map.get(order.product_id),
             fee_items=fee_item_map.get(order.id),
             channel=channel_map.get(order.channel_id),

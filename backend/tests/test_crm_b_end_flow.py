@@ -59,7 +59,7 @@ from app.services.crm import (
     get_enterprise_detail,
     sync_b_contract_channel,
 )
-from app.services.crm_c import confirm_c_deal, list_c_orders
+from app.services.crm_c import confirm_c_deal, get_c_order_detail, list_c_orders
 from app.services.crm_c import initiate_c_contract_signing
 from app.services.approval_engine import approve_task
 from app.services.finance import bind_fund_ledger_to_channel, list_channel_fund_ledgers, list_contract_fund_allocations, list_finance_invoice_channel_ledger_candidates, list_finance_invoice_contract_ledger_candidates
@@ -1775,6 +1775,46 @@ def test_confirm_c_deal_allows_free_service_without_channel(db_session, monkeypa
     assert order.deal_pay_method == "FREE_SERVICE"
     assert order.payment_status == "FREE_SERVICE"
     assert order.free_service_approval_status == "APPROVING"
+
+
+def test_get_c_order_detail_uses_order_owner_name_not_viewer(db_session) -> None:
+    """Verify order detail returns the order owner, not the current viewer."""
+    viewer = _seed_user(db_session)
+    owner = UnifiedUser(
+        id=2,
+        username="order_owner",
+        password_hash="hashed",
+        real_name="订单负责人",
+        status="ACTIVE",
+        token_version=0,
+        is_deleted=False,
+    )
+    db_session.add(owner)
+    _certificate, product = _seed_certificate_product(db_session)
+    order = COrder(
+        order_no="COOWNERDETAIL001",
+        owner_id=owner.id,
+        customer_name="负责人测试客户",
+        phone="13900139008",
+        product_id=product.id,
+        product_name=product.product_name,
+        amount=1280,
+        paid_amount=0,
+        refunded_amount=0,
+        payment_status="UNPAID",
+        status="PENDING_PAY",
+        is_deleted=False,
+        created_by=viewer.id,
+        updated_by=viewer.id,
+    )
+    db_session.add(order)
+    db_session.commit()
+
+    detail = get_c_order_detail(db_session, viewer, order.id)
+
+    assert detail["order"]["ownerId"] == owner.id
+    assert detail["order"]["ownerName"] == "订单负责人"
+    assert detail["order"]["ownerName"] != viewer.real_name
 
 
 def test_manual_existing_student_deal_owner_uses_current_user(db_session) -> None:
