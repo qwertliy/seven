@@ -65,6 +65,8 @@ export type EducationScheduleItem = {
   courseType: ScheduleCourseType;
   teacherId?: number;
   teacherName?: string;
+  teacherIds?: number[];
+  teacherNames?: string[];
   siteId?: number;
   siteName?: string;
   startTime: string;
@@ -153,6 +155,8 @@ export type EducationCheckinRecord = TeachingPlanStudent & {
   courseType: ScheduleCourseType;
   teacherId?: number;
   teacherName?: string;
+  teacherIds?: number[];
+  teacherNames?: string[];
   siteId?: number;
   siteName?: string;
   startTime: string;
@@ -177,6 +181,7 @@ export type PublicScheduleSigning = {
   certificateShortName?: string;
   courseType: ScheduleCourseType;
   teacherName?: string;
+  teacherNames?: string[];
   siteName?: string;
   startTime: string;
   endTime: string;
@@ -210,6 +215,8 @@ export type EducationSchedulePayload = {
   courseType: ScheduleCourseType;
   teacherId?: number;
   teacherName?: string;
+  teacherIds?: number[];
+  teacherNames?: string[];
   siteId: number;
   startTime: string;
   endTime: string;

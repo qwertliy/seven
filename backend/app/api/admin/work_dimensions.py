@@ -9,6 +9,8 @@ from app.models.auth import UnifiedUser
 from app.models.certificate import WorkDirection, WorkLevel, WorkType
 from app.schemas.certificates import (
     StatusUpdateRequest,
+    WorkTypeCourseNameCreateRequest,
+    WorkTypeCourseNameUpdateRequest,
     WorkDirectionCreateRequest,
     WorkDirectionUpdateRequest,
     WorkLevelCreateRequest,
@@ -18,15 +20,21 @@ from app.schemas.certificates import (
 )
 from app.services.certificates import (
     build_work_dimension_tree,
+    create_work_type_course_name,
     create_work_direction,
     create_work_level,
     create_work_type,
+    delete_work_type_course_name,
     list_work_directions as list_work_directions_service,
     list_work_levels as list_work_levels_service,
+    list_work_type_course_names as list_work_type_course_names_service,
     list_work_types as list_work_types_service,
+    serialize_work_type_course_name,
     serialize_work_direction,
     serialize_work_level,
     serialize_work_type,
+    update_work_type_course_name,
+    update_work_type_course_name_status,
     update_work_direction,
     update_work_direction_status,
     update_work_level,
@@ -104,6 +112,105 @@ def update_work_type_status_route(
     """Update the status of a work type."""
     item = update_work_type_status(db, work_type_id, payload)
     return success_response(serialize_work_type(item), get_request_id())
+
+
+@router.get("/work-type-course-names")
+def list_work_type_course_names_route(
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    keyword: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(get_current_user),
+):
+    """List schedule course-name configurations grouped by work type."""
+    rows = list_work_type_course_names_service(
+        db,
+        work_type_id=work_type_id,
+        keyword=keyword,
+        status=status,
+    )
+    return success_response([serialize_work_type_course_name(item, work_type_name) for item, work_type_name in rows], get_request_id())
+
+
+@router.post("/work-type-course-names")
+@audit_log(
+    module="settings",
+    module_name="系统设置",
+    operation_type="CREATE",
+    action="settings:course-name:create",
+    default_content="新增课程名称",
+)
+def create_work_type_course_name_route(
+    payload: WorkTypeCourseNameCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:course-name:create")),
+):
+    """Create a schedule course-name configuration."""
+    item = create_work_type_course_name(db, payload)
+    work_type = db.query(WorkType.name).filter(WorkType.id == item.work_type_id).first()
+    return success_response(
+        serialize_work_type_course_name(item, work_type[0] if work_type else None),
+        get_request_id(),
+        status_code=201,
+    )
+
+
+@router.put("/work-type-course-names/{course_name_id}")
+@audit_log(
+    module="settings",
+    module_name="系统设置",
+    operation_type="UPDATE",
+    action="settings:course-name:update",
+    default_content="编辑课程名称",
+)
+def update_work_type_course_name_route(
+    course_name_id: int,
+    payload: WorkTypeCourseNameUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:course-name:update")),
+):
+    """Update a schedule course-name configuration."""
+    item = update_work_type_course_name(db, course_name_id, payload)
+    work_type = db.query(WorkType.name).filter(WorkType.id == item.work_type_id).first()
+    return success_response(serialize_work_type_course_name(item, work_type[0] if work_type else None), get_request_id())
+
+
+@router.put("/work-type-course-names/{course_name_id}/status")
+@audit_log(
+    module="settings",
+    module_name="系统设置",
+    operation_type="UPDATE",
+    action="settings:course-name:status",
+    default_content="启停课程名称",
+)
+def update_work_type_course_name_status_route(
+    course_name_id: int,
+    payload: StatusUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:course-name:status")),
+):
+    """Update the status of a schedule course-name configuration."""
+    item = update_work_type_course_name_status(db, course_name_id, payload)
+    work_type = db.query(WorkType.name).filter(WorkType.id == item.work_type_id).first()
+    return success_response(serialize_work_type_course_name(item, work_type[0] if work_type else None), get_request_id())
+
+
+@router.delete("/work-type-course-names/{course_name_id}")
+@audit_log(
+    module="settings",
+    module_name="系统设置",
+    operation_type="DELETE",
+    action="settings:course-name:delete",
+    default_content="删除课程名称",
+)
+def delete_work_type_course_name_route(
+    course_name_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("settings:course-name:delete")),
+):
+    """Delete a schedule course-name configuration."""
+    delete_work_type_course_name(db, course_name_id)
+    return success_response({"deleted": True}, get_request_id())
 
 
 @router.get("/work-levels")
