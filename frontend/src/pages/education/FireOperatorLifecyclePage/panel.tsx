@@ -85,6 +85,7 @@ type LifecycleSortField = "stayDays" | "lastSyncedAt" | "preselectedExamTime" | 
 type LifecycleSortOrder = "ascend" | "descend";
 
 const LEGACY_FILE_BASE_URL = "https://hl.hlxfjy.cn";
+const SHOW_STATION_SYNC_FEATURES = false;
 
 type LifecycleSummaryTab = {
   key: string;
@@ -225,16 +226,6 @@ function examStatusTag(record: LifecycleStudent) {
 /** Render one exam time value with unified datetime formatting. */
 function examTimeText(value?: string | null) {
   return value ? formatDateTime(value) : "-";
-}
-
-/** Render the latest station sync message without stretching table rows. */
-function latestSyncMessageText(value?: string | null) {
-  if (!value) return "-";
-  return (
-    <Tooltip title={value}>
-      <span className="block max-w-[260px] truncate text-slate-700">{value}</span>
-    </Tooltip>
-  );
 }
 
 /** Render compact dropdown entry for table operation columns. */
@@ -499,7 +490,13 @@ function FireOperatorLifecyclePanel({
     const currentSorter = Array.isArray(sorter) ? sorter[0] : sorter;
     const field = typeof currentSorter?.field === "string" ? currentSorter.field : undefined;
     const order = currentSorter?.order === "ascend" || currentSorter?.order === "descend" ? currentSorter.order : undefined;
-    if ((field === "stayDays" || field === "lastSyncedAt" || field === "preselectedExamTime" || field === "admissionExamTime") && order) {
+    if (
+      (field === "stayDays" ||
+        (SHOW_STATION_SYNC_FEATURES && field === "lastSyncedAt") ||
+        field === "preselectedExamTime" ||
+        field === "admissionExamTime") &&
+      order
+    ) {
       setSortField(field);
       setSortOrder(order);
       void loadData(1, pageSize, activeNode, currentScopedFilters(), field, order);
@@ -965,7 +962,7 @@ function FireOperatorLifecyclePanel({
   }
 
   function canSyncStation(record: LifecycleStudent) {
-    return isFireOperator && record.canSyncStation === true;
+    return SHOW_STATION_SYNC_FEATURES && isFireOperator && record.canSyncStation === true;
   }
 
   function canApplyAppraisalFee(record: LifecycleStudent) {
@@ -1017,6 +1014,7 @@ function FireOperatorLifecyclePanel({
   }
 
   function syncColumns(): TableColumnsType<LifecycleStudent> {
+    if (!SHOW_STATION_SYNC_FEATURES) return [];
     return [
       {
         title: "最近同步",
@@ -1026,7 +1024,19 @@ function FireOperatorLifecyclePanel({
         sortOrder: sortField === "lastSyncedAt" ? sortOrder : null,
         render: (value) => formatDateTime(value),
       },
-      { title: "同步消息", dataIndex: "latestSyncMessage", width: 280, render: latestSyncMessageText },
+      {
+        title: "同步消息",
+        dataIndex: "latestSyncMessage",
+        width: 280,
+        render: (value?: string | null) =>
+          value ? (
+            <Tooltip title={value}>
+              <span className="block max-w-[260px] truncate text-slate-700">{value}</span>
+            </Tooltip>
+          ) : (
+            "-"
+          ),
+      },
     ];
   }
 
@@ -1090,7 +1100,7 @@ function FireOperatorLifecyclePanel({
           render: (_, record) => {
             const auditSyncKey = getSyncLoadingKey(record, "AUDIT_STATUS_SYNC");
             const moreItems: MenuProps["items"] = [{ key: "exam-info", label: "考试信息" }];
-            if (isFireOperator) {
+            if (SHOW_STATION_SYNC_FEATURES && isFireOperator) {
               moreItems.push({ key: "sync-history", label: "同步记录" });
             }
             if (record.materialStatus !== "SUBMITTED" && canAdvanceLifecycle(record)) {
@@ -1137,7 +1147,7 @@ function FireOperatorLifecyclePanel({
           fixed: "right",
           render: (_, record) => {
             const examTimeSyncKey = getSyncLoadingKey(record, "EXAM_TIME_SYNC");
-            const moreItems: MenuProps["items"] = [{ key: "sync-history", label: "同步记录" }];
+            const moreItems: MenuProps["items"] = SHOW_STATION_SYNC_FEATURES ? [{ key: "sync-history", label: "同步记录" }] : [];
             if (canSyncStation(record)) {
               moreItems.push({ key: "exam-time-sync", label: "同步考试时间", disabled: syncLoadingKey === examTimeSyncKey });
             }
@@ -1217,7 +1227,7 @@ function FireOperatorLifecyclePanel({
             if (canUpdateExamTimeForRow) {
               moreItems.push({ key: "exam-info", label: "考试信息" });
             }
-            if (isFireOperator) {
+            if (SHOW_STATION_SYNC_FEATURES && isFireOperator) {
               moreItems.push({ key: "sync-history", label: "同步记录" });
               if (canSyncStation(record)) {
                 moreItems.push(
@@ -1272,7 +1282,7 @@ function FireOperatorLifecyclePanel({
           render: (_, record) => {
             const examTimeSyncKey = getSyncLoadingKey(record, "EXAM_TIME_SYNC");
             const moreItems: MenuProps["items"] = [{ key: "exam-info", label: "考试信息" }];
-            if (isFireOperator) {
+            if (SHOW_STATION_SYNC_FEATURES && isFireOperator) {
               moreItems.push({ key: "sync-history", label: "同步记录" });
               if (canSyncStation(record)) {
                 moreItems.push({ key: "exam-time-sync", label: "同步补考时间", disabled: syncLoadingKey === examTimeSyncKey });
@@ -1314,7 +1324,7 @@ function FireOperatorLifecyclePanel({
         fixed: "right",
         render: (_, record) => {
           const moreItems: MenuProps["items"] = [{ key: "exam-info", label: "考试信息" }];
-          if (isFireOperator) {
+          if (SHOW_STATION_SYNC_FEATURES && isFireOperator) {
             moreItems.push({ key: "sync-history", label: "同步记录" });
           }
           const onMoreClick: MenuProps["onClick"] = ({ key }) => {
@@ -1522,11 +1532,13 @@ function FireOperatorLifecyclePanel({
           loadOverview();
         }}
       />
-      <SyncTaskHistoryDrawer
-        open={syncHistoryOpen}
-        record={syncHistoryRecord}
-        onClose={() => setSyncHistoryOpen(false)}
-      />
+      {SHOW_STATION_SYNC_FEATURES ? (
+        <SyncTaskHistoryDrawer
+          open={syncHistoryOpen}
+          record={syncHistoryRecord}
+          onClose={() => setSyncHistoryOpen(false)}
+        />
+      ) : null}
       <Modal
         title="维护考试时间"
         open={examArrangementOpen}

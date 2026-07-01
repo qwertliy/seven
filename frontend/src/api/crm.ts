@@ -493,6 +493,8 @@ export type COrderItem = {
   canApplyProductChangeByScope?: boolean;
   orderEffectStatus?: string;
   orderEffectReason?: string;
+  canceledAt?: string;
+  cancelReason?: string;
   sourceType?: string;
   sourceId?: number;
   studentMaterialSnapshot?: Record<string, unknown>;
@@ -3060,7 +3062,12 @@ export async function confirmCDeal(payload: CConfirmDealPayload) {
   return response.data.data;
 }
 
-export async function fetchCDealProductOptions(params?: { keyword?: string; studentId?: number; limit?: number }) {
+export async function fetchCDealProductOptions(params?: {
+  keyword?: string;
+  phone?: string;
+  idCardNo?: string;
+  limit?: number;
+}) {
   const response = await apiClient.get<ApiResponse<CDealProductOption[]>>(
     "/api/admin/crm/c-deals/product-options",
     { params },

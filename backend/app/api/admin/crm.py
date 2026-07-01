@@ -994,13 +994,25 @@ def match_c_deal_student_route(
 def list_c_deal_product_options_route(
     keyword: str | None = Query(default=None),
     student_id: int | None = Query(default=None, alias="studentId"),
+    phone: str | None = Query(default=None),
+    id_card_no: str | None = Query(default=None, alias="idCardNo"),
     limit: int = Query(default=500, ge=1, le=1000),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_any_permission("crm:c-deal:create", "crm:c-deal:list", "crm:c-contract:list")),
 ):
     """List on-shelf product packages available for C-end deal confirmation."""
     _ = current_user
-    return success_response(list_c_deal_product_options(db, keyword=keyword, limit=limit, student_id=student_id), get_request_id())
+    return success_response(
+        list_c_deal_product_options(
+            db,
+            keyword=keyword,
+            limit=limit,
+            student_id=student_id,
+            phone=phone,
+            id_card_no=id_card_no,
+        ),
+        get_request_id(),
+    )
 
 
 @router.get("/crm/c-deals")

@@ -73,8 +73,27 @@ def test_teacher_related_order_can_view_student_detail() -> None:
             created_by=owner.id,
             updated_by=owner.id,
         )
+        unbound_order = COrder(
+            id=2,
+            order_no="CO202606150002",
+            student_id=None,
+            owner_id=owner.id,
+            customer_name=student.student_name,
+            phone=student.phone,
+            product_name="未支付测试产品",
+            amount=2000,
+            paid_amount=0,
+            payment_status="UNPAID",
+            status="PENDING_PAY",
+            order_effect_status="VALID",
+            source_owner_id=owner.id,
+            recruiter_id=owner.id,
+            is_deleted=False,
+            created_by=owner.id,
+            updated_by=owner.id,
+        )
         student.latest_order_id = order.id
-        db.add_all([owner, teacher, student, order])
+        db.add_all([owner, teacher, student, order, unbound_order])
         db.commit()
 
         items, total, _stats = list_students(db, teacher, page=1, page_size=10)
@@ -89,6 +108,6 @@ def test_teacher_related_order_can_view_student_detail() -> None:
         assert other_teacher_total == 0
         assert other_teacher_items == []
         assert detail["id"] == student.id
-        assert detail["orders"][0]["teacherId"] == teacher.id
+        assert {item["orderNo"] for item in detail["orders"]} == {"CO202606150001", "CO202606150002"}
     finally:
         db.close()

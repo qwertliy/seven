@@ -370,7 +370,7 @@ def _seed_order(db):
     student = Student(student_no="S0001", student_name="李四", phone="13800138000", id_card_no="510202198210134737", owner_id=1, student_status="ACTIVE", is_deleted=False, created_by=1, updated_by=1)
     db.add_all([certificate, student])
     db.flush()
-    order = COrder(order_no="O0001", customer_id=customer.id, owner_id=1, customer_name="张三", phone="13800138000", product_name="消防设施操作员", amount=1, paid_amount=0, payment_status="UNPAID", status="PENDING_PAY", enrollment_status="REVIEWING", certificate_id=certificate.id, student_id=student.id, is_deleted=False, created_by=1, updated_by=1)
+    order = COrder(order_no="O0001", customer_id=customer.id, owner_id=1, customer_name="张三", phone="13800138000", product_name="消防设施操作员", amount=1, paid_amount=1, payment_status="PAID", status="PAID", enrollment_status="REVIEWING", certificate_id=certificate.id, student_id=student.id, is_deleted=False, created_by=1, updated_by=1)
     db.add(order)
     db.flush()
     submission = StudentMaterialSubmission(order_id=order.id, student_id=student.id, field_id=1, field_code="id_card", field_name="身份证号", review_status="PENDING", created_by=1, updated_by=1)
@@ -397,7 +397,7 @@ def _seed_order_with_exam_time(db, *, order_no: str, student_no: str, id_card_no
     student = Student(student_no=student_no, student_name=f"学员{order_no}", phone=f"13800139{order_no[-2:]}", id_card_no=id_card_no, owner_id=1, student_status="ACTIVE", is_deleted=False, created_by=1, updated_by=1)
     db.add_all([customer, student])
     db.flush()
-    order = COrder(order_no=order_no, customer_id=customer.id, owner_id=1, customer_name=customer.customer_name, phone=customer.phone, product_name="消防设施操作员", amount=1, paid_amount=0, payment_status="UNPAID", status="PENDING_PAY", enrollment_status="REVIEWING", certificate_id=certificate.id, student_id=student.id, is_deleted=False, created_by=1, updated_by=1)
+    order = COrder(order_no=order_no, customer_id=customer.id, owner_id=1, customer_name=customer.customer_name, phone=customer.phone, product_name="消防设施操作员", amount=1, paid_amount=1, payment_status="PAID", status="PAID", enrollment_status="REVIEWING", certificate_id=certificate.id, student_id=student.id, is_deleted=False, created_by=1, updated_by=1)
     db.add(order)
     db.flush()
     arrangement = EducationExamArrangement(order_id=order.id, student_id=student.id, round_no=1, payment_no=1, attempt_no=1, registration_status="SUBMITTED", preselected_exam_time=exam_time, created_by=1, updated_by=1)
@@ -435,6 +435,21 @@ def test_lifecycle_base_query_excludes_invalid_orders() -> None:
     user = _seed_operator(db)
     order, _student = _seed_order(db)
     order.order_effect_status = "INVALID"
+    db.commit()
+
+    rows = lifecycle_base_query(db, user).all()
+
+    assert rows == []
+
+
+def test_lifecycle_base_query_excludes_unpaid_orders() -> None:
+    """Verify unpaid orders are removed from lifecycle workflows."""
+    db = _make_db()
+    user = _seed_operator(db)
+    order, _student = _seed_order(db)
+    order.payment_status = "UNPAID"
+    order.status = "PENDING_PAY"
+    order.paid_amount = 0
     db.commit()
 
     rows = lifecycle_base_query(db, user).all()
