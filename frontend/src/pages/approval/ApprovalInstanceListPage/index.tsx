@@ -2,6 +2,7 @@
 import DataTable from "@/components/DataTable";
 import { Button, Input, message, type TableColumnsType } from "antd";
 import { Printer } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import {
   fetchApprovalInstances,
   fetchApprovalInstanceDetail,
@@ -37,6 +38,7 @@ type ApprovalInstanceQuery = {
  */
 function ApprovalInstanceListPage() {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [messageApi, contextHolder] = message.useMessage();
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<ApprovalInstanceItem[]>([]);
@@ -93,6 +95,25 @@ function ApprovalInstanceListPage() {
       pageSize: DEFAULT_PAGE_SIZE,
     });
   }, []);
+
+  useEffect(() => {
+    const instanceId = Number(searchParams.get("instanceId"));
+    if (!Number.isInteger(instanceId) || instanceId <= 0) {
+      return;
+    }
+    setDetailInstanceId(instanceId);
+    setDetailOpen(true);
+  }, [searchParams]);
+
+  function closeDetailDrawer() {
+    setDetailOpen(false);
+    setDetailInstanceId(undefined);
+    if (searchParams.has("instanceId")) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete("instanceId");
+      setSearchParams(nextParams, { replace: true });
+    }
+  }
 
   function handleSearch() {
     const query = { keyword: keyword.trim(), bizType, status, page: 1, pageSize };
@@ -355,17 +376,13 @@ function ApprovalInstanceListPage() {
       <ApprovalDetailDrawer
         open={detailOpen}
         instanceId={detailInstanceId}
-        onClose={() => {
-          setDetailOpen(false);
-          setDetailInstanceId(undefined);
-        }}
+        onClose={closeDetailDrawer}
       />
     </div>
   );
 }
 
 export default ApprovalInstanceListPage;
-
 
 
 

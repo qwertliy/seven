@@ -584,7 +584,7 @@ def test_reject_task_notifies_applicant_with_reason(monkeypatch) -> None:
         assert notification.title == f"审批被驳回：{instance.title}"
         assert "资料不完整" in notification.content
         assert notification.sender_id == manager.id
-        assert notification.link_url == f"/approval/todo?instanceId={instance.id}"
+        assert notification.link_url == f"/approval/instances?instanceId={instance.id}"
         assert sent_notifications == [notification.id]
     finally:
         db.close()
