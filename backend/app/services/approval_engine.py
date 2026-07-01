@@ -2206,8 +2206,13 @@ def _create_cc_records(
 
 
 def _build_approval_detail_link(instance_id: int) -> str:
-    """Build the internal approval detail route used by site notifications."""
+    """Build the internal approval todo route used by pending task notifications."""
     return f"/approval/todo?instanceId={instance_id}"
+
+
+def _build_approval_instance_detail_link(instance_id: int) -> str:
+    """Build the internal approval instance route used by result notifications."""
+    return f"/approval/instances?instanceId={instance_id}"
 
 
 def _has_site_task_notification(db: Session, task_id: int) -> bool:
@@ -2288,7 +2293,7 @@ def _create_rejected_result_notification(
         sender_id=operator.id,
         biz_type="approval_instance",
         biz_id=instance.id,
-        link_url=_build_approval_detail_link(instance.id),
+        link_url=_build_approval_instance_detail_link(instance.id),
         operator_id=operator.id,
     )
     try:
