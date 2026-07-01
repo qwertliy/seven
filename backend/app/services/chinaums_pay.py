@@ -413,18 +413,29 @@ def _china_now() -> datetime:
     return datetime.now(ZoneInfo("Asia/Shanghai"))
 
 
+def _chinaums_msg_src_prefix(client: ChinaumsPayClient) -> str:
+    """Return the merchant source prefix used by Chinaums order identifiers."""
+    prefix = (client._settings.chinaums_msg_src_id or "MSG").strip()[:4] or "MSG"
+    return prefix
+
+
 def _bill_no(client: ChinaumsPayClient) -> str:
     """Generate one bill number that starts with msgSrcId as required by merchant convention."""
-    prefix = (client._settings.chinaums_msg_src_id or "MSG").strip()[:4] or "MSG"
+    prefix = _chinaums_msg_src_prefix(client)
     timestamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S") + f"{int(datetime.now(UTC).microsecond / 1000):03d}"
     return f"{prefix}{timestamp}{secrets.randbelow(10_000_000):07d}"
 
 
 def _qr_code_id(client: ChinaumsPayClient) -> str:
     """Generate one QR code id that follows Chinaums merchant convention."""
-    prefix = (client._settings.chinaums_msg_src_id or "MSG").strip()[:4] or "MSG"
+    prefix = _chinaums_msg_src_prefix(client)
     timestamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S") + f"{int(datetime.now(UTC).microsecond / 1000):03d}"
     return f"{prefix}{timestamp}{secrets.randbelow(100_000_000_000):011d}"
+
+
+def _refund_no(db: Session, client: ChinaumsPayClient) -> str:
+    """Generate one refund order id with the payment subject's Chinaums source prefix."""
+    return _generate_biz_no(db, CPaymentRefund, "refund_no", _chinaums_msg_src_prefix(client))
 
 
 def _bill_qrcode_url(client: ChinaumsPayClient, qr_code_id: str) -> str:
@@ -1833,9 +1844,11 @@ def refund_chinaums_payment(db: Session, payload: ChinaumsRefundRequest, current
     )
     if int(refunded_cent or 0) + payload.refund_amount_cent > payment_order.amount_cent:
         raise AppError("CHINAUMS-REFUND-AMOUNT-001", "退款金额不能超过支付金额", 400)
+    payment_config_snapshot = _payment_config_snapshot_for_order(db, payment_order)
+    client = _chinaums_client_from_snapshot(payment_config_snapshot)
     refund = CPaymentRefund(
         payment_order_id=payment_order.id,
-        refund_no=_generate_biz_no(db, CPaymentRefund, "refund_no", "103A"),
+        refund_no=_refund_no(db, client),
         refund_amount_cent=payload.refund_amount_cent,
         refund_status="INIT",
         refund_reason=_normalize_text(payload.refund_reason),
@@ -1847,7 +1860,6 @@ def refund_chinaums_payment(db: Session, payload: ChinaumsRefundRequest, current
     db.add(refund)
     db.flush()
 
-    client = _chinaums_client_from_snapshot(_payment_config_snapshot_for_order(db, payment_order))
     china_now = _china_now()
     request_payload = {
         "requestTimestamp": china_now.strftime("%Y-%m-%d %H:%M:%S"),

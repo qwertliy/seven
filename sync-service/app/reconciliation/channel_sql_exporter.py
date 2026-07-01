@@ -37,7 +37,7 @@ PRICE_STAGE_COLUMNS = [
     "created_at",
     "updated_at",
 ]
-STUDENT_CHANNEL_STAGE_COLUMNS = ["id", "ditch_class_id"]
+STUDENT_CHANNEL_STAGE_COLUMNS = ["id", "source_class_id", "ditch_class_id"]
 USER_STAGE_COLUMNS = ["id", "name"]
 STAGE_COLUMNS = {
     "tmp_legacy_channel_source": CHANNEL_STAGE_COLUMNS,
@@ -138,9 +138,9 @@ def export_channel_migration_sql(output_path: str | None = None, force: bool = F
         student_channels = _fetchall(
             source,
             """
-            SELECT id, ditch_class_id
+            SELECT id, source_class_id, ditch_class_id
             FROM students
-            WHERE deleted_at IS NULL AND ditch_class_id IS NOT NULL
+            WHERE deleted_at IS NULL
             ORDER BY id
             """,
         )
