@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from html import escape
 from pathlib import Path
 
-from sqlalchemy import String, and_, case, cast, exists, func, inspect, not_, or_, tuple_
+from sqlalchemy import String, and_, case, cast, exists, func, inspect, not_, or_, text, tuple_
 from sqlalchemy.orm import Session, load_only
 
 from app.core.config import get_settings
@@ -1684,6 +1684,11 @@ def _resolve_lead_certificates(db: Session, certificate_ids: list[int] | None) -
 def _generate_biz_no(db: Session, model, field_name: str, prefix: str) -> str:
     """Generate one readable business number using date and daily sequence."""
     today = _today_compact()
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        lock_key_source = f"{model.__tablename__}:{field_name}:{prefix}:{today}"
+        lock_key = int.from_bytes(hashlib.sha256(lock_key_source.encode("utf-8")).digest()[:8], "big", signed=True)
+        db.execute(text("SELECT pg_advisory_xact_lock(:lock_key)"), {"lock_key": lock_key})
     like_pattern = f"{prefix}{today}%"
     column = getattr(model, field_name)
     latest_no = db.query(column).filter(column.like(like_pattern)).order_by(column.desc()).first()
