@@ -21,11 +21,10 @@ import {
   fetchCourseProducts,
   offShelfCourseProduct,
   onShelfCourseProduct,
-  previewCourseProductDelivery,
   type CourseProductItem,
   type CourseProductStats,
-  type DeliveryPreviewResponse,
   type ProductStatus,
+  updateCourseProduct,
   updateCourseProductSortOrder,
 } from "@/api/courseProduct";
 import {
@@ -43,7 +42,6 @@ import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
 import {
-  DELIVERY_TRIGGER_RULE_LABELS,
   FEE_COMPONENT_TYPE_OPTIONS,
   FEE_PRICING_MODE_OPTIONS,
   PRODUCT_STATUS_OPTIONS,
@@ -97,11 +95,6 @@ const defaultStats: CourseProductStats = {
   availableSku: 0,
   incompleteDeliveryRule: 0,
 };
-
-function formatDeliveryTriggerRule(triggerRule?: string) {
-  if (!triggerRule) return "-";
-  return DELIVERY_TRIGGER_RULE_LABELS[triggerRule as keyof typeof DELIVERY_TRIGGER_RULE_LABELS] ?? triggerRule;
-}
 
 function statusTag(status: ProductStatus) {
   if (status === "ON_SHELF")
@@ -535,11 +528,14 @@ function CourseProductPage() {
   const [sortField, setSortField] = useState<ProductSortField>();
   const [sortOrder, setSortOrder] = useState<ProductSortOrder>();
   const [createOpen, setCreateOpen] = useState(false);
-  const [preview, setPreview] = useState<DeliveryPreviewResponse | null>(null);
   const [editingSortId, setEditingSortId] = useState<number | null>(null);
   const [editingSortValue, setEditingSortValue] = useState<number>(0);
   const [editingSortSavingId, setEditingSortSavingId] = useState<number | null>(null);
+  const [editingBasePriceId, setEditingBasePriceId] = useState<number | null>(null);
+  const [editingBasePriceValue, setEditingBasePriceValue] = useState<number>(0);
+  const [editingBasePriceSavingId, setEditingBasePriceSavingId] = useState<number | null>(null);
   const canSortProduct = hasPermission(user, "product:package:sort");
+  const canUpdateProduct = hasPermission(user, "product:package:update");
 
   async function loadData(
     nextPage = page,
@@ -625,6 +621,50 @@ function CourseProductPage() {
       message.error(error instanceof Error ? error.message : "排序更新失败");
     } finally {
       setEditingSortSavingId(null);
+    }
+  }
+
+  async function handleSaveInlineBasePrice(record: CourseProductItem) {
+    const normalizedBasePrice = Number(editingBasePriceValue ?? 0);
+    if (Number.isNaN(normalizedBasePrice) || normalizedBasePrice < 0) {
+      message.warning("请输入不小于0的底价");
+      return;
+    }
+    if (
+      !record.isAgreementPrice &&
+      record.salePrice !== undefined &&
+      normalizedBasePrice > Number(record.salePrice)
+    ) {
+      message.warning("底价不能大于售价");
+      return;
+    }
+    setEditingBasePriceSavingId(record.id);
+    try {
+      await updateCourseProduct(record.id, {
+        productName: record.productName,
+        certificateId: record.certificateId,
+        productType: record.productType,
+        classTag: record.classTag,
+        salesChannel: record.salesChannel,
+        salePrice: record.salePrice === undefined ? undefined : Number(record.salePrice),
+        basePrice: normalizedBasePrice,
+        originalPrice: record.originalPrice === undefined ? undefined : Number(record.originalPrice),
+        isAgreementPrice: record.isAgreementPrice,
+        validityType: record.validityType,
+        validityDays: record.validityDays,
+        saleScope: record.saleScope?.length ? record.saleScope : ["ADMIN"],
+        deliverySummary: record.deliverySummary,
+        status: record.status,
+        sortOrder: record.sortOrder,
+        remark: record.remark,
+      });
+      message.success("底价已更新");
+      setEditingBasePriceId(null);
+      loadData();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "底价更新失败");
+    } finally {
+      setEditingBasePriceSavingId(null);
     }
   }
 
@@ -757,11 +797,59 @@ function CourseProductPage() {
     {
       title: "底价",
       width: 110,
-      render: (_, record) => (
-        <span className="font-semibold text-slate-700">
-          ¥{record.basePrice ?? "0.00"}
-        </span>
-      ),
+      render: (_, record) => {
+        const displayValue = record.basePrice === undefined ? 0 : Number(record.basePrice);
+        if (editingBasePriceId === record.id) {
+          return (
+            <InputNumber
+              autoFocus
+              className="w-24"
+              min={0}
+              precision={2}
+              controls={false}
+              value={editingBasePriceValue}
+              disabled={editingBasePriceSavingId === record.id}
+              onClick={(event) => event.stopPropagation()}
+              onChange={(nextValue) =>
+                setEditingBasePriceValue(nextValue === null ? 0 : Number(nextValue))
+              }
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  handleSaveInlineBasePrice(record);
+                }
+                if (event.key === "Escape") {
+                  setEditingBasePriceId(null);
+                }
+              }}
+              onBlur={() => {
+                if (editingBasePriceSavingId !== record.id) {
+                  setEditingBasePriceId(null);
+                }
+              }}
+            />
+          );
+        }
+        if (!canUpdateProduct) {
+          return (
+            <span className="font-semibold text-slate-700">
+              ¥{record.basePrice ?? "0.00"}
+            </span>
+          );
+        }
+        return (
+          <button
+            className="font-semibold text-blue-600 hover:text-blue-700"
+            title="点击编辑底价"
+            onClick={() => {
+              setEditingBasePriceId(record.id);
+              setEditingBasePriceValue(displayValue);
+            }}
+          >
+            ¥{record.basePrice ?? "0.00"}
+          </button>
+        );
+      },
     },
     {
       title: "交付摘要",
@@ -799,18 +887,6 @@ function CourseProductPage() {
               }
             >
               配置
-            </Button>
-          </PermissionControl>
-          <PermissionControl permission="product:package:preview">
-            <Button
-              size="small"
-              color="default"
-              variant="filled"
-              onClick={async () =>
-                setPreview(await previewCourseProductDelivery(record.id))
-              }
-            >
-              预览
             </Button>
           </PermissionControl>
           {record.status === "ON_SHELF" ? (
@@ -977,26 +1053,6 @@ function CourseProductPage() {
         />
       ) : null}
 
-      <Modal
-        open={!!preview}
-        title="交付清单预览"
-        onCancel={() => setPreview(null)}
-        footer={<Button onClick={() => setPreview(null)}>关闭</Button>}
-        width={760}
-      >
-        <DataTable
-          rowKey="step"
-          size="small"
-          pagination={false}
-          dataSource={preview?.steps ?? []}
-          columns={[
-            { title: "步骤", dataIndex: "step", width: 70 },
-            { title: "交付项", dataIndex: "title" },
-            { title: "触发规则", dataIndex: "triggerRule", render: (value?: string) => formatDeliveryTriggerRule(value) },
-            { title: "说明", dataIndex: "description" },
-          ]}
-        />
-      </Modal>
     </div>
   );
 }
