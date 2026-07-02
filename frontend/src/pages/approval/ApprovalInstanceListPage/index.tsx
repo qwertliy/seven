@@ -80,7 +80,7 @@ function ApprovalInstanceListPage() {
       setStats(statsResponse);
     } catch (error) {
       messageApi.error(
-        error instanceof Error ? error.message : "加载审批实例失败"
+        error instanceof Error ? error.message : "加载我的审批失败"
       );
     } finally {
       setLoading(false);
@@ -268,7 +268,7 @@ function ApprovalInstanceListPage() {
   return (
     <div className="prototype-page-shell">
       {contextHolder}
-      <PageHeader title="审批实例" />
+      <PageHeader title="我的审批" />
 
       <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
         <MetricCard
@@ -377,6 +377,5 @@ function ApprovalInstanceListPage() {
 }
 
 export default ApprovalInstanceListPage;
-
 
 

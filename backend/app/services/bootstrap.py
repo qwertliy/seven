@@ -1009,14 +1009,14 @@ def seed_initial_data(db: Session) -> None:
         ),
         (
             "approval:instance",
-            "审批实例",
+            "我的审批",
             "MENU",
             "/approval/instances",
             "ApprovalInstances",
             "approval:center",
             37,
         ),
-        ("approval:instance:view", "查看审批实例", "BUTTON", None, None, "approval:instance", 1),
+        ("approval:instance:view", "查看我的审批", "BUTTON", None, None, "approval:instance", 1),
         (
             "approval:todo",
             "我的待办",
@@ -1887,7 +1887,7 @@ def seed_initial_data(db: Session) -> None:
         ("approval:task:approve", "审批通过", "BUTTON", None, None, "approval:instance", 2),
         ("approval:task:reject", "审批驳回", "BUTTON", None, None, "approval:instance", 3),
         ("approval:task:transfer", "审批转交", "BUTTON", None, None, "approval:instance", 4),
-        ("approval:instance:cancel", "撤回审批实例", "BUTTON", None, None, "approval:instance", 5),
+        ("approval:instance:cancel", "撤回我的审批", "BUTTON", None, None, "approval:instance", 5),
         # ── certificate button children ───────────────────────────────
         ("certificate:create", "新增证书", "BUTTON", None, None, "certificate:menu", 1),
         ("certificate:update", "编辑证书", "BUTTON", None, None, "certificate:menu", 2),
