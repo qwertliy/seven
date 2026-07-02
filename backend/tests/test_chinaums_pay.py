@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -17,7 +16,7 @@ from app.core.config import get_settings
 from app.db.base import Base
 from app.core.app import create_app
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance
-from app.models.auth import UnifiedPermission, UnifiedRole, UnifiedRolePermission, UnifiedUser, UnifiedUserRole
+from app.models.auth import SystemLog, UnifiedPermission, UnifiedRole, UnifiedRolePermission, UnifiedUser, UnifiedUserRole
 from app.models.business import COrder, COrderFeeItem, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderProductChangeApplication, COrderRefundApplication, COrderStudentReplacementApplication, Customer, FeishuDealSuccessNotification, FinanceAppraisalFeeApplication, FinanceFundLedger, HanlianAcademyStudentSyncRecord, Student, SystemBusinessSubject, SystemPaymentChannelConfig, SystemReceiptAccount
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.education_lifecycle import EducationExamArrangement
@@ -123,6 +122,17 @@ def _make_db():
     SessionLocal = sessionmaker(bind=engine)
     db = SessionLocal()
     return db
+
+
+def _make_shared_db():
+    """Create one shared SQLite database and engine for route logging tests."""
+    engine = create_engine(
+        "sqlite+pysqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    return engine, sessionmaker(bind=engine)()
 
 
 def _seed_user(db) -> UnifiedUser:
@@ -2919,6 +2929,43 @@ def test_public_notify_route_accepts_form_payload(monkeypatch) -> None:
         assert response.status_code == 200
         assert response.text == "SUCCESS"
     finally:
+        db.close()
+
+
+def test_public_notify_route_writes_system_log_on_error(monkeypatch) -> None:
+    """Verify a failed Chinaums payment callback is persisted in the system log."""
+    app = create_app()
+    engine, db = _make_shared_db()
+    try:
+        def override_db():
+            yield db
+
+        app.dependency_overrides[db_dependency] = override_db
+        monkeypatch.setattr("app.api.routes_public.SessionLocal", sessionmaker(bind=engine))
+        client = TestClient(app)
+
+        response = client.post(
+            "/api/public/payments/chinaums/notify",
+            data={
+                "billNo": "MSG404",
+                "billStatus": "PAID",
+                "billPayment": '{"status":"TRADE_SUCCESS","paySeqId":"pay001","totalAmount":128000}',
+                "sign": "valid",
+            },
+        )
+
+        assert response.status_code == 400
+        row = db.query(SystemLog).order_by(SystemLog.id.desc()).first()
+        assert row is not None
+        assert row.module == "finance"
+        assert row.action == "payment:chinaums:notify"
+        assert row.success is False
+        assert row.status_code == 400
+        assert row.result_code == "CHINAUMS-NOTIFY-001"
+        assert row.content == "银联商务支付通知回调失败"
+        assert "MSG404" in (row.request_params or "")
+    finally:
+        app.dependency_overrides.clear()
         db.close()
 
 
