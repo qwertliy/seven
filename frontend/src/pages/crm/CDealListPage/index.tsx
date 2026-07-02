@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type Key } from "react";
 import DataTable from "@/components/DataTable";
 import { Button, DatePicker, Descriptions, Empty, Input, Modal, QRCode, Spin, Tooltip, message, type TableColumnsType, type TableProps } from "antd";
 import MaskedCopyText from "@/components/MaskedCopyText";
@@ -292,6 +292,7 @@ function CDealListPage() {
   const [detailOrder, setDetailOrder] = useState<COrderItem | null>(null);
   const [materialOrder, setMaterialOrder] = useState<COrderItem | null>(null);
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
+  const [selectedOrderMap, setSelectedOrderMap] = useState<Record<number, COrderItem>>({});
   const [batchRefundOpen, setBatchRefundOpen] = useState(false);
   const [batchTailOpen, setBatchTailOpen] = useState(false);
   const [batchTailLedgers, setBatchTailLedgers] = useState<FinanceFundLedgerItem[]>([]);
@@ -621,8 +622,13 @@ function CDealListPage() {
       });
       setStatusShortcutCounts(statusCounts);
       setTotal(response.total);
-      const visibleOrderIds = new Set(response.items.map((item) => item.id));
-      setSelectedOrderIds((previous) => previous.filter((id) => visibleOrderIds.has(id)));
+      setSelectedOrderMap((previous) => {
+        const next = { ...previous };
+        response.items.forEach((item) => {
+          next[item.id] = item;
+        });
+        return next;
+      });
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "加载成交列表失败",
@@ -648,6 +654,8 @@ function CDealListPage() {
       paidAtRange: hasPatch("paidAtRange") ? patch.paidAtRange : paidAtRange,
     };
     setSubmittedFilters(nextFilters);
+    setSelectedOrderIds([]);
+    setSelectedOrderMap({});
     setPage(1);
   };
 
@@ -942,6 +950,8 @@ function CDealListPage() {
     setOwnerId(undefined);
     setCreatedAtSortOrder(undefined);
     setPage(1);
+    setSelectedOrderIds([]);
+    setSelectedOrderMap({});
     setSubmittedFilters({
       keyword: undefined,
       status: undefined,
@@ -979,6 +989,22 @@ function CDealListPage() {
     setCreatedAtSortOrder(nextSorter?.field === "createdAt" ? nextSorter.order ?? undefined : undefined);
   };
 
+  const handleSelectedOrdersChange = (keys: Key[], rows: COrderItem[]) => {
+    setSelectedOrderIds(keys.map((key) => Number(key)));
+    setSelectedOrderMap((previous) => {
+      const next = { ...previous };
+      rows.forEach((order) => {
+        next[order.id] = order;
+      });
+      return next;
+    });
+  };
+
+  const clearSelectedOrders = () => {
+    setSelectedOrderIds([]);
+    setSelectedOrderMap({});
+  };
+
   const applyCreatedRangeAll = () => {
     const nextRange: DateRangeValue = null;
     setCreatedRangeKey("all");
@@ -993,10 +1019,9 @@ function CDealListPage() {
     submitSearch({ createdAtRange: nextRange });
   };
 
-  const selectedOrderIdSet = useMemo(() => new Set(selectedOrderIds), [selectedOrderIds]);
   const selectedOrders = useMemo(
-    () => items.filter((item) => selectedOrderIdSet.has(item.id)),
-    [items, selectedOrderIdSet],
+    () => selectedOrderIds.map((id) => selectedOrderMap[id]).filter((order): order is COrderItem => Boolean(order)),
+    [selectedOrderIds, selectedOrderMap],
   );
   const selectedOrdersCanRefund = useMemo(
     () =>
@@ -1085,7 +1110,7 @@ function CDealListPage() {
       });
       messageApi.success("批量尾款流水已关联");
       setBatchTailOpen(false);
-      setSelectedOrderIds([]);
+      clearSelectedOrders();
       setQueryKey((previous) => previous + 1);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "批量关联尾款失败");
@@ -1390,7 +1415,7 @@ function CDealListPage() {
                   </Button>
                 </PermissionControl>
               ) : null}
-          <Button size="small" onClick={() => setSelectedOrderIds([])}>
+          <Button size="small" onClick={clearSelectedOrders}>
                 清空选择
               </Button>
             </div>
@@ -1405,7 +1430,7 @@ function CDealListPage() {
           pagination={{ current: page, pageSize, total, showSizeChanger: true }}
           rowSelection={{
             selectedRowKeys: selectedOrderIds,
-            onChange: (keys) => setSelectedOrderIds(keys.map((key) => Number(key))),
+            onChange: handleSelectedOrdersChange,
             getCheckboxProps: (record) => ({
               disabled: submittedFilters.status === "PARTIAL_PAID" ? !canBatchLinkOrderTail(record) : !canSelectCOrderForBatch(record),
             }),
@@ -1507,7 +1532,7 @@ function CDealListPage() {
             type="primary"
             onClick={() => {
               setBatchPaymentOpen(false);
-              setSelectedOrderIds([]);
+              clearSelectedOrders();
               setQueryKey((previous) => previous + 1);
             }}
           >
@@ -1594,7 +1619,7 @@ function CDealListPage() {
         onClose={() => setBatchRefundOpen(false)}
         onSubmitted={async () => {
           await loadData();
-          setSelectedOrderIds([]);
+          clearSelectedOrders();
           setBatchRefundOpen(false);
         }}
       />
@@ -1670,7 +1695,7 @@ function CDealListPage() {
         }}
         onSubmitted={async () => {
           await loadData();
-          setSelectedOrderIds([]);
+          clearSelectedOrders();
         }}
       />
       <Modal
