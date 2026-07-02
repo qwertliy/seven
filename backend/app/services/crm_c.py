@@ -1681,14 +1681,20 @@ def _resolve_lead_certificates(db: Session, certificate_ids: list[int] | None) -
     return ids, [certificate_map[item] for item in ids]
 
 
-def _generate_biz_no(db: Session, model, field_name: str, prefix: str) -> str:
-    """Generate one readable business number using date and daily sequence."""
+def _lock_biz_no_sequence(db: Session, model, field_name: str, prefix: str) -> None:
+    """Serialize one PostgreSQL daily business number sequence in the current transaction."""
     today = _today_compact()
     bind = db.get_bind()
     if bind is not None and bind.dialect.name == "postgresql":
         lock_key_source = f"{model.__tablename__}:{field_name}:{prefix}:{today}"
         lock_key = int.from_bytes(hashlib.sha256(lock_key_source.encode("utf-8")).digest()[:8], "big", signed=True)
         db.execute(text("SELECT pg_advisory_xact_lock(:lock_key)"), {"lock_key": lock_key})
+
+
+def _generate_biz_no(db: Session, model, field_name: str, prefix: str) -> str:
+    """Generate one readable business number using date and daily sequence."""
+    today = _today_compact()
+    _lock_biz_no_sequence(db, model, field_name, prefix)
     like_pattern = f"{prefix}{today}%"
     column = getattr(model, field_name)
     latest_no = db.query(column).filter(column.like(like_pattern)).order_by(column.desc()).first()
