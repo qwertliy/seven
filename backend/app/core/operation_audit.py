@@ -278,7 +278,7 @@ def write_operation_log(
             success=success,
             status_code=status_code,
             result_code=result_code,
-            result_message=_truncate(result_message, 255),
+            result_message=result_message,
             ip=_request_ip(request),
             user_agent=_truncate(request.headers.get("user-agent"), 255),
             duration_ms=duration_ms,

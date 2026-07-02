@@ -1,18 +1,23 @@
 from __future__ import annotations
 
+import time
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from pydantic import ValidationError
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency
+from app.db.session import SessionLocal
 from app.core.request_context import get_request_id
+from app.core.operation_audit import json_dumps
 from app.core.response import error_payload, success_response
 from app.core.exceptions import AppError
 from app.core.config import get_settings
+from app.models.auth import SystemLog
 from app.schemas.booking import EducationPublicScheduleSignRequest
 from app.schemas.crm import CContractPublicSignRequest
 from app.schemas.chinaums_pay import ChinaumsPaymentNotifyPayload
@@ -38,6 +43,73 @@ from app.services.public_orders import get_hanlian_product_class_sync_data, list
 
 router = APIRouter(prefix="/api/public", tags=["Public"])
 legacy_router = APIRouter(tags=["Public"])
+
+
+def _truncate(value: str | None, limit: int) -> str | None:
+    """Return text truncated to the SystemLog column limit."""
+    if value is None:
+        return None
+    return value if len(value) <= limit else value[: limit - 3] + "..."
+
+
+def _request_ip(request: Request) -> str | None:
+    """Return the best-effort client IP for one public callback."""
+    forwarded_for = request.headers.get("x-forwarded-for")
+    if forwarded_for:
+        return forwarded_for.split(",", 1)[0].strip()
+    return request.client.host if request.client else None
+
+
+def _write_public_callback_error_log(
+    *,
+    request: Request,
+    module: str,
+    module_name: str,
+    action: str,
+    content: str,
+    payload: dict,
+    exc: Exception,
+    started_at: float,
+) -> None:
+    """Persist one failed public callback into the system operation log."""
+    status_code = getattr(exc, "status_code", 500)
+    result_code = getattr(exc, "code", None) or exc.__class__.__name__
+    result_message = getattr(exc, "message", None) or str(exc)
+    db = SessionLocal()
+    try:
+        db.add(
+            SystemLog(
+                request_id=get_request_id(),
+                module=module,
+                module_name=module_name,
+                action=action,
+                operation_type="CALLBACK",
+                content=_truncate(content, 512),
+                operator_id=None,
+                operator_name="系统回调",
+                target_type=None,
+                target_id=None,
+                target_name=None,
+                request_method=request.method.upper(),
+                request_path=_truncate(request.url.path, 255),
+                request_params=json_dumps({"query": dict(request.query_params), "body": payload}),
+                diff_data=None,
+                success=False,
+                status_code=status_code,
+                result_code=_truncate(result_code, 64),
+                result_message=result_message,
+                ip=_request_ip(request),
+                user_agent=_truncate(request.headers.get("user-agent"), 255),
+                duration_ms=int((time.perf_counter() - started_at) * 1000),
+                is_sensitive=True,
+                source="PUBLIC_CALLBACK",
+            )
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
 
 
 def _pdf_response(content: bytes, filename: str) -> Response:
@@ -349,6 +421,8 @@ async def chinaums_payment_notify_route(
     db: Session = Depends(db_dependency),
 ):
     """Handle one public Chinaums payment notification."""
+    started_at = time.perf_counter()
+    payload_data = {}
     try:
         content_type = (request.headers.get("content-type") or "").lower()
         if "application/json" in content_type:
@@ -369,10 +443,48 @@ async def chinaums_payment_notify_route(
         handle_chinaums_payment_notify(db, notify_payload, payload_data)
         return PlainTextResponse("SUCCESS")
     except AppError as exc:
+        _write_public_callback_error_log(
+            request=request,
+            module="finance",
+            module_name="财务管理",
+            action="payment:chinaums:notify",
+            content="银联商务支付通知回调失败",
+            payload=payload_data,
+            exc=exc,
+            started_at=started_at,
+        )
         return JSONResponse(
             status_code=exc.status_code,
             content=jsonable_encoder(error_payload(exc.code, exc.message, get_request_id(), exc.details)),
         )
+    except ValidationError as exc:
+        app_error = AppError("CHINAUMS-NOTIFY-PAYLOAD-001", "支付通知参数校验失败", 400, {"errors": exc.errors()})
+        _write_public_callback_error_log(
+            request=request,
+            module="finance",
+            module_name="财务管理",
+            action="payment:chinaums:notify",
+            content="银联商务支付通知回调失败",
+            payload=payload_data,
+            exc=app_error,
+            started_at=started_at,
+        )
+        return JSONResponse(
+            status_code=app_error.status_code,
+            content=jsonable_encoder(error_payload(app_error.code, app_error.message, get_request_id(), app_error.details)),
+        )
+    except Exception as exc:
+        _write_public_callback_error_log(
+            request=request,
+            module="finance",
+            module_name="财务管理",
+            action="payment:chinaums:notify",
+            content="银联商务支付通知回调异常",
+            payload=payload_data,
+            exc=exc,
+            started_at=started_at,
+        )
+        raise
 
 
 @router.post("/invoices/callback")
@@ -382,6 +494,8 @@ async def invoice_callback_route(
     db: Session = Depends(db_dependency),
 ):
     """Handle one public invoice callback."""
+    started_at = time.perf_counter()
+    payload_data = {}
     try:
         content_type = request.headers.get("content-type", "").lower()
         if "application/json" in content_type:
@@ -401,10 +515,32 @@ async def invoice_callback_route(
         result = handle_invoice_callback(db, payload_data, verify_token)
         return JSONResponse(content=jsonable_encoder(result))
     except AppError as exc:
+        _write_public_callback_error_log(
+            request=request,
+            module="finance",
+            module_name="财务管理",
+            action="invoice:callback",
+            content="发票通知回调失败",
+            payload=payload_data,
+            exc=exc,
+            started_at=started_at,
+        )
         return JSONResponse(
             status_code=exc.status_code,
             content=jsonable_encoder({"success": False, "code": exc.code, "message": exc.message}),
         )
+    except Exception as exc:
+        _write_public_callback_error_log(
+            request=request,
+            module="finance",
+            module_name="财务管理",
+            action="invoice:callback",
+            content="发票通知回调异常",
+            payload=payload_data,
+            exc=exc,
+            started_at=started_at,
+        )
+        raise
 
 
 @router.post("/contracts/signing/submit")
