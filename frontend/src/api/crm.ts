@@ -799,6 +799,20 @@ export type COrderRebateSummary = {
   recoveryReceivableStatus?: string;
 };
 
+export type FinanceRefundPaymentLog = {
+  id: number;
+  refundNo: string;
+  refundStatus: string;
+  refundAmountCent: number;
+  failureReason?: string;
+  errorCode?: string;
+  errorMessage?: string;
+  requestTimestamp?: string;
+  responseTimestamp?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
 export type COrderRefundApplicationPayload = {
   refundMethod: string;
   refundAmount?: number;
@@ -837,10 +851,13 @@ export type FinanceRefundApplicationItem = {
   approvalStatus: string;
   refundStatus: string;
   approvalInstanceId?: number;
+  paymentRefundStatus?: string;
+  paymentRefundLogs?: FinanceRefundPaymentLog[];
   financeProcessedAt?: string;
   financeProcessorId?: number;
   financeProcessorName?: string;
   financeRemark?: string;
+  financeProcessMode?: string;
   failureReason?: string;
   supplierId?: number;
   supplierNameSnapshot?: string;
@@ -3687,6 +3704,14 @@ export async function fetchFinanceRefundApplicationDetail(id: number) {
 export async function confirmFinanceRefundApplication(id: number, payload?: { remark?: string }) {
   const response = await apiClient.post<ApiResponse<FinanceRefundApplicationItem>>(
     `/api/admin/finance/payables/refund-applications/${id}/confirm`,
+    payload ?? {},
+  );
+  return response.data.data;
+}
+
+export async function retryFinanceRefundApplication(id: number, payload?: { remark?: string }) {
+  const response = await apiClient.post<ApiResponse<FinanceRefundApplicationItem>>(
+    `/api/admin/finance/payables/refund-applications/${id}/retry`,
     payload ?? {},
   );
   return response.data.data;

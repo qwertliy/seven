@@ -37,6 +37,7 @@ from app.services.c_order_refunds import (
     fail_finance_refund_application,
     get_finance_refund_application_detail,
     list_finance_refund_applications,
+    retry_finance_refund_application,
 )
 from app.services.finance import (
     allocate_fund_ledger,
@@ -635,6 +636,19 @@ def confirm_finance_refund_application_route(
     """Confirm a manual refund application."""
     payload = payload or FinanceRefundProcessRequest.model_validate({})
     return success_response(confirm_finance_refund_application(db, application_id, payload.remark, current_user), get_request_id())
+
+
+@router.post("/finance/payables/refund-applications/{application_id}/retry")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:refund-application:process", default_content="重试线上退费")
+def retry_finance_refund_application_route(
+    application_id: int,
+    payload: FinanceRefundProcessRequest | None = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:refund-application:process")),
+):
+    """Retry a failed online refund application."""
+    payload = payload or FinanceRefundProcessRequest.model_validate({})
+    return success_response(retry_finance_refund_application(db, application_id, payload.remark, current_user), get_request_id())
 
 
 @router.post("/finance/payables/refund-applications/{application_id}/fail")

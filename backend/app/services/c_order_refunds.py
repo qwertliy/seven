@@ -37,10 +37,15 @@ from app.services.fund_ledger_allocation_release import release_order_fund_ledge
 
 REFUND_METHODS = {"FULL", "BY_SKU", "PARTIAL"}
 ACTIVE_REFUND_STATUSES = {"PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING", "SUPPLIER_REFUND_PENDING"}
+ONLINE_REFUND_SYNCABLE_STATUSES = {"PENDING_REFUND", "REFUNDING"}
 FINAL_APPROVAL_STATUSES = {"APPROVED", "REJECTED", "CANCELED", "TERMINATED"}
 SUPPLIER_REFUND_WAITING_MESSAGE = "绑定供应商的订单需先确认供应商实际退款金额后才能完成学员退费"
 REBATE_RECOVERY_RECEIVABLE_TYPE = "REBATE_RECOVERY"
 REFUND_REBATE_SNAPSHOT_KEY = "rebateRecovery"
+PAYMENT_REFUND_HISTORY_KEY = "paymentRefundIds"
+FINANCE_PROCESS_MODE_KEY = "financeProcessMode"
+FINANCE_PROCESS_MODE_MANUAL = "MANUAL_REFUND"
+FINANCE_PROCESS_MODE_ONLINE_RETRY = "ONLINE_RETRY"
 
 
 def _to_decimal(value: object | None) -> Decimal:
@@ -252,6 +257,106 @@ def _source_snapshot(item: COrderRefundApplication) -> dict[str, Any]:
     return item.source_snapshot if isinstance(item.source_snapshot, dict) else {}
 
 
+def _payment_refund_history_ids(item: COrderRefundApplication) -> list[int]:
+    """Return all known payment refund record IDs for one refund application."""
+    ids: list[int] = []
+    raw_ids = _source_snapshot(item).get(PAYMENT_REFUND_HISTORY_KEY)
+    if isinstance(raw_ids, list):
+        for value in raw_ids:
+            try:
+                refund_id = int(value)
+            except (TypeError, ValueError):
+                continue
+            if refund_id > 0 and refund_id not in ids:
+                ids.append(refund_id)
+    if item.payment_refund_id and item.payment_refund_id not in ids:
+        ids.append(item.payment_refund_id)
+    return ids
+
+
+def _remember_payment_refund_id(item: COrderRefundApplication, refund_id: object | None) -> None:
+    """Append one payment refund record ID to the refund application snapshot history."""
+    try:
+        normalized_id = int(refund_id or 0)
+    except (TypeError, ValueError):
+        return
+    if normalized_id <= 0:
+        return
+    ids = _payment_refund_history_ids(item)
+    if normalized_id in ids:
+        return
+    snapshot = dict(_source_snapshot(item))
+    snapshot[PAYMENT_REFUND_HISTORY_KEY] = [*ids, normalized_id]
+    item.source_snapshot = snapshot
+
+
+def _set_finance_process_mode(item: COrderRefundApplication, mode: str) -> None:
+    """Persist how finance handled one refund application."""
+    snapshot = dict(_source_snapshot(item))
+    snapshot[FINANCE_PROCESS_MODE_KEY] = mode
+    item.source_snapshot = snapshot
+
+
+def _finance_process_mode(item: COrderRefundApplication) -> str | None:
+    """Return the visible finance handling mode for one refund application."""
+    mode = _normalize_text(_source_snapshot(item).get(FINANCE_PROCESS_MODE_KEY))
+    if mode:
+        return mode
+    if item.refund_status == "REFUND_SUCCESS" and item.finance_processor_id:
+        return FINANCE_PROCESS_MODE_MANUAL
+    return None
+
+
+def _serialize_payment_refund_log(payment_refund: CPaymentRefund) -> dict[str, Any]:
+    """Serialize one online refund request record for refund application detail."""
+    response = payment_refund.response_payload if isinstance(payment_refund.response_payload, dict) else {}
+    request = payment_refund.request_payload if isinstance(payment_refund.request_payload, dict) else {}
+    return {
+        "id": payment_refund.id,
+        "refundNo": payment_refund.refund_no,
+        "refundStatus": payment_refund.refund_status,
+        "refundAmountCent": payment_refund.refund_amount_cent,
+        "failureReason": _payment_refund_failure_reason(payment_refund),
+        "errorCode": _normalize_text(response.get("errCode") or response.get("respCode") or response.get("errorCode")),
+        "errorMessage": _normalize_text(response.get("errMsg") or response.get("respDesc") or response.get("message") or response.get("errorMessage")),
+        "requestTimestamp": _normalize_text(request.get("requestTimestamp")),
+        "responseTimestamp": _normalize_text(response.get("responseTimestamp")),
+        "createdAt": payment_refund.created_at.isoformat() if payment_refund.created_at else None,
+        "updatedAt": payment_refund.updated_at.isoformat() if payment_refund.updated_at else None,
+    }
+
+
+def _payment_refund_logs(db: Session, item: COrderRefundApplication) -> list[dict[str, Any]]:
+    """Return online refund request logs linked to one refund application."""
+    ids = _payment_refund_history_ids(item)
+    fallback_payment_order_id = item.payment_order_id
+    if fallback_payment_order_id is None and item.payment_refund_id:
+        fallback_payment_order_id = (
+            db.query(CPaymentRefund.payment_order_id)
+            .filter(CPaymentRefund.id == item.payment_refund_id)
+            .scalar()
+        )
+    if fallback_payment_order_id:
+        fallback_rows = (
+            db.query(CPaymentRefund.id)
+            .filter(
+                CPaymentRefund.payment_order_id == fallback_payment_order_id,
+                CPaymentRefund.refund_amount_cent == _to_cent(item.refund_amount),
+            )
+            .order_by(CPaymentRefund.id.asc())
+            .all()
+        )
+        for (refund_id,) in fallback_rows:
+            if refund_id not in ids:
+                ids.append(refund_id)
+    if not ids:
+        return []
+    ids = sorted(ids)
+    rows = db.query(CPaymentRefund).filter(CPaymentRefund.id.in_(ids)).order_by(CPaymentRefund.id.asc()).all()
+    row_map = {row.id: row for row in rows}
+    return [_serialize_payment_refund_log(row_map[refund_id]) for refund_id in ids if refund_id in row_map]
+
+
 def _latest_order_rebate_summary(db: Session, order_id: int) -> dict[str, Any] | None:
     """Return the latest rebate summary for one order."""
     row = (
@@ -417,6 +522,8 @@ def _create_rebate_recovery_receivable(
 
 def _serialize_refund_application(item: COrderRefundApplication, order: COrder | None = None, applicant_name: str | None = None) -> dict:
     """Serialize one refund application."""
+    payment_refund = getattr(item, "_synced_payment_refund", None)
+    payment_refund_logs = getattr(item, "_payment_refund_logs", [])
     return {
         "id": item.id,
         "applicationNo": item.application_no,
@@ -445,9 +552,12 @@ def _serialize_refund_application(item: COrderRefundApplication, order: COrder |
         "approvalInstanceId": item.approval_instance_id,
         "paymentOrderId": item.payment_order_id,
         "paymentRefundId": item.payment_refund_id,
+        "paymentRefundStatus": payment_refund.refund_status if payment_refund is not None else None,
+        "paymentRefundLogs": payment_refund_logs if isinstance(payment_refund_logs, list) else [],
         "financeProcessedAt": item.finance_processed_at,
         "financeProcessorId": item.finance_processor_id,
         "financeRemark": item.finance_remark,
+        "financeProcessMode": _finance_process_mode(item),
         "failureReason": item.failure_reason,
         "supplierId": item.supplier_id or (order.supplier_id if order else None),
         "supplierNameSnapshot": item.supplier_name_snapshot or (order.supplier_name_snapshot if order else None),
@@ -464,6 +574,25 @@ def _serialize_refund_application(item: COrderRefundApplication, order: COrder |
         "createdAt": item.created_at.isoformat() if item.created_at else None,
         "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
     }
+
+
+def _payment_refund_failure_reason(payment_refund: CPaymentRefund | None, fallback: str | None = None) -> str | None:
+    """Extract a readable failure reason from one payment-provider refund record."""
+    if payment_refund is None:
+        return _normalize_text(fallback)
+    response = payment_refund.response_payload if isinstance(payment_refund.response_payload, dict) else {}
+    message = _normalize_text(
+        response.get("errMsg")
+        or response.get("respDesc")
+        or response.get("message")
+        or response.get("errorMessage")
+        or fallback
+        or payment_refund.remark
+    )
+    code = _normalize_text(response.get("errCode") or response.get("respCode") or response.get("errorCode"))
+    if code and message:
+        return f"{code}：{message}"
+    return message or code
 
 
 def _sync_refund_application_approval_instance(
@@ -531,6 +660,32 @@ def _sync_refund_application_by_instance_id(
         .first()
     )
     return _sync_refund_application_approval_instance(db, item, instance, operator_id=operator_id)
+
+
+def _sync_refund_application_payment_refund(
+    db: Session,
+    item: COrderRefundApplication,
+    *,
+    operator_id: int | None,
+) -> bool:
+    """Sync a refund application from its linked online payment refund result."""
+    if not item.payment_refund_id:
+        return False
+    payment_refund = (
+        db.query(CPaymentRefund)
+        .filter(CPaymentRefund.id == item.payment_refund_id)
+        .first()
+    )
+    if payment_refund is None:
+        return False
+    setattr(item, "_synced_payment_refund", payment_refund)
+    if payment_refund.refund_status != "FAIL" or item.refund_status not in ONLINE_REFUND_SYNCABLE_STATUSES:
+        return False
+    item.refund_status = "REFUND_FAILED"
+    item.failure_reason = _payment_refund_failure_reason(payment_refund, item.failure_reason)
+    item.updated_by = operator_id
+    db.add(item)
+    return True
 
 
 def _sync_order_refund_status_from_application(
@@ -1034,8 +1189,25 @@ def _execute_auto_refund(db: Session, item: COrderRefundApplication, operator: U
         db.add(item)
         db.add(order)
         return
+    _remember_payment_refund_id(item, item.payment_refund_id)
     item.payment_refund_id = result.get("refundId")
-    item.refund_status = "REFUND_SUCCESS" if result.get("refundStatus") == "SUCCESS" else "REFUNDING"
+    _remember_payment_refund_id(item, item.payment_refund_id)
+    result_status = str(result.get("refundStatus") or "").upper()
+    if result_status == "SUCCESS":
+        item.refund_status = "REFUND_SUCCESS"
+        item.failure_reason = None
+    elif result_status in {"FAIL", "FAILED"}:
+        item.refund_status = "REFUND_FAILED"
+        item.failure_reason = _payment_refund_failure_reason(
+            db.query(CPaymentRefund)
+            .filter(CPaymentRefund.id == item.payment_refund_id)
+            .first()
+            if item.payment_refund_id
+            else None,
+            str(result.get("response") or ""),
+        )
+    else:
+        item.refund_status = "REFUNDING"
     item.updated_by = operator.id
     if item.refund_status == "REFUND_SUCCESS":
         _mark_order_after_refund(db, order, item, operator.id)
@@ -1134,7 +1306,22 @@ def list_finance_refund_applications(
         query = query.filter(COrderRefundApplication.approval_status == "APPROVED")
     if approval_status:
         query = query.filter(COrderRefundApplication.approval_status == approval_status)
-    if refund_status:
+    if refund_status == "REFUND_FAILED":
+        failed_payment_refund_ids = (
+            db.query(CPaymentRefund.id)
+            .filter(CPaymentRefund.refund_status == "FAIL")
+            .statement
+        )
+        query = query.filter(
+            or_(
+                COrderRefundApplication.refund_status == refund_status,
+                (
+                    COrderRefundApplication.refund_status.in_(ONLINE_REFUND_SYNCABLE_STATUSES)
+                    & COrderRefundApplication.payment_refund_id.in_(failed_payment_refund_ids)
+                ),
+            )
+        )
+    elif refund_status:
         query = query.filter(COrderRefundApplication.refund_status == refund_status)
     created_start = _parse_optional_datetime(created_from, "申请开始时间")
     if created_start:
@@ -1164,18 +1351,25 @@ def list_finance_refund_applications(
         )
         if changed:
             should_commit = _sync_order_refund_status_from_application(db, item, operator_id=current_user.id) or should_commit
+        payment_changed = _sync_refund_application_payment_refund(db, item, operator_id=current_user.id)
+        if payment_changed:
+            should_commit = _sync_order_refund_status_from_application(db, item, operator_id=current_user.id) or should_commit
         should_commit = changed or should_commit
+        should_commit = payment_changed or should_commit
     if should_commit:
         db.commit()
-    user_map = _get_user_profile_map(db, {item.created_by for item, _ in rows if item.created_by})
-    return [
-        _serialize_refund_application(item, order, user_map.get(item.created_by, {}).get("name"))
-        for item, order in rows
-    ], total
+    user_ids = {value for item, _ in rows for value in [item.created_by, item.finance_processor_id] if value}
+    user_map = _get_user_profile_map(db, user_ids)
+    result = []
+    for item, order in rows:
+        data = _serialize_refund_application(item, order, user_map.get(item.created_by, {}).get("name"))
+        data["financeProcessorName"] = user_map.get(item.finance_processor_id, {}).get("name")
+        result.append(data)
+    return result, total
 
 
 def count_pending_finance_refund_applications(db: Session, current_user: UnifiedUser) -> int:
-    """Count approved refund applications that still need finance confirmation."""
+    """Count approved refund applications that still need finance handling."""
     order_query = _apply_c_order_scope(db.query(COrder.id), current_user, db)
     visible_order_ids = order_query.statement
     sync_candidates = (
@@ -1200,12 +1394,23 @@ def count_pending_finance_refund_applications(db: Session, current_user: Unified
     if should_commit:
         db.commit()
 
+    failed_payment_refund_ids = (
+        db.query(CPaymentRefund.id)
+        .filter(CPaymentRefund.refund_status == "FAIL")
+        .statement
+    )
     return (
         db.query(COrderRefundApplication.id)
         .filter(
             COrderRefundApplication.order_id.in_(visible_order_ids),
             COrderRefundApplication.approval_status == "APPROVED",
-            COrderRefundApplication.refund_status == "FINANCE_PENDING",
+            or_(
+                COrderRefundApplication.refund_status.in_(["FINANCE_PENDING", "REFUND_FAILED"]),
+                (
+                    COrderRefundApplication.refund_status.in_(ONLINE_REFUND_SYNCABLE_STATUSES)
+                    & COrderRefundApplication.payment_refund_id.in_(failed_payment_refund_ids)
+                ),
+            ),
             COrderRefundApplication.is_deleted.is_(False),
         )
         .count()
@@ -1228,6 +1433,12 @@ def get_finance_refund_application_detail(db: Session, application_id: int, curr
         _sync_order_refund_status_from_application(db, item, operator_id=current_user.id)
         db.commit()
         db.refresh(item)
+    if _sync_refund_application_payment_refund(db, item, operator_id=current_user.id):
+        _sync_order_refund_status_from_application(db, item, operator_id=current_user.id)
+        db.commit()
+        db.refresh(item)
+    _sync_refund_application_payment_refund(db, item, operator_id=current_user.id)
+    setattr(item, "_payment_refund_logs", _payment_refund_logs(db, item))
     user_map = _get_user_profile_map(db, {item.created_by, item.finance_processor_id} - {None})
     data = _serialize_refund_application(item, order, user_map.get(item.created_by, {}).get("name"))
     data["financeProcessorName"] = user_map.get(item.finance_processor_id, {}).get("name")
@@ -1253,9 +1464,11 @@ def confirm_finance_refund_application(db: Session, application_id: int, remark:
     if _to_decimal(item.refund_amount) > current_refundable_amount:
         raise AppError("FINANCE-REFUND-AMOUNT-001", "退费金额超过订单当前可退金额，请重新核对后处理", 400)
     item.refund_status = "REFUND_SUCCESS"
-    item.finance_processed_at = _now_iso()
+    item.finance_processed_at = datetime.now(UTC)
     item.finance_processor_id = current_user.id
     item.finance_remark = _normalize_text(remark)
+    _set_finance_process_mode(item, FINANCE_PROCESS_MODE_MANUAL)
+    item.failure_reason = None
     item.updated_by = current_user.id
     db.add(item)
     db.flush()
@@ -1295,6 +1508,58 @@ def confirm_finance_refund_application(db: Session, application_id: int, remark:
     return _serialize_refund_application(item, order, current_user.real_name)
 
 
+def retry_finance_refund_application(db: Session, application_id: int, remark: str | None, current_user: UnifiedUser) -> dict:
+    """Retry one failed online refund application through the payment provider."""
+    item = db.query(COrderRefundApplication).filter(COrderRefundApplication.id == application_id, COrderRefundApplication.is_deleted.is_(False)).first()
+    if item is None:
+        raise AppError("FINANCE-REFUND-404", "退费申请不存在", 404)
+    order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+    if order is None:
+        raise AppError("FINANCE-REFUND-ORDER-404", "订单不存在", 404)
+    _assert_c_order_access(db, current_user, order)
+    if _sync_refund_application_by_instance_id(db, item, operator_id=current_user.id):
+        db.flush()
+    if _sync_refund_application_payment_refund(db, item, operator_id=current_user.id):
+        db.flush()
+    if item.refund_status != "REFUND_FAILED":
+        raise AppError("FINANCE-REFUND-RETRY-STATUS-001", "只有退费失败的申请可以重试", 400)
+    if item.refund_source_type != "NEW_SYSTEM_PAYMENT":
+        raise AppError("FINANCE-REFUND-RETRY-SOURCE-001", "当前退费申请不支持线上重试，请使用手动退费", 400)
+    if item.supplier_refund_receivable_id and item.supplier_refund_actual_amount is None:
+        raise AppError("FINANCE-REFUND-SUPPLIER-PENDING-001", SUPPLIER_REFUND_WAITING_MESSAGE, 400)
+    previous_refund_id = item.payment_refund_id
+    previous_failure_reason = item.failure_reason
+    _remember_payment_refund_id(item, previous_refund_id)
+    item.failure_reason = None
+    item.finance_remark = _normalize_text(remark) or item.finance_remark
+    item.finance_processed_at = datetime.now(UTC)
+    item.finance_processor_id = current_user.id
+    _set_finance_process_mode(item, FINANCE_PROCESS_MODE_ONLINE_RETRY)
+    item.updated_by = current_user.id
+    db.add(item)
+    db.flush()
+    _execute_auto_refund(db, item, current_user)
+    db.commit()
+    db.refresh(item)
+    _sync_refund_application_payment_refund(db, item, operator_id=current_user.id)
+    setattr(item, "_payment_refund_logs", _payment_refund_logs(db, item))
+    set_audit_target("c_order_refund_application", item.id, item.application_no)
+    set_audit_content(f"财务重试订单【{order.order_no}】线上退费，退费金额：¥{_money(item.refund_amount)}")
+    set_audit_diff(
+        {
+            "orderNo": order.order_no,
+            "applicationNo": item.application_no,
+            "refundAmount": _money(item.refund_amount),
+            "previousPaymentRefundId": previous_refund_id,
+            "paymentRefundId": item.payment_refund_id,
+            "previousFailureReason": previous_failure_reason,
+            "refundStatus": item.refund_status,
+            "failureReason": item.failure_reason,
+        }
+    )
+    return _serialize_refund_application(item, order, current_user.real_name)
+
+
 def fail_finance_refund_application(db: Session, application_id: int, remark: str | None, current_user: UnifiedUser) -> dict:
     """Mark one finance refund application as failed."""
     item = db.query(COrderRefundApplication).filter(COrderRefundApplication.id == application_id, COrderRefundApplication.is_deleted.is_(False)).first()
@@ -1307,7 +1572,7 @@ def fail_finance_refund_application(db: Session, application_id: int, remark: st
     if _sync_refund_application_by_instance_id(db, item, operator_id=current_user.id):
         db.flush()
     item.refund_status = "REFUND_FAILED"
-    item.finance_processed_at = _now_iso()
+    item.finance_processed_at = datetime.now(UTC)
     item.finance_processor_id = current_user.id
     item.failure_reason = _normalize_text(remark)
     item.updated_by = current_user.id

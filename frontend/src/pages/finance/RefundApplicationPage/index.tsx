@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button, Drawer, Input, Modal, Space, message, type TableColumnsType } from "antd";
 import DataTable from "@/components/DataTable";
 import ApplicationDateShortcutBar, { type ApplicationDateRangeKey, type ApplicationDateRangeValue } from "@/components/finance/ApplicationDateShortcutBar";
@@ -8,12 +8,13 @@ import PermissionControl from "@/components/auth/PermissionControl";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import StatusTag from "@/components/StatusTag";
 import Select from "@/components/Select";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import {
   confirmFinanceRefundApplication,
-  failFinanceRefundApplication,
   notifyFinanceRefundBadgeRefresh,
   fetchFinanceRefundApplicationDetail,
   fetchFinanceRefundApplications,
+  retryFinanceRefundApplication,
   type FinanceRefundApplicationItem,
 } from "@/api/crm";
 import { formatCurrency } from "@/components/crm/crmShared";
@@ -22,6 +23,13 @@ import { submitOnEnter } from "@/utils/form";
 
 function refundMethodLabel(record: Pick<FinanceRefundApplicationItem, "refundBizType" | "refundMethod">) {
   return record.refundBizType === "PRODUCT_CHANGE" && record.refundMethod === "PARTIAL" ? "产品变更" : enumLabel({}, "REFUND_METHOD", record.refundMethod);
+}
+
+function financeProcessModeLabel(record: Pick<FinanceRefundApplicationItem, "financeProcessMode" | "refundStatus" | "financeProcessorId">) {
+  if (record.financeProcessMode === "MANUAL_REFUND") return "财务手动退费";
+  if (record.financeProcessMode === "ONLINE_RETRY") return "线上重试退费";
+  if (record.refundStatus === "REFUND_SUCCESS" && record.financeProcessorId) return "财务手动退费";
+  return "-";
 }
 
 /**
@@ -66,25 +74,24 @@ function RefundApplicationPage() {
     void loadData();
   }, [page, pageSize, queryKey]);
 
-  const processApplication = (record: FinanceRefundApplicationItem, action: "confirm" | "fail") => {
+  const processApplication = (record: FinanceRefundApplicationItem, action: "confirm" | "retry") => {
     const supplierRefundPending = Boolean(record.supplierRefundReceivableId && record.supplierRefundActualAmount === undefined);
+    const isRetry = action === "retry";
     Modal.confirm({
-      title: action === "confirm" ? "确认已手动退费" : "标记退费失败",
+      title: isRetry ? "重试线上退费" : "确认已手动退费",
       content: supplierRefundPending && action === "confirm"
         ? `退费申请 ${record.applicationNo} 已创建供应商退款应收，请先确认供应商实际退款金额后再处理学员退费。`
         : `退费申请 ${record.applicationNo}，金额 ${formatCurrency(record.refundAmount)}`,
-      okText: action === "confirm" ? "确认已退费" : "标记失败",
-      okButtonProps: { danger: action === "fail", disabled: supplierRefundPending && action === "confirm" },
+      okText: isRetry ? "重试退费" : "确认已退费",
+      okButtonProps: { disabled: supplierRefundPending && action === "confirm" },
       async onOk() {
         try {
-          if (action === "confirm") {
-            await confirmFinanceRefundApplication(record.id);
-            messageApi.success("已确认手动退费");
-          } else {
-            await failFinanceRefundApplication(record.id);
-            messageApi.success("已标记退费失败");
-          }
+          await (isRetry ? retryFinanceRefundApplication(record.id) : confirmFinanceRefundApplication(record.id));
+          messageApi.success(isRetry ? "已提交重试退费" : "已确认手动退费");
           await loadData();
+          if (detail?.id === record.id) {
+            setDetail(await fetchFinanceRefundApplicationDetail(record.id));
+          }
           notifyFinanceRefundBadgeRefresh();
         } catch (error) {
           messageApi.error(error instanceof Error ? error.message : "处理退费申请失败");
@@ -182,7 +189,28 @@ function RefundApplicationPage() {
         width: 140,
         render: (value?: string) => enumLabel({}, "REFUND_SOURCE_TYPE", value),
       },
-      { title: "申请人", dataIndex: "applicantName", width: 120 },
+      {
+        title: "处理方式",
+        dataIndex: "financeProcessMode",
+        width: 140,
+        render: (_: string | undefined, record) => financeProcessModeLabel(record),
+      },
+      {
+        title: "处理人",
+        dataIndex: "financeProcessorName",
+        width: 140,
+        render: (_: string | undefined, record) => (
+          <UserProfilePopover userId={record.financeProcessorId} name={record.financeProcessorName} compact />
+        ),
+      },
+      {
+        title: "申请人",
+        dataIndex: "applicantName",
+        width: 140,
+        render: (_: string | undefined, record) => (
+          <UserProfilePopover userId={record.createdBy} name={record.applicantName} compact />
+        ),
+      },
       { title: "申请时间", dataIndex: "createdAt", width: 180, render: dateTimeOrDash },
       {
         title: "操作",
@@ -208,15 +236,23 @@ function RefundApplicationPage() {
                 )}
               </PermissionControl>
             ) : null}
-            {["FINANCE_PENDING", "REFUNDING"].includes(record.refundStatus) ? (
+            {record.refundStatus === "REFUND_FAILED" ? (
               <PermissionControl permission="finance:refund-application:process">
                 <Button
                   size="small"
-                  color="danger"
+                  color="default"
                   variant="filled"
-                  onClick={() => processApplication(record, "fail")}
+                  onClick={() => processApplication(record, "retry")}
                 >
-                  标记失败
+                  重试退费
+                </Button>
+                <Button
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  onClick={() => processApplication(record, "confirm")}
+                >
+                  手动退费
                 </Button>
               </PermissionControl>
             ) : null}
@@ -313,6 +349,10 @@ function RefundApplicationPage() {
             <div className="grid grid-cols-2 gap-4">
               <Info label="申请单号" value={detail.applicationNo} />
               <Info label="订单号" value={detail.orderNo} />
+              <Info
+                label="申请人"
+                value={<UserProfilePopover userId={detail.createdBy} name={detail.applicantName} compact />}
+              />
               <Info label="业务类型" value={enumLabel({}, "REFUND_BIZ_TYPE", detail.refundBizType)} />
               <Info label="来源类型" value={enumLabel({}, "REFUND_SOURCE_TYPE", detail.refundSourceType)} />
               <Info label="退费方式" value={refundMethodLabel(detail)} />
@@ -321,7 +361,12 @@ function RefundApplicationPage() {
               <Info label="实付金额" value={formatCurrency(detail.paidAmount)} />
               <Info label="审批状态" value={enumLabel({}, "REFUND_APPROVAL_STATUS", detail.approvalStatus)} />
               <Info label="退费状态" value={enumLabel({}, "REFUND_STATUS", detail.refundStatus)} />
-              <Info label="财务处理人" value={detail.financeProcessorName} />
+              <Info label="支付退款状态" value={detail.paymentRefundStatus ? enumLabel({}, "REFUND_STATUS", detail.paymentRefundStatus) : undefined} />
+              <Info label="处理方式" value={financeProcessModeLabel(detail)} />
+              <Info
+                label="财务处理人"
+                value={<UserProfilePopover userId={detail.financeProcessorId} name={detail.financeProcessorName} compact />}
+              />
               <Info label="财务处理时间" value={dateTimeOrDash(detail.financeProcessedAt)} />
               <Info label="供应商" value={detail.supplierNameSnapshot} />
               <Info label="供应商默认应退" value={formatCurrency(detail.supplierRefundDefaultAmount)} />
@@ -345,10 +390,45 @@ function RefundApplicationPage() {
                 </Space>
               </div>
             ) : null}
+            {detail.refundStatus === "REFUND_FAILED" ? (
+              <div>
+                <div className="mb-2 font-medium text-slate-700">失败原因</div>
+                <div className="rounded border border-rose-200 bg-rose-50 p-3 text-rose-700">
+                  {detail.failureReason || "-"}
+                </div>
+              </div>
+            ) : null}
+            {detail.paymentRefundLogs?.length ? (
+              <div>
+                <div className="mb-2 font-medium text-slate-700">线上退费请求记录</div>
+                <Space direction="vertical" className="w-full">
+                  {detail.paymentRefundLogs.map((log, index) => (
+                    <div key={log.id} className="rounded border border-slate-200 bg-slate-50 p-3 text-slate-700">
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-medium text-slate-800">第 {index + 1} 次：{log.refundNo}</span>
+                        <StatusTag
+                          variant={log.refundStatus === "SUCCESS" ? "success" : log.refundStatus === "FAIL" ? "danger" : "warning"}
+                          label={enumLabel({}, "REFUND_STATUS", log.refundStatus)}
+                        />
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                        <Info label="请求时间" value={dateTimeOrDash(log.requestTimestamp || log.createdAt)} />
+                        <Info label="响应时间" value={dateTimeOrDash(log.responseTimestamp || log.updatedAt)} />
+                      </div>
+                      {log.refundStatus === "FAIL" || log.failureReason ? (
+                        <div className="mt-2 rounded border border-rose-200 bg-white p-2 text-rose-700">
+                          {log.failureReason || log.errorMessage || "-"}
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
+                </Space>
+              </div>
+            ) : null}
             <div>
-              <div className="mb-2 font-medium text-slate-700">备注 / 失败原因</div>
+              <div className="mb-2 font-medium text-slate-700">备注</div>
               <div className="rounded border border-slate-200 bg-slate-50 p-3 text-slate-700">
-                {detail.financeRemark || detail.failureReason || "-"}
+                {detail.financeRemark || "-"}
               </div>
             </div>
           </div>
@@ -363,7 +443,7 @@ function RefundApplicationPage() {
   );
 }
 
-function Info({ label, value }: { label: string; value?: string | number | null }) {
+function Info({ label, value }: { label: string; value?: ReactNode }) {
   return (
     <div>
       <div className="text-xs text-slate-500">{label}</div>

@@ -56,6 +56,7 @@ class AuditContext:
     content: str | None = None
     diff_data: dict[str, Any] | list[Any] | str | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+    skip_log: bool = False
 
 
 _audit_context: ContextVar[AuditContext | None] = ContextVar("audit_context", default=None)
@@ -143,6 +144,11 @@ def set_audit_diff(diff_data: dict[str, Any] | list[Any] | str | None) -> None:
 def set_audit_extra(**extra: Any) -> None:
     """Merge extra values into current request audit context."""
     get_audit_context().extra.update(extra)
+
+
+def skip_audit_log() -> None:
+    """Skip writing the current successful request audit log."""
+    get_audit_context().skip_log = True
 
 
 def mask_sensitive(value: Any) -> Any:
@@ -351,6 +357,8 @@ class OperationAuditMiddleware:
             meta = context.meta or meta
             if meta is not None and _should_record(request, meta):
                 success = status_code is not None and status_code < 400
+                if context.skip_log and success:
+                    return
                 if result_code is None and not success:
                     result_code = f"HTTP-{status_code}"
                 if result_message is None and not success:

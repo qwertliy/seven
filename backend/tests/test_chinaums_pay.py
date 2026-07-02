@@ -634,6 +634,37 @@ def test_create_qrcode_uses_timestamp_expire_time_and_fallback_url(monkeypatch) 
         db.close()
 
 
+def test_create_qrcode_reuses_active_order_after_sequence_lock(monkeypatch) -> None:
+    """Verify duplicate qrcode requests reuse the payment order created by the first request."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        _seed_payment_config(db)
+        order, payment_order = _seed_payment_order(db)
+        payment_order.request_payload = {"returnUrl": "https://fns.hlxfjy.cn/"}
+        payment_order.amount_cent = 1
+        payment_order.expire_at = datetime.now() + timedelta(minutes=30)
+        db.commit()
+        active_results = [None, payment_order]
+        locks: list[tuple[str, str]] = []
+        _FakeChinaumsClient.response = {"errCode": "SUCCESS", "billQRCode": "https://pay.example/new"}
+        _FakeChinaumsClient.post_called = 0
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+        monkeypatch.setattr("app.services.chinaums_pay._active_payment_order", lambda *_args, **_kwargs: active_results.pop(0))
+        monkeypatch.setattr("app.services.chinaums_pay._lock_biz_no_sequence", lambda _db, _model, field_name, prefix: locks.append((field_name, prefix)))
+
+        result = create_chinaums_payment_qrcode(db, ChinaumsBillQrCodeCreateRequest.model_validate({"orderId": order.id, "expireMinutes": 30}), user)
+
+        assert result["paymentOrderId"] == payment_order.id
+        assert result["paymentNo"] == payment_order.payment_no
+        assert result["billQRCode"] == payment_order.bill_qrcode
+        assert result["amountCent"] == 1
+        assert locks == [("payment_no", "PO")]
+        assert _FakeChinaumsClient.post_called == 0
+    finally:
+        db.close()
+
+
 def test_create_qrcode_prefers_order_bound_business_subject(monkeypatch) -> None:
     """Verify an order-bound subject is reused when creating a Chinaums payment QR code."""
     db = _make_db()

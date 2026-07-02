@@ -90,3 +90,16 @@
 .fee-editor-switch {
   min-width: 58px;
 }
+
+.product-operation-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.product-operation-log-item {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 12px;
+}

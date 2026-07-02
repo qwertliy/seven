@@ -82,6 +82,8 @@ def list_target_operation_logs_route(
         require_permission("education:class:view")(current_user=current_user, db=db)
     elif target_type == "education_class_rule":
         require_permission("education:class-rule:view")(current_user=current_user, db=db)
+    elif target_type == "education_course_product":
+        require_permission("product:package:view")(current_user=current_user, db=db)
     else:
         require_permission("system:operation-log")(current_user=current_user, db=db)
     items, total = list_operation_logs(

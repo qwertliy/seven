@@ -20,6 +20,7 @@ from app.services.chinaums_pay_client import ChinaumsPayClient
 from app.services.crm_c import (
     _assert_c_order_access,
     _generate_biz_no,
+    _lock_biz_no_sequence,
     _money,
     _normalize_text,
     _get_c_order_or_404,
@@ -212,6 +213,38 @@ def _active_payment_order(db: Session, order_id: int) -> CPaymentOrder | None:
         .order_by(CPaymentOrder.id.desc())
         .first()
     )
+
+
+def _can_reuse_order_payment_qrcode(
+    payment_order: CPaymentOrder | None,
+    *,
+    amount_cent: int,
+    payment_config_id: int | None,
+    return_url: str,
+) -> bool:
+    """Return whether an existing order payment QR code matches this request."""
+    return bool(
+        payment_order
+        and _is_future_datetime(payment_order.expire_at)
+        and payment_order.bill_qrcode
+        and payment_order.amount_cent == amount_cent
+        and payment_order.payment_config_id == payment_config_id
+        and _coerce_mapping(payment_order.request_payload).get("returnUrl") == return_url
+    )
+
+
+def _serialize_order_payment_qrcode(payment_order: CPaymentOrder) -> dict:
+    """Serialize one order payment QR code response."""
+    return {
+        "paymentOrderId": payment_order.id,
+        "paymentNo": payment_order.payment_no,
+        "billNo": payment_order.bill_no,
+        "billDate": payment_order.bill_date,
+        "billQRCode": payment_order.bill_qrcode,
+        "expireAt": payment_order.expire_at.isoformat() if payment_order.expire_at else None,
+        "status": payment_order.status,
+        "amountCent": payment_order.amount_cent,
+    }
 
 
 def _latest_payment_order(db: Session, order_id: int) -> CPaymentOrder | None:
@@ -975,23 +1008,24 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
         raise AppError("CHINAUMS-PAY-AMOUNT-005", "支付金额不能超过订单剩余应付金额", 400)
     desired_return_url = _order_payment_return_url(client)
     active = _active_payment_order(db, order.id)
-    if (
-        active
-        and _is_future_datetime(active.expire_at)
-        and active.bill_qrcode
-        and active.amount_cent == desired_amount_cent
-        and active.payment_config_id == (payment_config.id if payment_config else None)
-        and _coerce_mapping(active.request_payload).get("returnUrl") == desired_return_url
+    payment_config_id = payment_config.id if payment_config else None
+    if _can_reuse_order_payment_qrcode(
+        active,
+        amount_cent=desired_amount_cent,
+        payment_config_id=payment_config_id,
+        return_url=desired_return_url,
     ):
-        return {
-            "paymentOrderId": active.id,
-            "paymentNo": active.payment_no,
-            "billNo": active.bill_no,
-            "billDate": active.bill_date,
-            "billQRCode": active.bill_qrcode,
-            "expireAt": active.expire_at.isoformat() if active.expire_at else None,
-            "status": active.status,
-        }
+        return _serialize_order_payment_qrcode(active)
+
+    _lock_biz_no_sequence(db, CPaymentOrder, "payment_no", "PO")
+    active = _active_payment_order(db, order.id)
+    if _can_reuse_order_payment_qrcode(
+        active,
+        amount_cent=desired_amount_cent,
+        payment_config_id=payment_config_id,
+        return_url=desired_return_url,
+    ):
+        return _serialize_order_payment_qrcode(active)
 
     china_now = _china_now()
     bill_date = china_now.strftime("%Y-%m-%d")
@@ -1004,7 +1038,7 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
         business_subject_id=payment_subject.id,
         business_subject_name=payment_subject.subject_name,
         business_subject_snapshot=_business_subject_snapshot(payment_subject),
-        payment_config_id=payment_config.id if payment_config else None,
+        payment_config_id=payment_config_id,
         payment_config_snapshot=payment_config_snapshot,
         provider="CHINAUMS",
         channel="BILLS_QR",
@@ -1061,16 +1095,7 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
     set_audit_target("c_payment_order", payment_order.id, payment_order.payment_no)
     set_audit_content(f"为订单【{order.order_no}】生成银联支付码")
     set_audit_diff({"orderNo": order.order_no, "paymentNo": payment_order.payment_no, "billNo": payment_order.bill_no, "amountCent": payment_order.amount_cent})
-    return {
-        "paymentOrderId": payment_order.id,
-        "paymentNo": payment_order.payment_no,
-        "billNo": payment_order.bill_no,
-        "billDate": payment_order.bill_date,
-        "billQRCode": payment_order.bill_qrcode,
-        "expireAt": payment_order.expire_at.isoformat() if payment_order.expire_at else None,
-        "status": payment_order.status,
-        "amountCent": payment_order.amount_cent,
-    }
+    return _serialize_order_payment_qrcode(payment_order)
 
 
 def create_batch_chinaums_payment_qrcode(db: Session, payload: ChinaumsBatchBillQrCodeCreateRequest, current_user: UnifiedUser) -> dict:
