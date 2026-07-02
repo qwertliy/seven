@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Button,
   Form,
@@ -10,8 +10,11 @@ import {
   message,
   type TableColumnsType,
 } from "antd";
-import { ReloadOutlined, SearchOutlined, SyncOutlined } from "@ant-design/icons";
+import { RefreshCw, Search, UploadCloud } from "lucide-react";
 import DataTable from "@/components/DataTable";
+import CertificateDimensionCascader, {
+  type CertificateDimensionPath,
+} from "@/components/CertificateDimensionCascader";
 import MaskedCopyText from "@/components/MaskedCopyText";
 import MetricCard from "@/components/crm/MetricCard";
 import PageHeader from "@/components/PageHeader";
@@ -52,6 +55,23 @@ const STATUS_ACCENTS: Record<ExamScoreStatus, string> = {
   PASSED: "text-emerald-600",
 };
 
+function certificateDimensionParams(value?: CertificateDimensionPath) {
+  const params: {
+    workTypeId?: number;
+    workLevelId?: number;
+    workDirectionId?: number;
+  } = {};
+  value?.forEach((item) => {
+    const [type, id] = item.split(":");
+    const numericId = Number(id);
+    if (!Number.isFinite(numericId)) return;
+    if (type === "type") params.workTypeId = numericId;
+    if (type === "level") params.workLevelId = numericId;
+    if (type === "direction") params.workDirectionId = numericId;
+  });
+  return params;
+}
+
 /** Render the education exam score management page. */
 function ExamScoreManagementPage() {
   const [form] = Form.useForm();
@@ -65,15 +85,22 @@ function ExamScoreManagementPage() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailOrderId, setDetailOrderId] = useState<number>();
 
-  const loadData = async (nextPage = page, nextPageSize = pageSize) => {
+  const examScoreQueryParams = useCallback((examStatus?: ExamScoreStatus) => {
+    const values = form.getFieldsValue();
+    return {
+      keyword: values.keyword,
+      ...certificateDimensionParams(values.certificateDimension),
+      teacherId: values.teacherId,
+      examStatus: examStatus ?? values.examStatus,
+      roundNo: values.roundNo === null ? undefined : values.roundNo,
+    };
+  }, [form]);
+
+  const loadData = useCallback(async (nextPage: number, nextPageSize: number) => {
     setLoading(true);
     try {
-      const values = form.getFieldsValue();
       const data = await fetchExamScores({
-        keyword: values.keyword,
-        teacherId: values.teacherId,
-        examStatus: values.examStatus,
-        roundNo: values.roundNo === null ? undefined : values.roundNo,
+        ...examScoreQueryParams(),
         page: nextPage,
         pageSize: nextPageSize,
       });
@@ -87,12 +114,12 @@ function ExamScoreManagementPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [examScoreQueryParams]);
 
   const applyStatusFilter = (examStatus: ExamScoreStatus) => {
     form.setFieldsValue({ examStatus });
     setLoading(true);
-    void fetchExamScores({ ...form.getFieldsValue(), examStatus, page: 1, pageSize })
+    void fetchExamScores({ ...examScoreQueryParams(examStatus), page: 1, pageSize })
       .then((data) => {
         setRows(data.items);
         setTotal(data.total);
@@ -108,7 +135,7 @@ function ExamScoreManagementPage() {
 
   useEffect(() => {
     void loadData(1, pageSize);
-  }, []);
+  }, [loadData, pageSize]);
 
   const openDetail = (record: ExamScoreRow) => {
     setDetailOrderId(record.orderId);
@@ -244,11 +271,11 @@ function ExamScoreManagementPage() {
         title="成绩管理"
         actions={
           <Space>
-            <Button icon={<ReloadOutlined />} onClick={() => void loadData()} loading={loading}>
+            <Button icon={<RefreshCw size={16} />} onClick={() => void loadData(page, pageSize)} loading={loading}>
               刷新
             </Button>
             <PermissionControl permission="education:exam-score:sync">
-              <Button type="primary" icon={<SyncOutlined />} loading={syncing} onClick={handleSync}>
+              <Button type="primary" icon={<UploadCloud size={16} />} loading={syncing} onClick={handleSync}>
                 同步老系统
               </Button>
             </PermissionControl>
@@ -276,9 +303,12 @@ function ExamScoreManagementPage() {
 
       <div className="prototype-filter-card">
         <Form form={form} layout="vertical" onFinish={() => void loadData(1, pageSize)}>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(220px,1fr)_minmax(180px,220px)_minmax(180px,220px)_minmax(140px,180px)_auto] md:items-end">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_minmax(220px,260px)_minmax(180px,220px)_minmax(180px,220px)_minmax(140px,180px)_auto] xl:items-end">
             <Form.Item name="keyword" label="关键词" className="mb-0">
-              <Input allowClear prefix={<SearchOutlined />} placeholder="姓名 / 电话 / 身份证 / 订单号" />
+              <Input allowClear prefix={<Search size={16} />} placeholder="姓名 / 电话 / 身份证 / 订单号" />
+            </Form.Item>
+            <Form.Item name="certificateDimension" label="证书" className="mb-0">
+              <CertificateDimensionCascader placeholder="全部证书" />
             </Form.Item>
             <Form.Item name="teacherId" label="教务老师" className="mb-0">
               <AcademicTeacherSelect allowClear includeInactive placeholder="全部教务老师" />
@@ -290,7 +320,7 @@ function ExamScoreManagementPage() {
               <InputNumber min={1} precision={0} placeholder="全部批次" className="w-full" />
             </Form.Item>
             <div className="flex gap-3">
-              <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>
+              <Button type="primary" htmlType="submit" icon={<Search size={16} />}>
                 查询
               </Button>
               <Button

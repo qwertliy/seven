@@ -553,6 +553,8 @@ export async function updateExamRule(id: number, payload: ExamRulePayload) {
 export async function fetchExamScores(params: {
   keyword?: string;
   workTypeId?: number;
+  workLevelId?: number;
+  workDirectionId?: number;
   certificateId?: number;
   roundNo?: number;
   examStatus?: ExamScoreStatus;

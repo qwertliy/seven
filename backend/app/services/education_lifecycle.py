@@ -4791,6 +4791,8 @@ def _scoped_exam_score_order_ids(
     keyword: str | None,
     teacher_id: int | None,
     work_type_id: int | None,
+    work_level_id: int | None,
+    work_direction_id: int | None,
     certificate_id: int | None,
     round_no: int | None,
     exam_status: str | None,
@@ -4799,27 +4801,34 @@ def _scoped_exam_score_order_ids(
 ) -> tuple[list[int], int, dict[str, int]]:
     """Return accurately counted and paged exam score order ids."""
     _, visible_user_ids = _get_scope_user_ids(db, current_user, LIFECYCLE_SCOPE_MODULE)
-    work_type_ids = _fire_work_type_ids(db, work_type_id)
     params: dict[str, Any] = {
         "limit": page_size,
         "offset": (page - 1) * page_size,
         "keyword": f"%{keyword.strip()}%" if keyword else None,
         "teacher_id": teacher_id,
-        "work_type_ids": work_type_ids or [-1],
+        "work_type_id": work_type_id,
+        "work_level_id": work_level_id,
+        "work_direction_id": work_direction_id,
         "certificate_id": certificate_id,
         "round_no": round_no,
         "exam_status": exam_status,
         "visible_user_ids": list(visible_user_ids or []),
     }
     conditions = [
-        "o.is_deleted = false",
+        *_active_lifecycle_order_sql_conditions("o"),
         "s.is_deleted = false",
-        "c.work_type_id = ANY(:work_type_ids)",
+        "c.is_deleted = false",
     ]
     if keyword:
         conditions.append("(s.student_name ILIKE :keyword OR s.phone ILIKE :keyword OR s.id_card_no ILIKE :keyword OR o.order_no ILIKE :keyword)")
     if teacher_id:
         conditions.append("o.teacher_id = :teacher_id")
+    if work_type_id:
+        conditions.append("c.work_type_id = :work_type_id")
+    if work_level_id:
+        conditions.append("c.work_level_id = :work_level_id")
+    if work_direction_id:
+        conditions.append("c.work_direction_id = :work_direction_id")
     if certificate_id:
         conditions.append("o.certificate_id = :certificate_id")
     if round_no:
@@ -4848,12 +4857,12 @@ def _scoped_exam_score_order_ids(
                 GROUP BY exam_status
             ),
             paged AS (
-                SELECT array_agg(id ORDER BY created_at DESC, id DESC) AS order_ids
+                SELECT array_agg(id ORDER BY id DESC) AS order_ids
                 FROM (
-                    SELECT id, created_at
+                    SELECT id
                     FROM scored
                     {status_filter}
-                    ORDER BY created_at DESC, id DESC
+                    ORDER BY id DESC
                     LIMIT :limit OFFSET :offset
                 ) page_rows
             )
@@ -4879,6 +4888,8 @@ def list_exam_scores(
     keyword: str | None = None,
     teacher_id: int | None = None,
     work_type_id: int | None = None,
+    work_level_id: int | None = None,
+    work_direction_id: int | None = None,
     certificate_id: int | None = None,
     round_no: int | None = None,
     exam_status: str | None = None,
@@ -4892,6 +4903,8 @@ def list_exam_scores(
         keyword,
         teacher_id,
         work_type_id,
+        work_level_id,
+        work_direction_id,
         certificate_id,
         round_no,
         exam_status,
