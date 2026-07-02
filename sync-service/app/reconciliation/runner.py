@@ -7,6 +7,7 @@ from app.reconciliation.channel_migrator import (
     sync_order_channels,
     verify_channel_migration,
 )
+from app.reconciliation.channel_sql_exporter import export_channel_migration_sql
 from app.reconciliation.c_crm_migrator import (
     clear_c_crm_data,
     get_c_crm_source_counts,
@@ -19,6 +20,11 @@ from app.reconciliation.c_crm_migrator import (
 )
 from app.reconciliation.exam_migrator import export_legacy_exam_sql, get_legacy_exam_source_counts, sync_legacy_exams
 from app.reconciliation.legacy_cost_migrator import get_legacy_cost_source_counts, sync_legacy_costs
+from app.reconciliation.legacy_teaching_sql_exporter import export_legacy_teaching_sql, get_legacy_teaching_source_counts
+from app.reconciliation.legacy_teaching_class_sql_exporter import (
+    export_legacy_teaching_class_sql,
+    get_legacy_teaching_class_source_counts,
+)
 from app.reconciliation.course_learning_migrator import (
     get_legacy_course_learning_source_counts,
     sync_legacy_course_learning_data,
@@ -100,16 +106,16 @@ def print_channel_summary() -> None:
     print(f"- prices: {counts.source_prices}")
 
 
-def run_channel_sync() -> None:
-    """Sync legacy order channels and channel product prices."""
-    result = sync_order_channels()
-    print("Legacy channel migration completed.")
+def run_channel_sync(output_path: str | None = None, force: bool = False) -> None:
+    """Export legacy order channel and student order channel migration SQL."""
+    output, result = export_channel_migration_sql(output_path=output_path, force=force)
+    print("Legacy channel migration SQL exported.")
+    print(f"- output: {output}")
     print(f"- source channels: {result.source_channels}")
     print(f"- source prices: {result.source_prices}")
-    print(f"- channels upserted: {result.channels_upserted}")
-    print(f"- prices upserted: {result.prices_upserted}")
-    print(f"- missing products: {len(result.missing_products)}")
-    print(f"- missing channels: {len(result.missing_channels)}")
+    print(f"- source student channel rows: {result.source_student_channel_rows}")
+    print(f"- source users: {result.source_users}")
+    print(f"- force existing order channels: {force}")
 
 
 def run_student_order_channel_sync(force: bool = False) -> None:
@@ -237,6 +243,40 @@ def print_legacy_cost_summary() -> None:
     print(f"- source pay amount: {counts.source_pay_amount}")
     print(f"- source refund amount: {counts.source_refund_amount}")
     print(f"- source payout amount: {counts.source_payout_amount}")
+
+
+def print_legacy_teaching_summary() -> None:
+    """Print legacy teaching plan and check-in source counts."""
+    counts = get_legacy_teaching_source_counts()
+    print("Legacy teaching source summary:")
+    print(f"- source plans total: {counts.source_plans_total}")
+    print(f"- source plans active: {counts.source_plans_active}")
+    print(f"- source evaluates total: {counts.source_evaluates_total}")
+    print(f"- source evaluates active: {counts.source_evaluates_active}")
+    print(f"- source evaluate plans: {counts.source_evaluate_plan_count}")
+    print(f"- source evaluate students: {counts.source_evaluate_student_count}")
+    print(f"- source attended rows: {counts.attended_count}")
+    print(f"- source pending rows: {counts.pending_count}")
+    print(f"- matched legacy students: {counts.matched_legacy_students}")
+    print(f"- matched target students: {counts.matched_target_students}")
+
+
+def print_legacy_teaching_class_summary() -> None:
+    """Print legacy teaching class source counts."""
+    counts = get_legacy_teaching_class_source_counts()
+    print("Legacy teaching class source summary:")
+    print(f"- source classes total: {counts.source_classes_total}")
+    print(f"- source classes active: {counts.source_classes_active}")
+    print(f"- source order rows: {counts.source_order_rows}")
+    print(f"- matched orders: {counts.matched_orders}")
+    print(f"- matched students: {counts.matched_students}")
+    print(f"- unmatched head teachers: {counts.unmatched_head_teachers}")
+    print(f"- unmatched order teachers: {counts.unmatched_order_teachers}")
+    print(f"- teacher mismatch orders: {counts.teacher_mismatch_orders}")
+    print(f"- derived classes: {counts.derived_classes}")
+    print(f"- missing target orders: {counts.missing_target_orders}")
+    print(f"- missing target students: {counts.missing_target_students}")
+    print(f"- students with multiple classes: {counts.students_with_multiple_classes}")
 
 
 def print_legacy_course_learning_summary() -> None:
@@ -403,6 +443,70 @@ def run_legacy_exam_sync(
     stat_label = "upserted" if direct else "planned"
     print(f"- arrangements {stat_label}: {result.arrangement_rows_upserted}")
     print(f"- score rows {stat_label}: {result.score_rows_upserted}")
+
+
+def run_legacy_teaching_sync(
+    output_path: str | None = None,
+    min_legacy_plan_id: int | None = None,
+) -> None:
+    """Export legacy teaching plan and check-in migration SQL."""
+    output, summary = export_legacy_teaching_sql(
+        output_path=output_path,
+        min_legacy_plan_id=min_legacy_plan_id,
+    )
+    print("Legacy teaching migration SQL exported.")
+    print(f"- output: {output}")
+    print("- import: psql -v ON_ERROR_STOP=1 -f <output.sql>")
+    if min_legacy_plan_id is not None:
+        print(f"- min legacy plan id: {min_legacy_plan_id}")
+    print(f"- source plans: {summary.source_plans}")
+    print(f"- source evaluates: {summary.source_evaluates}")
+    print(f"- plans staged: {summary.plans_staged}")
+    print(f"- teachers staged: {summary.teachers_staged}")
+    print(f"- teachers existing: {summary.teachers_existing}")
+    print(f"- teachers to create: {summary.teachers_to_create}")
+    print(f"- students staged: {summary.students_staged}")
+    print(f"- matched students: {summary.matched_students}")
+    print(f"- skipped unmatched students: {summary.skipped_unmatched_students}")
+    print(f"- skipped missing plan: {summary.skipped_missing_plan}")
+    print(f"- matched teachers: {summary.matched_teachers}")
+    print(f"- unmatched teachers: {len(summary.unmatched_teachers)}")
+    print(f"- attendance status counts: {summary.attendance_status_counts}")
+    print(f"- sign source counts: {summary.sign_source_counts}")
+
+
+def run_legacy_teaching_class_sync(
+    output_path: str | None = None,
+    min_legacy_class_id: int | None = None,
+) -> None:
+    """Export legacy teaching class migration SQL."""
+    output, summary = export_legacy_teaching_class_sql(
+        output_path=output_path,
+        min_legacy_class_id=min_legacy_class_id,
+    )
+    print("Legacy teaching class migration SQL exported.")
+    print(f"- output: {output}")
+    print("- import: psql -v ON_ERROR_STOP=1 -f <output.sql>")
+    if min_legacy_class_id is not None:
+        print(f"- min legacy class id: {min_legacy_class_id}")
+    print(f"- source classes: {summary.source_classes}")
+    print(f"- source order rows: {summary.source_order_rows}")
+    print(f"- classes staged: {summary.classes_staged}")
+    print(f"- orders staged: {summary.orders_staged}")
+    print(f"- matched orders: {summary.matched_orders}")
+    print(f"- matched students: {summary.matched_students}")
+    print(f"- missing target orders: {summary.missing_target_orders}")
+    print(f"- missing target students: {summary.missing_target_students}")
+    print(f"- students with multiple classes: {summary.students_with_multiple_classes}")
+    print(f"- teacher mismatch orders: {summary.teacher_mismatch_orders}")
+    print(f"- derived classes: {summary.derived_classes}")
+    print(f"- class status counts: {summary.class_status_counts}")
+    print(f"- unmatched head teachers: {len(summary.unmatched_head_teachers)}")
+    if summary.unmatched_head_teachers:
+        print(f"- unmatched head teachers sample: {summary.unmatched_head_teachers[:10]}")
+    print(f"- unmatched order teachers: {len(summary.unmatched_order_teachers)}")
+    if summary.unmatched_order_teachers:
+        print(f"- unmatched order teachers sample: {summary.unmatched_order_teachers[:10]}")
 
 
 def run_legacy_cost_sync(

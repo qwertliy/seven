@@ -1,9 +1,25 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+import app.models  # noqa: F401
+from app.core.exceptions import AppError
+from app.db.base import Base
+from app.models.auth import DataPermissionRule, UnifiedRole, UnifiedUser, UnifiedUserRole
 from app.models.booking import EducationClass
 from app.models.business import COrder
 from app.services import booking
+
+
+def _db_session():
+    """Create an isolated in-memory database session for education class tests."""
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    SessionLocal = sessionmaker(bind=engine)
+    return SessionLocal()
 
 
 def test_auto_class_lookup_is_limited_to_selected_head_teacher() -> None:
@@ -103,3 +119,81 @@ def test_class_pull_candidate_filter_excludes_active_class_students() -> None:
     assert "certificate_status" in condition
     assert "NOT (EXISTS" in condition
     assert "education_class_students" in condition
+
+
+def test_list_classes_applies_self_related_data_scope() -> None:
+    """Verify class list only returns classes related to the current user under SELF scope."""
+    db = _db_session()
+    try:
+        role = UnifiedRole(id=1, code="EDU_TEACHER", name="教务老师", data_scope="ALL", status="ACTIVE", is_deleted=False)
+        current_user = UnifiedUser(
+            id=1,
+            username="teacher",
+            password_hash="hashed",
+            real_name="教务老师",
+            status="ACTIVE",
+            token_version=0,
+            is_deleted=False,
+        )
+        other_user = UnifiedUser(
+            id=2,
+            username="other",
+            password_hash="hashed",
+            real_name="其他老师",
+            status="ACTIVE",
+            token_version=0,
+            is_deleted=False,
+        )
+        self_head_teacher_class = EducationClass(
+            id=1,
+            class_name="本人班主任班级",
+            class_no="QDPEL000001",
+            head_teacher_id=current_user.id,
+            head_teacher_name=current_user.real_name,
+            status="ACTIVE",
+            is_deleted=False,
+            created_by=other_user.id,
+        )
+        self_created_class = EducationClass(
+            id=2,
+            class_name="本人创建班级",
+            class_no="QDPEL000002",
+            head_teacher_id=other_user.id,
+            head_teacher_name=other_user.real_name,
+            status="ACTIVE",
+            is_deleted=False,
+            created_by=current_user.id,
+        )
+        other_class = EducationClass(
+            id=3,
+            class_name="其他人班级",
+            class_no="QDPEL000003",
+            head_teacher_id=other_user.id,
+            head_teacher_name=other_user.real_name,
+            status="ACTIVE",
+            is_deleted=False,
+            created_by=other_user.id,
+        )
+        db.add_all(
+            [
+                role,
+                current_user,
+                other_user,
+                UnifiedUserRole(user_id=current_user.id, role_id=role.id),
+                DataPermissionRule(role_id=role.id, module=booking.EDUCATION_CLASS_SCOPE_MODULE, scope_type="SELF", status="ACTIVE"),
+                self_head_teacher_class,
+                self_created_class,
+                other_class,
+            ]
+        )
+        db.commit()
+
+        rows, total = booking.list_classes(db, current_user=current_user, page=1, page_size=10)
+
+        assert total == 2
+        assert [row.id for row in rows] == [self_created_class.id, self_head_teacher_class.id]
+        with pytest.raises(AppError) as exc_info:
+            booking.get_class_detail(db, other_class.id, current_user)
+        assert exc_info.value.status_code == 403
+    finally:
+        db.close()

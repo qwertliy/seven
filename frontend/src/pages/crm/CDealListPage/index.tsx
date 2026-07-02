@@ -368,13 +368,18 @@ function CDealListPage() {
       cancelText: "返回",
       centered: true,
       onOk: async () => {
-        const normalizedReason = reason.trim();
-        if (!normalizedReason) {
-          throw new Error("取消原因不能为空");
+        try {
+          const normalizedReason = reason.trim();
+          if (!normalizedReason) {
+            throw new Error("取消原因不能为空");
+          }
+          await cancelCDealOrder(record.id, { reason: normalizedReason });
+          messageApi.success("订单已取消");
+          setQueryKey((previous) => previous + 1);
+        } catch (error) {
+          messageApi.error(error instanceof Error ? error.message : "取消订单失败");
+          throw error;
         }
-        await cancelCDealOrder(record.id, { reason: normalizedReason });
-        messageApi.success("订单已取消");
-        setQueryKey((previous) => previous + 1);
       },
     });
   };

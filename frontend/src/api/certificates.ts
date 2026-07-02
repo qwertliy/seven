@@ -21,6 +21,17 @@ export type WorkTypeItem = {
   updatedAt?: string;
 };
 
+export type WorkTypeCourseNameItem = {
+  id: number;
+  workTypeId: number;
+  workTypeName?: string;
+  courseName: string;
+  sort: number;
+  status: StatusValue;
+  remark?: string;
+  updatedAt?: string;
+};
+
 export type WorkLevelItem = {
   id: number;
   legacyId?: number;
@@ -101,6 +112,14 @@ export type WorkTypeFormPayload = {
   remark?: string;
 };
 
+export type WorkTypeCourseNameFormPayload = {
+  workTypeId: number;
+  courseName: string;
+  sort: number;
+  status: StatusValue;
+  remark?: string;
+};
+
 export type WorkLevelFormPayload = {
   workTypeId: number;
   name: string;
@@ -151,6 +170,49 @@ export async function fetchWorkTypes(params?: {
   const response = await apiClient.get<ApiResponse<WorkTypeItem[]>>(
     "/api/admin/work-types",
     { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchWorkTypeCourseNames(params?: {
+  workTypeId?: number;
+  keyword?: string;
+  status?: StatusValue;
+}) {
+  const response = await apiClient.get<ApiResponse<WorkTypeCourseNameItem[]>>(
+    "/api/admin/work-type-course-names",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function createWorkTypeCourseName(payload: WorkTypeCourseNameFormPayload) {
+  const response = await apiClient.post<ApiResponse<WorkTypeCourseNameItem>>(
+    "/api/admin/work-type-course-names",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateWorkTypeCourseName(id: number, payload: WorkTypeCourseNameFormPayload) {
+  const response = await apiClient.put<ApiResponse<WorkTypeCourseNameItem>>(
+    `/api/admin/work-type-course-names/${id}`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function updateWorkTypeCourseNameStatus(id: number, status: StatusValue) {
+  const response = await apiClient.put<ApiResponse<WorkTypeCourseNameItem>>(
+    `/api/admin/work-type-course-names/${id}/status`,
+    { status },
+  );
+  return response.data.data;
+}
+
+export async function deleteWorkTypeCourseName(id: number) {
+  const response = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
+    `/api/admin/work-type-course-names/${id}`,
   );
   return response.data.data;
 }

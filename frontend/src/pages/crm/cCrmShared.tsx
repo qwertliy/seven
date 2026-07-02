@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert, Button, Checkbox, Empty, Form, Input, InputNumber, Modal, Radio, Spin, Steps, Tag, message } from "antd";
 import CertificateSelect from "@/components/CertificateSelect";
 import CityCascader from "@/components/CityCascader";
@@ -384,6 +384,8 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     PAID: "已支付",
     PAY_FAILED: "付款失败",
     REFUNDED: "已退款",
+    CANCELLED: "已取消",
+    CANCELED: "已取消",
     FREE_SERVICE: "免费服务订单",
   },
   C_INVOICE_STATUS: {
@@ -1207,6 +1209,10 @@ export function ConfirmDealModal({
   const [matchedStudentDetail, setMatchedStudentDetail] = useState<StudentDetail | null>(null);
   const [matchedStudentDetailLoading, setMatchedStudentDetailLoading] = useState(false);
   const matchedStudentDetailRequestRef = useRef(0);
+  const productOptionsRequestRef = useRef(0);
+  const productOptionsRequestKeyRef = useRef<string>();
+  const productOptionsReloadTimerRef = useRef<number>();
+  const productIdentityParamsRef = useRef<{ phone?: string; idCardNo?: string }>({});
   const [boundStudentName, setBoundStudentName] = useState<string>();
   const [boundStudentPhone, setBoundStudentPhone] = useState<string>();
   const [boundStudentGender, setBoundStudentGender] = useState<string>();
@@ -1226,6 +1232,42 @@ export function ConfirmDealModal({
       message: "身份证号不合法",
     },
   ];
+  const loadProductOptions = useCallback((params?: Parameters<typeof fetchCDealProductOptions>[0]) => {
+    const fallbackIdentity = productIdentityParamsRef.current;
+    const requestParams = { ...params };
+    if (!requestParams.phone && !requestParams.idCardNo && (fallbackIdentity.phone || fallbackIdentity.idCardNo)) {
+      requestParams.phone = fallbackIdentity.phone;
+    }
+    requestParams.idCardNo = undefined;
+    if (!requestParams.phone) {
+      return;
+    }
+    requestParams.limit = requestParams.limit || 1000;
+    const requestKey = JSON.stringify({
+      keyword: requestParams.keyword || "",
+      phone: requestParams.phone || "",
+      idCardNo: requestParams.idCardNo || "",
+      limit: requestParams.limit || "",
+    });
+    if (productOptionsRequestKeyRef.current === requestKey && productOptions.length > 0) {
+      return;
+    }
+    productOptionsRequestKeyRef.current = requestKey;
+    const requestId = productOptionsRequestRef.current + 1;
+    productOptionsRequestRef.current = requestId;
+    fetchCDealProductOptions(requestParams)
+      .then((items) => {
+        if (productOptionsRequestRef.current === requestId) {
+          setProductOptions(items);
+        }
+      })
+      .catch(() => {
+        if (productOptionsRequestRef.current === requestId) {
+          productOptionsRequestKeyRef.current = undefined;
+          setProductOptions([]);
+        }
+      });
+  }, [productOptions.length]);
   const selectedChannelId = Form.useWatch("channelId", form);
   const submit = async () => {
     const values = await form.validateFields();
@@ -1280,6 +1322,13 @@ export function ConfirmDealModal({
   const selectedStudentId = Form.useWatch("studentId", form);
   const watchedPhone = Form.useWatch("phone", form);
   const watchedIdCardNo = Form.useWatch("idCardNo", form);
+  const productIdentityParams = useMemo(() => {
+    const currentPhone = watchedPhone === undefined ? initialValues?.phone : watchedPhone;
+    const phone = String(currentPhone || "").trim();
+    return { phone: phone.length >= 11 ? phone : undefined };
+  }, [initialValues?.phone, watchedPhone]);
+  const hasProductIdentityParams = Boolean(productIdentityParams.phone);
+  productIdentityParamsRef.current = productIdentityParams;
 
   useEffect(() => {
     if (!open || selectedStudentDealMode === "EXISTING") {
@@ -1474,7 +1523,9 @@ export function ConfirmDealModal({
       specialTerms: initialValues?.specialTerms,
       remark: initialValues?.remark,
     });
-    fetchCDealProductOptions({ studentId: initialValues?.studentId }).then(setProductOptions).catch(() => setProductOptions([]));
+    loadProductOptions({
+      phone: initialValues?.phone,
+    });
     if (initialValues?.studentDealMode === "EXISTING" && initialValues.studentId) {
       setBoundStudentName(initialValues.customerName);
       setBoundStudentPhone(initialValues.phone);
@@ -1498,7 +1549,7 @@ export function ConfirmDealModal({
         setTemplateOptions(options);
       })
       .catch(() => setTemplateOptions([]));
-  }, [form, open, sourceId, sourceType]);
+  }, [form, initialValues, loadProductOptions, open, sourceId, sourceType]);
 
   useEffect(() => {
     if (!open) {
@@ -1511,6 +1562,11 @@ export function ConfirmDealModal({
       setBoundStudentIdCardNo(undefined);
       setStudentBindError(undefined);
       setStudentDealModeLocked(false);
+      if (productOptionsReloadTimerRef.current) {
+        window.clearTimeout(productOptionsReloadTimerRef.current);
+        productOptionsReloadTimerRef.current = undefined;
+      }
+      productOptionsRequestKeyRef.current = undefined;
     }
   }, [open]);
 
@@ -1615,10 +1671,30 @@ export function ConfirmDealModal({
 
   useEffect(() => {
     if (!open) return;
-    fetchCDealProductOptions({ studentId: selectedStudentDealMode === "EXISTING" ? selectedStudentId : undefined })
-      .then(setProductOptions)
-      .catch(() => setProductOptions([]));
-  }, [open, selectedStudentDealMode, selectedStudentId]);
+    if (!hasProductIdentityParams) {
+      return;
+    }
+    if (productOptionsReloadTimerRef.current) {
+      window.clearTimeout(productOptionsReloadTimerRef.current);
+    }
+    productOptionsReloadTimerRef.current = window.setTimeout(() => {
+      productOptionsReloadTimerRef.current = undefined;
+      loadProductOptions(productIdentityParams);
+    }, 80);
+    return () => {
+      if (productOptionsReloadTimerRef.current) {
+        window.clearTimeout(productOptionsReloadTimerRef.current);
+        productOptionsReloadTimerRef.current = undefined;
+      }
+    };
+  }, [hasProductIdentityParams, loadProductOptions, open, productIdentityParams]);
+
+  useEffect(() => {
+    if (!open || !selectedProductId) return;
+    if (!productOptions.some((item) => item.id === selectedProductId)) {
+      form.setFieldValue("productId", undefined);
+    }
+  }, [form, open, productOptions, selectedProductId]);
 
   useEffect(() => {
     if (!open) return;
@@ -1996,17 +2072,8 @@ export function ConfirmDealModal({
               rules={[{ required: true, message: "请选择产品套餐" }]}
             >
               <Select
-                searchMode="remote"
+                searchMode="local"
                 placeholder="请选择已上架产品套餐"
-                filterOption={false}
-                onSearch={(keyword) => {
-                  fetchCDealProductOptions({
-                    keyword,
-                    studentId: selectedStudentDealMode === "EXISTING" ? selectedStudentId : undefined,
-                  })
-                    .then(setProductOptions)
-                    .catch(() => setProductOptions([]));
-                }}
                 onChange={(productId: number) => {
                   const product = productOptions.find((item) => item.id === productId);
                   if (selectedDealPayMethod !== "FREE_SERVICE" && !product?.isAgreementPrice && product?.salePrice) {

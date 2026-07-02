@@ -137,6 +137,7 @@ function COrderDetailDrawer({
   const isServiceFirstOrder = Boolean(detailOrder?.serviceFirst);
   const hasRefundHistory = Number(detailOrder?.refundedAmount || 0) > 0 || detailOrder?.refundStatus === "REFUNDED" || detailOrder?.refundStatus === "PARTIAL_REFUNDED";
   const hasSupplier = Boolean(detailOrder?.supplierId);
+  const hasContract = Boolean(detailOrder?.contractId || detailOrder?.contractNo);
 
   useEffect(() => {
     if (!open || !order?.id) {
@@ -335,17 +336,22 @@ function COrderDetailDrawer({
       cancelText: "返回",
       centered: true,
       onOk: async () => {
-        const normalizedReason = reason.trim();
-        if (!normalizedReason) {
-          throw new Error("取消原因不能为空");
+        try {
+          const normalizedReason = reason.trim();
+          if (!normalizedReason) {
+            throw new Error("取消原因不能为空");
+          }
+          await cancelCDealOrder(detailOrder.id, { reason: normalizedReason });
+          messageApi.success("订单已取消");
+          const latest = await fetchCDealDetail(detailOrder.id);
+          setDetailOrder(latest.order);
+          setFeeItems(latest.feeItems || latest.order.feeItems || []);
+          setAdvancePaymentOrders(latest.advancePayments || latest.advancePaymentOrders || []);
+          setStudentReplacement(latest.studentReplacement || null);
+        } catch (error) {
+          messageApi.error(error instanceof Error ? error.message : "取消订单失败");
+          throw error;
         }
-        await cancelCDealOrder(detailOrder.id, { reason: normalizedReason });
-        messageApi.success("订单已取消");
-        const latest = await fetchCDealDetail(detailOrder.id);
-        setDetailOrder(latest.order);
-        setFeeItems(latest.feeItems || latest.order.feeItems || []);
-        setAdvancePaymentOrders(latest.advancePayments || latest.advancePaymentOrders || []);
-        setStudentReplacement(latest.studentReplacement || null);
       },
     });
   }
@@ -435,7 +441,7 @@ function COrderDetailDrawer({
             <Descriptions.Item label="支付状态">
               <StatusTag
                 variant={detailOrder?.paymentStatus === "PAID" ? "success" : detailOrder?.paymentStatus === "FREE_SERVICE" ? "info" : "warning"}
-                label={enumLabel({}, "C_PAYMENT_STATUS", detailOrder?.paymentStatus)}
+                label={enumLabel({ C_PAYMENT_STATUS: fixedEnumLabels.C_PAYMENT_STATUS }, "C_PAYMENT_STATUS", detailOrder?.paymentStatus)}
               />
             </Descriptions.Item>
             {detailOrder?.receiptAccountSnapshot ? (
@@ -478,8 +484,18 @@ function COrderDetailDrawer({
               </>
             ) : null}
             <Descriptions.Item label="创建时间">{dateTimeOrDash(detailOrder?.createdAt)}</Descriptions.Item>
-            <Descriptions.Item label="合同编号">{textOrDash(detailOrder?.contractNo)}</Descriptions.Item>
-            <Descriptions.Item label="签署状态">{enumLabel({}, "C_SIGN_STATUS", detailOrder?.signStatus)}</Descriptions.Item>
+            {detailOrder?.cancelReason ? (
+              <>
+                <Descriptions.Item label="取消时间">{dateTimeOrDash(detailOrder?.canceledAt)}</Descriptions.Item>
+                <Descriptions.Item label="取消原因" span={2}>{textOrDash(detailOrder.cancelReason)}</Descriptions.Item>
+              </>
+            ) : null}
+            {hasContract ? (
+              <>
+                <Descriptions.Item label="合同编号">{textOrDash(detailOrder?.contractNo)}</Descriptions.Item>
+                <Descriptions.Item label="签署状态">{enumLabel({}, "C_SIGN_STATUS", detailOrder?.signStatus)}</Descriptions.Item>
+              </>
+            ) : null}
             <Descriptions.Item label="成交渠道">{textOrDash(detailOrder?.channelName)}</Descriptions.Item>
             <Descriptions.Item label="成交站点">{textOrDash(detailOrder?.siteName)}</Descriptions.Item>
             <Descriptions.Item label="归属公司">{textOrDash(detailOrder?.companyName)}</Descriptions.Item>
@@ -567,7 +583,7 @@ function COrderDetailDrawer({
                     </div>
                     <StatusTag
                       variant={item.paymentStatus === "PAID" ? "success" : "warning"}
-                      label={enumLabel({}, "C_PAYMENT_STATUS", item.paymentStatus)}
+                      label={enumLabel({ C_PAYMENT_STATUS: fixedEnumLabels.C_PAYMENT_STATUS }, "C_PAYMENT_STATUS", item.paymentStatus)}
                     />
                   </div>
                   <div className="mt-2 grid grid-cols-1 gap-2 text-sm text-slate-600 md:grid-cols-3">
@@ -752,14 +768,16 @@ function COrderDetailDrawer({
           )}
         </section>
 
-        <section className="rounded-[8px] border border-slate-100 bg-white p-4">
-          <div className="mb-3 text-sm font-semibold text-slate-900">合同信息</div>
-          <Descriptions column={2} size="small">
-            <Descriptions.Item label="合同编号">{textOrDash(detailOrder?.contractNo)}</Descriptions.Item>
-            <Descriptions.Item label="合同状态">{enumLabel({}, "C_CONTRACT_STATUS", detailOrder?.contractStatus)}</Descriptions.Item>
-            <Descriptions.Item label="签署状态">{enumLabel({}, "C_SIGN_STATUS", detailOrder?.signStatus)}</Descriptions.Item>
-          </Descriptions>
-        </section>
+        {hasContract ? (
+          <section className="rounded-[8px] border border-slate-100 bg-white p-4">
+            <div className="mb-3 text-sm font-semibold text-slate-900">合同信息</div>
+            <Descriptions column={2} size="small">
+              <Descriptions.Item label="合同编号">{textOrDash(detailOrder?.contractNo)}</Descriptions.Item>
+              <Descriptions.Item label="合同状态">{enumLabel({}, "C_CONTRACT_STATUS", detailOrder?.contractStatus)}</Descriptions.Item>
+              <Descriptions.Item label="签署状态">{enumLabel({}, "C_SIGN_STATUS", detailOrder?.signStatus)}</Descriptions.Item>
+            </Descriptions>
+          </section>
+        ) : null}
 
         <section className="rounded-[8px] border border-slate-100 bg-white p-4">
           <div className="mb-3 flex items-center justify-between">
