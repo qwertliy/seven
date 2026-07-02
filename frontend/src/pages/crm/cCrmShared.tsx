@@ -414,6 +414,9 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
   ORDER_EFFECT_REASON: {
     REFUND_STUDENT: "订单失效",
     STUDENT_REPLACED: "换人",
+    LOW_PRICE_APPROVAL: "低价审批中",
+    LOW_PRICE_REJECTED: "低价审批驳回",
+    LOW_PRICE_CANCELED: "低价审批撤回",
   },
   REFUND_METHOD: {
     FULL: "全额退费",
@@ -1362,10 +1365,13 @@ export function ConfirmDealModal({
     if (!selectedProductId || !selectedChannel) return undefined;
     return selectedChannel.productPrices?.find((item) => item.productId === selectedProductId)?.basePrice;
   }, [selectedChannel, selectedProductId]);
-  const selectedProductBasePrice = useMemo(
-    () => selectedProduct?.basePrice,
-    [selectedProduct],
-  );
+  const effectiveProductBasePrice = useMemo(() => {
+    if (!selectedProduct) return undefined;
+    const basePrice = Number(selectedProduct.basePrice || 0);
+    if (basePrice > 0) return basePrice;
+    const salePrice = Number(selectedProduct.salePrice || 0);
+    return salePrice > 0 ? salePrice : undefined;
+  }, [selectedProduct]);
   const rebatePreview = useMemo(() => {
     if (selectedDealPayMethod === "FREE_SERVICE") return undefined;
     if (dealAmount === undefined || dealAmount === null || selectedChannelBasePrice === undefined || selectedChannelBasePrice === null) {
@@ -1389,7 +1395,9 @@ export function ConfirmDealModal({
       selectedChannel.channelType !== "SPECIAL" &&
       selectedChannelBasePrice === undefined,
   );
-  const approvalThreshold = selectedChannelId ? selectedChannelBasePrice : selectedProductBasePrice;
+  const approvalThreshold = selectedChannelId && selectedChannel?.channelType !== "SPECIAL"
+    ? (selectedChannelBasePrice !== undefined && Number(selectedChannelBasePrice) > 0 ? selectedChannelBasePrice : effectiveProductBasePrice)
+    : effectiveProductBasePrice;
   const shouldShowApprovalHint = useMemo(() => {
     if (approvalThreshold === undefined || approvalThreshold === null) return false;
     if (dealAmount === undefined || dealAmount === null) return false;
@@ -1759,12 +1767,12 @@ export function ConfirmDealModal({
     if (selectedDealPayMethod === "FREE_SERVICE") {
       form.setFieldValue("amount", 0);
     } else if (selectedProduct && Number(form.getFieldValue("amount") || 0) <= 0) {
-      const fallbackAmount = selectedChannelBasePrice ?? selectedProductBasePrice ?? selectedProduct.salePrice;
+      const fallbackAmount = selectedChannelBasePrice ?? effectiveProductBasePrice ?? selectedProduct.salePrice;
       if (fallbackAmount) {
         form.setFieldValue("amount", fallbackAmount);
       }
     }
-  }, [businessSubjects, defaultBusinessSubject, effectiveDealPayMethod, form, open, selectedChannelBasePrice, selectedDealPayMethod, selectedProduct, selectedProductBasePrice]);
+  }, [businessSubjects, defaultBusinessSubject, effectiveDealPayMethod, effectiveProductBasePrice, form, open, selectedChannelBasePrice, selectedDealPayMethod, selectedProduct]);
 
   useEffect(() => {
     if (!open) return;
@@ -2168,18 +2176,25 @@ export function ConfirmDealModal({
                 <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1">
                   <span>证书：{selectedProduct.certificateName || "-"}</span>
                   <span>套餐价格：{selectedProduct.isAgreementPrice ? "协议价" : `¥${selectedProduct.salePrice ?? 0}`}</span>
-                  <span>底价：¥{selectedProductBasePrice ?? 0}</span>
+                  <span>底价：{formatCurrency(effectiveProductBasePrice)}</span>
                   <span>状态：已上架</span>
                 </div>
               </div>
             ) : null}
             {!isFreeService ? (
-              <div className="md:col-span-2 grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+              <div className="md:col-span-2">
                 <Form.Item
                   className="mb-0"
                   label="成交金额"
                   name="amount"
                   rules={[{ required: true, message: "请输入成交金额" }]}
+                  help={
+                    shouldShowApprovalHint ? (
+                      <span className="text-amber-600">
+                        成交金额低于{selectedChannelId && selectedChannel?.channelType !== "SPECIAL" ? "渠道底价" : "底价"}将会发起审批；如审批被驳回，订单会自动退款。
+                      </span>
+                    ) : undefined
+                  }
                 >
                   <InputNumber
                     min={0.01}
@@ -2188,9 +2203,6 @@ export function ConfirmDealModal({
                     placeholder="请输入成交金额"
                   />
                 </Form.Item>
-                <div className="text-xs text-amber-600">
-                  {shouldShowApprovalHint ? `成交金额低于${selectedChannelId ? "渠道底价" : "底价"}将会发起审批。` : ""}
-                </div>
               </div>
             ) : null}
             {!isFreeService ? (

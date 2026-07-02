@@ -6,6 +6,10 @@ const PRODUCT_CHANGE_EXTRA_PAYMENT_STATUSES = new Set(["PENDING_EXTRA_PAYMENT", 
 const SIGNABLE_CONTRACT_STATUSES = new Set(["APPROVED", "ACTIVE"]);
 const CANCELLED_ORDER_STATUSES = new Set(["CANCELLED", "CANCELED"]);
 
+function hasEffectiveOrderStatus(order?: COrderItem | null) {
+  return !order?.orderEffectStatus || order.orderEffectStatus === "VALID";
+}
+
 /**
  * Return whether a C-end order still needs the customer contract to be signed.
  */
@@ -59,7 +63,7 @@ export function orderForAutoOnlinePayment(order: COrderItem, payload: CConfirmDe
  */
 export function isEffectiveCOrder(order?: COrderItem | null) {
   if (!order) return false;
-  if (order.orderEffectStatus === "INVALID") return false;
+  if (!hasEffectiveOrderStatus(order)) return false;
   if (!order.studentId) return false;
   if (order.paymentStatus === "PAID") return true;
   if (order.paymentStatus === "FREE_SERVICE" && order.freeServiceApprovalStatus === "APPROVED") return true;
@@ -91,7 +95,7 @@ export function remainingCOrderRefundAmount(order: COrderItem) {
  */
 export function canApplyCOrderRefund(order: COrderItem) {
   return (
-    order.orderEffectStatus !== "INVALID" &&
+    hasEffectiveOrderStatus(order) &&
     order.status !== "PENDING_PAY" &&
     order.status !== "CANCELLED" &&
     order.status !== "CANCELED" &&
@@ -107,7 +111,7 @@ export function canApplyCOrderRefund(order: COrderItem) {
 export function canApplyCOrderProductChange(order: COrderItem) {
   return (
     order.paymentStatus === "PAID" &&
-    order.orderEffectStatus !== "INVALID" &&
+    hasEffectiveOrderStatus(order) &&
     !ACTIVE_REFUND_STATUSES.includes(order.refundStatus || "") &&
     !order.hasActiveProductChange
   );
@@ -120,7 +124,7 @@ export function canApplyCOrderStudentReplacement(order: COrderItem) {
   return (
     Boolean(order.studentId) &&
     Boolean(order.channelId) &&
-    order.orderEffectStatus !== "INVALID" &&
+    hasEffectiveOrderStatus(order) &&
     (order.paymentStatus === "PAID" || order.status === "FREE_SERVICE" || order.status === "EFFECTIVE_PENDING_PAYMENT")
   );
 }
@@ -140,7 +144,7 @@ export function canApplyCOrderInvoice(order: COrderItem) {
     order.paymentStatus === "PAID" &&
     order.status !== "CANCELLED" &&
     order.status !== "CANCELED" &&
-    order.orderEffectStatus !== "INVALID" &&
+    hasEffectiveOrderStatus(order) &&
     availableCOrderInvoiceAmount(order) > 0
   );
 }
@@ -153,7 +157,7 @@ export function canApplyCOrderAdvanceInvoice(order: COrderItem) {
     order.paymentStatus === "UNPAID" &&
     order.status !== "CANCELLED" &&
     order.status !== "CANCELED" &&
-    order.orderEffectStatus !== "INVALID" &&
+    hasEffectiveOrderStatus(order) &&
     Number(order.amount || 0) > 0
   );
 }

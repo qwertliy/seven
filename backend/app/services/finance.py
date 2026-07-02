@@ -65,6 +65,7 @@ from app.services.crm_c import (
     _generate_biz_no,
     _money,
     _normalize_text,
+    sync_c_order_low_price_effect_status,
 )
 from app.services.data_scope import resolve_operation_data_scope
 from app.services.c_order_refunds import (
@@ -899,6 +900,7 @@ def _sync_target_after_allocation(db: Session, target_type: str, target: object,
         order.unpaid_amount = float(max(_to_decimal(order.amount) - _to_decimal(order.paid_amount), Decimal("0")))
         order.payment_status = "PAID" if _to_decimal(order.unpaid_amount) <= Decimal("0") else "PARTIAL"
         order.status = "PAID" if order.payment_status == "PAID" else "EFFECTIVE_PENDING_PAYMENT" if order.service_first else "PARTIAL_PAID" if _to_decimal(order.paid_amount) > Decimal("0") else "PENDING_PAY"
+        sync_c_order_low_price_effect_status(db, order)
         order.paid_at = now.isoformat()
         if order.payment_status == "PAID":
             ensure_c_order_effective_side_effects(db, order, operator, source="FUND_LEDGER_ALLOCATION")

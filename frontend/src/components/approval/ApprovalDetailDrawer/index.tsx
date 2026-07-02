@@ -698,7 +698,7 @@ function approvalTaskStatusLabel(status: string, isCurrent = false) {
     REJECTED: "已驳回",
     PENDING: "待审批",
     TRANSFERRED: "已转交",
-    CANCELED: "已取消",
+    CANCELED: "已撤回",
     SKIPPED: "已跳过",
   };
   return map[status] || status || "-";
@@ -873,6 +873,16 @@ function ApprovalOpinionTimeline({
         const approved = isApprovedTaskStatus(task.status);
         const logsForTask = logByTaskId.get(task.id) || [];
         const latestLog = logsForTask[logsForTask.length - 1];
+        const opinionText =
+          latestLog?.comment ||
+          (task.status === "CANCELED" && task.actionComment
+            ? `撤回原因：${task.actionComment}`
+            : task.actionComment) ||
+          (task.status === "PENDING"
+            ? "待审批"
+            : task.status === "CANCELED"
+              ? "审批已撤回"
+              : approvalTaskStatusLabel(task.status, isCurrent));
         const avatarClass = approved
           ? "border-emerald-500 bg-emerald-50 text-emerald-600"
           : task.status === "REJECTED"
@@ -913,11 +923,7 @@ function ApprovalOpinionTimeline({
                 </span>
               </div>
               <div className="mt-2 rounded-[6px] bg-[#f4f7fb] px-4 py-2 text-[14px] leading-6 text-[#344054]">
-                {latestLog?.comment ||
-                  task.actionComment ||
-                  (task.status === "PENDING"
-                    ? "待审批"
-                    : approvalTaskStatusLabel(task.status, isCurrent))}
+                {opinionText}
               </div>
               <div className="mt-2 text-[13px] leading-5 text-[#6b7a99]">
                 {formatDateTime(

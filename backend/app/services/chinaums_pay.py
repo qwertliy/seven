@@ -27,6 +27,7 @@ from app.services.crm_c import (
     ensure_c_order_effective_side_effects,
     serialize_c_order,
     serialize_c_payment_record,
+    sync_c_order_low_price_effect_status,
     sync_customer_deal_status,
 )
 from app.services.course_products import order_fee_item_map, sync_order_fee_item_payments, sync_order_fee_item_refunds
@@ -910,6 +911,7 @@ def finalize_paid_order(
     order.paid_at = paid_at.isoformat()
     order.payment_status = "PAID" if order.unpaid_amount <= 0 else "PARTIAL"
     order.status = "PAID" if order.payment_status == "PAID" else "PARTIAL_PAID"
+    sync_c_order_low_price_effect_status(db, order)
     order.updated_by = current_user.id if current_user else (order.updated_by or order.created_by or 1)
     if order.product_id and not order.certificate_id:
         product = db.query(CourseProduct).filter(CourseProduct.id == order.product_id).first()

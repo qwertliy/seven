@@ -41,6 +41,9 @@ GENDER_LABELS = {"0": "未知", "1": "男", "2": "女"}
 STUDENT_REGION_OPTIONS = {"主城", "区县", "省外"}
 ID_CARD_PATTERN = r"(^\d{15}$)|(^\d{17}[\dXx]$)"
 EFFECTIVE_ORDER_STATUSES = {"PAID", "PARTIAL_PAID", "FREE_SERVICE", "EFFECTIVE_PENDING_PAYMENT", "PENDING_EXTRA_PAYMENT"}
+DETAIL_ENROLLED_PENDING_STATUSES = {"PENDING_PAY"}
+DETAIL_ENROLLED_PENDING_PAYMENT_STATUSES = {"UNPAID", "PENDING_PAY"}
+DETAIL_ENROLLED_EXCLUDED_STATUSES = {"CANCELLED", "CANCELED", "REFUNDED"}
 LOCAL_TIMEZONE = ZoneInfo("Asia/Shanghai")
 ACTIVE_PRODUCT_CHANGE_STATUSES = {
     "PENDING_APPROVAL",
@@ -569,6 +572,19 @@ def serialize_student_order_preview(item: COrder, teacher_name_map: dict[int, st
         "teacherName": (teacher_name_map or {}).get(item.teacher_id or -1),
         "createdAt": _serialize_timestamp(item.created_at),
     }
+
+
+def _detail_enrolled_order_condition():
+    """Return the order condition for products shown on a student detail preview."""
+    return (
+        or_(
+            COrder.order_effect_status == "VALID",
+            COrder.status.in_(sorted(DETAIL_ENROLLED_PENDING_STATUSES)),
+            COrder.payment_status.in_(sorted(DETAIL_ENROLLED_PENDING_PAYMENT_STATUSES)),
+        ),
+        or_(COrder.status.is_(None), COrder.status.notin_(sorted(DETAIL_ENROLLED_EXCLUDED_STATUSES))),
+        or_(COrder.payment_status.is_(None), COrder.payment_status.notin_(sorted(DETAIL_ENROLLED_EXCLUDED_STATUSES))),
+    )
 
 
 def _effective_student_order_query(db: Session):
@@ -1707,6 +1723,7 @@ def get_student_detail(db: Session, current_user: UnifiedUser, student_id: int) 
         .filter(
             or_(*_student_related_order_conditions(item)),
             COrder.is_deleted.is_(False),
+            *_detail_enrolled_order_condition(),
         )
         .order_by(COrder.created_at.desc(), COrder.id.desc())
         .all()

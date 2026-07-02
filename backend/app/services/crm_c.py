@@ -128,6 +128,7 @@ CRM_C_SCOPE_MODULES = {
 }
 
 C_ORDER_APPROVAL_BIZ_TYPES = (
+    "crm_c_order_low_price",
     "crm_c_free_service",
     "crm_c_service_first",
     "crm_c_order_fund_ledger",
@@ -146,6 +147,7 @@ _C_ORDER_COLUMN_CACHE: dict[str, tuple[str, ...]] = {}
 DEFAULT_C_CONTRACT_VALIDITY_YEARS = 1
 C_ORDER_RELATED_APPROVAL_LABELS = {
     "crm_c_contract": "C端合同审批",
+    "crm_c_order_low_price": "成交低价审批",
     "finance_refund": "退费审批",
     "finance_rebate": "返费审批",
     "crm_c_free_service": "免费服务审批",
@@ -173,6 +175,9 @@ C_ORDER_ROW_OPERATION_SCOPE_PERMISSIONS = (
     "crm:c-deal:invoice-apply",
 )
 C_ORDER_CANCELLED_STATUSES = {"CANCELLED", "CANCELED"}
+LOW_PRICE_PENDING_EFFECT_REASON = "LOW_PRICE_APPROVAL"
+LOW_PRICE_REJECTED_EFFECT_REASON = "LOW_PRICE_REJECTED"
+LOW_PRICE_CANCELED_EFFECT_REASON = "LOW_PRICE_CANCELED"
 CRM_C_EXPORT_LIMIT = 10000
 DATA_SCOPE_RANK = {"ALL": 0, "DEPT_AND_CHILD": 1, "DEPT": 2, "CUSTOM": 3, "SELF": 4, "NONE": 5}
 
@@ -1793,14 +1798,68 @@ def _should_apply_c_order_effective_side_effects(order: COrder) -> bool:
     return False
 
 
+def _order_has_unapproved_low_price_approval(
+    db: Session,
+    order_id: int | None,
+    *,
+    exclude_instance_id: int | None = None,
+) -> bool:
+    """Return whether one order has a low-price approval that is not approved yet."""
+    if not order_id:
+        return False
+    from app.models.approval import ApprovalInstance
+
+    query = db.query(ApprovalInstance.status).filter(
+        ApprovalInstance.biz_type == "crm_c_order_low_price",
+        ApprovalInstance.biz_id == order_id,
+        ApprovalInstance.is_deleted.is_(False),
+    )
+    if exclude_instance_id is not None:
+        query = query.filter(ApprovalInstance.id > exclude_instance_id)
+    latest = query.order_by(ApprovalInstance.created_at.desc(), ApprovalInstance.id.desc()).first()
+    return bool(latest and latest[0] != "APPROVED")
+
+
+def sync_c_order_low_price_effect_status(
+    db: Session,
+    order: COrder,
+    *,
+    approved_low_price_instance_id: int | None = None,
+) -> bool:
+    """Sync order effective status with low-price approval state and return whether it is effective."""
+    low_price_reasons = {
+        LOW_PRICE_PENDING_EFFECT_REASON,
+        LOW_PRICE_REJECTED_EFFECT_REASON,
+        LOW_PRICE_CANCELED_EFFECT_REASON,
+    }
+    if order.order_effect_status == "INVALID" and order.order_effect_reason not in low_price_reasons:
+        return False
+    if _order_has_unapproved_low_price_approval(db, order.id, exclude_instance_id=approved_low_price_instance_id):
+        order.order_effect_status = "PENDING_APPROVAL"
+        order.order_effect_reason = LOW_PRICE_PENDING_EFFECT_REASON
+        db.add(order)
+        return False
+    order.order_effect_status = "VALID"
+    if order.order_effect_reason in low_price_reasons:
+        order.order_effect_reason = None
+    db.add(order)
+    return True
+
+
 def ensure_c_order_effective_side_effects(
     db: Session,
     order: COrder,
     current_user: UnifiedUser | None,
     *,
     source: str,
+    approved_low_price_instance_id: int | None = None,
 ) -> Student | None:
     """Apply student binding, supplier hook and auto class assignment after an order becomes effective."""
+    sync_c_order_low_price_effect_status(
+        db,
+        order,
+        approved_low_price_instance_id=approved_low_price_instance_id,
+    )
     if not _should_apply_c_order_effective_side_effects(order):
         return None
     student = _create_or_update_student_from_paid_order(db, order, current_user)
@@ -1816,6 +1875,40 @@ def ensure_c_order_effective_side_effects(
     trigger_auto_class_assignment_for_order(db, order, current_user, source=source)
     db.flush()
     return student
+
+
+def _cancel_running_c_order_low_price_approval(
+    db: Session,
+    order: COrder,
+    operator: UnifiedUser | None,
+) -> int | None:
+    """Cancel the running low-price approval bound to one canceled C-end order."""
+    if operator is None:
+        return None
+    from app.models.approval import ApprovalInstance
+    from app.services.approval_engine import cancel_approval_instance
+
+    instance = (
+        db.query(ApprovalInstance)
+        .filter(
+            ApprovalInstance.biz_type == "crm_c_order_low_price",
+            ApprovalInstance.biz_id == order.id,
+            ApprovalInstance.status == "RUNNING",
+            ApprovalInstance.is_deleted.is_(False),
+        )
+        .order_by(ApprovalInstance.created_at.desc(), ApprovalInstance.id.desc())
+        .first()
+    )
+    if instance is None:
+        return None
+    canceled = cancel_approval_instance(
+        db,
+        instance_id=instance.id,
+        comment=f"订单取消自动撤回审批，订单号：{order.order_no}",
+        operator=operator,
+        force=True,
+    )
+    return canceled.id
 
 
 def _serialize_jsonish(value: object | None) -> object | None:
@@ -6249,11 +6342,43 @@ def _build_public_contract_payload(contract: CContract, order: COrder | None, cu
 
 def _contract_requires_approval(db: Session, payload: CConfirmDealRequest, product: CourseProduct) -> bool:
     """Return whether one C-end contract must enter approval."""
-    threshold_base_price = _order_channel_base_price(db, product.id, payload.channel_id) if payload.channel_id else _as_float(product.base_price)
     requires_approval = bool(_normalize_text(payload.special_terms))
+    threshold_base_price = _deal_approval_base_price(db, product, payload.channel_id)
     if threshold_base_price is not None:
         requires_approval = requires_approval or _money(payload.amount) < _money(threshold_base_price)
     return requires_approval
+
+
+def _effective_product_base_price(product: CourseProduct) -> float | None:
+    """Return product base price, falling back to sale price when base price is empty or zero."""
+    base_price = _as_float(product.base_price)
+    if base_price is not None and base_price > 0:
+        return base_price
+    return _as_float(product.sale_price)
+
+
+def _deal_approval_base_price(db: Session, product: CourseProduct, channel_id: int | None) -> float | None:
+    """Return the low-price approval threshold for one deal payload."""
+    product_base_price = _effective_product_base_price(product)
+    if channel_id is None:
+        return product_base_price
+    channel = (
+        db.query(SystemOrderChannel.channel_type)
+        .filter(SystemOrderChannel.id == channel_id, SystemOrderChannel.is_deleted.is_(False))
+        .first()
+    )
+    if channel is not None and channel[0] == "SPECIAL":
+        return product_base_price
+    channel_base_price = _order_channel_base_price(db, product.id, channel_id)
+    if channel_base_price is not None and channel_base_price > 0:
+        return channel_base_price
+    return product_base_price
+
+
+def _deal_requires_low_price_approval(db: Session, payload: CConfirmDealRequest, product: CourseProduct) -> bool:
+    """Return whether the deal amount is lower than the effective base price."""
+    threshold_base_price = _deal_approval_base_price(db, product, payload.channel_id)
+    return threshold_base_price is not None and _money(payload.amount) < _money(threshold_base_price)
 
 
 def _get_on_shelf_course_product_or_404(db: Session, product_id: int) -> tuple[CourseProduct, str | None]:
@@ -7042,6 +7167,10 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         if _money(deposit_amount) >= _money(order_amount):
             raise AppError("CRM-C-DEAL-DEPOSIT-003", "定金金额必须小于成交金额", 400)
     _check_student_certificate_conflict(db, phone, product.certificate_id)
+    low_price_requires_approval = (not is_free_service) and _deal_requires_low_price_approval(db, payload, product)
+    low_price_order_requires_approval = low_price_requires_approval and (
+        payload.channel_id is not None or payload.contract_template_id is None or service_first
+    )
 
     lead: Lead | None = None
     source_customer: Customer | None = None
@@ -7139,6 +7268,8 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         unpaid_amount=order_amount,
         payment_status="FREE_SERVICE" if is_free_service else "UNPAID",
         status="FREE_SERVICE" if is_free_service else "PENDING_PAY",
+        order_effect_status="PENDING_APPROVAL" if low_price_order_requires_approval else "VALID",
+        order_effect_reason=LOW_PRICE_PENDING_EFFECT_REASON if low_price_order_requires_approval else None,
         expire_at=None if is_free_service else datetime.now(UTC) + timedelta(days=7),
         deal_pay_method=deal_pay_method,
         payment_business_subject_id=payment_business_subject.id if payment_business_subject else None,
@@ -7249,6 +7380,23 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             trigger_type="ON_CREATE",
         )
         db.refresh(contract)
+    low_price_approval_instance = None
+    if low_price_order_requires_approval:
+        from app.services.approval_engine import submit_c_order_low_price_for_approval
+
+        low_price_approval_instance = submit_c_order_low_price_for_approval(
+            db,
+            order_id=order.id,
+            operator=current_user,
+            submit_source="AUTO",
+            comment="成交金额低于底价后自动提交审批",
+            trigger_type="ON_CREATE",
+            approval_base_price=_deal_approval_base_price(db, product, payload.channel_id),
+            product_base_price=_effective_product_base_price(product),
+            product_sale_price=_as_float(product.sale_price),
+            channel_base_price=_order_channel_base_price(db, product.id, payload.channel_id) if payload.channel_id else None,
+            channel_type=channel.channel_type if channel else None,
+        )
     fund_allocation = None
     fund_ledger_approval_instance = None
     if payload.fund_ledger_id is not None:
@@ -7344,6 +7492,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             "orderNo": order.order_no,
             "contractNo": contract.contract_no if contract else None,
             "contractApprovalInstanceId": contract_approval_instance.id if contract_approval_instance else None,
+            "lowPriceApprovalInstanceId": low_price_approval_instance.id if low_price_approval_instance else None,
             "contractTemplateId": contract.template_id if contract else None,
             "amount": str(order.amount),
             "depositEnabled": deposit_enabled,
@@ -7374,7 +7523,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             db=db,
         ),
         "contract": serialize_c_contract(contract, order, customer, current_user.real_name) if contract else None,
-        "requiresApproval": requires_approval,
+        "requiresApproval": requires_approval or low_price_order_requires_approval,
     }
 
 
@@ -7416,6 +7565,7 @@ def _cancel_c_order_internal(
         active_payment_order.updated_by = operator.id if operator else active_payment_order.updated_by
         db.add(active_payment_order)
     db.commit()
+    canceled_low_price_approval_id = _cancel_running_c_order_low_price_approval(db, order, operator)
     db.refresh(order)
     contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
     channel_map = _c_order_channel_map(db, [order])
@@ -7431,6 +7581,7 @@ def _cancel_c_order_internal(
             "status": order.status,
             "paymentStatus": order.payment_status,
             "paymentOrderId": active_payment_order.id if active_payment_order else None,
+            "canceledLowPriceApprovalInstanceId": canceled_low_price_approval_id,
         },
     )
     return {
@@ -8328,6 +8479,7 @@ def create_c_payment_record(db: Session, payload: CPaymentRecordCreateRequest, c
     elif _money(order.paid_amount) > 0:
         order.payment_status = "PARTIAL"
         order.status = "PARTIAL_PAID"
+    sync_c_order_low_price_effect_status(db, order)
     order.updated_by = current_user.id
     db.add(item)
     db.add(order)
