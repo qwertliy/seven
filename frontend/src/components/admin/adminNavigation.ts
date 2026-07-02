@@ -165,6 +165,21 @@ export const navigationSections: NavigationSection[] = [
     ],
   },
   {
+    title: "发票管理",
+    items: [
+      {
+        label: "发票管理",
+        icon: "bi-receipt",
+        children: [
+          {
+            label: "我的发票",
+            path: "/invoices/my-invoices",
+          },
+        ],
+      },
+    ],
+  },
+  {
     title: "教学管理",
     items: [
       {
