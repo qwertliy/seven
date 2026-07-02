@@ -101,6 +101,23 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "dealPayMethod",
     "applicationReason",
   ],
+  crm_c_order_low_price: [
+    "orderNo",
+    "studentName",
+    "phone",
+    "idCardNo",
+    "productName",
+    "amount",
+    "approvalBasePrice",
+    "productBasePrice",
+    "productSalePrice",
+    "channelBasePrice",
+    "dealPayMethod",
+    "channelName",
+    "channelCode",
+    "channelTypeLabel",
+    "applicantName",
+  ],
   crm_c_service_first: [
     "orderNo",
     "studentName",
@@ -378,6 +395,23 @@ const C_FREE_SERVICE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   owner_name: "负责人",
   applicantName: "提交人",
   applicant_name: "提交人",
+};
+
+const C_ORDER_LOW_PRICE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+  ...C_FREE_SERVICE_SNAPSHOT_FIELD_LABELS,
+  amount: "成交金额",
+  approvalBasePrice: "审批底价",
+  approval_base_price: "审批底价",
+  productBasePrice: "产品底价",
+  product_base_price: "产品底价",
+  productSalePrice: "产品原价",
+  product_sale_price: "产品原价",
+  channelBasePrice: "渠道底价",
+  channel_base_price: "渠道底价",
+  channelCode: "渠道编码",
+  channel_code: "渠道编码",
+  channelTypeLabel: "渠道类型",
+  channel_type_label: "渠道类型",
 };
 
 const C_SERVICE_FIRST_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
@@ -707,6 +741,7 @@ const FINANCE_INVOICE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
 const SNAPSHOT_LABEL_MAP_BY_BIZ_TYPE: Record<string, Record<string, string>> = {
   crm_contract: CONTRACT_SNAPSHOT_FIELD_LABELS,
   crm_c_contract: C_CONTRACT_SNAPSHOT_FIELD_LABELS,
+  crm_c_order_low_price: C_ORDER_LOW_PRICE_SNAPSHOT_FIELD_LABELS,
   crm_c_free_service: C_FREE_SERVICE_SNAPSHOT_FIELD_LABELS,
   crm_c_service_first: C_SERVICE_FIRST_SNAPSHOT_FIELD_LABELS,
   crm_c_order_fund_ledger: C_ORDER_FUND_LEDGER_SNAPSHOT_FIELD_LABELS,

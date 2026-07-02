@@ -292,6 +292,13 @@ def seed_builtin_approval_definitions(db: Session) -> None:
     )
     _seed_default_definition(
         db,
+        code="CRM_C_ORDER_LOW_PRICE_APPROVAL",
+        name="成交低价审批",
+        biz_type="crm_c_order_low_price",
+        remark="成交金额低于产品底价或渠道底价时提交审批",
+    )
+    _seed_default_definition(
+        db,
         code="CRM_C_ORDER_FUND_LEDGER_APPROVAL",
         name="订单流水确认审批",
         biz_type="crm_c_order_fund_ledger",
