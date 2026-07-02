@@ -563,7 +563,11 @@ function COrderDetailDrawer({
             <Descriptions.Item label="客户ID">{textOrDash(detailOrder?.customerId)}</Descriptions.Item>
             <Descriptions.Item label="关联线索">{textOrDash(detailOrder?.leadId)}</Descriptions.Item>
             <Descriptions.Item label="关联学员">{textOrDash(detailOrder?.studentId)}</Descriptions.Item>
-            <Descriptions.Item label="负责人">{textOrDash(detailOrder?.ownerName)}</Descriptions.Item>
+            <Descriptions.Item label="负责人">
+              {detailOrder?.ownerId || detailOrder?.ownerName ? (
+                <UserProfilePopover userId={detailOrder.ownerId} name={detailOrder.ownerName} />
+              ) : "-"}
+            </Descriptions.Item>
           </Descriptions>
         </section>
 

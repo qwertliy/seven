@@ -6946,6 +6946,9 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     receipt_account = None
     deposit_enabled = bool(payload.deposit_enabled)
     deposit_amount = _money(payload.deposit_amount) if payload.deposit_amount is not None else None
+    deal_pay_method = (payload.deal_pay_method or "ONLINE").strip().upper()
+    if deal_pay_method not in DEAL_PAY_METHODS:
+        raise AppError("CRM-C-DEAL-PAY-METHOD-001", "成交支付方式不合法", 400)
     if payload.channel_id:
         channel = (
             db.query(SystemOrderChannel)
@@ -6959,23 +6962,20 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         )
         if channel is None:
             raise AppError("CRM-C-DEAL-CHANNEL-001", "请选择已审核通过且启用的成交渠道", 400)
-        deal_pay_method = (payload.deal_pay_method or "ONLINE").strip().upper()
-        if deal_pay_method not in DEAL_PAY_METHODS:
-            raise AppError("CRM-C-DEAL-PAY-METHOD-001", "成交支付方式不合法", 400)
-        if deal_pay_method == "BANK_TRANSFER":
-            if payload.receipt_account_id is None:
-                raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-001", "对公转账请选择到账账户", 400)
-            receipt_account = (
-                db.query(SystemReceiptAccount)
-                .filter(
-                    SystemReceiptAccount.id == payload.receipt_account_id,
-                    SystemReceiptAccount.is_deleted.is_(False),
-                    SystemReceiptAccount.status == "ACTIVE",
-                )
-                .first()
+    if deal_pay_method == "BANK_TRANSFER":
+        if payload.receipt_account_id is None:
+            raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-001", "对公转账请选择到账账户", 400)
+        receipt_account = (
+            db.query(SystemReceiptAccount)
+            .filter(
+                SystemReceiptAccount.id == payload.receipt_account_id,
+                SystemReceiptAccount.is_deleted.is_(False),
+                SystemReceiptAccount.status == "ACTIVE",
             )
-            if receipt_account is None:
-                raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-002", "请选择启用中的到账账户", 400)
+            .first()
+        )
+        if receipt_account is None:
+            raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-002", "请选择启用中的到账账户", 400)
     if payload.supplier_product_price_id:
         supplier_price = (
             db.query(SystemSupplierProductPrice)
@@ -7029,7 +7029,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             raise AppError("CRM-C-DEAL-BUSINESS-SUBJECT-001", "到账账户未配置主体，请先到主体管理补充", 400)
         _active_business_subject_or_404(db, receipt_account.business_subject_id)
     payment_business_subject = None
-    if payload.business_subject_id is not None and (payload.deal_pay_method or "ONLINE").strip().upper() == "ONLINE":
+    if payload.business_subject_id is not None and deal_pay_method == "ONLINE":
         payment_business_subject = _active_business_subject_or_404(db, payload.business_subject_id)
     order_amount = 0 if is_free_service else payload.amount
     if not is_free_service and order_amount <= 0:
@@ -7364,11 +7364,12 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         },
     )
     channel_map = _c_order_channel_map(db, [order])
+    owner_map = _get_user_profile_map(db, {order.owner_id} if order.owner_id else set())
     return {
         "order": serialize_c_order(
             order,
             contract=contract,
-            owner_name=current_user.real_name,
+            owner_name=owner_map.get(order.owner_id, {}).get("name"),
             channel=channel_map.get(order.channel_id),
             db=db,
         ),
@@ -7418,6 +7419,7 @@ def _cancel_c_order_internal(
     db.refresh(order)
     contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
     channel_map = _c_order_channel_map(db, [order])
+    owner_map = _get_user_profile_map(db, {order.owner_id} if order.owner_id else set())
     _audit_target(
         "crm_c_deal",
         order.id,
@@ -7432,7 +7434,12 @@ def _cancel_c_order_internal(
         },
     )
     return {
-        "order": serialize_c_order(order, contract=contract, owner_name=(operator.real_name if operator else None), channel=channel_map.get(order.channel_id)),
+        "order": serialize_c_order(
+            order,
+            contract=contract,
+            owner_name=owner_map.get(order.owner_id, {}).get("name"),
+            channel=channel_map.get(order.channel_id),
+        ),
     }
 
 
@@ -8383,11 +8390,12 @@ def simulate_c_order_payment(db: Session, order_id: int, current_user: UnifiedUs
     customer = db.query(Customer).filter(Customer.id == order.customer_id).first()
     contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
     channel_map = _c_order_channel_map(db, [order])
+    owner_map = _get_user_profile_map(db, {order.owner_id} if order.owner_id else set())
     return {
         "order": serialize_c_order(
             order,
             contract,
-            current_user.real_name,
+            owner_map.get(order.owner_id, {}).get("name"),
             fee_items=order_fee_item_map(db, [order.id]).get(order.id),
             channel=channel_map.get(order.channel_id),
             db=db,
@@ -8408,11 +8416,12 @@ def get_c_order_detail(db: Session, current_user: UnifiedUser, order_id: int) ->
     fee_item_map = order_fee_item_map(db, [order.id])
     advance_payment_orders = _advance_payment_orders_for_order(db, order.id)
     student_replacement = _c_order_student_replacement_detail(db, current_user, order)
+    owner_map = _get_user_profile_map(db, {order.owner_id} if order.owner_id else set())
     return {
         "order": serialize_c_order(
             order,
             contract=contract,
-            owner_name=current_user.real_name,
+            owner_name=owner_map.get(order.owner_id, {}).get("name"),
             product_detail=product_map.get(order.product_id),
             fee_items=fee_item_map.get(order.id),
             channel=channel_map.get(order.channel_id),

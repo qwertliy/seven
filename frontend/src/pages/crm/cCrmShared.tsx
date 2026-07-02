@@ -1311,7 +1311,7 @@ export function ConfirmDealModal({
 
   const selectedProductId = Form.useWatch("productId", form) as number | undefined;
   const selectedDealPayMethod = Form.useWatch("dealPayMethod", form);
-  const effectiveDealPayMethod = selectedDealPayMethod || (!selectedChannelId ? "ONLINE" : undefined);
+  const effectiveDealPayMethod = selectedDealPayMethod || "ONLINE";
   const selectedSupplierProductPriceId = Form.useWatch("supplierProductPriceId", form);
   const selectedServiceFirst = Form.useWatch("serviceFirst", form);
   const selectedDepositEnabled = Form.useWatch("depositEnabled", form);
@@ -1510,7 +1510,7 @@ export function ConfirmDealModal({
       productId: initialValues?.productId,
       channelId: initialValues?.channelId,
       supplierProductPriceId: initialValues?.supplierProductPriceId,
-      dealPayMethod: initialValues?.dealPayMethod,
+      dealPayMethod: initialValues?.dealPayMethod || "ONLINE",
       receiptAccountId: initialValues?.receiptAccountId,
       fundLedgerId: initialValues?.fundLedgerId,
       fundLedgerAllocatedAmount: undefined,
@@ -1602,7 +1602,7 @@ export function ConfirmDealModal({
       if (effectiveDealPayMethod === "ONLINE") {
         names.push("businessSubjectId");
       }
-      if (selectedChannelId && selectedDealPayMethod === "BANK_TRANSFER") {
+      if (selectedDealPayMethod === "BANK_TRANSFER") {
         names.push("receiptAccountId");
         if (selectedReceiptAccountId && !selectedServiceFirst) {
           names.push("fundLedgerId");
@@ -1716,7 +1716,7 @@ export function ConfirmDealModal({
     ) {
       form.setFieldsValue({
         channelId: undefined,
-        dealPayMethod: undefined,
+        dealPayMethod: "ONLINE",
         receiptAccountId: undefined,
         fundLedgerId: undefined,
         serviceFirst: false,
@@ -1726,7 +1726,9 @@ export function ConfirmDealModal({
       return;
     }
     if (!selectedChannelId) {
-      form.setFieldsValue({ dealPayMethod: selectedServiceFirst ? "ONLINE" : undefined, receiptAccountId: undefined });
+      if (selectedServiceFirst && selectedDealPayMethod !== "ONLINE") {
+        form.setFieldValue("dealPayMethod", "ONLINE");
+      }
       return;
     }
     form.setFieldsValue({ contractTemplateId: undefined, specialTerms: undefined });
@@ -1776,7 +1778,7 @@ export function ConfirmDealModal({
   }, [dealAmount, form, open, selectedDepositAmount, selectedDepositEnabled]);
 
   useEffect(() => {
-    if (!open || selectedDealPayMethod !== "BANK_TRANSFER" || selectedServiceFirst || !selectedReceiptAccountId || !selectedChannelId) {
+    if (!open || selectedDealPayMethod !== "BANK_TRANSFER" || selectedServiceFirst || !selectedReceiptAccountId) {
       setFundLedgerOptions([]);
       form.setFieldsValue({ fundLedgerId: undefined });
       return;
@@ -2236,20 +2238,18 @@ export function ConfirmDealModal({
             description="按成交方式选择支付、流水和先服务后收费等审批条件。"
             hidden={currentStep !== 2}
           >
-            {selectedChannelId ? (
-              <Form.Item
-                className="md:col-span-2"
-                label="支付方式"
-                name="dealPayMethod"
-                rules={[{ required: true, message: "请选择支付方式" }]}
-              >
-                <Select
-                  searchMode="off"
-                  placeholder="请选择支付方式"
-                  options={dealPayMethodOptions()}
-                />
-              </Form.Item>
-            ) : null}
+            <Form.Item
+              className="md:col-span-2"
+              label="支付方式"
+              name="dealPayMethod"
+              rules={[{ required: true, message: "请选择支付方式" }]}
+            >
+              <Select
+                searchMode="off"
+                placeholder="请选择支付方式"
+                options={dealPayMethodOptions()}
+              />
+            </Form.Item>
             {effectiveDealPayMethod === "ONLINE" ? (
               <Form.Item
                 className="md:col-span-2"
@@ -2269,7 +2269,7 @@ export function ConfirmDealModal({
                 />
               </Form.Item>
             ) : null}
-            {selectedChannelId && selectedDealPayMethod === "BANK_TRANSFER" ? (
+            {selectedDealPayMethod === "BANK_TRANSFER" ? (
               <Form.Item
                 className="md:col-span-2"
                 label="到账账户"
@@ -2289,7 +2289,7 @@ export function ConfirmDealModal({
                 />
               </Form.Item>
             ) : null}
-            {selectedChannelId && selectedDealPayMethod === "BANK_TRANSFER" && selectedReceiptAccountId && !selectedServiceFirst ? (
+            {selectedDealPayMethod === "BANK_TRANSFER" && selectedReceiptAccountId && !selectedServiceFirst ? (
               <>
                 <Form.Item
                   className="md:col-span-2"
@@ -2305,7 +2305,7 @@ export function ConfirmDealModal({
                     onSearch={(keyword) => {
                       fetchMatchableFundLedgers({
                         receiptAccountId: selectedReceiptAccountId,
-                        channelId: selectedChannelId,
+                        channelId: selectedChannelId || undefined,
                         keyword,
                         page: 1,
                         pageSize: 10,
@@ -2340,7 +2340,7 @@ export function ConfirmDealModal({
                 ) : null}
               </>
             ) : null}
-            {selectedChannelId && selectedDealPayMethod === "FREE_SERVICE" ? (
+            {selectedDealPayMethod === "FREE_SERVICE" ? (
               <Alert
                 className="md:col-span-2"
                 type="info"

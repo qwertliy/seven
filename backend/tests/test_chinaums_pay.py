@@ -1330,6 +1330,42 @@ def test_paid_order_syncs_to_hanlian_academy_after_payment(monkeypatch) -> None:
         get_settings.cache_clear()
 
 
+def test_hanlian_academy_post_json_sends_new_system_sync_token(monkeypatch) -> None:
+    """Verify Hanlian Academy pushes include the dedicated fixed sync-token header."""
+    monkeypatch.setenv("HANLIAN_ACADEMY_PUSH_TOKEN", "fixed-push-token")
+    get_settings.cache_clear()
+    captured: dict[str, object] = {}
+
+    class FakeResponse:
+        """Provide a minimal urlopen response object for header verification."""
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, _exc_type, _exc, _traceback):
+            return False
+
+        def read(self) -> bytes:
+            return b'{"code":200,"msg":"success","data":true,"success":true}'
+
+    def fake_urlopen(request, timeout):
+        captured["timeout"] = timeout
+        captured["token"] = request.get_header("X-new-system-sync-token")
+        captured["content_type"] = request.get_header("Content-type")
+        return FakeResponse()
+
+    monkeypatch.setattr("app.services.hanlian_academy_sync.urlopen", fake_urlopen)
+
+    from app.services.hanlian_academy_sync import _post_json
+
+    result = _post_json("http://localhost:8082/api/suffix/new-system/synchronous/acceptStudentPaidSync", {"name": "张三"})
+
+    assert result["success"] is True
+    assert captured["token"] == "fixed-push-token"
+    assert captured["content_type"] == "application/json"
+    get_settings.cache_clear()
+
+
 def test_simulate_c_order_payment_backfills_deal_pay_method() -> None:
     """Verify simulated order payment backfills the order deal pay method."""
     db = _make_db()
@@ -2581,13 +2617,11 @@ def test_product_change_special_sync_uses_certificate_dimension_operation(monkey
         db.refresh(order)
         assert order.legacy_class_id == 202
         assert [call[0] for call in calls] == [
-            "http://localhost:8082/api/suffix/new-system/synchronous/acceptStudentPaidSync",
             "http://localhost:8082/api/suffix/new-system/synchronous/acceptSpecialSync",
         ]
-        assert calls[0][1]["courses"][0]["class_class_id"] == 202
-        assert calls[1][1]["operate_type"] == "ChangeDirection"
-        assert calls[1][1]["old_product_class_id"] == 101
-        assert calls[1][1]["new_product_class_id"] == 202
+        assert calls[0][1]["operate_type"] == "ChangeDirection"
+        assert calls[0][1]["old_product_class_id"] == 101
+        assert calls[0][1]["new_product_class_id"] == 202
         record = db.query(HanlianAcademyStudentSyncRecord).filter(HanlianAcademyStudentSyncRecord.sync_scene == f"PRODUCT_CHANGE_{item.id}").one()
         assert record.status == "SUCCESS"
     finally:
@@ -2726,8 +2760,8 @@ def test_product_change_special_sync_missing_target_mapping_records_failure(monk
         get_settings.cache_clear()
 
 
-def test_product_change_special_sync_primes_paid_student_before_special_sync(monkeypatch) -> None:
-    """Verify product-change sync primes the paid-student record before special sync."""
+def test_product_change_special_sync_only_posts_special_business(monkeypatch) -> None:
+    """Verify product-change sync only posts the special-business payload."""
     monkeypatch.setenv("HANLIAN_ACADEMY_SYNC_ENABLED", "true")
     monkeypatch.setenv("HANLIAN_ACADEMY_BASE_URL", "http://localhost:8082")
     get_settings.cache_clear()
@@ -2757,12 +2791,10 @@ def test_product_change_special_sync_primes_paid_student_before_special_sync(mon
         sync_applied_product_change_to_hanlian_academy(db, item.id, user)
 
         assert [call[0] for call in calls] == [
-            "http://localhost:8082/api/suffix/new-system/synchronous/acceptStudentPaidSync",
             "http://localhost:8082/api/suffix/new-system/synchronous/acceptSpecialSync",
         ]
-        assert calls[0][1]["courses"][0]["class_class_id"] == 202
-        assert calls[1][1]["old_product_class_id"] == 101
-        assert calls[1][1]["new_product_class_id"] == 202
+        assert calls[0][1]["old_product_class_id"] == 101
+        assert calls[0][1]["new_product_class_id"] == 202
         record = db.query(HanlianAcademyStudentSyncRecord).filter(HanlianAcademyStudentSyncRecord.sync_scene == f"PRODUCT_CHANGE_{item.id}").one()
         assert record.status == "SUCCESS"
     finally:

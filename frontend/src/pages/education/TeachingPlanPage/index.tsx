@@ -1095,6 +1095,10 @@ function TeachingPlanPrintPreview({ plan }: { plan: TeachingPlanDetail }) {
           .teaching-plan-print-qr .ant-qrcode {
             padding: 4px;
             border-color: #e5e7eb;
+            background: #fff;
+          }
+          .teaching-plan-print-qr svg {
+            display: block;
           }
           .teaching-plan-print-meta {
             display: grid;
@@ -1152,6 +1156,10 @@ function TeachingPlanPrintPreview({ plan }: { plan: TeachingPlanDetail }) {
             white-space: nowrap;
             word-break: keep-all;
           }
+          .teaching-plan-print-nowrap {
+            white-space: nowrap;
+            word-break: keep-all;
+          }
           .teaching-plan-print-table tbody tr:hover td {
             background: #f8fafc;
           }
@@ -1188,10 +1196,10 @@ function TeachingPlanPrintPreview({ plan }: { plan: TeachingPlanDetail }) {
             body * {
               visibility: hidden !important;
             }
-            .teaching-plan-print-modal,
-            .teaching-plan-print-modal * {
-              visibility: visible !important;
-            }
+            // .teaching-plan-print-modal,
+            // .teaching-plan-print-modal * {
+            //   visibility: visible !important;
+            // }
             .teaching-plan-print-modal .ant-modal-content,
             .teaching-plan-print-modal .ant-modal-body {
               box-shadow: none !important;
@@ -1215,7 +1223,11 @@ function TeachingPlanPrintPreview({ plan }: { plan: TeachingPlanDetail }) {
               background: #fff !important;
               padding: 0 !important;
             }
+              .teaching-plan-print-sheet  * {
+              visibility: visible !important;
+              }
             .teaching-plan-print-sheet {
+              visibility: visible !important;
               min-width: 0 !important;
               width: 100% !important;
               border: 0 !important;
@@ -1229,27 +1241,52 @@ function TeachingPlanPrintPreview({ plan }: { plan: TeachingPlanDetail }) {
             .teaching-plan-print-header {
               grid-template-columns: 84px 1fr 84px !important;
             }
+            .teaching-plan-print-header .text-xs {
+              font-size: 14px !important;
+              line-height: 20px !important;
+            }
+            .teaching-plan-print-header h2 {
+              font-size: 24px !important;
+              line-height: 32px !important;
+            }
             .teaching-plan-print-qr {
               width: 76px !important;
-              font-size: 9px !important;
-              line-height: 13px !important;
+              font-size: 12px !important;
+              line-height: 16px !important;
+              break-inside: avoid !important;
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
+            .teaching-plan-print-qr .ant-qrcode,
+            .teaching-plan-print-qr svg {
+              width: 76px !important;
+              height: 76px !important;
+              background: #fff !important;
+            }
+            .teaching-plan-print-meta-label {
+              font-size: 13px !important;
+              line-height: 20px !important;
+            }
+            .teaching-plan-print-meta-value {
+              font-size: 15px !important;
+              line-height: 24px !important;
             }
             .teaching-plan-print-table {
               min-width: 0 !important;
               table-layout: fixed !important;
-              font-size: 10px !important;
+              font-size: 12px !important;
             }
             .teaching-plan-print-table th {
               background: #eef2f7 !important;
               color: #0f172a !important;
-              padding: 6px 4px !important;
+              padding: 4px 3px !important;
             }
             .teaching-plan-print-table td {
-              padding: 7px 4px !important;
-              height: 38px !important;
+              padding: 4px 3px !important;
+              height: 40px !important;
             }
             @page {
-              size: A4 landscape;
+              size: A4;
               margin: 10mm;
             }
           }
@@ -1258,7 +1295,7 @@ function TeachingPlanPrintPreview({ plan }: { plan: TeachingPlanDetail }) {
       <div className="teaching-plan-print-sheet">
         <div className="teaching-plan-print-header">
           <div className="teaching-plan-print-qr">
-            <QRCode value={signUrl} size={76} bordered />
+            <QRCode type="svg" value={signUrl} size={76} bordered />
             <div className="mt-1">课程签到码</div>
           </div>
           <div className="text-center">
@@ -1291,20 +1328,22 @@ function TeachingPlanPrintPreview({ plan }: { plan: TeachingPlanDetail }) {
           <table className="teaching-plan-print-table">
               <colgroup>
                 <col style={{ width: "4.5%" }} />
-                <col style={{ width: "9%" }} />
-                <col style={{ width: "14.5%" }} />
-                <col style={{ width: "12%" }} />
-                <col style={{ width: "9%" }} />
-                <col style={{ width: "12%" }} />
-                <col style={{ width: "7%" }} />
-                <col style={{ width: "9%" }} />
                 <col style={{ width: "10%" }} />
-                <col style={{ width: "10%" }} />
+                <col style={{ width: "13%" }} />
+                <col style={{ width: "11%" }} />
+                <col style={{ width: "9%" }} />
+                <col style={{ width: "12%" }} />
+                <col style={{ width: "6.5%" }} />
+                <col style={{ width: "8%" }} />
+                <col style={{ width: "9%" }} />
+                <col style={{ width: "9%" }} />
                 <col style={{ width: "8%" }} />
               </colgroup>
               <thead>
                 <tr>
-                  <th>序号-姓名-专业类型</th>
+                  <th>序号</th>
+                  <th>姓名</th>
+                  <th>专业类型</th>
                   <th>联系电话</th>
                   <th>教务老师</th>
                   <th>最新实操考试</th>
@@ -1319,7 +1358,9 @@ function TeachingPlanPrintPreview({ plan }: { plan: TeachingPlanDetail }) {
                 {rows.length ? (
                   rows.map((row, index) => (
                     <tr key={row.id}>
-                      <td>{`${index + 1}-${printableText(row.studentName)}-${printableText(row.professionalType || plan.courseName)}`}</td>
+                      <td className="teaching-plan-print-nowrap">{index + 1}</td>
+                      <td className="teaching-plan-print-nowrap">{printableText(row.studentName)}</td>
+                      <td className="teaching-plan-print-nowrap">{printableText(row.professionalType || plan.courseName)}</td>
                       <td className="teaching-plan-print-phone">{printableText(row.phone)}</td>
                       <td>{printableText(row.academicTeacherName || plan.teacherName)}</td>
                       <td>{latestPracticeExamText(row.latestPracticeExam)}</td>
