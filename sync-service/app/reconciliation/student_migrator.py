@@ -67,7 +67,6 @@ EXAM_NEXT_ACTION_MAP = {
 }
 
 LEGACY_FILE_BASE_URL = "https://hl.hlxfjy.cn"
-LEGACY_ORDER_DEFAULT_SITE_ID = 2
 LEGACY_ORDER_DEFAULT_SITE_NAME = "重庆奥体中心"
 
 LEGACY_MATERIAL_FIELD_CONFIGS = [
@@ -682,6 +681,8 @@ def sync_students_and_orders(min_legacy_student_id: int | None = None) -> Studen
                 customer_id = _upsert_student_customer(target, phone, latest, latest_owner_id)
                 customer_map[phone] = customer_id
                 summary.customers_upserted += 1
+            else:
+                _mark_student_customer_deal(target, customer_id)
 
             order_ids: list[int] = []
             for row in group_rows:
@@ -857,21 +858,21 @@ def _ensure_student_columns(connection: Connection) -> None:
     connection.execute(text("CREATE INDEX IF NOT EXISTS ix_c_orders_site_id ON c_orders (site_id)"))
 
 
-def _legacy_order_default_site(connection: Connection) -> tuple[int, str]:
-    """Return the fixed site used by legacy student order migration."""
+def _legacy_order_default_site(connection: Connection) -> tuple[int | None, str]:
+    """Return an existing site used by legacy student order migration."""
     site_id = connection.execute(
         text(
             """
             SELECT id
             FROM education_sites
-            WHERE site_name = :site_name AND is_deleted = FALSE
-            ORDER BY id
+            WHERE is_deleted = FALSE
+            ORDER BY CASE WHEN site_name = :site_name THEN 0 ELSE 1 END, is_default DESC, sort ASC, id ASC
             LIMIT 1
             """
         ),
         {"site_name": LEGACY_ORDER_DEFAULT_SITE_NAME},
     ).scalar_one_or_none()
-    return int(site_id or LEGACY_ORDER_DEFAULT_SITE_ID), LEGACY_ORDER_DEFAULT_SITE_NAME
+    return int(site_id) if site_id is not None else None, LEGACY_ORDER_DEFAULT_SITE_NAME
 
 
 def _ensure_legacy_material_fields(connection: Connection) -> dict[str, int]:
@@ -1091,7 +1092,7 @@ def _upsert_student_customer(target: Connection, phone: str, row: dict[str, Any]
                     source_code, is_deleted, created_by, updated_by, remark, created_at, updated_at
                 )
                 VALUES (
-                    :customer_name, :owner_id, :phone, :sex, :age, :company_name, 'ACTIVE',
+                    :customer_name, :owner_id, :phone, :sex, :age, :company_name, 'DEAL',
                     'legacy_student', FALSE, 1, 1, :remark, :created_at, :updated_at
                 )
                 RETURNING id
@@ -1112,6 +1113,24 @@ def _upsert_student_customer(target: Connection, phone: str, row: dict[str, Any]
     )
 
 
+def _mark_student_customer_deal(target: Connection, customer_id: int) -> None:
+    """Mark a reused legacy student customer as already dealt."""
+    target.execute(
+        text(
+            """
+            UPDATE customers
+            SET status = 'DEAL',
+                updated_by = 1,
+                updated_at = NOW()
+            WHERE id = :customer_id
+              AND is_deleted = FALSE
+              AND status <> 'DEAL'
+            """
+        ),
+        {"customer_id": customer_id},
+    )
+
+
 def _upsert_student_order(
     target: Connection,
     row: dict[str, Any],
@@ -1122,7 +1141,7 @@ def _upsert_student_order(
     owner_id: int | None,
     source_owner_id: int | None,
     teacher_id: int | None,
-    site_id: int,
+    site_id: int | None,
     site_name: str,
 ) -> tuple[int, dict[str, str]]:
     """Create or update one unified order from one legacy student row."""
@@ -1469,7 +1488,7 @@ INSERT INTO c_orders (
     order_no, customer_id, student_id, owner_id, source_owner_id,
     customer_name, phone, product_id, product_name, course_name,
     certificate_type, certificate_id, certificate_name,
-    amount, paid_amount, payment_status, status, source_type, source_id,
+    amount, paid_amount, payment_status, status, deposit_enabled, source_type, source_id,
     legacy_student_id, legacy_student_num, legacy_class_id, enrollment_status,
     student_order_type, exam_status, exam_next_action, certificate_status, receivable_amount,
     unpaid_amount, paid_at, invoice_status, refund_status, teacher_id,
@@ -1481,7 +1500,7 @@ VALUES (
     :order_no, :customer_id, :student_id, :owner_id, :source_owner_id,
     :customer_name, :phone, :product_id, :product_name, :course_name,
     :certificate_type, :certificate_id, :certificate_name,
-    :amount, :paid_amount, :payment_status, :status, 'legacy_student', :source_id,
+    :amount, :paid_amount, :payment_status, :status, FALSE, 'legacy_student', :source_id,
     :legacy_student_id, :legacy_student_num, :legacy_class_id, :enrollment_status,
     :student_order_type, :exam_status, :exam_next_action, :certificate_status, :receivable_amount,
     :unpaid_amount, :paid_at, :invoice_status, :refund_status, :teacher_id,

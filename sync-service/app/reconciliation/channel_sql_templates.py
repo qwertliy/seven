@@ -70,6 +70,7 @@ CREATE TEMP TABLE tmp_legacy_channel_price_source (
 
 CREATE TEMP TABLE tmp_legacy_channel_student_source (
     id INTEGER,
+    source_class_id INTEGER,
     ditch_class_id INTEGER
 ) ON COMMIT DROP;
 
@@ -645,6 +646,19 @@ DO UPDATE SET
     updated_at = EXCLUDED.updated_at;
 
 UPDATE c_orders o
+SET channel_id = NULL,
+    channel_assigned_at = NULL,
+    channel_assigned_by = NULL,
+    updated_at = NOW(),
+    updated_by = 1
+FROM tmp_legacy_channel_student_source student
+WHERE o.source_type = 'legacy_student'
+  AND o.source_id = student.id
+  AND o.is_deleted = FALSE
+  AND student.source_class_id IS DISTINCT FROM 3
+  AND o.channel_id IS NOT NULL;
+
+UPDATE c_orders o
 SET channel_id = channel_map.channel_id,
     channel_assigned_at = COALESCE(o.channel_assigned_at, NOW()),
     channel_assigned_by = COALESCE(o.channel_assigned_by, 1),
@@ -659,6 +673,8 @@ JOIN tmp_legacy_channel_map channel_map ON channel_map.legacy_id = student.ditch
 WHERE o.source_type = 'legacy_student'
   AND o.source_id = student.id
   AND o.is_deleted = FALSE
+  AND student.source_class_id = 3
+  AND student.ditch_class_id IS NOT NULL
   {channel_filter};
 
 SELECT 'source_channels' AS metric, COUNT(*)::text AS value FROM tmp_legacy_channel_source
@@ -674,6 +690,8 @@ UNION ALL
 SELECT 'target_prices', COUNT(*)::text FROM system_order_channel_product_prices WHERE source_type = 'B_CONTRACT_PRODUCT' AND contract_product_id IS NOT NULL AND legacy_id IS NOT NULL AND is_deleted = FALSE
 UNION ALL
 SELECT 'source_student_channel_rows', COUNT(*)::text FROM tmp_legacy_channel_student_source
+UNION ALL
+SELECT 'source_student_channel_eligible_rows', COUNT(*)::text FROM tmp_legacy_channel_student_source WHERE source_class_id = 3 AND ditch_class_id IS NOT NULL
 UNION ALL
 SELECT 'linked_legacy_student_orders', COUNT(*)::text FROM c_orders WHERE source_type = 'legacy_student' AND channel_id IS NOT NULL AND is_deleted = FALSE
 UNION ALL
@@ -696,7 +714,9 @@ UNION ALL
 SELECT 'missing_student_channels', COUNT(*)::text
 FROM tmp_legacy_channel_student_source student
 LEFT JOIN tmp_legacy_channel_map channel_map ON channel_map.legacy_id = student.ditch_class_id
-WHERE channel_map.channel_id IS NULL;
+WHERE student.source_class_id = 3
+  AND student.ditch_class_id IS NOT NULL
+  AND channel_map.channel_id IS NULL;
 
 COMMIT;
 """
