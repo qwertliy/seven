@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>招投标详情</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .bidding-header { background: linear-gradient(135deg, #1e3a5f 0%, #2d5a87 100%); border-radius: 8px; padding: 24px; margin-bottom: 16px; color: #fff; }
+        .bidding-id { font-size: 14px; opacity: 0.8; margin-bottom: 8px; }
+        .bidding-name { font-size: 24px; font-weight: 600; margin-bottom: 16px; }
+        .bidding-status { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+        .bidding-meta { display: flex; gap: 32px; }
+        .meta-item { font-size: 14px; opacity: 0.9; }
+        .meta-item i { margin-right: 6px; }
+        .timeline-step { display: flex; gap: 16px; padding: 16px 0; border-bottom: 1px solid #f0f0f0; }
+        .step-icon { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+        .step-icon.done { background: #dcfce7; color: #16a34a; }
+        .step-icon.current { background: #dbeafe; color: #2563eb; }
+        .step-icon.pending { background: #f3f4f6; color: #9ca3af; }
+        .step-content { flex: 1; }
+        .step-title { font-size: 14px; font-weight: 500; margin-bottom: 4px; }
+        .step-desc { font-size: 13px; color: #666; }
+        .step-time { font-size: 12px; color: #888; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div style="margin-bottom: 16px;">
+            <a href="crm-bidding-list.html" class="link"><i class="bi bi-arrow-left"></i> 返回招投标列表</a>
+        </div>
+
+        <div class="bidding-header">
+            <div class="bidding-id">项目编号：ZB20260329001</div>
+            <div class="bidding-name">2026年度消防培训服务采购项目</div>
+            <div class="bidding-status">
+                <span class="status-tag status-warning">准备中</span>
+                <span style="font-size: 13px; opacity: 0.8;">投标截止：2026-04-05 17:00</span>
+            </div>
+            <div class="bidding-meta">
+                <div class="meta-item"><i class="bi bi-building"></i> 重庆XX物业有限公司</div>
+                <div class="meta-item"><i class="bi bi-currency-yen"></i> 预算金额：¥500,000</div>
+                <div class="meta-item"><i class="bi bi-person"></i> 负责人：张伟</div>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-lg-8">
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">投标进度</div>
+                    </div>
+                    <div class="detail-body" style="padding: 20px;">
+                        <div class="timeline-step">
+                            <div class="step-icon done"><i class="bi bi-check"></i></div>
+                            <div class="step-content">
+                                <div class="step-title">项目发现</div>
+                                <div class="step-desc">通过招标网站发现项目信息</div>
+                                <div class="step-time">2026-03-20 09:00</div>
+                            </div>
+                        </div>
+                        <div class="timeline-step">
+                            <div class="step-icon done"><i class="bi bi-check"></i></div>
+                            <div class="step-content">
+                                <div class="step-title">项目评估</div>
+                                <div class="step-desc">评估项目可行性，确定参与投标</div>
+                                <div class="step-time">2026-03-21 14:00</div>
+                            </div>
+                        </div>
+                        <div class="timeline-step">
+                            <div class="step-icon current"><i class="bi bi-pencil"></i></div>
+                            <div class="step-content">
+                                <div class="step-title">标书准备</div>
+                                <div class="step-desc">正在准备投标文件，已完成80%</div>
+                                <div class="step-time">进行中</div>
+                            </div>
+                        </div>
+                        <div class="timeline-step">
+                            <div class="step-icon pending"><i class="bi bi-upload"></i></div>
+                            <div class="step-content">
+                                <div class="step-title">提交投标</div>
+                                <div class="step-desc">待完成标书准备后提交</div>
+                                <div class="step-time">待进行</div>
+                            </div>
+                        </div>
+                        <div class="timeline-step">
+                            <div class="step-icon pending"><i class="bi bi-trophy"></i></div>
+                            <div class="step-content">
+                                <div class="step-title">开标评标</div>
+                                <div class="step-desc">等待开标结果</div>
+                                <div class="step-time">待进行</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">投标文件</div>
+                        <button class="btn btn-sm btn-primary"><i class="bi bi-plus"></i> 上传文件</button>
+                    </div>
+                    <div class="detail-body" style="padding: 0;">
+                        <table class="data-table" style="margin: 0;">
+                            <thead>
+                                <tr>
+                                    <th>文件名称</th>
+                                    <th>文件类型</th>
+                                    <th>上传时间</th>
+                                    <th>上传人</th>
+                                    <th>操作</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td><i class="bi bi-file-earmark-pdf text-danger"></i> 投标函.pdf</td>
+                                    <td>投标文件</td>
+                                    <td>2026-03-28 10:00</td>
+                                    <td>张伟</td>
+                                    <td>
+                                        <button class="btn btn-sm btn-secondary">查看</button>
+                                        <button class="btn btn-sm btn-secondary">下载</button>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td><i class="bi bi-file-earmark-pdf text-danger"></i> 公司资质证明.pdf</td>
+                                    <td>资质文件</td>
+                                    <td>2026-03-28 10:05</td>
+                                    <td>张伟</td>
+                                    <td>
+                                        <button class="btn btn-sm btn-secondary">查看</button>
+                                        <button class="btn btn-sm btn-secondary">下载</button>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td><i class="bi bi-file-earmark-pdf text-danger"></i> 培训方案.pdf</td>
+                                    <td>投标文件</td>
+                                    <td>2026-03-28 14:00</td>
+                                    <td>张伟</td>
+                                    <td>
+                                        <button class="btn btn-sm btn-secondary">查看</button>
+                                        <button class="btn btn-sm btn-secondary">下载</button>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td><i class="bi bi-file-earmark-excel text-success"></i> 报价明细表.xlsx</td>
+                                    <td>报价文件</td>
+                                    <td>2026-03-29 09:00</td>
+                                    <td>张伟</td>
+                                    <td>
+                                        <button class="btn btn-sm btn-secondary">查看</button>
+                                        <button class="btn btn-sm btn-secondary">下载</button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">竞争对手</div>
+                    </div>
+                    <div class="detail-body" style="padding: 0;">
+                        <table class="data-table" style="margin: 0;">
+                            <thead>
+                                <tr>
+                                    <th>公司名称</th>
+                                    <th>优势分析</th>
+                                    <th>劣势分析</th>
+                                    <th>应对策略</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>重庆XX培训学校</td>
+                                    <td>本地资源丰富、价格低</td>
+                                    <td>师资力量弱、通过率低</td>
+                                    <td>强调通过率和服务质量</td>
+                                </tr>
+                                <tr>
+                                    <td>四川XX教育集团</td>
+                                    <td>品牌知名度高</td>
+                                    <td>本地服务能力弱</td>
+                                    <td>强调本地化服务优势</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="detail-card" style="border: 2px solid #ffcdd2;">
+                    <div class="detail-header" style="background: #fce4ec;">
+                        <div class="detail-title" style="color: #c62828;"><i class="bi bi-exclamation-triangle"></i> 流失标复盘分析</div>
+                    </div>
+                    <div class="detail-body">
+                        <div class="detail-grid" style="grid-template-columns: 1fr 1fr; gap: 16px;">
+                            <div class="detail-item">
+                                <div class="detail-item-label">中标公司</div>
+                                <div class="detail-item-value" style="font-weight: 600;">成都XX消防科技有限公司</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">中标金额</div>
+                                <div class="detail-item-value" style="color: #16a34a; font-weight: 600;">¥420,000</div>
+                            </div>
+                            <div class="detail-item" style="grid-column: span 2;">
+                                <div class="detail-item-label">中标公司优势</div>
+                                <div class="detail-item-value">价格低15%，持有消防维保一级资质，本地有长期合作关系</div>
+                            </div>
+                            <div class="detail-item" style="grid-column: span 2;">
+                                <div class="detail-item-label">我方劣势分析</div>
+                                <div class="detail-item-value" style="color: #dc2626;">报价偏高，缺少维保资质，无该区域服务案例</div>
+                            </div>
+                            <div class="detail-item" style="grid-column: span 2;">
+                                <div class="detail-item-label">标书关键评分点</div>
+                                <div class="detail-item-value">资质占40%、价格占30%、方案占20%、业绩占10%</div>
+                            </div>
+                            <div class="detail-item" style="grid-column: span 2;">
+                                <div class="detail-item-label">改进建议</div>
+                                <div class="detail-item-value" style="color: #2563eb;">1. 考虑获取维保资质或与维保企业合作投标 2. 优化报价策略 3. 提前在该区域建立合作案例</div>
+                            </div>
+                            <div class="detail-item" style="grid-column: span 2;">
+                                <div class="detail-item-label">是否周期性项目</div>
+                                <div class="detail-item-value"><span class="status-tag status-warning">是 - 每年3月招标</span> → 已同步至招标库</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-4">
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">项目信息</div>
+                    </div>
+                    <div class="detail-body">
+                        <div class="detail-grid" style="grid-template-columns: 1fr;">
+                            <div class="detail-item">
+                                <div class="detail-item-label">项目名称</div>
+                                <div class="detail-item-value">2026年度消防培训服务采购项目</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">招标单位</div>
+                                <div class="detail-item-value">重庆XX物业有限公司</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">项目类型</div>
+                                <div class="detail-item-value">公开招标</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">预算金额</div>
+                                <div class="detail-item-value" style="color: #16a34a; font-weight: 600;">¥500,000</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">投标金额</div>
+                                <div class="detail-item-value" style="color: #f59e0b; font-weight: 600;">¥480,000</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">投标截止</div>
+                                <div class="detail-item-value" style="color: #dc2626; font-weight: 500;">2026-04-05 17:00</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">开标时间</div>
+                                <div class="detail-item-value">2026-04-06 09:00</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">招标要求</div>
+                    </div>
+                    <div class="detail-body">
+                        <div style="font-size: 13px; line-height: 1.8; color: #666;">
+                            <p>1. 投标人须具有独立法人资格</p>
+                            <p>2. 具有消防培训相关资质</p>
+                            <p>3. 近3年有类似项目业绩</p>
+                            <p>4. 投标保证金：¥10,000</p>
+                            <p>5. 服务期限：合同签订后1年内</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">团队分工</div>
+                    </div>
+                    <div class="detail-body">
+                        <div style="display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid #f0f0f0;">
+                            <div class="avatar">张</div>
+                            <div>
+                                <div style="font-weight: 500;">张伟</div>
+                                <div style="font-size: 12px; color: #666;">项目负责人</div>
+                            </div>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid #f0f0f0;">
+                            <div class="avatar" style="background: #10b981;">李</div>
+                            <div>
+                                <div style="font-weight: 500;">李丽</div>
+                                <div style="font-size: 12px; color: #666;">标书编写</div>
+                            </div>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 12px; padding: 12px 0;">
+                            <div class="avatar" style="background: #f59e0b;">王</div>
+                            <div>
+                                <div style="font-weight: 500;">王芳</div>
+                                <div style="font-size: 12px; color: #666;">报价审核</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>财务规则中心</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <link href="css/finance.css" rel="stylesheet">
+    <style>
+        .rule-layout { display:grid; grid-template-columns:260px 1fr 360px; gap:16px; }
+        .rule-tree { background:#fff; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,.05); overflow:hidden; }
+        .rule-node { padding:12px 14px; border-bottom:1px solid #f0f0f0; display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; }
+        .rule-node.active, .rule-node:hover { background:#eff6ff; color:#2563eb; }
+        .rule-count { margin-left:auto; background:#f3f4f6; color:#64748b; padding:2px 8px; border-radius:12px; font-size:11px; }
+        .md-viewer { background:#0f172a; color:#dbeafe; border-radius:8px; padding:16px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:12px; line-height:1.65; white-space:pre-wrap; min-height:420px; }
+        .nl-box { width:100%; border:1px solid #e5e7eb; border-radius:8px; padding:12px; min-height:110px; font-size:13px; line-height:1.6; resize:vertical; }
+        .translation-step { display:flex; gap:10px; padding:10px 0; border-bottom:1px solid #f0f0f0; }
+        .translation-step:last-child { border-bottom:none; }
+        .step-index { width:24px; height:24px; border-radius:50%; background:#dbeafe; color:#2563eb; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; flex-shrink:0; }
+        .diff-row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+        .diff-box { border:1px solid #e5e7eb; border-radius:8px; padding:10px; font-size:12px; line-height:1.6; background:#f8fafc; }
+        .json-preview { background:#111827; color:#bbf7d0; border-radius:8px; padding:12px; font-size:12px; line-height:1.6; white-space:pre-wrap; }
+        @media (max-width: 1280px) { .rule-layout { grid-template-columns:1fr; } }
+    </style>
+</head>
+<body style="padding:16px;">
+    <div class="page-header">
+        <div>
+            <div class="page-title">财务规则中心</div>
+            <div class="page-subtitle">在线维护 Markdown 规则母本，支持自然语言追加、翻译透明、版本生效和历史快照</div>
+        </div>
+        <div class="page-actions">
+            <button class="btn btn-secondary" onclick="financeAction('export')"><i class="bi bi-download"></i> 导出规则</button>
+            <button class="btn btn-secondary" onclick="financeAction('rule-compare')"><i class="bi bi-files"></i> 版本对比</button>
+            <button class="btn btn-primary" onclick="financeAction('rule-publish')"><i class="bi bi-send"></i> 提交发布</button>
+        </div>
+    </div>
+
+    <div class="stats-row">
+        <div class="stat-card">
+            <div class="stat-value">v0.1</div>
+            <div class="stat-label">当前生效版本</div>
+            <div class="stat-change">2026-06-01 00:00 生效</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">3</div>
+            <div class="stat-label">待审批规则</div>
+            <div class="stat-change down">涉及确收/开票/退款</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">12</div>
+            <div class="stat-label">历史版本</div>
+            <div class="stat-change">均可查看 Markdown 原文</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">0</div>
+            <div class="stat-label">阻断冲突</div>
+            <div class="stat-change up">当前草稿校验通过</div>
+        </div>
+    </div>
+
+    <div class="rule-layout">
+        <div class="rule-tree">
+            <div class="rule-node active"><i class="bi bi-file-earmark-code"></i> 全局财务规则 <span class="rule-count">5</span></div>
+            <div class="rule-node"><i class="bi bi-box-seam"></i> 产品规则 <span class="rule-count">18</span></div>
+            <div class="rule-node"><i class="bi bi-grid-3x3-gap"></i> SKU 规则 <span class="rule-count">42</span></div>
+            <div class="rule-node"><i class="bi bi-check2-circle"></i> 收入确认 <span class="rule-count">9</span></div>
+            <div class="rule-node"><i class="bi bi-bank"></i> 代收代付 <span class="rule-count">4</span></div>
+            <div class="rule-node"><i class="bi bi-receipt"></i> 开票规则 <span class="rule-count">6</span></div>
+            <div class="rule-node"><i class="bi bi-arrow-repeat"></i> 退款补缴 <span class="rule-count">7</span></div>
+            <div class="rule-node"><i class="bi bi-clock-history"></i> 历史归档 <span class="rule-count">12</span></div>
+        </div>
+
+        <div>
+            <div class="detail-card">
+                <div class="detail-header">
+                    <div>
+                        <div class="detail-title">Markdown 规则原文</div>
+                        <div class="page-subtitle">FIN-RULES-CURRENT.md · md_hash: 91d4a8f2 · 当前有效</div>
+                    </div>
+                    <div class="page-actions">
+                        <button class="btn btn-sm btn-secondary" onclick="financeAction('rule-history')">历史版本</button>
+                        <button class="btn btn-sm btn-primary" onclick="financeAction('rule-snapshot')">查看引用单据</button>
+                    </div>
+                </div>
+                <div class="detail-body">
+<pre class="md-viewer"># 财务规则当前母本示例
+
+## FIN-RULE-REV-001 培训费收入确认规则
+规则类型：收入确认
+适用范围：费用性质 = 营收；费用项 = 培训费
+生效时间：2026-06-01 00:00:00
+默认确收规则：考试日期后确收
+
+### 条件
+1. 订单已支付成功。
+2. 费用项未退款、未转班处理中。
+3. 教务生命周期已记录考试日期。
+4. 当前日期晚于或等于考试日期。
+
+### 动作
+1. 生成收入确认记录。
+2. 回写订单财务详情为部分确收或已确收。
+3. 写入规则版本号和规则快照 ID。
+
+### 历史规则处理
+1. 生效时间前已创建的订单继续使用订单财务规则快照。
+2. 不自动重算历史订单的收入确认结果。</pre>
+                </div>
+            </div>
+
+            <div class="detail-card">
+                <div class="detail-header">
+                    <div class="detail-title">自然语言追加规则</div>
+                </div>
+                <div class="detail-body">
+                    <textarea class="nl-box">从 6 月 1 日开始，消防设施操作员 VIP 班里面的资料服务费不要支付后马上确收，改成课程结束后确收。已经报名付款的历史订单不要变。</textarea>
+                    <div class="d-flex justify-content-between align-items-center" style="margin-top:12px;">
+                        <div class="rule-source">保存后先生成草稿和翻译记录，不直接影响生产；审批通过并到生效时间后才执行。</div>
+                        <button class="btn btn-primary" onclick="financeAction('rule-translate')"><i class="bi bi-stars"></i> 翻译并校验</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div>
+            <div class="detail-card">
+                <div class="detail-header">
+                    <div class="detail-title">翻译过程</div>
+                    <span class="status-tag status-success">透明只读</span>
+                </div>
+                <div class="detail-body">
+                    <div class="translation-step">
+                        <div class="step-index">1</div>
+                        <div><strong>意图识别</strong><div class="rule-source">收入确认规则变更，不是开票或退款规则。</div></div>
+                    </div>
+                    <div class="translation-step">
+                        <div class="step-index">2</div>
+                        <div><strong>范围识别</strong><div class="rule-source">产品 = 消防设施操作员 VIP 班；费用项 = 资料服务费。</div></div>
+                    </div>
+                    <div class="translation-step">
+                        <div class="step-index">3</div>
+                        <div><strong>生效时间</strong><div class="rule-source">2026-06-01 00:00:00，历史订单继续按快照执行。</div></div>
+                    </div>
+                    <div class="translation-step">
+                        <div class="step-index">4</div>
+                        <div><strong>冲突校验</strong><div class="rule-source">未发现同范围同时间重叠规则；需确认“课程结束”节点字段。</div></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="detail-card">
+                <div class="detail-header">
+                    <div class="detail-title">结构化配置预览</div>
+                    <span class="status-tag status-default">不可编辑</span>
+                </div>
+                <div class="detail-body">
+<pre class="json-preview">{
+  "ruleType": "revenue_confirmation",
+  "scope": {
+    "productName": "消防设施操作员 VIP 班",
+    "feeItemName": "资料服务费"
+  },
+  "effectiveAt": "2026-06-01T00:00:00+08:00",
+  "trigger": "delivery.lifecycle_status = 课程已结束",
+  "historyPolicy": "snapshot_only"
+}</pre>
+                </div>
+            </div>
+
+            <div class="detail-card">
+                <div class="detail-header">
+                    <div class="detail-title">版本差异</div>
+                </div>
+                <div class="detail-body">
+                    <div class="diff-row">
+                        <div class="diff-box">
+                            <strong>当前版本</strong><br>
+                            资料服务费：支付即确收<br>
+                            生效范围：全部历史订单
+                        </div>
+                        <div class="diff-box">
+                            <strong>草稿版本</strong><br>
+                            资料服务费：课程结束后确收<br>
+                            生效范围：2026-06-01 后新订单
+                        </div>
+                    </div>
+                    <div class="finance-alert" style="margin-top:12px;">
+                        <i class="bi bi-shield-check"></i>
+                        <div>历史订单不自动迁移。如需重算，需要在财务异常中发起规则迁移单。</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function go(page) { location.href = page; }
+    </script>
+    <script src="js/finance-prototype.js"></script>
+</body>
+</html>

@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>题目详情</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        /* 面包屑 + 返回（对齐 ai-request-detail 全局标准一） */
+        .breadcrumb-bar { display:flex; align-items:center; gap:10px; font-size:13px; color:#94a3b8; margin-bottom:12px; }
+        .breadcrumb-bar .bc-link { color:#64748b; cursor:pointer; }
+        .breadcrumb-bar .bc-link:hover { color:var(--primary-color); }
+        .breadcrumb-bar .bc-cur { color:#1a1f36; font-weight:600; }
+        .back-btn { display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border:1px solid var(--border-color); background:#fff; border-radius:6px; font-size:13px; color:#475569; cursor:pointer; }
+        .back-btn:hover { border-color:var(--primary-color); color:var(--primary-color); }
+        /* 键值网格 */
+        .kv { display:grid; grid-template-columns:repeat(2,1fr); gap:12px 20px; }
+        .kv .k { font-size:11px; color:#94a3b8; margin-bottom:2px; }
+        .kv .v { font-size:13px; color:#1a1f36; }
+        /* 来源 pill */
+        .src-pill { display:inline-flex; align-items:center; gap:4px; font-size:11px; padding:3px 8px; border-radius:10px; }
+        .src-import { background:#dbeafe; color:#2563eb; }
+        /* 题卡来源标注（对齐 practice-exam-pad） */
+        .card-source { font-size:12px; color:#64748b; background:#f8fafc; border:1px dashed #e2e8f0; border-radius:6px; padding:8px 12px; margin-top:12px; }
+        .card-source b { color:#1a1f36; }
+        /* 题干与素材 */
+        .stem-text { font-size:14px; color:#1a1f36; line-height:1.7; }
+        .media-item { display:inline-flex; align-items:center; gap:8px; padding:8px 12px; background:#f8fafc; border:1px solid #eef2f7; border-radius:8px; font-size:12px; color:#475569; margin:10px 10px 0 0; }
+        .media-item i { font-size:18px; color:#2563eb; }
+        /* 参考答案 */
+        .ref-answer { font-size:13px; color:#475569; line-height:1.7; background:#f8fafc; border-left:3px solid #cbd5e1; padding:10px 14px; border-radius:0 6px 6px 0; }
+        /* 评分要点表 */
+        .point-table { width:100%; border-collapse:collapse; font-size:12px; }
+        .point-table th { background:#f8fafc; color:#64748b; font-weight:600; text-align:left; padding:10px 10px; border-bottom:1px solid #eef2f7; white-space:nowrap; }
+        .point-table td { padding:10px 10px; border-bottom:1px solid #f1f5f9; color:#1a1f36; vertical-align:top; }
+        .point-table tr.forbidden-row td { background:#fef2f2; }
+        .pt-no { font-weight:700; color:#1a1f36; white-space:nowrap; }
+        .pt-type { display:inline-flex; padding:2px 8px; border-radius:10px; font-size:11px; white-space:nowrap; }
+        .pt-identify { background:#dbeafe; color:#2563eb; }
+        .pt-oral { background:#ede9fe; color:#7c3aed; }
+        .pt-operate { background:#dcfce7; color:#16a34a; }
+        .pt-timing { background:#fef3c7; color:#d97706; }
+        .pt-forbid { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:10px; font-size:11px; background:#fee2e2; color:#dc2626; white-space:nowrap; }
+        .pt-hit { display:inline-flex; padding:2px 8px; border-radius:10px; font-size:11px; background:#f1f5f9; color:#64748b; white-space:nowrap; }
+        .pt-config { font-size:11px; color:#94a3b8; line-height:1.5; }
+        /* 校验提示条 */
+        .valid-bar { display:flex; align-items:flex-start; gap:8px; font-size:12px; border-radius:8px; padding:10px 14px; margin-top:14px; background:#eff6ff; border:1px solid #dbeafe; color:#2563eb; }
+        .valid-bar.ok i { color:#16a34a; }
+        /* 合计行 */
+        .sum-line { display:flex; align-items:center; gap:16px; font-size:12px; color:#64748b; margin-top:12px; }
+        .sum-line b { color:#1a1f36; }
+        /* 版本记录 */
+        .ver-item { display:flex; align-items:center; justify-content:space-between; font-size:12px; color:#475569; padding:8px 0; border-bottom:1px solid #f1f5f9; }
+        .ver-item:last-child { border-bottom:none; }
+        .ver-cur { color:#16a34a; font-weight:600; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+
+        <!-- 面包屑（全局标准一：可点回溯） -->
+        <div class="breadcrumb-bar">
+            <span class="bc-link" onclick="parent.loadPage('question-list.html','题目列表')">题目列表</span>
+            <i class="bi bi-chevron-right" style="font-size:11px;"></i>
+            <span class="bc-cur">题目详情</span>
+        </div>
+
+        <!-- 页面头部：返回 + 标题 + 主操作 -->
+        <div class="page-header">
+            <div style="display:flex; align-items:center; gap:14px;">
+                <button class="back-btn" onclick="parent.loadPage('question-list.html','题目列表')"><i class="bi bi-arrow-left"></i> 返回</button>
+                <div>
+                    <div class="page-title" style="margin-bottom:2px;">题目详情 · Q-ORAL-00205 报警阀组识别</div>
+                    <div style="font-size:12px; color:#94a3b8; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <span class="status-tag status-danger" style="padding:2px 8px; font-size:11px;">口述题</span>
+                        <span class="status-tag status-success" style="padding:2px 8px; font-size:11px;">已发布</span>
+                        <span class="src-pill src-import">来源：导入</span>
+                        <span>版本 V3</span>
+                        <span>·</span>
+                        <span>最近更新 06-21 18:05</span>
+                    </div>
+                </div>
+            </div>
+            <div class="page-actions">
+                <button class="btn btn-secondary" onclick="disableQuestion()"><i class="bi bi-slash-circle"></i> 停用</button>
+                <button class="btn btn-primary" onclick="toast('已保存修改，将生成新版本 V4 并重新提交审核；已发布试卷仍使用旧版本快照')"><i class="bi bi-check2-circle"></i> 保存修改</button>
+            </div>
+        </div>
+
+        <div class="row g-3">
+            <!-- 左列 -->
+            <div class="col-lg-8">
+
+                <!-- 题干与素材 -->
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title"><i class="bi bi-card-text"></i> 题干与素材</div>
+                        <span style="font-size:12px; color:#94a3b8;">主观/口述题 · 学员口述作答（ASR 转写 + AI 初评）</span>
+                    </div>
+                    <div class="detail-body">
+                        <div class="stem-text">请指认湿式报警阀组的主要组成部件，口述报警阀组正常工作状态的判断方法与末端试水后的联动动作顺序，并说明末端试水完成后报警阀组的复位操作。</div>
+                        <div>
+                            <span class="media-item"><i class="bi bi-image"></i> IMG-SP-ALARM-01 · 湿式报警阀组现场图（指认热点素材，热点 4 个）</span>
+                            <span class="media-item"><i class="bi bi-mic"></i> 示例作答音频 · 用于 AI 初评关键词/步骤命中调试</span>
+                        </div>
+                        <div class="card-source">
+                            题卡来源：<b>消操中级监控</b> › 系统大类 <b>自动喷水灭火系统</b> › 大项 <b>1. 判断自动喷水灭火系统工作状态</b> › 设问 <b>①末端试水与报警阀组识别及复位</b>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 选项 / 参考答案（客观题展示选项，主观/口述/实操题展示参考答案） -->
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title"><i class="bi bi-journal-check"></i> 参考答案（口述要点）</div>
+                        <span style="font-size:12px; color:#94a3b8;">客观题在此展示选项 options_json；本题为口述题，展示 std_answer</span>
+                    </div>
+                    <div class="detail-body">
+                        <div class="ref-answer">
+                            湿式报警阀组主要由阀体、延迟器、压力开关、水力警铃及阀前后压力表组成。正常工作状态下阀前后压力表读数一致、警铃试验阀处于关闭位。末端试水放水后，水流指示器动作 → 报警阀阀瓣开启、压力开关动作 → 水力警铃报警 → 联动启动消防泵。试水完成后应关闭末端试水阀，确认报警阀组阀瓣复位、压力恢复正常、控制器信号复位，系统恢复常态。
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 评分要点列表（score_point，老师 PAD 评分与 AI 初评共用） -->
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title"><i class="bi bi-clipboard-check"></i> 评分要点列表（score_point）</div>
+                        <button class="btn btn-sm btn-primary" onclick="openPointModal('')"><i class="bi bi-plus-lg"></i> 新增评分点</button>
+                    </div>
+                    <div class="detail-body" style="padding-top:12px;">
+                        <table class="point-table">
+                            <thead>
+                                <tr>
+                                    <th>编号</th>
+                                    <th>评分点描述</th>
+                                    <th>类型</th>
+                                    <th>分值</th>
+                                    <th>禁止性/效果</th>
+                                    <th>前置点</th>
+                                    <th>命中判定</th>
+                                    <th>配置摘要</th>
+                                    <th>操作</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td class="pt-no">P1</td>
+                                    <td>指认湿式报警阀组组成部件（阀体 / 延迟器 / 压力开关 / 水力警铃）</td>
+                                    <td><span class="pt-type pt-identify">指认</span></td>
+                                    <td><b>2</b></td>
+                                    <td>否</td>
+                                    <td>—</td>
+                                    <td><span class="pt-hit">热点 hotspot</span></td>
+                                    <td class="pt-config">热点 4 个 · 需命中 ≥3</td>
+                                    <td><button class="btn btn-sm btn-secondary" onclick="openPointModal('P1')">编辑</button><button class="btn btn-sm btn-secondary" onclick="delPoint('P1')">删除</button></td>
+                                </tr>
+                                <tr>
+                                    <td class="pt-no">P2</td>
+                                    <td>口述报警阀组正常工作状态判断（阀前后压力表读数一致、警铃试验阀关闭）</td>
+                                    <td><span class="pt-type pt-oral">口述</span></td>
+                                    <td><b>2</b></td>
+                                    <td>否</td>
+                                    <td>—</td>
+                                    <td><span class="pt-hit">关键词 keyword</span></td>
+                                    <td class="pt-config">关键词 6 个 · 需命中 ≥4</td>
+                                    <td><button class="btn btn-sm btn-secondary" onclick="openPointModal('P2')">编辑</button><button class="btn btn-sm btn-secondary" onclick="delPoint('P2')">删除</button></td>
+                                </tr>
+                                <tr>
+                                    <td class="pt-no">P3</td>
+                                    <td>口述末端试水后联动动作顺序（水流指示器 → 压力开关 → 水力警铃 → 消防泵启动）</td>
+                                    <td><span class="pt-type pt-oral">口述</span></td>
+                                    <td><b>3</b></td>
+                                    <td>否</td>
+                                    <td>—</td>
+                                    <td><span class="pt-hit">步骤 step</span></td>
+                                    <td class="pt-config">步骤 4 项 · 按序判定</td>
+                                    <td><button class="btn btn-sm btn-secondary" onclick="openPointModal('P3')">编辑</button><button class="btn btn-sm btn-secondary" onclick="delPoint('P3')">删除</button></td>
+                                </tr>
+                                <tr>
+                                    <td class="pt-no">P4</td>
+                                    <td>关闭末端试水阀并复位报警阀组、确认系统恢复常态</td>
+                                    <td><span class="pt-type pt-operate">操作</span></td>
+                                    <td><b>2</b></td>
+                                    <td>否</td>
+                                    <td>P1</td>
+                                    <td><span class="pt-hit">步骤 step</span></td>
+                                    <td class="pt-config">步骤 3 项 · 须 P1 命中后判定</td>
+                                    <td><button class="btn btn-sm btn-secondary" onclick="openPointModal('P4')">编辑</button><button class="btn btn-sm btn-secondary" onclick="delPoint('P4')">删除</button></td>
+                                </tr>
+                                <tr>
+                                    <td class="pt-no">P5</td>
+                                    <td>全程操作时限（识别 + 口述 + 复位说明在 3 分钟内完成）</td>
+                                    <td><span class="pt-type pt-timing">时限</span></td>
+                                    <td><b>1</b></td>
+                                    <td>否</td>
+                                    <td>—</td>
+                                    <td><span class="pt-hit">时长 duration</span></td>
+                                    <td class="pt-config">阈值 180 秒</td>
+                                    <td><button class="btn btn-sm btn-secondary" onclick="openPointModal('P5')">编辑</button><button class="btn btn-sm btn-secondary" onclick="delPoint('P5')">删除</button></td>
+                                </tr>
+                                <tr class="forbidden-row">
+                                    <td class="pt-no">P6</td>
+                                    <td>未核实报警信号来源即直接复位控制器/报警阀组</td>
+                                    <td><span class="pt-type pt-operate">操作</span></td>
+                                    <td><b>0</b></td>
+                                    <td><span class="pt-forbid"><i class="bi bi-x-octagon"></i> 是 · 清本题 zero_question</span></td>
+                                    <td>—</td>
+                                    <td><span class="pt-hit">步骤 step</span></td>
+                                    <td class="pt-config">命中即本题 0 分，终止后续判定并记录复核标记</td>
+                                    <td><button class="btn btn-sm btn-secondary" onclick="openPointModal('P6')">编辑</button><button class="btn btn-sm btn-secondary" onclick="delPoint('P6')">删除</button></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <div class="sum-line">
+                            <span>评分点合计分值：<b>10 分</b>（禁止性判定项不计分）</span>
+                            <span>题目分值：<b>10 分</b></span>
+                            <span style="color:#16a34a;"><i class="bi bi-check-circle"></i> 合计一致</span>
+                        </div>
+                        <!-- 底部校验提示 -->
+                        <div class="valid-bar ok">
+                            <i class="bi bi-shield-check"></i>
+                            <div>校验：<b>主观 / 口述 / 实操题必须 ≥ 1 个评分点</b>，否则不可提交审核或发布（E_SUBJECTIVE_NO_POINT）。当前已配置 6 个评分点（含禁止性 1 项），满足要求。禁止性效果枚举：清本题 zero_question / 阻断至纠正 block_until_corrected（配合前置点 gating）/ 清整场 zero_exam（默认不启用，待拍板）。</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右列 -->
+            <div class="col-lg-4">
+
+                <!-- 基础信息 -->
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title"><i class="bi bi-info-circle"></i> 基础信息</div>
+                    </div>
+                    <div class="detail-body">
+                        <div class="kv">
+                            <div><div class="k">题目编号</div><div class="v">Q-ORAL-00205</div></div>
+                            <div><div class="k">题型</div><div class="v">口述题（oral）</div></div>
+                            <div><div class="k">所属题库</div><div class="v">中级监控冲刺题库</div></div>
+                            <div><div class="k">知识点</div><div class="v">自动喷水灭火系统 › 报警阀组</div></div>
+                            <div><div class="k">难度</div><div class="v">中等</div></div>
+                            <div><div class="k">分值</div><div class="v">10 分（及格 6 分）</div></div>
+                            <div><div class="k">状态</div><div class="v"><span class="status-tag status-success" style="padding:2px 8px; font-size:11px;">已发布</span></div></div>
+                            <div><div class="k">来源</div><div class="v"><span class="src-pill src-import">导入</span></div></div>
+                            <div><div class="k">版本</div><div class="v">V3（06-21 发布）</div></div>
+                            <div><div class="k">所属大项/设问</div><div class="v">大项 1. › 设问 ①</div></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 引用与复核（与 PAD / 复核工作台故事线一致） -->
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title"><i class="bi bi-link-45deg"></i> 引用与复核</div>
+                    </div>
+                    <div class="detail-body">
+                        <div class="kv" style="grid-template-columns:1fr;">
+                            <div><div class="k">引用情况</div><div class="v">模考任务 8 · 复核样本 312</div></div>
+                            <div><div class="k">最近待复核</div><div class="v">钱七 · 口述模拟 · AI 初评 48%（低置信度，待教师复核）</div></div>
+                        </div>
+                        <button class="btn btn-sm btn-secondary" style="margin-top:12px;" onclick="parent.loadPage('mock-exam-review.html','复核工作台')"><i class="bi bi-clipboard-check"></i> 前往复核工作台</button>
+                    </div>
+                </div>
+
+                <!-- 版本记录 -->
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title"><i class="bi bi-clock-history"></i> 版本记录</div>
+                    </div>
+                    <div class="detail-body">
+                        <div class="ver-item"><span><span class="ver-cur">V3（当前）</span> · 补充禁止性评分点 P6</span><span>06-21</span></div>
+                        <div class="ver-item"><span>V2 · 调整 P3 步骤命中配置</span><span>06-12</span></div>
+                        <div class="ver-item"><span>V1 · 题卡导入建题</span><span>05-30</span></div>
+                        <div style="font-size:11px; color:#94a3b8; margin-top:10px;">编辑已发布题将生成新版本并重新过审；已发布试卷仍使用发布时锁定的旧版本快照（paper_question.question_version）。</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 新增/编辑评分点弹窗 -->
+    <div class="modal-overlay" id="pointModal" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title" id="pointModalTitle">新增评分点</div>
+                <button class="modal-close" onclick="closePointModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-6">
+                        <div class="form-group"><label class="form-label">编号 point_no <span class="required">*</span></label><input class="form-control" id="fPointNo" placeholder="如 P7"></div>
+                    </div>
+                    <div class="col-6">
+                        <div class="form-group"><label class="form-label">分值 score <span class="required">*</span></label><input class="form-control" id="fScore" placeholder="如 2"></div>
+                    </div>
+                    <div class="col-12">
+                        <div class="form-group"><label class="form-label">评分点描述 point_desc <span class="required">*</span></label><input class="form-control" id="fDesc" placeholder="如：对准根部扫射≥10秒"></div>
+                    </div>
+                    <div class="col-6">
+                        <div class="form-group"><label class="form-label">类型 point_type <span class="required">*</span></label>
+                            <select class="form-control" id="fType"><option>指认 identify</option><option>口述 oral</option><option>操作 operate</option><option>时限 timing</option></select>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="form-group"><label class="form-label">是否禁止性 / 效果</label>
+                            <select class="form-control" id="fForbidden"><option>否</option><option>是 · 清本题 zero_question</option><option>是 · 阻断至纠正 block_until_corrected</option><option disabled>是 · 清整场 zero_exam（默认不启用 · 待拍板）</option></select>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="form-group"><label class="form-label">前置点 prerequisite_point_no</label>
+                            <select class="form-control" id="fPre"><option>无</option><option>P1</option><option>P2</option><option>P3</option><option>P4</option><option>P5</option></select>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="form-group"><label class="form-label">命中判定 hit_rule <span class="required">*</span></label>
+                            <select class="form-control" id="fHit"><option>热点 hotspot</option><option>关键词 keyword</option><option>步骤 step</option><option>时长 duration</option></select>
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <div class="form-group"><label class="form-label">判定配置摘要 hit_config_json</label><input class="form-control" id="fConfig" placeholder="如：关键词 6 个 · 需命中 ≥4 / 阈值 180 秒 / 热点 4 个 · 需命中 ≥3"></div>
+                    </div>
+                </div>
+                <div style="font-size:12px; color:#94a3b8;">禁止性点命中效果：清本题 = 本题 0 分并结束本题判定；阻断至纠正 = 阻断后续依赖点（prerequisite_point_no）直至纠正，不直接清分。</div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closePointModal()">取消</button>
+                <button class="btn btn-primary" onclick="savePoint()">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" style="display:none;position:fixed;bottom:32px;left:50%;transform:translateX(-50%);background:#1a1f36;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;z-index:2000;box-shadow:0 8px 24px rgba(0,0,0,0.2);"></div>
+
+    <script>
+        function toast(msg){
+            var t = document.getElementById('toast');
+            t.textContent = msg;
+            t.style.display = 'block';
+            clearTimeout(t._timer);
+            t._timer = setTimeout(function(){ t.style.display = 'none'; }, 2600);
+        }
+        // 新增/编辑评分点弹窗（静态原型：编辑时仅切换标题与编号示意）
+        function openPointModal(no){
+            document.getElementById('pointModalTitle').textContent = no ? ('编辑评分点 ' + no) : '新增评分点';
+            document.getElementById('fPointNo').value = no || '';
+            document.getElementById('pointModal').style.display = 'flex';
+        }
+        function closePointModal(){
+            document.getElementById('pointModal').style.display = 'none';
+        }
+        function savePoint(){
+            closePointModal();
+            toast('评分点已保存（原型示意）；保存后将重新校验"主观/口述/实操题 ≥ 1 个评分点"与分值合计');
+        }
+        function delPoint(no){
+            if(confirm('确认删除评分点 ' + no + '？删除后若评分点数为 0，本题将无法提交审核/发布（E_SUBJECTIVE_NO_POINT）。')){
+                toast('已删除评分点 ' + no + '（原型示意）');
+            }
+        }
+        function disableQuestion(){
+            if(confirm('确认停用本题？已发布试卷仍使用发布时锁定的版本快照，不受影响。')){
+                toast('已停用本题');
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>项目详情</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .project-header { background: linear-gradient(135deg, #1e3a5f 0%, #2d5a87 100%); border-radius: 8px; padding: 24px; margin-bottom: 16px; color: #fff; }
+        .project-id { font-size: 14px; opacity: 0.8; margin-bottom: 8px; }
+        .project-name { font-size: 24px; font-weight: 600; margin-bottom: 16px; }
+        .project-status { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+        .project-meta { display: flex; gap: 32px; flex-wrap: wrap; }
+        .meta-item { font-size: 14px; opacity: 0.9; }
+        .meta-item i { margin-right: 6px; }
+        .summary-card { background: #fff; border-radius: 8px; padding: 20px; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+        .summary-value { font-size: 22px; font-weight: 700; color: var(--text-color); }
+        .summary-value.green { color: #16a34a; }
+        .summary-value.orange { color: #f59e0b; }
+        .summary-value.red { color: #ef4444; }
+        .summary-value.blue { color: #2563eb; }
+        .summary-label { font-size: 13px; color: var(--text-secondary); margin-top: 4px; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        .delivery-item { padding: 16px 0; border-bottom: 1px solid #f0f0f0; }
+        .delivery-item:last-child { border-bottom: none; }
+        .delivery-title { font-size: 14px; font-weight: 500; margin-bottom: 8px; }
+        .delivery-info { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .delivery-stats { font-size: 13px; color: var(--text-secondary); }
+        .progress-wrapper { height: 8px; background: #e5e7eb; border-radius: 4px; overflow: hidden; }
+        .progress-bar-fill { height: 100%; border-radius: 4px; transition: width 0.3s; }
+        .progress-bar-fill.green { background: #16a34a; }
+        .progress-bar-fill.blue { background: #4A90E2; }
+        .progress-bar-fill.orange { background: #f59e0b; }
+        .log-item { display: flex; gap: 12px; padding: 14px 0; border-bottom: 1px solid #f0f0f0; }
+        .log-item:last-child { border-bottom: none; }
+        .log-time { font-size: 12px; color: #999; white-space: nowrap; min-width: 90px; }
+        .log-content { font-size: 13px; color: var(--text-color); }
+        .log-user { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+        .status-primary { background: #dbeafe; color: #2563eb; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div style="margin-bottom: 16px;">
+            <a href="b-project-list.html" class="link"><i class="bi bi-arrow-left"></i> 返回项目列表</a>
+        </div>
+
+        <div class="project-header">
+            <div class="project-id">项目编号：PRJ001</div>
+            <div class="project-name">XX物业2026年度消防培训</div>
+            <div class="project-status">
+                <span class="status-tag status-primary">服务交付中</span>
+            </div>
+            <div class="project-meta">
+                <div class="meta-item"><i class="bi bi-building"></i> 企业：重庆XX物业</div>
+                <div class="meta-item"><i class="bi bi-currency-yen"></i> 预计金额：¥520,000</div>
+                <div class="meta-item"><i class="bi bi-person"></i> 负责人：赵销售</div>
+            </div>
+        </div>
+
+        <div class="tab-nav">
+            <div class="tab-item active" data-tab="overview">项目概览</div>
+            <div class="tab-item" data-tab="opportunity">商机</div>
+            <div class="tab-item" data-tab="bidding">招投标</div>
+            <div class="tab-item" data-tab="contract">合同</div>
+            <div class="tab-item" data-tab="delivery">服务交付</div>
+            <div class="tab-item" data-tab="log">跟进日志</div>
+        </div>
+
+        <!-- 项目概览 -->
+        <div class="tab-content active" id="tab-overview">
+            <div style="padding-top: 16px;">
+                <div class="row g-3 mb-3">
+                    <div class="col-lg-3 col-md-6">
+                        <div class="summary-card">
+                            <div class="summary-value green">¥520,000</div>
+                            <div class="summary-label">合同总额</div>
+                        </div>
+                    </div>
+                    <div class="col-lg-3 col-md-6">
+                        <div class="summary-card">
+                            <div class="summary-value blue">¥380,000</div>
+                            <div class="summary-label">已收款</div>
+                        </div>
+                    </div>
+                    <div class="col-lg-3 col-md-6">
+                        <div class="summary-card">
+                            <div class="summary-value orange">¥140,000</div>
+                            <div class="summary-label">待收款</div>
+                        </div>
+                    </div>
+                    <div class="col-lg-3 col-md-6">
+                        <div class="summary-card">
+                            <div class="summary-value blue">73%</div>
+                            <div class="summary-label">交付进度</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row g-3">
+                    <div class="col-lg-8">
+                        <div class="detail-card">
+                            <div class="detail-header">
+                                <div class="detail-title">项目信息</div>
+                                <button class="btn btn-sm btn-secondary"><i class="bi bi-pencil"></i> 编辑</button>
+                            </div>
+                            <div class="detail-body">
+                                <div class="detail-grid">
+                                    <div class="detail-item">
+                                        <div class="detail-item-label">项目类型</div>
+                                        <div class="detail-item-value">综合项目</div>
+                                    </div>
+                                    <div class="detail-item">
+                                        <div class="detail-item-label">服务类型</div>
+                                        <div class="detail-item-value">消操 + 注安 + 维保</div>
+                                    </div>
+                                    <div class="detail-item">
+                                        <div class="detail-item-label">预计人数</div>
+                                        <div class="detail-item-value">50人</div>
+                                    </div>
+                                    <div class="detail-item">
+                                        <div class="detail-item-label">预计周期</div>
+                                        <div class="detail-item-value">12个月</div>
+                                    </div>
+                                    <div class="detail-item">
+                                        <div class="detail-item-label">创建时间</div>
+                                        <div class="detail-item-value">2026-02-15</div>
+                                    </div>
+                                    <div class="detail-item">
+                                        <div class="detail-item-label">项目来源</div>
+                                        <div class="detail-item-value">老客户续约</div>
+                                    </div>
+                                    <div class="detail-item">
+                                        <div class="detail-item-label">关联企业</div>
+                                        <div class="detail-item-value"><a href="#" class="link">重庆XX物业</a></div>
+                                    </div>
+                                    <div class="detail-item">
+                                        <div class="detail-item-label">企业联系人</div>
+                                        <div class="detail-item-value">王经理 138****5678</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="detail-card">
+                            <div class="detail-header">
+                                <div class="detail-title">项目阶段进度</div>
+                            </div>
+                            <div class="detail-body">
+                                <div style="display: flex; gap: 0; align-items: center;">
+                                    <div style="flex: 1; text-align: center;">
+                                        <div style="width: 36px; height: 36px; border-radius: 50%; background: #dcfce7; color: #16a34a; display: inline-flex; align-items: center; justify-content: center; font-size: 16px;"><i class="bi bi-check"></i></div>
+                                        <div style="font-size: 12px; color: #16a34a; margin-top: 6px;">商机跟进</div>
+                                    </div>
+                                    <div style="flex: 0.5; height: 2px; background: #16a34a;"></div>
+                                    <div style="flex: 1; text-align: center;">
+                                        <div style="width: 36px; height: 36px; border-radius: 50%; background: #dcfce7; color: #16a34a; display: inline-flex; align-items: center; justify-content: center; font-size: 16px;"><i class="bi bi-check"></i></div>
+                                        <div style="font-size: 12px; color: #16a34a; margin-top: 6px;">招投标</div>
+                                    </div>
+                                    <div style="flex: 0.5; height: 2px; background: #16a34a;"></div>
+                                    <div style="flex: 1; text-align: center;">
+                                        <div style="width: 36px; height: 36px; border-radius: 50%; background: #dcfce7; color: #16a34a; display: inline-flex; align-items: center; justify-content: center; font-size: 16px;"><i class="bi bi-check"></i></div>
+                                        <div style="font-size: 12px; color: #16a34a; margin-top: 6px;">合同签订</div>
+                                    </div>
+                                    <div style="flex: 0.5; height: 2px; background: #4A90E2;"></div>
+                                    <div style="flex: 1; text-align: center;">
+                                        <div style="width: 36px; height: 36px; border-radius: 50%; background: #dbeafe; color: #2563eb; display: inline-flex; align-items: center; justify-content: center; font-size: 16px;"><i class="bi bi-truck"></i></div>
+                                        <div style="font-size: 12px; color: #2563eb; font-weight: 600; margin-top: 6px;">服务交付中</div>
+                                    </div>
+                                    <div style="flex: 0.5; height: 2px; background: #e5e7eb;"></div>
+                                    <div style="flex: 1; text-align: center;">
+                                        <div style="width: 36px; height: 36px; border-radius: 50%; background: #f3f4f6; color: #9ca3af; display: inline-flex; align-items: center; justify-content: center; font-size: 16px;"><i class="bi bi-flag"></i></div>
+                                        <div style="font-size: 12px; color: #999; margin-top: 6px;">已完结</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-4">
+                        <div class="detail-card">
+                            <div class="detail-header">
+                                <div class="detail-title">项目团队</div>
+                            </div>
+                            <div class="detail-body">
+                                <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #f0f0f0;">
+                                    <div class="avatar">赵</div>
+                                    <div>
+                                        <div style="font-weight: 500;">赵销售</div>
+                                        <div style="font-size: 12px; color: #666;">项目负责人</div>
+                                    </div>
+                                </div>
+                                <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #f0f0f0;">
+                                    <div class="avatar" style="background: #10b981;">张</div>
+                                    <div>
+                                        <div style="font-weight: 500;">张伟</div>
+                                        <div style="font-size: 12px; color: #666;">销售协助</div>
+                                    </div>
+                                </div>
+                                <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0;">
+                                    <div class="avatar" style="background: #f59e0b;">李</div>
+                                    <div>
+                                        <div style="font-weight: 500;">李老师</div>
+                                        <div style="font-size: 12px; color: #666;">培训讲师</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="detail-card">
+                            <div class="detail-header">
+                                <div class="detail-title">最近动态</div>
+                            </div>
+                            <div class="detail-body">
+                                <div class="timeline">
+                                    <div class="timeline-item">
+                                        <div class="timeline-dot"></div>
+                                        <div class="timeline-content">
+                                            <div style="font-size: 13px;">第三批培训完成签到，到课率95%</div>
+                                            <div style="font-size: 12px; color: #999; margin-top: 4px;">赵销售 | 2026-04-05</div>
+                                        </div>
+                                    </div>
+                                    <div class="timeline-item">
+                                        <div class="timeline-dot" style="background: #10b981;"></div>
+                                        <div class="timeline-content">
+                                            <div style="font-size: 13px;">收到第二期款项 ¥130,000</div>
+                                            <div style="font-size: 12px; color: #999; margin-top: 4px;">财务 | 2026-03-28</div>
+                                        </div>
+                                    </div>
+                                    <div class="timeline-item">
+                                        <div class="timeline-dot" style="background: #f59e0b;"></div>
+                                        <div class="timeline-content">
+                                            <div style="font-size: 13px;">注安培训合同补充协议已签署</div>
+                                            <div style="font-size: 12px; color: #999; margin-top: 4px;">张伟 | 2026-03-20</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 商机 -->
+        <div class="tab-content" id="tab-opportunity">
+            <div style="padding-top: 16px;">
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">关联商机</div>
+                        <button class="btn btn-sm btn-primary"><i class="bi bi-plus"></i> 关联商机</button>
+                    </div>
+                    <div class="detail-body" style="padding: 0;">
+                        <table class="data-table" style="margin: 0;">
+                            <thead>
+                                <tr>
+                                    <th>商机名称</th>
+                                    <th>服务类型</th>
+                                    <th>预计人数</th>
+                                    <th>预计金额</th>
+                                    <th>商机状态</th>
+                                    <th>操作</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td><a href="#" class="link">消操培训商机</a></td>
+                                    <td>消操</td>
+                                    <td>30人</td>
+                                    <td style="font-weight: 600; color: #16a34a;">¥300,000</td>
+                                    <td><span class="status-tag status-success">已签约</span></td>
+                                    <td><button class="btn btn-sm btn-secondary">查看</button></td>
+                                </tr>
+                                <tr>
+                                    <td><a href="#" class="link">注安培训商机</a></td>
+                                    <td>注安</td>
+                                    <td>20人</td>
+                                    <td style="font-weight: 600; color: #16a34a;">¥220,000</td>
+                                    <td><span class="status-tag status-info">跟进中</span></td>
+                                    <td><button class="btn btn-sm btn-secondary">查看</button></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 招投标 -->
+        <div class="tab-content" id="tab-bidding">
+            <div style="padding-top: 16px;">
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">关联招投标</div>
+                    </div>
+                    <div class="detail-body" style="padding: 0;">
+                        <table class="data-table" style="margin: 0;">
+                            <thead>
+                                <tr>
+                                    <th>标的名称</th>
+                                    <th>招标方式</th>
+                                    <th>预算金额</th>
+                                    <th>投标金额</th>
+                                    <th>状态</th>
+                                    <th>操作</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td><a href="#" class="link">XX物业2026年消防培训服务采购</a></td>
+                                    <td>邀请招标</td>
+                                    <td style="font-weight: 600; color: #16a34a;">¥550,000</td>
+                                    <td style="font-weight: 600; color: #f59e0b;">¥520,000</td>
+                                    <td><span class="status-tag status-success">已中标</span></td>
+                                    <td><button class="btn btn-sm btn-secondary">查看</button></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 合同 -->
+        <div class="tab-content" id="tab-contract">
+            <div style="padding-top: 16px;">
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">关联合同</div>
+                        <button class="btn btn-sm btn-primary"><i class="bi bi-plus"></i> 新建合同</button>
+                    </div>
+                    <div class="detail-body" style="padding: 0;">
+                        <table class="data-table" style="margin: 0;">
+                            <thead>
+                                <tr>
+                                    <th>合同名称</th>
+                                    <th>服务类型</th>
+                                    <th>合同金额</th>
+                                    <th>已收款</th>
+                                    <th>合同状态</th>
+                                    <th>操作</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td><a href="#" class="link">A证书培训合同</a></td>
+                                    <td>消操</td>
+                                    <td style="font-weight: 600; color: #16a34a;">¥300,000</td>
+                                    <td>¥250,000</td>
+                                    <td><span class="status-tag status-primary">履行中</span></td>
+                                    <td>
+                                        <button class="btn btn-sm btn-secondary">查看</button>
+                                        <button class="btn btn-sm btn-secondary" onclick="location.href='fin-contract-finance.html'">财务</button>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td><a href="#" class="link">B证书培训合同</a></td>
+                                    <td>注安</td>
+                                    <td style="font-weight: 600; color: #16a34a;">¥220,000</td>
+                                    <td>¥130,000</td>
+                                    <td><span class="status-tag status-warning">待签订</span></td>
+                                    <td>
+                                        <button class="btn btn-sm btn-secondary">查看</button>
+                                        <button class="btn btn-sm btn-secondary" onclick="location.href='fin-contract-finance.html'">财务</button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 服务交付 -->
+        <div class="tab-content" id="tab-delivery">
+            <div style="padding-top: 16px;">
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">交付进度</div>
+                    </div>
+                    <div class="detail-body">
+                        <div class="delivery-item">
+                            <div class="delivery-title"><i class="bi bi-shield-check" style="color: #4A90E2; margin-right: 6px;"></i> 消防设施操作员培训（消操）</div>
+                            <div class="delivery-info">
+                                <div class="delivery-stats">计划：30人 | 已培训：24人 | 已考试：20人 | 已通过：18人</div>
+                                <div style="font-size: 13px; font-weight: 600; color: #4A90E2;">80%</div>
+                            </div>
+                            <div class="progress-wrapper">
+                                <div class="progress-bar-fill blue" style="width: 80%;"></div>
+                            </div>
+                        </div>
+                        <div class="delivery-item">
+                            <div class="delivery-title"><i class="bi bi-person-badge" style="color: #10b981; margin-right: 6px;"></i> 注册安全工程师培训（注安）</div>
+                            <div class="delivery-info">
+                                <div class="delivery-stats">计划：20人 | 已培训：12人 | 已考试：8人 | 已通过：6人</div>
+                                <div style="font-size: 13px; font-weight: 600; color: #10b981;">60%</div>
+                            </div>
+                            <div class="progress-wrapper">
+                                <div class="progress-bar-fill green" style="width: 60%;"></div>
+                            </div>
+                        </div>
+                        <div class="delivery-item">
+                            <div class="delivery-title"><i class="bi bi-tools" style="color: #f59e0b; margin-right: 6px;"></i> 消防维保服务</div>
+                            <div class="delivery-info">
+                                <div class="delivery-stats">服务周期：12个月 | 已完成：9个月 | 巡检次数：36次</div>
+                                <div style="font-size: 13px; font-weight: 600; color: #f59e0b;">75%</div>
+                            </div>
+                            <div class="progress-wrapper">
+                                <div class="progress-bar-fill orange" style="width: 75%;"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">交付记录</div>
+                    </div>
+                    <div class="detail-body" style="padding: 0;">
+                        <table class="data-table" style="margin: 0;">
+                            <thead>
+                                <tr>
+                                    <th>交付内容</th>
+                                    <th>服务类型</th>
+                                    <th>交付时间</th>
+                                    <th>参与人数</th>
+                                    <th>状态</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>第三批消操培训（10人）</td>
+                                    <td>消操</td>
+                                    <td>2026-04-01 ~ 2026-04-05</td>
+                                    <td>10人</td>
+                                    <td><span class="status-tag status-success">已完成</span></td>
+                                </tr>
+                                <tr>
+                                    <td>第二批注安培训（6人）</td>
+                                    <td>注安</td>
+                                    <td>2026-03-20 ~ 2026-03-28</td>
+                                    <td>6人</td>
+                                    <td><span class="status-tag status-success">已完成</span></td>
+                                </tr>
+                                <tr>
+                                    <td>第四批消操培训（6人）</td>
+                                    <td>消操</td>
+                                    <td>2026-04-15 ~ 2026-04-20</td>
+                                    <td>6人</td>
+                                    <td><span class="status-tag status-info">进行中</span></td>
+                                </tr>
+                                <tr>
+                                    <td>4月维保巡检</td>
+                                    <td>维保</td>
+                                    <td>2026-04-10</td>
+                                    <td>-</td>
+                                    <td><span class="status-tag status-warning">待执行</span></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 跟进日志 -->
+        <div class="tab-content" id="tab-log">
+            <div style="padding-top: 16px;">
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">跟进日志</div>
+                        <button class="btn btn-sm btn-primary"><i class="bi bi-plus"></i> 新增日志</button>
+                    </div>
+                    <div class="detail-body">
+                        <div class="log-item">
+                            <div class="log-time">2026-04-05</div>
+                            <div>
+                                <div class="log-content">第三批消操培训顺利完成，到课率95%，学员反馈良好。下一批培训预计4月15日开始。</div>
+                                <div class="log-user">赵销售</div>
+                            </div>
+                        </div>
+                        <div class="log-item">
+                            <div class="log-time">2026-03-28</div>
+                            <div>
+                                <div class="log-content">收到第二期款项¥130,000，已确认到账。累计收款¥380,000。</div>
+                                <div class="log-user">财务部</div>
+                            </div>
+                        </div>
+                        <div class="log-item">
+                            <div class="log-time">2026-03-20</div>
+                            <div>
+                                <div class="log-content">与客户王经理确认注安培训补充协议细节，已签署。注安合同金额¥220,000。</div>
+                                <div class="log-user">张伟</div>
+                            </div>
+                        </div>
+                        <div class="log-item">
+                            <div class="log-time">2026-03-10</div>
+                            <div>
+                                <div class="log-content">第二批注安培训启动，6人参加，培训周期3月20日至3月28日。</div>
+                                <div class="log-user">李老师</div>
+                            </div>
+                        </div>
+                        <div class="log-item">
+                            <div class="log-time">2026-02-20</div>
+                            <div>
+                                <div class="log-content">项目正式启动，首批消操培训开始招生，已确认第一批14人名单。</div>
+                                <div class="log-user">赵销售</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Tab switching
+        document.querySelectorAll('.tab-item').forEach(tab => {
+            tab.addEventListener('click', function() {
+                // Remove active from all tabs
+                document.querySelectorAll('.tab-item').forEach(t => t.classList.remove('active'));
+                // Hide all tab contents
+                document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+                // Activate clicked tab
+                this.classList.add('active');
+                // Show corresponding content
+                const tabId = this.getAttribute('data-tab');
+                document.getElementById('tab-' + tabId).classList.add('active');
+            });
+        });
+    </script>
+</body>
+</html>

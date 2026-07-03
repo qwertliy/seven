@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>资料收集 - 学员端</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; max-width: 414px; margin: 0 auto; min-height: 100vh; }
+        .phone-frame { background: #fff; min-height: 100vh; position: relative; padding-bottom: 70px; }
+
+        /* 返回栏 */
+        .nav-bar { background: linear-gradient(135deg, #4A90E2, #357abd); color: #fff; padding: 40px 16px 14px; display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 20; }
+        .nav-bar .back { font-size: 22px; cursor: pointer; }
+        .nav-bar .nav-title { font-size: 16px; font-weight: 600; flex: 1; }
+
+        /* 进度头部 */
+        .progress-head { background: linear-gradient(135deg, #4A90E2, #357abd); color: #fff; padding: 0 16px 20px; }
+        .ph-student { font-size: 12px; opacity: .9; margin-bottom: 12px; }
+        .ph-card { background: rgba(255,255,255,0.16); border-radius: 12px; padding: 14px 16px; }
+        .ph-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+        .ph-label { font-size: 13px; }
+        .ph-count { font-size: 13px; }
+        .ph-count b { font-size: 20px; }
+        .ph-bar { height: 8px; background: rgba(255,255,255,0.28); border-radius: 6px; overflow: hidden; }
+        .ph-bar-fill { height: 100%; background: #fff; border-radius: 6px; }
+        .ph-hint { font-size: 11px; opacity: .85; margin-top: 8px; }
+
+        /* 分组 */
+        .group { padding: 16px 16px 0; }
+        .group-title { font-size: 13px; color: #999; font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 6px; }
+        .group-title .tag { font-size: 10px; font-weight: 400; color: #4A90E2; background: #e8f2fd; border-radius: 4px; padding: 1px 6px; }
+
+        /* 资料项卡 */
+        .doc-item { background: #fff; border: 1px solid #eef0f3; border-radius: 12px; padding: 14px; margin-bottom: 12px; display: flex; gap: 12px; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,0.03); }
+        .doc-thumb { width: 46px; height: 46px; border-radius: 10px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 22px; }
+        .doc-body { flex: 1; min-width: 0; }
+        .doc-name-row { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+        .doc-name { font-size: 14px; font-weight: 600; color: #1a1f36; }
+        .req-star { color: #e74c3c; font-size: 13px; }
+        .opt-tag { font-size: 10px; color: #999; background: #f2f3f5; border-radius: 4px; padding: 1px 5px; }
+        .doc-desc { font-size: 11px; color: #999; margin-bottom: 6px; line-height: 1.4; }
+        .doc-reject { font-size: 11px; color: #e74c3c; background: #fdecec; border-radius: 6px; padding: 5px 8px; margin-top: 6px; line-height: 1.4; }
+        .doc-side { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; }
+        .status-badge { font-size: 11px; padding: 3px 9px; border-radius: 20px; white-space: nowrap; }
+        .st-pending { color: #8a94a6; background: #f2f3f5; }
+        .st-review { color: #f57c00; background: #fff3e0; }
+        .st-pass { color: #16a34a; background: #e8f7ee; }
+        .st-reject { color: #e74c3c; background: #fdecec; }
+        .st-expired { color: #9c6b00; background: #fdf3d9; }
+        .doc-arrow { color: #ccc; font-size: 16px; margin-top: 4px; }
+
+        /* 底部提示 */
+        .foot-tip { margin: 8px 16px 0; font-size: 11px; color: #b0b6c0; text-align: center; line-height: 1.6; }
+
+        /* ===== 单项提交页（弹层） ===== */
+        .detail-mask { position: fixed; inset: 0; background: rgba(0,0,0,0.4); z-index: 200; display: none; }
+        .detail-mask.show { display: block; }
+        .detail-panel { position: fixed; top: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 414px; height: 100%; background: #f5f5f5; z-index: 201; overflow-y: auto; padding-bottom: 90px; display: none; }
+        .detail-panel.show { display: block; }
+        .d-section { background: #fff; margin: 12px 12px 0; border-radius: 12px; padding: 14px; }
+        .d-sec-title { font-size: 14px; font-weight: 600; color: #1a1f36; margin-bottom: 10px; display: flex; align-items: center; gap: 6px; }
+        .d-sec-title i { color: #4A90E2; }
+        .req-list { list-style: none; }
+        .req-list li { font-size: 12px; color: #556; line-height: 1.8; display: flex; gap: 6px; }
+        .req-list li i { color: #16a34a; margin-top: 3px; font-size: 12px; }
+        .sample-box { display: flex; gap: 12px; }
+        .sample-img { flex: 1; height: 96px; border: 1px dashed #cfd6e0; border-radius: 10px; background: #f7f9fc; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #a3adbb; font-size: 11px; gap: 6px; }
+        .sample-img i { font-size: 26px; }
+
+        /* AI 初审提示 */
+        .ai-tip { background: #eef6ff; border: 1px solid #d6e8fb; border-radius: 10px; padding: 10px 12px; }
+        .ai-tip-head { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #2563eb; margin-bottom: 6px; }
+        .ai-check-row { display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 3px 0; }
+        .ai-check-row .ok { color: #16a34a; }
+        .ai-check-row .warn { color: #f57c00; }
+        .ai-check-row .miss { color: #e74c3c; }
+        .ai-score { font-size: 11px; color: #7a8598; margin-top: 6px; }
+
+        /* 审核结果条 */
+        .result-strip { border-radius: 10px; padding: 10px 12px; font-size: 12px; line-height: 1.5; }
+        .result-pass { background: #e8f7ee; color: #16a34a; }
+        .result-reject { background: #fdecec; color: #e74c3c; }
+        .result-review { background: #fff3e0; color: #b45309; }
+
+        /* 上传控件 */
+        .upload-row { display: flex; gap: 12px; }
+        .upload-btn { flex: 1; border: 1px dashed #b7c4d6; border-radius: 10px; background: #f7f9fc; padding: 16px 0; text-align: center; color: #4A90E2; font-size: 12px; cursor: pointer; }
+        .upload-btn i { display: block; font-size: 26px; margin-bottom: 6px; }
+        .cur-file { display: flex; align-items: center; gap: 10px; background: #f7f9fc; border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
+        .cur-file .fico { width: 40px; height: 40px; border-radius: 8px; background: #e8f2fd; color: #4A90E2; display: flex; align-items: center; justify-content: center; font-size: 20px; flex-shrink: 0; }
+        .cur-file .fname { font-size: 12px; color: #1a1f36; }
+        .cur-file .fmeta { font-size: 11px; color: #999; }
+
+        /* 历史记录 */
+        .hist-item { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px dashed #eef0f3; }
+        .hist-item:last-child { border-bottom: none; }
+        .hist-ver { width: 34px; height: 34px; border-radius: 8px; background: #f2f3f5; color: #8a94a6; font-size: 11px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+        .hist-body { flex: 1; }
+        .hist-line1 { display: flex; justify-content: space-between; align-items: center; }
+        .hist-time { font-size: 11px; color: #999; }
+        .hist-reason { font-size: 11px; color: #e74c3c; margin-top: 3px; }
+
+        /* 底部主操作按钮 */
+        .detail-foot { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 414px; background: #fff; border-top: 1px solid #eee; padding: 10px 16px; z-index: 202; display: none; }
+        .detail-foot.show { display: block; }
+        .primary-btn { width: 100%; border: none; background: linear-gradient(135deg, #4A90E2, #357abd); color: #fff; border-radius: 24px; padding: 12px; font-size: 15px; font-weight: 600; }
+
+        /* Toast */
+        .toast-box { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); background: rgba(0,0,0,0.78); color: #fff; padding: 12px 20px; border-radius: 10px; font-size: 13px; z-index: 300; display: none; }
+        .toast-box.show { display: block; }
+
+        /* Tab */
+        .tab-bar { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 414px; background: #fff; display: flex; justify-content: space-around; padding: 8px 0; border-top: 1px solid #eee; z-index: 100; }
+        .tab-item { text-align: center; flex: 1; cursor: pointer; }
+        .tab-icon { font-size: 22px; color: #999; }
+        .tab-label { font-size: 10px; color: #999; margin-top: 2px; }
+        .tab-item.active .tab-icon, .tab-item.active .tab-label { color: #4A90E2; }
+    </style>
+</head>
+<body>
+    <div class="phone-frame">
+        <!-- 返回栏 -->
+        <div class="nav-bar">
+            <i class="bi bi-chevron-left back" onclick="location.href='student-service.html'"></i>
+            <div class="nav-title">资料收集</div>
+        </div>
+
+        <!-- 进度头部 -->
+        <div class="progress-head">
+            <div class="ph-student">
+                <i class="bi bi-person-badge"></i> 张三 · 消防设施操作员（中级·监控方向）· 冲刺班
+            </div>
+            <div class="ph-card">
+                <div class="ph-top">
+                    <span class="ph-label">资料完成进度</span>
+                    <span class="ph-count">已通过 <b>5</b>/共 7</span>
+                </div>
+                <div class="ph-bar"><div class="ph-bar-fill" style="width:71%;"></div></div>
+                <div class="ph-hint"><i class="bi bi-exclamation-circle"></i> 还有 1 项被驳回、1 项已过期，请尽快处理</div>
+            </div>
+        </div>
+
+        <!-- 基础项：证书×工种×级别 -->
+        <div class="group">
+            <div class="group-title">基础资料 <span class="tag">证书×工种×级别</span></div>
+
+            <!-- 身份证正面 已通过 -->
+            <div class="doc-item" onclick="openDetail('idFront')">
+                <div class="doc-thumb" style="background:#e8f7ee;color:#16a34a;"><i class="bi bi-person-vcard"></i></div>
+                <div class="doc-body">
+                    <div class="doc-name-row"><span class="doc-name">身份证正面</span><span class="req-star">*</span></div>
+                    <div class="doc-desc">身份证人像面 · 已识别 110***********1234</div>
+                </div>
+                <div class="doc-side">
+                    <span class="status-badge st-pass">已通过</span>
+                    <i class="bi bi-chevron-right doc-arrow"></i>
+                </div>
+            </div>
+
+            <!-- 身份证反面 已通过 -->
+            <div class="doc-item" onclick="openDetail('idBack')">
+                <div class="doc-thumb" style="background:#e8f7ee;color:#16a34a;"><i class="bi bi-person-vcard-fill"></i></div>
+                <div class="doc-body">
+                    <div class="doc-name-row"><span class="doc-name">身份证反面</span><span class="req-star">*</span></div>
+                    <div class="doc-desc">身份证国徽面 · 有效期至 2032-05</div>
+                </div>
+                <div class="doc-side">
+                    <span class="status-badge st-pass">已通过</span>
+                    <i class="bi bi-chevron-right doc-arrow"></i>
+                </div>
+            </div>
+
+            <!-- 2寸白底证件照 已过期 -->
+            <div class="doc-item" onclick="openDetail('idPhoto')">
+                <div class="doc-thumb" style="background:#fdf3d9;color:#9c6b00;"><i class="bi bi-image"></i></div>
+                <div class="doc-body">
+                    <div class="doc-name-row"><span class="doc-name">2寸白底证件照</span><span class="req-star">*</span></div>
+                    <div class="doc-desc">近期免冠白底彩照</div>
+                    <div class="doc-reject" style="color:#9c6b00;background:#fdf3d9;"><i class="bi bi-clock-history"></i> 已过期：照片已超 6 个月有效期，请上传近期新照片</div>
+                </div>
+                <div class="doc-side">
+                    <span class="status-badge st-expired">已过期</span>
+                    <i class="bi bi-chevron-right doc-arrow"></i>
+                </div>
+            </div>
+
+            <!-- 学历证明 已通过 -->
+            <div class="doc-item" onclick="openDetail('eduCert')">
+                <div class="doc-thumb" style="background:#e8f7ee;color:#16a34a;"><i class="bi bi-mortarboard"></i></div>
+                <div class="doc-body">
+                    <div class="doc-name-row"><span class="doc-name">学历证明</span><span class="req-star">*</span></div>
+                    <div class="doc-desc">毕业证 / 学信网学历认证报告 · 教务已复核</div>
+                </div>
+                <div class="doc-side">
+                    <span class="status-badge st-pass">已通过</span>
+                    <i class="bi bi-chevron-right doc-arrow"></i>
+                </div>
+            </div>
+
+            <!-- 报名表 已通过 -->
+            <div class="doc-item" onclick="openDetail('applyForm')">
+                <div class="doc-thumb" style="background:#e8f7ee;color:#16a34a;"><i class="bi bi-file-earmark-text"></i></div>
+                <div class="doc-body">
+                    <div class="doc-name-row"><span class="doc-name">报名表</span><span class="req-star">*</span></div>
+                    <div class="doc-desc">本人签字的鉴定站报名登记表（最新版模板）· 教务已复核</div>
+                </div>
+                <div class="doc-side">
+                    <span class="status-badge st-pass">已通过</span>
+                    <i class="bi bi-chevron-right doc-arrow"></i>
+                </div>
+            </div>
+        </div>
+
+        <!-- 附加项：SKU + 特定工种 -->
+        <div class="group">
+            <div class="group-title">附加资料 <span class="tag">工种材料 · VIP班附加</span></div>
+
+            <!-- 工作证明 已驳回 -->
+            <div class="doc-item" onclick="openDetail('workCert')">
+                <div class="doc-thumb" style="background:#fdecec;color:#e74c3c;"><i class="bi bi-briefcase"></i></div>
+                <div class="doc-body">
+                    <div class="doc-name-row"><span class="doc-name">工作证明</span><span class="opt-tag">社会人士必填</span></div>
+                    <div class="doc-desc">加盖单位公章的在职 / 从业证明（应届生可免）</div>
+                    <div class="doc-reject"><i class="bi bi-x-circle"></i> 驳回：照片模糊，公章与关键信息无法辨认，请重新拍摄上传</div>
+                </div>
+                <div class="doc-side">
+                    <span class="status-badge st-reject">已驳回</span>
+                    <i class="bi bi-chevron-right doc-arrow"></i>
+                </div>
+            </div>
+
+            <!-- 特定工种材料 已通过 -->
+            <div class="doc-item" onclick="openDetail('special')">
+                <div class="doc-thumb" style="background:#e8f7ee;color:#16a34a;"><i class="bi bi-shield-check"></i></div>
+                <div class="doc-body">
+                    <div class="doc-name-row"><span class="doc-name">消控证 / 特定工种材料</span><span class="req-star">*</span></div>
+                    <div class="doc-desc">监控操作工种消防控制室值班材料 · 教务已复核</div>
+                </div>
+                <div class="doc-side">
+                    <span class="status-badge st-pass">已通过</span>
+                    <i class="bi bi-chevron-right doc-arrow"></i>
+                </div>
+            </div>
+        </div>
+
+        <div class="foot-tip">
+            资料仅本人可见，敏感信息已脱敏展示<br>
+            上传后 AI 自动初审，教务人工复核以最终结果为准
+        </div>
+
+        <!-- 底部 5 Tab -->
+        <div class="tab-bar">
+            <div class="tab-item" onclick="location.href='student-home.html'"><i class="bi bi-house tab-icon"></i><div class="tab-label">首页</div></div>
+            <div class="tab-item" onclick="location.href='course-learn.html'"><i class="bi bi-book tab-icon"></i><div class="tab-label">课程</div></div>
+            <div class="tab-item" onclick="location.href='student-quiz-home.html'"><i class="bi bi-journal-check tab-icon"></i><div class="tab-label">题库</div></div>
+            <div class="tab-item active" onclick="location.href='student-service.html'"><i class="bi bi-clipboard-check tab-icon"></i><div class="tab-label">服务</div></div>
+            <div class="tab-item" onclick="location.href='student-profile.html'"><i class="bi bi-person tab-icon"></i><div class="tab-label">我的</div></div>
+        </div>
+    </div>
+
+    <!-- ===== 单项提交页（弹层） ===== -->
+    <div class="detail-mask" id="detailMask" onclick="closeDetail()"></div>
+    <div class="detail-panel" id="detailPanel">
+        <div class="nav-bar">
+            <i class="bi bi-chevron-left back" onclick="closeDetail()"></i>
+            <div class="nav-title" id="dTitle">身份证正面</div>
+        </div>
+
+        <!-- 审核结果条 -->
+        <div class="d-section" id="dResultSec" style="padding:12px 14px;">
+            <div class="result-strip" id="dResult"></div>
+        </div>
+
+        <!-- 提交要求 -->
+        <div class="d-section">
+            <div class="d-sec-title"><i class="bi bi-info-circle"></i> 提交要求</div>
+            <ul class="req-list" id="dReqList"></ul>
+        </div>
+
+        <!-- 示例图 -->
+        <div class="d-section">
+            <div class="d-sec-title"><i class="bi bi-images"></i> 示例参考</div>
+            <div class="sample-box">
+                <div class="sample-img"><i class="bi bi-check-circle" style="color:#16a34a;"></i>正确示例</div>
+                <div class="sample-img"><i class="bi bi-x-circle" style="color:#e74c3c;"></i>错误示例</div>
+            </div>
+        </div>
+
+        <!-- 当前文件 + AI 初审 -->
+        <div class="d-section" id="dCurSec">
+            <div class="d-sec-title"><i class="bi bi-file-earmark-check"></i> 当前提交</div>
+            <div class="cur-file">
+                <div class="fico"><i class="bi bi-file-earmark-image"></i></div>
+                <div>
+                    <div class="fname" id="dCurName">id_card_front.jpg</div>
+                    <div class="fmeta" id="dCurMeta">1.8 MB · 版本 v2</div>
+                </div>
+            </div>
+            <div class="ai-tip" style="margin-top:12px;" id="dAiTip">
+                <div class="ai-tip-head"><i class="bi bi-robot"></i> AI 初审提示</div>
+                <div class="ai-check-row"><i class="bi bi-check-circle-fill ok"></i> 图片清晰度合格</div>
+                <div class="ai-check-row"><i class="bi bi-check-circle-fill ok"></i> 证件在有效期内</div>
+                <div class="ai-check-row"><i class="bi bi-check-circle-fill ok"></i> 关键字段识别完整</div>
+                <div class="ai-score">AI 置信度 92 分 · 已转教务复核（终审以人工为准）</div>
+            </div>
+        </div>
+
+        <!-- 上传控件 -->
+        <div class="d-section">
+            <div class="d-sec-title"><i class="bi bi-cloud-arrow-up"></i> <span id="dUploadTitle">上传资料</span></div>
+            <div class="upload-row">
+                <div class="upload-btn" onclick="mockUpload('拍照')"><i class="bi bi-camera"></i>拍照</div>
+                <div class="upload-btn" onclick="mockUpload('相册')"><i class="bi bi-image"></i>从相册选</div>
+            </div>
+            <div class="foot-tip" style="margin:10px 0 0;text-align:left;">支持 jpg/png/pdf，单文件 ≤10MB。上传后自动进行 AI 初审。</div>
+        </div>
+
+        <!-- 历史提交记录 -->
+        <div class="d-section" style="margin-bottom:16px;">
+            <div class="d-sec-title"><i class="bi bi-clock-history"></i> 历史提交记录</div>
+            <div id="dHist"></div>
+        </div>
+    </div>
+
+    <!-- 单项底部主按钮 -->
+    <div class="detail-foot" id="detailFoot">
+        <button class="primary-btn" id="dPrimaryBtn" onclick="mockUpload('重新上传')">重新上传</button>
+    </div>
+
+    <!-- Toast -->
+    <div class="toast-box" id="toast"></div>
+
+    <script>
+        // 各资料项静态示例数据
+        var DOCS = {
+            idFront: {
+                title: '身份证正面', status: 'pass',
+                result: '<i class="bi bi-check-circle-fill"></i> 已通过 · 教务已复核，无需再处理',
+                req: ['身份证人像面完整入框，四角清晰', '无反光、无遮挡，光线均匀', '手机竖拍或平放，避免倾斜'],
+                cur: { name: 'id_card_front.jpg', meta: '1.8 MB · 版本 v2', ai: [['ok','图片清晰度合格'],['ok','证件在有效期内'],['ok','关键字段识别完整']], score: 'AI 置信度 92 分 · 已通过教务复核' },
+                hist: [
+                    { v: 'v2', time: '2026-06-18 14:22', st: 'pass', reason: '' },
+                    { v: 'v1', time: '2026-06-16 09:10', st: 'reject', reason: '光线过暗，姓名栏看不清' }
+                ]
+            },
+            idBack: {
+                title: '身份证反面', status: 'pass',
+                result: '<i class="bi bi-check-circle-fill"></i> 已通过 · 有效期至 2032-05',
+                req: ['身份证国徽面完整入框', '签发机关、有效期字段清晰可读', '无反光、无遮挡'],
+                cur: { name: 'id_card_back.jpg', meta: '1.6 MB · 版本 v1', ai: [['ok','图片清晰度合格'],['ok','证件在有效期内'],['ok','有效期字段识别完整']], score: 'AI 置信度 95 分 · 已通过教务复核' },
+                hist: [ { v: 'v1', time: '2026-06-16 09:12', st: 'pass', reason: '' } ]
+            },
+            idPhoto: {
+                title: '2寸白底证件照', status: 'expired',
+                result: '<i class="bi bi-clock-history"></i> 已过期 · 照片已超 6 个月有效期，请上传近期新照片',
+                req: ['近 6 个月内免冠正面彩照', '纯白背景，无阴影', '常规 2 寸（35×49mm）比例，五官清晰'],
+                cur: { name: 'id_photo.jpg', meta: '0.9 MB · 版本 v1', ai: [['ok','图片清晰度合格'],['ok','白色背景检测通过'],['warn','照片拍摄时间已超 6 个月']], score: 'AI 置信度 81 分 · 照片已过有效期，需更新重传' },
+                hist: [
+                    { v: 'v1', time: '2025-12-20 16:40', st: 'pass', reason: '' },
+                    { v: '—', time: '2026-06-25 09:00', st: 'expired', reason: '照片超过 6 个月有效期，需上传近期新照片' }
+                ]
+            },
+            eduCert: {
+                title: '学历证明', status: 'pass',
+                result: '<i class="bi bi-check-circle-fill"></i> 已通过 · 教务已复核，无需再处理',
+                req: ['毕业证书原件照片，或学信网学历认证报告 PDF', '证书编号、姓名、发证机关清晰可读', '避免反光、折叠、遮挡'],
+                cur: { name: 'edu_cert_v2.jpg', meta: '2.1 MB · 版本 v2', ai: [['ok','图片清晰度合格'],['ok','证书编号识别完整'],['ok','关键字段识别完整']], score: 'AI 置信度 90 分 · 已通过教务复核' },
+                hist: [
+                    { v: 'v2', time: '2026-06-21 10:30', st: 'pass', reason: '' },
+                    { v: 'v1', time: '2026-06-19 11:05', st: 'reject', reason: '证书照片反光看不清编号，请重新拍摄清晰版本' }
+                ]
+            },
+            applyForm: {
+                title: '报名表', status: 'pass',
+                result: '<i class="bi bi-check-circle-fill"></i> 已通过 · 教务已复核，无需再处理',
+                req: ['下载最新版报名登记表模板', '本人手写签字（不可代签）', '扫描或清晰拍照，可上传 PDF'],
+                cur: { name: 'apply_form_v2.pdf', meta: '0.4 MB · 版本 v2（最新版模板）', ai: [['ok','文件格式合格'],['ok','模板版本为最新版'],['ok','签字栏检测到手写']], score: 'AI 置信度 88 分 · 已通过教务复核' },
+                hist: [
+                    { v: 'v2', time: '2026-06-26 14:10', st: 'pass', reason: '' },
+                    { v: 'v1', time: '2026-05-30 10:00', st: 'expired', reason: '鉴定站更新报名表模板，旧版作废' }
+                ]
+            },
+            workCert: {
+                title: '工作证明', status: 'reject',
+                result: '<i class="bi bi-x-circle-fill"></i> 已驳回 · 照片模糊，请重新拍摄上传',
+                req: ['加盖单位公章的在职 / 从业证明', '注明岗位、在职时间', '应届生可上传学校实习证明或免交'],
+                cur: { name: 'work_cert.jpg', meta: '2.3 MB · 版本 v1', ai: [['ok','文件格式合格'],['warn','图片清晰度不足'],['miss','公章识别失败']], score: 'AI 置信度 52 分 · 图片模糊，建议重传' },
+                hist: [ { v: 'v1', time: '2026-06-22 09:40', st: 'reject', reason: '照片模糊，公章与关键信息无法辨认，请重新拍摄上传' } ]
+            },
+            special: {
+                title: '消控证 / 特定工种材料', status: 'pass',
+                result: '<i class="bi bi-check-circle-fill"></i> 已通过 · 教务已复核，无需再处理',
+                req: ['监控操作工种：消防控制室值班材料 / 消控证', '证件在有效期内', '如无消控证，请上传单位岗位说明'],
+                cur: { name: 'fire_control_cert.jpg', meta: '1.2 MB · 版本 v1', ai: [['ok','图片清晰度合格'],['ok','证件在有效期内'],['ok','关键字段识别完整']], score: 'AI 置信度 93 分 · 已通过教务复核' },
+                hist: [ { v: 'v1', time: '2026-06-17 15:20', st: 'pass', reason: '' } ]
+            }
+        };
+
+        var ST_TEXT = { pending:'待提交', review:'待审核', pass:'已通过', reject:'已驳回', expired:'已过期' };
+        var ST_CLS = { pending:'st-pending', review:'st-review', pass:'st-pass', reject:'st-reject', expired:'st-expired' };
+        var RESULT_CLS = { pass:'result-pass', review:'result-review', reject:'result-reject', expired:'result-review', pending:'' };
+
+        function openDetail(key) {
+            var d = DOCS[key];
+            if (!d) return;
+            document.getElementById('dTitle').textContent = d.title;
+            document.getElementById('dUploadTitle').textContent = (d.status === 'pending') ? '上传资料' : '重新上传';
+
+            // 审核结果条
+            var resSec = document.getElementById('dResultSec');
+            if (d.result) {
+                resSec.style.display = 'block';
+                var res = document.getElementById('dResult');
+                res.className = 'result-strip ' + (RESULT_CLS[d.status] || '');
+                res.innerHTML = d.result;
+            } else {
+                resSec.style.display = 'none';
+            }
+
+            // 提交要求
+            var reqHtml = '';
+            d.req.forEach(function(r){ reqHtml += '<li><i class="bi bi-check2"></i>' + r + '</li>'; });
+            document.getElementById('dReqList').innerHTML = reqHtml;
+
+            // 当前文件 + AI 初审
+            var curSec = document.getElementById('dCurSec');
+            if (d.cur) {
+                curSec.style.display = 'block';
+                document.getElementById('dCurName').textContent = d.cur.name;
+                document.getElementById('dCurMeta').textContent = d.cur.meta;
+                var aiHtml = '<div class="ai-tip-head"><i class="bi bi-robot"></i> AI 初审提示</div>';
+                d.cur.ai.forEach(function(row){
+                    var icon = row[0] === 'ok' ? '<i class="bi bi-check-circle-fill ok"></i>'
+                             : row[0] === 'warn' ? '<i class="bi bi-exclamation-circle-fill warn"></i>'
+                             : '<i class="bi bi-x-circle-fill miss"></i>';
+                    aiHtml += '<div class="ai-check-row">' + icon + ' ' + row[1] + '</div>';
+                });
+                aiHtml += '<div class="ai-score">' + d.cur.score + '</div>';
+                document.getElementById('dAiTip').innerHTML = aiHtml;
+            } else {
+                curSec.style.display = 'none';
+            }
+
+            // 历史记录
+            var histWrap = document.getElementById('dHist');
+            if (d.hist && d.hist.length) {
+                var h = '';
+                d.hist.forEach(function(it){
+                    h += '<div class="hist-item">'
+                       + '<div class="hist-ver">' + it.v + '</div>'
+                       + '<div class="hist-body">'
+                       + '<div class="hist-line1"><span class="status-badge ' + ST_CLS[it.st] + '">' + ST_TEXT[it.st] + '</span>'
+                       + '<span class="hist-time">' + it.time + '</span></div>'
+                       + (it.reason ? '<div class="hist-reason"><i class="bi bi-chat-left-text"></i> ' + it.reason + '</div>' : '')
+                       + '</div></div>';
+                });
+                histWrap.innerHTML = h;
+            } else {
+                histWrap.innerHTML = '<div class="foot-tip" style="margin:0;text-align:left;">暂无提交记录</div>';
+            }
+
+            // 底部主按钮
+            document.getElementById('dPrimaryBtn').textContent = (d.status === 'pending') ? '上传资料' : '重新上传';
+
+            document.getElementById('detailMask').classList.add('show');
+            document.getElementById('detailPanel').classList.add('show');
+            document.getElementById('detailFoot').classList.add('show');
+            document.getElementById('detailPanel').scrollTop = 0;
+        }
+
+        function closeDetail() {
+            document.getElementById('detailMask').classList.remove('show');
+            document.getElementById('detailPanel').classList.remove('show');
+            document.getElementById('detailFoot').classList.remove('show');
+        }
+
+        function mockUpload(way) {
+            showToast('已选择「' + way + '」，上传后将自动进行 AI 初审');
+        }
+
+        var toastTimer = null;
+        function showToast(msg) {
+            var t = document.getElementById('toast');
+            t.textContent = msg;
+            t.classList.add('show');
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(function(){ t.classList.remove('show'); }, 1800);
+        }
+    </script>
+</body>
+</html>

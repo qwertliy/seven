@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>学员端 - 我的发票</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        * { box-sizing:border-box; margin:0; padding:0; }
+        body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background:#f5f5f5; max-width:414px; margin:0 auto; }
+        .phone-frame { min-height:100vh; padding-bottom:70px; background:#f5f5f5; }
+        .header { background:linear-gradient(135deg,#4A90E2,#357abd); color:#fff; padding:16px 16px 22px; }
+        .topbar { display:flex; align-items:center; gap:10px; margin-bottom:16px; }
+        .topbar .bi { font-size:20px; cursor:pointer; }
+        .topbar-title { flex:1; font-size:18px; font-weight:700; }
+        .summary { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+        .summary-item { background:rgba(255,255,255,.16); border-radius:10px; padding:10px 6px; text-align:center; }
+        .summary-value { font-size:16px; font-weight:700; }
+        .summary-label { font-size:11px; opacity:.85; margin-top:3px; }
+        .content { padding:14px; }
+        .tabs { display:flex; background:#fff; border-radius:12px; padding:4px; margin-bottom:12px; box-shadow:0 2px 8px rgba(0,0,0,.04); }
+        .tab { flex:1; text-align:center; padding:9px 4px; border-radius:9px; font-size:13px; color:#666; cursor:pointer; }
+        .tab.active { background:#eaf3ff; color:#2563eb; font-weight:700; }
+        .notice { background:#fff7ed; color:#9a3412; padding:10px 12px; border-radius:10px; font-size:12px; line-height:1.7; margin-bottom:12px; }
+        .notice .bi { margin-right:4px; }
+        .card { background:#fff; border-radius:12px; padding:14px; margin-bottom:12px; box-shadow:0 2px 8px rgba(0,0,0,.04); }
+        .card-title { font-size:14px; font-weight:700; color:#1f2937; display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
+        .card-title .name { flex:1; margin-right:8px; }
+        .tag { display:inline-flex; align-items:center; padding:3px 9px; border-radius:10px; font-size:10px; white-space:nowrap; background:#eef2ff; color:#2563eb; }
+        .tag.gray { background:#f3f4f6; color:#6b7280; }
+        .tag.blue { background:#eef2ff; color:#2563eb; }
+        .tag.green { background:#dcfce7; color:#16a34a; }
+        .tag.orange { background:#fef3c7; color:#d97706; }
+        .tag.red { background:#fee2e2; color:#dc2626; }
+        .rowline { display:flex; justify-content:space-between; align-items:center; padding:7px 0; border-bottom:1px solid #f2f2f2; font-size:12px; color:#4b5563; }
+        .rowline:last-child { border-bottom:none; }
+        .rowline .r-label { color:#6b7280; }
+        .amount { font-weight:700; color:#111827; }
+        .amount.green { color:#16a34a; }
+        .amount.blue { color:#2563eb; }
+        .amount.red { color:#dc2626; }
+        .base-box { display:flex; gap:8px; margin:10px 0 4px; }
+        .base-cell { flex:1; background:#f7f9fc; border-radius:9px; padding:8px 6px; text-align:center; }
+        .base-cell .v { font-size:14px; font-weight:700; color:#111827; }
+        .base-cell .v.blue { color:#2563eb; }
+        .base-cell .v.gray { color:#9ca3af; }
+        .base-cell .l { font-size:10px; color:#6b7280; margin-top:2px; }
+        .btn-row { display:flex; gap:8px; margin-top:12px; }
+        .btn-mini { flex:1; border:none; border-radius:9px; padding:9px 8px; font-size:12px; cursor:pointer; }
+        .btn-primary-mini { background:#4A90E2; color:#fff; }
+        .btn-secondary-mini { background:#f3f4f6; color:#374151; }
+        .btn-outline-mini { background:#fff; color:#4A90E2; border:1px solid #4A90E2; }
+        .reject-box { background:#fef2f2; color:#b91c1c; font-size:11px; line-height:1.6; padding:8px 10px; border-radius:8px; margin-top:8px; }
+        .empty { text-align:center; color:#9ca3af; padding:60px 20px; }
+        .empty .bi { font-size:44px; display:block; margin-bottom:10px; color:#d1d5db; }
+        .empty .txt { font-size:13px; }
+        .hide { display:none; }
+
+        /* 弹层 */
+        .mask { position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:900; display:none; }
+        .mask.show { display:block; }
+        .sheet { position:fixed; left:50%; bottom:0; transform:translateX(-50%); width:100%; max-width:414px; background:#fff; border-radius:16px 16px 0 0; z-index:901; max-height:88vh; overflow-y:auto; display:none; }
+        .sheet.show { display:block; animation:slideUp .25s ease; }
+        @keyframes slideUp { from{transform:translate(-50%,100%);} to{transform:translate(-50%,0);} }
+        .sheet-head { display:flex; align-items:center; justify-content:space-between; padding:14px 16px; border-bottom:1px solid #f0f0f0; position:sticky; top:0; background:#fff; }
+        .sheet-head .t { font-size:16px; font-weight:700; color:#1f2937; }
+        .sheet-head .bi { font-size:20px; color:#9ca3af; cursor:pointer; }
+        .sheet-body { padding:14px 16px 20px; }
+        .order-mini { background:#f7f9fc; border-radius:10px; padding:10px 12px; margin-bottom:14px; }
+        .order-mini .om-name { font-size:13px; font-weight:700; color:#1f2937; margin-bottom:6px; }
+        .order-mini .om-row { display:flex; justify-content:space-between; font-size:11px; color:#6b7280; padding:2px 0; }
+        .order-mini .om-row b { color:#2563eb; }
+        .form-group { margin-bottom:14px; }
+        .form-label { font-size:12px; color:#374151; font-weight:600; margin-bottom:6px; display:block; }
+        .form-label .req { color:#dc2626; margin-left:2px; }
+        .seg { display:flex; gap:8px; }
+        .seg-item { flex:1; text-align:center; padding:9px; border:1px solid #e5e7eb; border-radius:9px; font-size:13px; color:#4b5563; cursor:pointer; }
+        .seg-item.on { border-color:#4A90E2; background:#eaf3ff; color:#2563eb; font-weight:700; }
+        .form-input { width:100%; border:1px solid #e5e7eb; border-radius:9px; padding:10px 12px; font-size:13px; color:#1f2937; }
+        .form-input:focus { outline:none; border-color:#4A90E2; }
+        .chips { display:flex; flex-wrap:wrap; gap:8px; }
+        .chip { padding:7px 14px; border:1px solid #e5e7eb; border-radius:16px; font-size:12px; color:#4b5563; cursor:pointer; }
+        .chip.on { border-color:#4A90E2; background:#eaf3ff; color:#2563eb; }
+        .hint { font-size:11px; color:#9ca3af; margin-top:5px; line-height:1.5; }
+        .hint.err { color:#dc2626; }
+        .apply-tip { background:#f0f7ff; color:#1d4ed8; font-size:11px; line-height:1.7; padding:10px 12px; border-radius:9px; margin-bottom:14px; }
+        .sheet-foot { padding:12px 16px calc(12px + env(safe-area-inset-bottom)); border-top:1px solid #f0f0f0; position:sticky; bottom:0; background:#fff; }
+        .btn-submit { width:100%; border:none; border-radius:10px; padding:12px; font-size:15px; font-weight:700; background:#4A90E2; color:#fff; }
+        .btn-submit:disabled { background:#c7d7ea; }
+
+        /* toast */
+        .toast { position:fixed; left:50%; top:42%; transform:translateX(-50%); background:rgba(0,0,0,.8); color:#fff; padding:12px 20px; border-radius:10px; font-size:13px; z-index:999; display:none; text-align:center; max-width:80%; }
+        .toast.show { display:block; }
+
+        /* tab bar */
+        .tab-bar { position:fixed; bottom:0; left:50%; transform:translateX(-50%); width:100%; max-width:414px; background:#fff; display:flex; padding:6px 0 calc(6px + env(safe-area-inset-bottom)); border-top:1px solid #eee; z-index:50; }
+        .tab-item { flex:1; text-align:center; color:#888; font-size:11px; cursor:pointer; }
+        .tab-icon { display:block; font-size:20px; margin-bottom:2px; }
+        .tab-label { display:block; }
+        .tab-item.active { color:#4A90E2; }
+    </style>
+</head>
+<body>
+    <div class="phone-frame">
+        <div class="header">
+            <div class="topbar">
+                <i class="bi bi-chevron-left" onclick="location.href='student-profile.html'"></i>
+                <div class="topbar-title">我的发票</div>
+                <i class="bi bi-headset" onclick="location.href='student-service.html'"></i>
+            </div>
+            <div class="summary">
+                <!-- 头部汇总 = 两张订单之和：已收 5,300+1,800；基数 5,000+1,500；剩余 1,200+1,500（已扣除待审核锁定 ¥2,300） -->
+                <div class="summary-item"><div class="summary-value">¥7,100</div><div class="summary-label">累计已收</div></div>
+                <div class="summary-item"><div class="summary-value">¥6,500</div><div class="summary-label">可开票基数</div></div>
+                <div class="summary-item"><div class="summary-value">¥2,700</div><div class="summary-label">剩余可开</div></div>
+            </div>
+        </div>
+
+        <div class="content">
+            <div class="tabs">
+                <div class="tab active" id="tab-can" onclick="switchTab('can')">可申请</div>
+                <div class="tab" id="tab-rec" onclick="switchTab('rec')">申请记录</div>
+            </div>
+
+            <!-- ============ 可申请 ============ -->
+            <div id="pane-can">
+                <div class="notice">
+                    <i class="bi bi-info-circle"></i>可开票基数 = 已收金额 − 鉴定费等代收代付/不可开票科目。默认<b>不支持未收先开</b>，支持按<b>剩余可开额多次拆分</b>申请，累计开票金额不超过可开票基数。
+                </div>
+
+                <!-- 可开票订单 1：已开 ¥1,200 + 开票中 ¥300 = ¥1,500；剩余 = 5,000 − 1,500 − 待审核锁定 2,300 = ¥1,200 -->
+                <div class="card">
+                    <div class="card-title">
+                        <span class="name">消防设施操作员（中级·监控）冲刺班</span>
+                        <span class="tag green">已支付</span>
+                    </div>
+                    <div class="rowline"><span class="r-label">订单号</span><span>D20260517001</span></div>
+                    <div class="rowline"><span class="r-label">已收金额</span><span class="amount">¥5,300</span></div>
+                    <div class="rowline"><span class="r-label">鉴定费（代收代付·不可开票）</span><span class="amount gray" style="color:#9ca3af;">¥300</span></div>
+                    <div class="base-box">
+                        <div class="base-cell"><div class="v">¥5,000</div><div class="l">可开票基数</div></div>
+                        <div class="base-cell"><div class="v gray">¥1,500</div><div class="l">已开+开票中</div></div>
+                        <div class="base-cell"><div class="v blue">¥1,200</div><div class="l">剩余可开额</div></div>
+                    </div>
+                    <div class="hint" style="margin-top:4px;">待审核申请 ¥2,300 已锁定额度，剩余可开额已扣减；如撤销锁定将自动回补。</div>
+                    <div class="btn-row">
+                        <button class="btn-mini btn-primary-mini" onclick="openApply('消防设施操作员（中级·监控）冲刺班','D20260517001',5000,1200)">申请开票</button>
+                        <button class="btn-mini btn-secondary-mini" onclick="toast('培训费¥4,700 + 资料费¥300 + 鉴定费¥300 − 优惠分摊¥300')">费用明细</button>
+                    </div>
+                </div>
+
+                <!-- 可开票订单 2：未开票（历史一笔 ¥300 已红冲作废、额度已回补），剩余可开 = 基数 ¥1,500 -->
+                <div class="card">
+                    <div class="card-title">
+                        <span class="name">教材资料包</span>
+                        <span class="tag green">已支付</span>
+                    </div>
+                    <div class="rowline"><span class="r-label">订单号</span><span>D20260410037</span></div>
+                    <div class="rowline"><span class="r-label">已收金额</span><span class="amount">¥1,800</span></div>
+                    <div class="rowline"><span class="r-label">代收代付项（不可开票）</span><span class="amount gray" style="color:#9ca3af;">¥300</span></div>
+                    <div class="base-box">
+                        <div class="base-cell"><div class="v">¥1,500</div><div class="l">可开票基数</div></div>
+                        <div class="base-cell"><div class="v gray">¥0</div><div class="l">已开+开票中</div></div>
+                        <div class="base-cell"><div class="v blue">¥1,500</div><div class="l">剩余可开额</div></div>
+                    </div>
+                    <div class="btn-row">
+                        <button class="btn-mini btn-primary-mini" onclick="openApply('教材资料包','D20260410037',1500,1500)">申请开票</button>
+                        <button class="btn-mini btn-secondary-mini" onclick="toast('教材资料费¥1,500 + 代收代付项¥300')">费用明细</button>
+                    </div>
+                </div>
+
+                <!-- 空态（默认隐藏，示意） -->
+                <div class="empty hide" id="can-empty">
+                    <i class="bi bi-receipt-cutoff"></i>
+                    <div class="txt">暂无可开票订单</div>
+                </div>
+            </div>
+
+            <!-- ============ 申请记录 ============ -->
+            <div id="pane-rec" class="hide">
+                <!-- 已交付：订单A 已开合计 ¥1,200 = 已交付 ¥500 + 已开票 ¥700，与可申请页「已开+开票中 ¥1,500」（含开票中 ¥300）对齐 -->
+                <div class="card">
+                    <div class="card-title">
+                        <span class="name">INV202605190021</span>
+                        <span class="tag green">已交付</span>
+                    </div>
+                    <div class="rowline"><span class="r-label">关联订单</span><span>D20260517001</span></div>
+                    <div class="rowline"><span class="r-label">开票内容</span><span>培训费</span></div>
+                    <div class="rowline"><span class="r-label">发票抬头</span><span>重庆某消防安全有限公司</span></div>
+                    <div class="rowline"><span class="r-label">开票金额</span><span class="amount blue">¥500.00</span></div>
+                    <div class="rowline"><span class="r-label">交付邮箱</span><span>fin****@abc.com</span></div>
+                    <div class="rowline"><span class="r-label">交付时间</span><span>2026-05-19 10:22</span></div>
+                    <!-- 按 Q4 口径：邮箱交付 + 端内签名 URL 查看，本地「下载发票」待拍板，暂不提供 -->
+                    <div class="btn-row">
+                        <button class="btn-mini btn-primary-mini" onclick="toast('正在打开电子发票 PDF…')"><i class="bi bi-eye"></i> 查看</button>
+                    </div>
+                </div>
+
+                <!-- 已开票 -->
+                <div class="card">
+                    <div class="card-title">
+                        <span class="name">INV202605180042</span>
+                        <span class="tag blue">已开票</span>
+                    </div>
+                    <div class="rowline"><span class="r-label">关联订单</span><span>D20260517001</span></div>
+                    <div class="rowline"><span class="r-label">开票内容</span><span>培训费</span></div>
+                    <div class="rowline"><span class="r-label">发票抬头</span><span>张三（个人）</span></div>
+                    <div class="rowline"><span class="r-label">开票金额</span><span class="amount blue">¥700.00</span></div>
+                    <div class="rowline"><span class="r-label">开票时间</span><span>2026-05-18 16:40</span></div>
+                    <!-- 按 Q4 口径：仅端内查看，本地下载待拍板 -->
+                    <div class="btn-row">
+                        <button class="btn-mini btn-primary-mini" onclick="toast('正在打开电子发票 PDF…')"><i class="bi bi-eye"></i> 查看</button>
+                    </div>
+                </div>
+
+                <!-- 开票中 -->
+                <div class="card">
+                    <div class="card-title">
+                        <span class="name">INV202605200071</span>
+                        <span class="tag orange">开票中</span>
+                    </div>
+                    <div class="rowline"><span class="r-label">关联订单</span><span>D20260517001</span></div>
+                    <div class="rowline"><span class="r-label">开票内容</span><span>资料费</span></div>
+                    <div class="rowline"><span class="r-label">发票抬头</span><span>张三（个人）</span></div>
+                    <div class="rowline"><span class="r-label">开票金额</span><span class="amount">¥300.00</span></div>
+                    <div class="rowline"><span class="r-label">审核时间</span><span>2026-05-20 09:15</span></div>
+                    <div class="btn-row">
+                        <button class="btn-mini btn-secondary-mini" onclick="toast('财务审核已通过，开票系统出票中，预计1个工作日')">查看进度</button>
+                    </div>
+                </div>
+
+                <!-- 待审核 -->
+                <div class="card">
+                    <div class="card-title">
+                        <span class="name">INV202605300088</span>
+                        <span class="tag gray">待审核</span>
+                    </div>
+                    <div class="rowline"><span class="r-label">关联订单</span><span>D20260517001</span></div>
+                    <div class="rowline"><span class="r-label">开票内容</span><span>培训费</span></div>
+                    <div class="rowline"><span class="r-label">发票抬头</span><span>张三（个人）</span></div>
+                    <div class="rowline"><span class="r-label">申请金额</span><span class="amount">¥2,300.00</span></div>
+                    <div class="rowline"><span class="r-label">提交时间</span><span>2026-05-30 20:08</span></div>
+                    <!-- 按 §6.7 PUT /invoice/{id}/title：仅待审核前可修改抬头；状态机无「学员撤回」流转，原「撤回申请」按钮移除 -->
+                    <div class="btn-row">
+                        <button class="btn-mini btn-secondary-mini" onclick="toast('待财务审核，审核通过后进入开票中')">查看进度</button>
+                        <button class="btn-mini btn-secondary-mini" onclick="toast('仅待审核前可修改发票抬头，进入开票中后不可更改')">修改抬头</button>
+                    </div>
+                </div>
+
+                <!-- 已驳回 -->
+                <div class="card">
+                    <div class="card-title">
+                        <span class="name">INV202605250063</span>
+                        <span class="tag red">已驳回</span>
+                    </div>
+                    <div class="rowline"><span class="r-label">关联订单</span><span>D20260517001</span></div>
+                    <div class="rowline"><span class="r-label">开票内容</span><span>培训费</span></div>
+                    <div class="rowline"><span class="r-label">发票抬头</span><span>重庆某某科技有限公司</span></div>
+                    <div class="rowline"><span class="r-label">申请金额</span><span class="amount">¥1,200.00</span></div>
+                    <div class="reject-box"><i class="bi bi-exclamation-triangle"></i> 驳回原因：企业抬头名称与税号不匹配，请核对营业执照后修改重提。</div>
+                    <div class="btn-row">
+                        <button class="btn-mini btn-primary-mini" onclick="openApply('消防设施操作员（中级·监控）冲刺班','D20260517001',5000,1200,true)">修改后重新申请</button>
+                    </div>
+                </div>
+
+                <!-- 红冲作废 -->
+                <div class="card">
+                    <div class="card-title">
+                        <span class="name">INV202604150009</span>
+                        <span class="tag gray">红冲作废</span>
+                    </div>
+                    <div class="rowline"><span class="r-label">关联订单</span><span>D20260410037</span></div>
+                    <div class="rowline"><span class="r-label">开票内容</span><span>资料费</span></div>
+                    <div class="rowline"><span class="r-label">原发票金额</span><span class="amount red" style="text-decoration:line-through;">¥300.00</span></div>
+                    <div class="rowline"><span class="r-label">红冲时间</span><span>2026-04-28 11:00</span></div>
+                    <div class="reject-box" style="background:#f9fafb;color:#6b7280;"><i class="bi bi-arrow-counterclockwise"></i> 该发票已由财务红冲作废，对应额度已回补至剩余可开额，可重新申请。</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 底部导航 -->
+        <div class="tab-bar">
+            <div class="tab-item" onclick="location.href='student-home.html'"><i class="bi bi-house tab-icon"></i><div class="tab-label">首页</div></div>
+            <div class="tab-item" onclick="location.href='course-learn.html'"><i class="bi bi-book tab-icon"></i><div class="tab-label">课程</div></div>
+            <div class="tab-item" onclick="location.href='student-quiz-home.html'"><i class="bi bi-journal-check tab-icon"></i><div class="tab-label">题库</div></div>
+            <div class="tab-item" onclick="location.href='student-service.html'"><i class="bi bi-clipboard-check tab-icon"></i><div class="tab-label">服务</div></div>
+            <div class="tab-item active" onclick="location.href='student-profile.html'"><i class="bi bi-person tab-icon"></i><div class="tab-label">我的</div></div>
+        </div>
+    </div>
+
+    <!-- ============ 申请开票弹层 ============ -->
+    <div class="mask" id="mask" onclick="closeApply()"></div>
+    <div class="sheet" id="sheet">
+        <div class="sheet-head">
+            <span class="t">申请开票</span>
+            <i class="bi bi-x-lg" onclick="closeApply()"></i>
+        </div>
+        <div class="sheet-body">
+            <div class="order-mini">
+                <div class="om-name" id="f-order-name">消防设施操作员（中级·监控）冲刺班</div>
+                <div class="om-row"><span>订单号</span><span id="f-order-no">D20260517001</span></div>
+                <div class="om-row"><span>可开票基数</span><span id="f-base">¥5,000</span></div>
+                <div class="om-row"><span>剩余可开额</span><b id="f-remain">¥1,200</b></div>
+            </div>
+
+            <div class="apply-tip">
+                <i class="bi bi-info-circle"></i> 默认不支持未收先开；可按剩余可开额多次拆分申请，累计开票金额不超过可开票基数。鉴定费等代收代付项不可开票。
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">抬头类型<span class="req">*</span></label>
+                <div class="seg">
+                    <div class="seg-item on" id="seg-person" onclick="setTitleType(1)">个人</div>
+                    <div class="seg-item" id="seg-company" onclick="setTitleType(2)">企业</div>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">发票抬头<span class="req">*</span></label>
+                <input class="form-input" id="in-title" placeholder="请输入姓名或公司名称">
+            </div>
+
+            <div class="form-group hide" id="grp-taxno">
+                <label class="form-label">纳税人识别号<span class="req">*</span></label>
+                <input class="form-input" id="in-taxno" placeholder="企业抬头必填，18位纳税人识别号">
+                <div class="hint">个人抬头无需填写；企业抬头未填写将无法提交。</div>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">收票邮箱<span class="req">*</span></label>
+                <input class="form-input" id="in-email" type="email" placeholder="用于接收电子发票 PDF">
+                <div class="hint" id="email-hint">电子发票将发送至该邮箱。</div>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">开票内容<span class="req">*</span></label>
+                <div class="chips">
+                    <div class="chip on" onclick="setContent(this,'培训费')">培训费</div>
+                    <div class="chip" onclick="setContent(this,'资料费')">资料费</div>
+                    <div class="chip" onclick="setContent(this,'培训服务')">培训服务</div>
+                </div>
+                <div class="hint">仅可开票科目可选，鉴定费等代收代付项不可开票。</div>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">申请金额<span class="req">*</span></label>
+                <input class="form-input" id="in-amount" type="number" inputmode="decimal" placeholder="请输入开票金额" oninput="checkAmount()">
+                <div class="hint" id="amount-hint">申请金额需 ≤ 剩余可开额 <span id="remain-inline">¥1,200</span>。</div>
+            </div>
+        </div>
+        <div class="sheet-foot">
+            <button class="btn-submit" id="btn-submit" onclick="submitApply()">提交申请</button>
+        </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script>
+        // ---- Tab 切换 ----
+        function switchTab(k){
+            document.getElementById('tab-can').classList.toggle('active', k==='can');
+            document.getElementById('tab-rec').classList.toggle('active', k==='rec');
+            document.getElementById('pane-can').classList.toggle('hide', k!=='can');
+            document.getElementById('pane-rec').classList.toggle('hide', k!=='rec');
+        }
+
+        // ---- toast ----
+        var toastTimer=null;
+        function toast(msg){
+            var t=document.getElementById('toast');
+            t.textContent=msg; t.classList.add('show');
+            if(toastTimer) clearTimeout(toastTimer);
+            toastTimer=setTimeout(function(){ t.classList.remove('show'); },1800);
+        }
+
+        // ---- 申请弹层 ----
+        var titleType=1;      // 1个人 2企业
+        var content='培训费';
+        var remainAmount=1200;
+
+        function openApply(name, orderNo, base, remain, isRetry){
+            document.getElementById('f-order-name').textContent=name;
+            document.getElementById('f-order-no').textContent=orderNo;
+            document.getElementById('f-base').textContent='¥'+base.toLocaleString();
+            document.getElementById('f-remain').textContent='¥'+remain.toLocaleString();
+            document.getElementById('remain-inline').textContent='¥'+remain.toLocaleString();
+            remainAmount=remain;
+            // 复位
+            setTitleType(1);
+            document.getElementById('in-title').value='';
+            document.getElementById('in-taxno').value='';
+            document.getElementById('in-email').value='';
+            document.getElementById('in-amount').value='';
+            document.querySelectorAll('.chips .chip').forEach(function(c,i){ c.classList.toggle('on', i===0); });
+            content='培训费';
+            document.getElementById('amount-hint').classList.remove('err');
+            document.getElementById('amount-hint').innerHTML='申请金额需 ≤ 剩余可开额 <span id="remain-inline">¥'+remain.toLocaleString()+'</span>。';
+            document.getElementById('btn-submit').textContent = isRetry ? '修改后重新提交' : '提交申请';
+            document.getElementById('mask').classList.add('show');
+            document.getElementById('sheet').classList.add('show');
+        }
+        function closeApply(){
+            document.getElementById('mask').classList.remove('show');
+            document.getElementById('sheet').classList.remove('show');
+        }
+        function setTitleType(t){
+            titleType=t;
+            document.getElementById('seg-person').classList.toggle('on', t===1);
+            document.getElementById('seg-company').classList.toggle('on', t===2);
+            document.getElementById('grp-taxno').classList.toggle('hide', t!==2);
+        }
+        function setContent(el, val){
+            document.querySelectorAll('.chips .chip').forEach(function(c){ c.classList.remove('on'); });
+            el.classList.add('on');
+            content=val;
+        }
+        function checkAmount(){
+            var v=parseFloat(document.getElementById('in-amount').value||'0');
+            var hint=document.getElementById('amount-hint');
+            if(v>remainAmount){
+                hint.classList.add('err');
+                hint.innerHTML='开票金额不可超过可开票金额 ¥'+remainAmount.toLocaleString()+'（超额需走后台审批，学员端不支持）。';
+                return false;
+            }else{
+                hint.classList.remove('err');
+                hint.innerHTML='申请金额需 ≤ 剩余可开额 ¥'+remainAmount.toLocaleString()+'。';
+                return true;
+            }
+        }
+        function isEmail(s){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s); }
+
+        function submitApply(){
+            var title=document.getElementById('in-title').value.trim();
+            var taxno=document.getElementById('in-taxno').value.trim();
+            var email=document.getElementById('in-email').value.trim();
+            var amtStr=document.getElementById('in-amount').value.trim();
+            var amt=parseFloat(amtStr||'0');
+            if(!title){ toast('请填写发票抬头'); return; }
+            if(titleType===2 && !taxno){ toast('企业抬头需填写纳税人识别号'); return; }
+            if(!email || !isEmail(email)){
+                document.getElementById('email-hint').classList.add('err');
+                document.getElementById('email-hint').textContent='请输入正确的收票邮箱';
+                toast('请输入正确的收票邮箱'); return;
+            }
+            document.getElementById('email-hint').classList.remove('err');
+            if(!amtStr || amt<=0){ toast('请输入申请金额'); return; }
+            if(!checkAmount()){ toast('开票金额不可超过剩余可开额'); return; }
+            closeApply();
+            toast('申请已提交，进入待审核，财务审核通过后开票');
+            setTimeout(function(){ switchTab('rec'); }, 900);
+        }
+    </script>
+</body>
+</html>

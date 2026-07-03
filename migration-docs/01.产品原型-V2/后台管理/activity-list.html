@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>活动管理</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+</head>
+<body style="background: #f5f7fa; padding: 16px;">
+    <div class="page-header">
+        <div class="page-title">活动管理</div>
+        <div class="page-actions">
+            <button class="btn btn-primary"><i class="bi bi-plus-lg"></i> 新增活动</button>
+        </div>
+    </div>
+
+    <div class="stats-row">
+        <div class="stat-card">
+            <div class="stat-value">15</div>
+            <div class="stat-label">活动总数</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">5</div>
+            <div class="stat-label">进行中</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">2,568</div>
+            <div class="stat-label">参与人次</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">¥125,600</div>
+            <div class="stat-label">活动转化金额</div>
+        </div>
+    </div>
+
+    <div class="filter-card">
+        <div class="filter-row">
+            <div class="filter-item">
+                <div class="filter-label">关键词</div>
+                <input type="text" class="filter-input" placeholder="活动名称">
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">活动类型</div>
+                <select class="filter-select">
+                    <option value="">全部类型</option>
+                    <option>限时折扣</option>
+                    <option>满减活动</option>
+                    <option>拼团活动</option>
+                    <option>转介绍活动</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">状态</div>
+                <select class="filter-select">
+                    <option value="">全部状态</option>
+                    <option>未开始</option>
+                    <option>进行中</option>
+                    <option>已结束</option>
+                </select>
+            </div>
+            <div class="filter-item" style="flex-direction: row; gap: 8px; align-items: flex-end;">
+                <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                <button class="btn btn-secondary">重置</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="data-card">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th style="width: 40px;"><input type="checkbox" class="checkbox"></th>
+                    <th style="width: 150px;">活动名称</th>
+                    <th style="width: 100px;">活动类型</th>
+                    <th style="width: 80px;">参与人数</th>
+                    <th style="width: 100px;">转化金额</th>
+                    <th style="width: 80px;">状态</th>
+                    <th style="width: 140px;">活动时间</th>
+                    <th style="width: 140px;">创建时间</th>
+                    <th style="width: 120px;">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>春季报名特惠</td>
+                    <td><span class="status-tag status-info">限时折扣</span></td>
+                    <td>568</td>
+                    <td style="font-weight: 600; color: #16a34a;">¥89,600</td>
+                    <td><span class="status-tag status-success">进行中</span></td>
+                    <td>2026-03-01 至 2026-03-31</td>
+                    <td>2026-02-25 10:00</td>
+                    <td>
+                        <button class="action-btn action-btn-secondary">编辑</button>
+                        <button class="action-btn action-btn-secondary">数据</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>老带新活动</td>
+                    <td><span class="status-tag status-warning">转介绍</span></td>
+                    <td>256</td>
+                    <td style="font-weight: 600; color: #16a34a;">¥36,000</td>
+                    <td><span class="status-tag status-success">进行中</span></td>
+                    <td>2026-03-15 至 2026-04-15</td>
+                    <td>2026-03-10 14:00</td>
+                    <td>
+                        <button class="action-btn action-btn-secondary">编辑</button>
+                        <button class="action-btn action-btn-secondary">数据</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>春节特惠活动</td>
+                    <td><span class="status-tag status-success">满减活动</span></td>
+                    <td>1,256</td>
+                    <td style="font-weight: 600; color: #16a34a;">¥156,800</td>
+                    <td><span class="status-tag status-default">已结束</span></td>
+                    <td>2026-01-20 至 2026-02-15</td>
+                    <td>2026-01-15 09:00</td>
+                    <td>
+                        <button class="action-btn action-btn-secondary">详情</button>
+                        <button class="action-btn action-btn-secondary">数据</button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+        <div class="pagination-area">
+            <div class="pagination-info">共 <strong>15</strong> 条记录</div>
+            <div class="pagination-btns">
+                <button class="page-btn" disabled>上一页</button>
+                <button class="page-btn active">1</button>
+                <button class="page-btn">下一页</button>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

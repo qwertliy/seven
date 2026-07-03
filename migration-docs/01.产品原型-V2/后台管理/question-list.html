@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>题目列表</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .q-title { font-weight:600; color:#1a1f36; max-width:360px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        .q-meta { font-size:12px; color:#94a3b8; margin-top:4px; display:flex; gap:8px; flex-wrap:wrap; }
+        .ref-count { font-weight:700; color:#1a1f36; }
+        .point-list { display:flex; gap:5px; flex-wrap:wrap; }
+        .point-list span { font-size:11px; background:#f1f5f9; color:#64748b; border-radius:10px; padding:3px 7px; }
+        /* 来源 pill（source=manual/import/ai_draft，与状态四态分离） */
+        .src-pill { display:inline-flex; align-items:center; gap:4px; font-size:11px; padding:3px 8px; border-radius:10px; white-space:nowrap; }
+        .src-manual { background:#f1f5f9; color:#64748b; }
+        .src-import { background:#dbeafe; color:#2563eb; }
+        .src-ai { background:#ede9fe; color:#7c3aed; }
+        /* 行内辅助角标：评分规则未完善（非状态值，仅提醒） */
+        .rule-warn { display:inline-flex; align-items:center; gap:4px; font-size:11px; color:#d97706; background:#fef3c7; border-radius:10px; padding:2px 7px; margin-top:4px; white-space:nowrap; }
+        .table-toolbar { display:flex; align-items:center; gap:8px; padding:14px 16px 0 16px; }
+        .table-toolbar .hint { font-size:12px; color:#94a3b8; margin-left:auto; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">题目列表</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary" onclick="parent.loadPage('question-bank-list.html','题库资源')"><i class="bi bi-collection"></i> 题库资源</button>
+                <button class="btn btn-secondary" onclick="parent.loadPage('question-import.html','题目导入')"><i class="bi bi-upload"></i> 批量导入</button>
+                <button class="btn btn-primary" onclick="parent.loadPage('question-detail.html','题目详情')"><i class="bi bi-plus-lg"></i> 新增题目</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card"><div class="stat-value">14,826</div><div class="stat-label">题目总数</div><div class="stat-change">客观题 12,608 · 主观/实操 2,218</div></div>
+            <div class="stat-card"><div class="stat-value">486</div><div class="stat-label">2D/热点题</div><div class="stat-change">老师/PAD 可用</div></div>
+            <div class="stat-card"><div class="stat-value">268</div><div class="stat-label">复合题</div><div class="stat-change">材料题 + 多小问</div></div>
+            <div class="stat-card"><div class="stat-value">82</div><div class="stat-label">AI 草稿（来源）</div><div class="stat-change down">状态待审核 · 需人工审核</div></div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item"><div class="filter-label">关键词</div><input class="filter-input" placeholder="题干/编号"></div>
+                <div class="filter-item"><div class="filter-label">所属题库</div><select class="filter-select"><option>全部题库</option><option>中级监控基础题库</option><option>中级监控冲刺题库</option><option>中级维保实操专项</option><option>注安案例解答题库</option></select></div>
+                <div class="filter-item"><div class="filter-label">知识点</div><select class="filter-select"><option>全部知识点</option><option>火灾自动报警系统</option><option>自动喷水灭火系统</option><option>防排烟系统及防火分隔设施</option></select></div>
+                <div class="filter-item"><div class="filter-label">题型</div><select class="filter-select"><option>全部题型</option><option>单选</option><option>多选</option><option>判断</option><option>填空</option><option>解答</option><option>复合题</option><option>口述题</option><option>实操步骤</option><option>视频</option><option>图片热点</option><option>2D 面板</option><option disabled>虚拟灭火（预留）</option></select></div>
+                <div class="filter-item"><div class="filter-label">难度</div><select class="filter-select"><option>全部难度</option><option>简单</option><option>中等</option><option>困难</option></select></div>
+                <div class="filter-item"><div class="filter-label">状态</div><select class="filter-select"><option>全部状态</option><option>草稿</option><option>待审核</option><option>已发布</option><option>已停用</option></select></div>
+                <div class="filter-item"><div class="filter-label">来源</div><select class="filter-select"><option>全部来源</option><option>自建</option><option>导入</option><option>AI 草稿</option></select></div>
+                <div class="filter-item"><button class="btn btn-primary"><i class="bi bi-search"></i> 搜索</button></div>
+                <div class="filter-item"><button class="btn btn-secondary">重置</button></div>
+            </div>
+        </div>
+
+        <div class="data-card">
+            <div class="table-toolbar">
+                <button class="btn btn-sm btn-secondary" onclick="batchPublish()"><i class="bi bi-check2-circle"></i> 批量发布</button>
+                <button class="btn btn-sm btn-secondary" onclick="batchDisable()"><i class="bi bi-slash-circle"></i> 批量停用</button>
+                <span class="hint">勾选题目后可批量操作；发布/停用走 5.1 状态机</span>
+            </div>
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" class="checkbox"></th>
+                        <th>题目</th>
+                        <th>题型</th>
+                        <th>题库/知识点</th>
+                        <th>评分点</th>
+                        <th>来源</th>
+                        <th>引用</th>
+                        <th>正确率</th>
+                        <th>状态</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><div class="q-title">火灾报警控制器收到火警信号后，值班人员首先应进行哪项操作？</div><div class="q-meta"><span>Q-OBJ-00036</span><span>版本 V4</span><span>难度 简单</span><span>最近更新 06-22</span></div></td>
+                        <td><span class="status-tag status-info">单选</span></td>
+                        <td>中级监控基础题库<div class="q-meta">火灾自动报警系统 / 控制器操作</div></td>
+                        <td><div class="point-list"><span>标准答案 C</span><span>解析已发布</span></div></td>
+                        <td><span class="src-pill src-manual">自建</span></td>
+                        <td><span class="ref-count">18</span><div class="q-meta">章节 8 · 试卷 10</div></td>
+                        <td>84%</td>
+                        <td><span class="status-tag status-success">已发布</span></td>
+                        <td><button class="btn btn-sm btn-secondary" onclick="parent.loadPage('question-detail.html','题目详情')">编辑</button><button class="btn btn-sm btn-secondary" onclick="toast('引用记录：章节 8 · 试卷 10（原型示意）')">引用</button></td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><div class="q-title">请在 2D 场景图中指出末端试水阀、压力表和报警阀组位置</div><div class="q-meta"><span>Q-HOT-00128</span><span>素材 SCENE-2D-V3</span><span>难度 中等</span><span>老师/PAD</span></div></td>
+                        <td><span class="status-tag status-danger">图片热点</span></td>
+                        <td>中级维保实操专项<div class="q-meta">自动喷水灭火系统 / 末端试水</div></td>
+                        <td><div class="point-list"><span>热点 5 个</span><span>顺序 2 分</span><span>遗漏扣分</span></div></td>
+                        <td><span class="src-pill src-import">导入</span></td>
+                        <td><span class="ref-count">6</span><div class="q-meta">模考任务 4 · 题卡 2</div></td>
+                        <td>58%</td>
+                        <td><span class="status-tag status-success">已发布</span><br><span class="rule-warn"><i class="bi bi-exclamation-triangle"></i> 评分规则未完善</span></td>
+                        <td><button class="btn btn-sm btn-secondary" onclick="parent.loadPage('question-detail.html','题目详情')">编辑</button><button class="btn btn-sm btn-primary" onclick="parent.loadPage('practice-exam-pad.html','PAD 实操评分')">试用</button></td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><div class="q-title">案例材料：某商场地下一层控制器报 2 区 03 号探测器火警，请回答后续处理</div><div class="q-meta"><span>Q-CASE-00012</span><span>1 个材料 · 3 个小问</span><span>难度 困难</span></div></td>
+                        <td><span class="status-tag status-warning">复合题</span></td>
+                        <td>注安案例解答题库<div class="q-meta">案例分析 / 火灾报警处置</div></td>
+                        <td><div class="point-list"><span>小问1 单选</span><span>小问2 解答</span><span>小问3 判断</span></div></td>
+                        <td><span class="src-pill src-ai">AI 草稿</span></td>
+                        <td><span class="ref-count">2</span><div class="q-meta">试卷草稿</div></td>
+                        <td>-</td>
+                        <td><span class="status-tag status-warning">待审核</span></td>
+                        <td><button class="btn btn-sm btn-primary" onclick="parent.loadPage('question-detail.html','题目详情')">审核</button><button class="btn btn-sm btn-secondary" onclick="toast('预览为原型占位')">预览</button></td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><div class="q-title">【报警阀组识别】口述湿式报警阀组主要组成部件与末端试水后复位操作</div><div class="q-meta"><span>Q-ORAL-00205</span><span>版本 V3</span><span>难度 中等</span><span>ASR 转写</span><span>AI 初评</span></div></td>
+                        <td><span class="status-tag status-danger">口述题</span></td>
+                        <td>中级监控冲刺题库<div class="q-meta">自动喷水灭火系统 / 报警阀组</div></td>
+                        <td><div class="point-list"><span>评分点 6 个</span><span>含禁止性 1 项</span><span>低置信度复核</span></div></td>
+                        <td><span class="src-pill src-import">导入</span></td>
+                        <td><span class="ref-count">11</span><div class="q-meta">模考 8 · 复核样本 312</div></td>
+                        <td>61%</td>
+                        <td><span class="status-tag status-success">已发布</span></td>
+                        <td><button class="btn btn-sm btn-secondary" onclick="parent.loadPage('question-detail.html','题目详情')">编辑</button><button class="btn btn-sm btn-secondary" onclick="parent.loadPage('question-detail.html','题目详情')">评分点</button></td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="pagination-area">
+                <div class="pagination-info">共 14,826 条题目</div>
+                <div class="pagination-btns"><button class="page-btn active">1</button><button class="page-btn">2</button><button class="page-btn">3</button><button class="page-btn">下一页</button></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" style="display:none;position:fixed;bottom:32px;left:50%;transform:translateX(-50%);background:#1a1f36;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;z-index:2000;box-shadow:0 8px 24px rgba(0,0,0,0.2);"></div>
+
+    <script>
+        function toast(msg){
+            var t = document.getElementById('toast');
+            t.textContent = msg;
+            t.style.display = 'block';
+            clearTimeout(t._timer);
+            t._timer = setTimeout(function(){ t.style.display = 'none'; }, 2200);
+        }
+        function batchPublish(){
+            toast('已提交批量发布：勾选中的草稿/待审核题目将按 5.1 状态机走审核发布');
+        }
+        function batchDisable(){
+            if(confirm('确认停用勾选的题目？已发布试卷仍使用发布时锁定的版本快照，不受影响。')){
+                toast('已批量停用勾选题目');
+            }
+        }
+    </script>
+</body>
+</html>
