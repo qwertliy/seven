@@ -1,27 +1,31 @@
 import { useEffect, useMemo, useState, type Key } from "react";
 import { Button, DatePicker, Descriptions, Form, Input, Modal, Statistic, Tag, message, type TableColumnsType } from "antd";
 import type { Dayjs } from "dayjs";
-import { Bell, CheckCircle2, RefreshCw, Search, XCircle } from "lucide-react";
+import { Bell, CalendarPlus, CheckCircle2, RefreshCw, Search, XCircle } from "lucide-react";
 import {
   batchConfirmEducationBookings,
   cancelEducationBooking,
   confirmEducationBooking,
+  createEducationBooking,
   fetchEducationBookings,
+  fetchEducationBookingScheduleOptions,
+  fetchEducationBookingStudentOptions,
   fetchEducationSiteOptions,
   sendEducationBookingRescheduleNotice,
   type BookingRecordStatus,
   type EducationBookingRecord,
+  type EducationBookingStudentOption,
   type EducationBookingStats,
+  type EducationScheduleItem,
   type EducationSiteOption,
   type ScheduleCourseType,
 } from "@/api/booking";
 import DataTable from "@/components/DataTable";
-import MaskedCopyText from "@/components/MaskedCopyText";
 import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
 import Select from "@/components/Select";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
-import { formatDateTimeSecond, formatTime } from "@/utils/date";
+import { formatDateTimeSecond, formatPrintDate, formatPrintTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
 import "@/styles/common.css";
 
@@ -36,6 +40,12 @@ type FilterValues = {
 };
 
 type HandleAction = "confirm" | "cancel" | "reschedule";
+
+type ManualBookingFormValues = {
+  studentId: number;
+  scheduleId: number;
+  remark?: string;
+};
 
 const COURSE_TYPE_LABELS: Record<ScheduleCourseType, string> = {
   OFFLINE: "线下实操",
@@ -63,6 +73,12 @@ const COURSE_TYPE_OPTIONS = [
   { label: "一对一辅导", value: "ONE_TO_ONE" },
 ];
 
+const COURSE_TYPE_COLORS: Record<ScheduleCourseType, string> = {
+  OFFLINE: "blue",
+  LIVE: "green",
+  ONE_TO_ONE: "purple",
+};
+
 const BOOKING_STATUS_OPTIONS = [
   { label: "待确认", value: "PENDING" },
   { label: "已确认", value: "CONFIRMED" },
@@ -83,11 +99,21 @@ function textOrEmpty(value?: string | number | null) {
 }
 
 function buildBookingTime(record: EducationBookingRecord) {
-  return `${formatDateTimeSecond(record.startTime, "")} - ${formatTime(record.endTime)}`;
+  return `${formatPrintDate(record.startTime)} ${formatPrintTime(record.startTime)} - ${formatPrintTime(record.endTime)}`;
+}
+
+function buildScheduleOptionLabel(record: EducationScheduleItem) {
+  const teacherText = record.teacherNames?.length ? record.teacherNames.join("、") : record.teacherName || "未指定讲师";
+  const capacityText = record.capacity === undefined || record.capacity === null ? "不限容量" : `${record.bookedCount}/${record.capacity}`;
+  return `${record.courseName}｜${formatPrintDate(record.startTime)} ${formatPrintTime(record.startTime)} - ${formatPrintTime(record.endTime)}｜${record.siteName || "未指定站点"}｜${teacherText}｜${capacityText}`;
 }
 
 function statusTag(value: BookingRecordStatus) {
   return <Tag color={BOOKING_STATUS_COLORS[value]}>{BOOKING_STATUS_LABELS[value] || value}</Tag>;
+}
+
+function courseTypeTag(value: ScheduleCourseType) {
+  return <Tag color={COURSE_TYPE_COLORS[value]}>{COURSE_TYPE_LABELS[value] || value}</Tag>;
 }
 
 function buildQuery(values: FilterValues, nextPage: number, nextPageSize: number) {
@@ -110,21 +136,38 @@ function BookingRecordPage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [filterForm] = Form.useForm<FilterValues>();
   const [handleForm] = Form.useForm<{ handleRemark?: string }>();
+  const [manualBookingForm] = Form.useForm<ManualBookingFormValues>();
   const [items, setItems] = useState<EducationBookingRecord[]>([]);
   const [stats, setStats] = useState<EducationBookingStats>(EMPTY_STATS);
   const [siteOptions, setSiteOptions] = useState<EducationSiteOption[]>([]);
+  const [studentOptions, setStudentOptions] = useState<EducationBookingStudentOption[]>([]);
+  const [scheduleOptions, setScheduleOptions] = useState<EducationScheduleItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [studentOptionsLoading, setStudentOptionsLoading] = useState(false);
+  const [scheduleOptionsLoading, setScheduleOptionsLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [detailRecord, setDetailRecord] = useState<EducationBookingRecord | null>(null);
+  const [manualBookingOpen, setManualBookingOpen] = useState(false);
+  const [manualBookingSubmitting, setManualBookingSubmitting] = useState(false);
   const [handleTarget, setHandleTarget] = useState<{ action: HandleAction; record?: EducationBookingRecord; batch?: boolean } | null>(null);
   const [handleSubmitting, setHandleSubmitting] = useState(false);
 
   const siteSelectOptions = useMemo(
     () => siteOptions.map((item) => ({ label: item.siteName, value: item.id })),
     [siteOptions],
+  );
+
+  const studentSelectOptions = useMemo(
+    () => studentOptions.map((item) => ({ label: `${item.studentName}｜${item.phone || "无手机号"}｜${item.studentNo}`, value: item.id })),
+    [studentOptions],
+  );
+
+  const scheduleSelectOptions = useMemo(
+    () => scheduleOptions.map((item) => ({ label: buildScheduleOptionLabel(item), value: item.id })),
+    [scheduleOptions],
   );
 
   async function loadItems(nextPage = page, nextPageSize = pageSize) {
@@ -151,6 +194,28 @@ function BookingRecordPage() {
     }
   }
 
+  async function loadStudentOptions(keyword?: string) {
+    setStudentOptionsLoading(true);
+    try {
+      setStudentOptions(await fetchEducationBookingStudentOptions({ keyword, pageSize: 10 }));
+    } catch (error) {
+      messageApi.warning(error instanceof Error ? error.message : "学员选项加载失败");
+    } finally {
+      setStudentOptionsLoading(false);
+    }
+  }
+
+  async function loadScheduleOptions(keyword?: string) {
+    setScheduleOptionsLoading(true);
+    try {
+      setScheduleOptions(await fetchEducationBookingScheduleOptions({ keyword, pageSize: 10 }));
+    } catch (error) {
+      messageApi.warning(error instanceof Error ? error.message : "课程选项加载失败");
+    } finally {
+      setScheduleOptionsLoading(false);
+    }
+  }
+
   function search() {
     setSelectedRowKeys([]);
     void loadItems(1, pageSize);
@@ -165,6 +230,28 @@ function BookingRecordPage() {
   function openHandleModal(action: HandleAction, record?: EducationBookingRecord, batch = false) {
     handleForm.resetFields();
     setHandleTarget({ action, record, batch });
+  }
+
+  function openManualBookingModal() {
+    manualBookingForm.resetFields();
+    setManualBookingOpen(true);
+    void loadStudentOptions();
+    void loadScheduleOptions();
+  }
+
+  async function submitManualBooking() {
+    const values = await manualBookingForm.validateFields();
+    setManualBookingSubmitting(true);
+    try {
+      await createEducationBooking(values);
+      messageApi.success("学员预约已提交");
+      setManualBookingOpen(false);
+      void loadItems(1, pageSize);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "学员预约失败");
+    } finally {
+      setManualBookingSubmitting(false);
+    }
   }
 
   async function submitHandle() {
@@ -209,23 +296,8 @@ function BookingRecordPage() {
       width: 180,
       render: (_, record) => <StudentProfilePopover studentId={record.studentId} name={record.studentName} phone={record.phone} maskPhone />,
     },
-    {
-      title: "联系电话",
-      dataIndex: "phone",
-      width: 140,
-      render: (value) => (
-        <MaskedCopyText
-          value={value}
-          masked
-          maskType="phone"
-          tooltipTitle="点击复制联系电话"
-          copySuccessMessage="联系电话已复制"
-          copyErrorMessage="复制联系电话失败"
-        />
-      ),
-    },
     { title: "预约课程", dataIndex: "courseName", width: 210 },
-    { title: "预约类型", dataIndex: "courseType", width: 110, render: (value: ScheduleCourseType) => COURSE_TYPE_LABELS[value] || value },
+    { title: "预约类型", dataIndex: "courseType", width: 110, render: (value: ScheduleCourseType) => courseTypeTag(value) },
     { title: "讲师", dataIndex: "teacherName", width: 130, render: textOrEmpty },
     { title: "站点", dataIndex: "siteName", width: 150, render: textOrEmpty },
     { title: "预约时间", key: "bookingTime", width: 230, render: (_, record) => buildBookingTime(record) },
@@ -302,6 +374,11 @@ function BookingRecordPage() {
         <Button icon={<RefreshCw size={16} />} onClick={() => loadItems(page, pageSize)}>
           刷新
         </Button>
+        <PermissionControl permission="education:booking-record:create">
+          <Button type="primary" icon={<CalendarPlus size={16} />} onClick={openManualBookingModal}>
+            学员预约
+          </Button>
+        </PermissionControl>
         <PermissionControl permission="education:booking-record:confirm">
           <Button type="primary" icon={<CheckCircle2 size={16} />} disabled={!selectedRowKeys.length} onClick={() => openHandleModal("confirm", undefined, true)}>
             批量确认
@@ -363,15 +440,51 @@ function BookingRecordPage() {
         />
       </div>
 
+      <Modal
+        title="学员预约"
+        width={680}
+        open={manualBookingOpen}
+        destroyOnClose
+        confirmLoading={manualBookingSubmitting}
+        okText="提交预约"
+        cancelText="关闭"
+        okButtonProps={{ icon: <CalendarPlus size={16} /> }}
+        onOk={() => void submitManualBooking()}
+        onCancel={() => setManualBookingOpen(false)}
+      >
+        <Form form={manualBookingForm} layout="vertical">
+          <Form.Item name="studentId" label="预约学员" rules={[{ required: true, message: "请选择预约学员" }]}>
+            <Select
+              searchMode="remote"
+              allowClear
+              placeholder="搜索学员姓名 / 手机号 / 学员编号"
+              options={studentSelectOptions}
+              loading={studentOptionsLoading}
+              onSearch={(value) => void loadStudentOptions(value)}
+            />
+          </Form.Item>
+          <Form.Item name="scheduleId" label="预约课程" rules={[{ required: true, message: "请选择预约课程" }]}>
+            <Select
+              searchMode="remote"
+              allowClear
+              placeholder="搜索课程 / 站点 / 讲师"
+              options={scheduleSelectOptions}
+              loading={scheduleOptionsLoading}
+              onSearch={(value) => void loadScheduleOptions(value)}
+            />
+          </Form.Item>
+          <Form.Item name="remark" label="预约备注" rules={[{ max: 1000, message: "预约备注不能超过1000字" }]}>
+            <Input.TextArea rows={4} placeholder="记录线下沟通、特殊安排或预约说明" />
+          </Form.Item>
+        </Form>
+      </Modal>
+
       <Modal title="预约详情" width={760} open={!!detailRecord} destroyOnClose footer={null} onCancel={() => setDetailRecord(null)}>
         {detailRecord ? (
           <Descriptions column={2} bordered size="small">
             <Descriptions.Item label="学员姓名">{detailRecord.studentName}</Descriptions.Item>
-            <Descriptions.Item label="联系电话">
-              <MaskedCopyText value={detailRecord.phone} masked maskType="phone" tooltipTitle="点击复制联系电话" copySuccessMessage="联系电话已复制" />
-            </Descriptions.Item>
+            <Descriptions.Item label="预约类型">{courseTypeTag(detailRecord.courseType)}</Descriptions.Item>
             <Descriptions.Item label="预约状态">{statusTag(detailRecord.status)}</Descriptions.Item>
-            <Descriptions.Item label="预约类型">{COURSE_TYPE_LABELS[detailRecord.courseType] || detailRecord.courseType}</Descriptions.Item>
             <Descriptions.Item label="预约课程" span={2}>{detailRecord.courseName}</Descriptions.Item>
             <Descriptions.Item label="讲师">{textOrEmpty(detailRecord.teacherName)}</Descriptions.Item>
             <Descriptions.Item label="站点">{textOrEmpty(detailRecord.siteName)}</Descriptions.Item>

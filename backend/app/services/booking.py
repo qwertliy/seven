@@ -48,6 +48,7 @@ from app.schemas.booking import (
     EducationAutoScheduleRuleCreateRequest,
     EducationAutoScheduleRuleUpdateRequest,
     EducationBookingBatchConfirmRequest,
+    EducationBookingCreateRequest,
     EducationBookingHandleRequest,
     EducationClassCreateRequest,
     EducationClassAssignmentBatchAssignRequest,
@@ -91,9 +92,10 @@ AUTO_SCHEDULE_RULE_PERMISSIONS = [
     ("education:teaching-plan:attendance", "登记出勤", "BUTTON", None, None, "education:teaching-plan:menu", 3),
     ("education:teaching-plan:upload-sheet", "上传纸质签到表", "BUTTON", None, None, "education:teaching-plan:menu", 4),
     ("education:teaching-plan:print", "打印签到表", "BUTTON", None, None, "education:teaching-plan:menu", 5),
-    ("education:booking-record:confirm", "确认预约", "BUTTON", None, None, "education:booking-record:menu", 1),
-    ("education:booking-record:cancel", "取消预约", "BUTTON", None, None, "education:booking-record:menu", 2),
-    ("education:booking-record:reschedule-notice", "发送改约通知", "BUTTON", None, None, "education:booking-record:menu", 3),
+    ("education:booking-record:create", "学员预约", "BUTTON", None, None, "education:booking-record:menu", 1),
+    ("education:booking-record:confirm", "确认预约", "BUTTON", None, None, "education:booking-record:menu", 2),
+    ("education:booking-record:cancel", "取消预约", "BUTTON", None, None, "education:booking-record:menu", 3),
+    ("education:booking-record:reschedule-notice", "发送改约通知", "BUTTON", None, None, "education:booking-record:menu", 4),
     ("education:teaching-service:group", "教学服务", "MENU", None, None, "education:menu", 16),
     ("education:teaching-service-plan:menu", "教学计划", "MENU", "/education/teaching-service/teaching-plans", "EducationTeachingPlanList", "education:teaching-service:group", 1),
     ("education:teaching-service-checkin:menu", "签到记录", "MENU", "/education/teaching-service/checkins", "EducationCheckinList", "education:teaching-service:group", 2),
@@ -2555,6 +2557,69 @@ def list_booking_records(
     }
 
 
+def list_booking_student_options(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    page_size: int = 10,
+) -> list[dict[str, Any]]:
+    """Return student options for manual booking."""
+    query = db.query(Student).filter(Student.is_deleted.is_(False))
+    normalized_keyword = _normalize_text(keyword)
+    if normalized_keyword:
+        like = f"%{normalized_keyword}%"
+        query = query.filter(
+            or_(
+                Student.student_name.ilike(like),
+                Student.phone.ilike(like),
+                Student.student_no.ilike(like),
+            )
+        )
+    rows = query.order_by(Student.created_at.desc(), Student.id.desc()).limit(page_size).all()
+    return [
+        {
+            "id": item.id,
+            "studentNo": item.student_no,
+            "studentName": item.student_name,
+            "phone": item.phone,
+        }
+        for item in rows
+    ]
+
+
+def list_booking_schedule_options(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    course_type: str | None = None,
+    site_id: int | None = None,
+    page_size: int = 10,
+) -> list[dict[str, Any]]:
+    """Return schedule options for manual booking."""
+    _auto_complete_past_confirmed_schedules(db)
+    query = db.query(EducationSchedule).filter(
+        EducationSchedule.is_deleted.is_(False),
+        EducationSchedule.status.in_(["PENDING", "CONFIRMED"]),
+    )
+    normalized_keyword = _normalize_text(keyword)
+    if normalized_keyword:
+        like = f"%{normalized_keyword}%"
+        query = query.filter(
+            or_(
+                EducationSchedule.course_name.ilike(like),
+                EducationSchedule.teacher_name.ilike(like),
+                cast(EducationSchedule.teacher_names, String).ilike(like),
+                EducationSchedule.site_name.ilike(like),
+            )
+        )
+    if course_type:
+        query = query.filter(EducationSchedule.course_type == course_type)
+    if site_id is not None:
+        query = query.filter(EducationSchedule.site_id == site_id)
+    rows = query.order_by(EducationSchedule.start_time.asc(), EducationSchedule.id.asc()).limit(page_size).all()
+    return [serialize_schedule(item) for item in rows]
+
+
 def get_booking_record_detail(db: Session, booking_id: int) -> dict[str, Any]:
     """Return one education booking record detail."""
     return serialize_booking_record(_get_booking_record_or_404(db, booking_id))
@@ -2589,6 +2654,94 @@ def _refresh_schedule_booked_count(db: Session, schedule_id: int) -> None:
     if schedule is not None:
         schedule.booked_count = count
         db.add(schedule)
+
+
+def _booking_capacity_status(schedule: EducationSchedule) -> str:
+    """Return a readable capacity check snapshot for one schedule."""
+    if schedule.capacity is None:
+        return "未设置容量"
+    active_count = schedule.booked_count or 0
+    return f"{active_count}/{schedule.capacity}" if active_count < schedule.capacity else f"{active_count}/{schedule.capacity} 已满"
+
+
+def _ensure_booking_available(db: Session, student_id: int, schedule: EducationSchedule) -> None:
+    """Validate duplicate and time conflict rules for a student booking."""
+    active_statuses = ["PENDING", "CONFIRMED"]
+    duplicate = (
+        db.query(EducationBookingRecord.id)
+        .filter(
+            EducationBookingRecord.student_id == student_id,
+            EducationBookingRecord.schedule_id == schedule.id,
+            EducationBookingRecord.status.in_(active_statuses),
+            EducationBookingRecord.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if duplicate is not None:
+        raise AppError("EDU-BOOKING-CREATE-DUPLICATE-001", "该学员已预约当前课节", 400)
+    conflict = (
+        db.query(EducationBookingRecord)
+        .filter(
+            EducationBookingRecord.student_id == student_id,
+            EducationBookingRecord.status.in_(active_statuses),
+            EducationBookingRecord.is_deleted.is_(False),
+            EducationBookingRecord.start_time < schedule.end_time,
+            EducationBookingRecord.end_time > schedule.start_time,
+        )
+        .first()
+    )
+    if conflict is not None:
+        raise AppError("EDU-BOOKING-CREATE-TIME-CONFLICT-001", f"该学员已预约同时间段课程【{conflict.course_name}】", 400)
+    if schedule.capacity is not None and schedule.booked_count >= schedule.capacity:
+        raise AppError("EDU-BOOKING-CREATE-CAPACITY-001", "当前课节容量已满", 400)
+
+
+def create_booking_record(db: Session, payload: EducationBookingCreateRequest, operator_id: int) -> dict[str, Any]:
+    """Create one manual student booking record."""
+    student = db.query(Student).filter(Student.id == payload.student_id, Student.is_deleted.is_(False)).first()
+    if student is None:
+        raise AppError("EDU-BOOKING-CREATE-STUDENT-NOT-FOUND-001", "学员不存在", 404)
+    schedule = _get_schedule_or_404(db, payload.schedule_id)
+    if schedule.status not in {"PENDING", "CONFIRMED"}:
+        raise AppError("EDU-BOOKING-CREATE-SCHEDULE-STATUS-001", "当前课节状态不可预约", 400)
+    _ensure_booking_available(db, student.id, schedule)
+    now = datetime.now()
+    item = EducationBookingRecord(
+        schedule_id=schedule.id,
+        student_id=student.id,
+        student_name=student.student_name,
+        phone=student.phone,
+        student_no=student.student_no,
+        course_name=schedule.course_name,
+        certificate_short_name=schedule.certificate_short_name or _certificate_short_name_from_course(schedule.course_name),
+        course_type=schedule.course_type,
+        teacher_id=schedule.teacher_id,
+        teacher_name=schedule.teacher_name,
+        teacher_ids=schedule.teacher_ids,
+        teacher_names=schedule.teacher_names,
+        site_id=schedule.site_id,
+        site_name=schedule.site_name,
+        start_time=schedule.start_time,
+        end_time=schedule.end_time,
+        status="PENDING",
+        entitlement_status="待核对",
+        capacity_status=_booking_capacity_status(schedule),
+        site_status="待核对",
+        submitted_at=now,
+        created_by=operator_id,
+        updated_by=operator_id,
+        remark=_normalize_text(payload.remark),
+    )
+    db.add(item)
+    db.flush()
+    _refresh_schedule_booked_count(db, schedule.id)
+    db.commit()
+    db.refresh(item)
+    result = serialize_booking_record(item)
+    set_audit_target("education_booking_record", item.id, item.student_name)
+    set_audit_content(f"为学员【{item.student_name}】预约课程【{item.course_name}】")
+    set_audit_diff({"after": result})
+    return result
 
 
 def confirm_booking_record(db: Session, booking_id: int, payload: EducationBookingHandleRequest, operator_id: int) -> dict[str, Any]:

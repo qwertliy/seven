@@ -219,6 +219,13 @@ export type EducationBookingListResponse = ListResponse<EducationBookingRecord> 
   stats: EducationBookingStats;
 };
 
+export type EducationBookingStudentOption = {
+  id: number;
+  studentNo: string;
+  studentName: string;
+  phone?: string;
+};
+
 export type EducationCheckinListResponse = ListResponse<EducationCheckinRecord> & {
   stats: EducationCheckinStats;
 };
@@ -591,9 +598,38 @@ export async function fetchEducationBookingStats() {
   return response.data.data;
 }
 
+export async function fetchEducationBookingStudentOptions(params?: { keyword?: string; pageSize?: number }) {
+  const response = await apiClient.get<ApiResponse<EducationBookingStudentOption[]>>(
+    "/api/admin/education/bookings/student-options",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchEducationBookingScheduleOptions(params?: {
+  keyword?: string;
+  courseType?: ScheduleCourseType;
+  siteId?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<EducationScheduleItem[]>>(
+    "/api/admin/education/bookings/schedule-options",
+    { params },
+  );
+  return response.data.data;
+}
+
 export async function fetchEducationBookingDetail(id: number) {
   const response = await apiClient.get<ApiResponse<EducationBookingRecord>>(
     `/api/admin/education/bookings/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function createEducationBooking(payload: { studentId: number; scheduleId: number; remark?: string }) {
+  const response = await apiClient.post<ApiResponse<EducationBookingRecord>>(
+    "/api/admin/education/bookings",
+    payload,
   );
   return response.data.data;
 }

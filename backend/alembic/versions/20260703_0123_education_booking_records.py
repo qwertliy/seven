@@ -20,9 +20,10 @@ depends_on = None
 PERMISSIONS = [
     ("education:booking-record:menu", "预约记录", "MENU", "/education/bookings", "EducationBookingRecordList", "education:teaching:group", 5),
     ("education:booking-record:view", "预约记录查看", "BUTTON", None, None, "education:booking-record:menu", 0),
-    ("education:booking-record:confirm", "确认预约", "BUTTON", None, None, "education:booking-record:menu", 1),
-    ("education:booking-record:cancel", "取消预约", "BUTTON", None, None, "education:booking-record:menu", 2),
-    ("education:booking-record:reschedule-notice", "发送改约通知", "BUTTON", None, None, "education:booking-record:menu", 3),
+    ("education:booking-record:create", "学员预约", "BUTTON", None, None, "education:booking-record:menu", 1),
+    ("education:booking-record:confirm", "确认预约", "BUTTON", None, None, "education:booking-record:menu", 2),
+    ("education:booking-record:cancel", "取消预约", "BUTTON", None, None, "education:booking-record:menu", 3),
+    ("education:booking-record:reschedule-notice", "发送改约通知", "BUTTON", None, None, "education:booking-record:menu", 4),
 ]
 
 

@@ -14,6 +14,7 @@ from app.schemas.booking import (
     EducationAutoScheduleRuleCreateRequest,
     EducationAutoScheduleRuleUpdateRequest,
     EducationBookingBatchConfirmRequest,
+    EducationBookingCreateRequest,
     EducationBookingHandleRequest,
     EducationClassAssignmentBatchAssignRequest,
     EducationClassAssignmentBatchRetryRequest,
@@ -47,6 +48,7 @@ from app.services.booking import (
     batch_assign_class_assignment_records,
     build_class_student_import_template_workbook,
     confirm_class_student_import,
+    create_booking_record,
     create_auto_schedule_rule,
     create_class,
     create_class_rule,
@@ -81,6 +83,8 @@ from app.services.booking import (
     list_checkin_records,
     list_auto_schedule_rules,
     list_booking_records,
+    list_booking_schedule_options,
+    list_booking_student_options,
     get_head_teacher_wechat_qr_code_map,
     list_schedules,
     list_site_options,
@@ -413,6 +417,33 @@ def get_booking_record_stats_route(
     return success_response(get_booking_record_stats(db), get_request_id())
 
 
+@router.get("/education/bookings/student-options")
+def list_booking_student_options_route(
+    keyword: str | None = Query(default=None),
+    page_size: int = Query(default=10, ge=1, le=50, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:booking-record:create")),
+):
+    """Return student options for manual booking."""
+    return success_response(list_booking_student_options(db, keyword=keyword, page_size=page_size), get_request_id())
+
+
+@router.get("/education/bookings/schedule-options")
+def list_booking_schedule_options_route(
+    keyword: str | None = Query(default=None),
+    course_type: str | None = Query(default=None, alias="courseType"),
+    site_id: int | None = Query(default=None, alias="siteId"),
+    page_size: int = Query(default=10, ge=1, le=50, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:booking-record:create")),
+):
+    """Return schedule options for manual booking."""
+    return success_response(
+        list_booking_schedule_options(db, keyword=keyword, course_type=course_type, site_id=site_id, page_size=page_size),
+        get_request_id(),
+    )
+
+
 @router.get("/education/bookings/{booking_id}")
 def get_booking_record_detail_route(
     booking_id: int,
@@ -421,6 +452,17 @@ def get_booking_record_detail_route(
 ):
     """Return one education booking record detail."""
     return success_response(get_booking_record_detail(db, booking_id), get_request_id())
+
+
+@router.post("/education/bookings")
+@audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:booking-record:create", default_content="学员预约")
+def create_booking_record_route(
+    payload: EducationBookingCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:booking-record:create")),
+):
+    """Create one manual student booking record."""
+    return success_response(create_booking_record(db, payload, current_user.id), get_request_id(), status_code=201)
 
 
 @router.post("/education/bookings/batch-confirm")

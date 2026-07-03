@@ -146,6 +146,21 @@ class EducationBookingHandleRequest(BaseModel):
         return normalized or None
 
 
+class EducationBookingCreateRequest(BaseModel):
+    student_id: int = Field(alias="studentId", gt=0)
+    schedule_id: int = Field(alias="scheduleId", gt=0)
+    remark: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("remark")
+    @classmethod
+    def strip_booking_remark(cls, value: str | None) -> str | None:
+        """Normalize booking creation remark."""
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
+
 class EducationBookingBatchConfirmRequest(BaseModel):
     booking_ids: list[int] = Field(alias="bookingIds", min_length=1, max_length=500)
     handle_remark: str | None = Field(default=None, alias="handleRemark", max_length=1000)
