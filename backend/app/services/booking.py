@@ -362,8 +362,9 @@ def serialize_checkin_record(item: EducationScheduleStudent, schedule: Education
     }
 
 
-def serialize_booking_record(item: EducationBookingRecord) -> dict[str, Any]:
+def serialize_booking_record(item: EducationBookingRecord, schedule: EducationSchedule | None = None) -> dict[str, Any]:
     """Serialize one education booking record row."""
+    capacity_status = _booking_capacity_status(schedule) if schedule is not None else item.capacity_status
     return {
         "id": item.id,
         "scheduleId": item.schedule_id,
@@ -384,7 +385,7 @@ def serialize_booking_record(item: EducationBookingRecord) -> dict[str, Any]:
         "endTime": _serialize_time(item.end_time),
         "status": item.status,
         "entitlementStatus": item.entitlement_status,
-        "capacityStatus": item.capacity_status,
+        "capacityStatus": capacity_status,
         "siteStatus": item.site_status,
         "submittedAt": _serialize_time(item.submitted_at),
         "confirmedAt": _serialize_time(item.confirmed_at),
@@ -2548,7 +2549,16 @@ def list_booking_records(
         .limit(page_size)
         .all()
     )
-    return [serialize_booking_record(item) for item in rows], total, {
+    schedule_ids = [item.schedule_id for item in rows if item.schedule_id is not None]
+    schedules = (
+        db.query(EducationSchedule)
+        .filter(EducationSchedule.id.in_(schedule_ids), EducationSchedule.is_deleted.is_(False))
+        .all()
+        if schedule_ids
+        else []
+    )
+    schedule_map = {item.id: item for item in schedules}
+    return [serialize_booking_record(item, schedule_map.get(item.schedule_id)) for item in rows], total, {
         "todayCount": query.filter(EducationBookingRecord.start_time >= today_start, EducationBookingRecord.start_time <= today_end).count(),
         "pendingCount": status_counts.get("PENDING", 0),
         "confirmedCount": status_counts.get("CONFIRMED", 0),
@@ -2622,7 +2632,9 @@ def list_booking_schedule_options(
 
 def get_booking_record_detail(db: Session, booking_id: int) -> dict[str, Any]:
     """Return one education booking record detail."""
-    return serialize_booking_record(_get_booking_record_or_404(db, booking_id))
+    item = _get_booking_record_or_404(db, booking_id)
+    schedule = db.query(EducationSchedule).filter(EducationSchedule.id == item.schedule_id, EducationSchedule.is_deleted.is_(False)).first()
+    return serialize_booking_record(item, schedule)
 
 
 def get_booking_record_stats(db: Session) -> dict[str, int]:
@@ -2657,7 +2669,7 @@ def _refresh_schedule_booked_count(db: Session, schedule_id: int) -> None:
 
 
 def _booking_capacity_status(schedule: EducationSchedule) -> str:
-    """Return a readable capacity check snapshot for one schedule."""
+    """Return a readable current capacity status for one schedule."""
     if schedule.capacity is None:
         return "未设置容量"
     active_count = schedule.booked_count or 0

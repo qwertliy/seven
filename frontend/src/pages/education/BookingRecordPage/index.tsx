@@ -254,23 +254,24 @@ function BookingRecordPage() {
     }
   }
 
-  async function submitHandle() {
+  async function submitHandle(overrideAction?: HandleAction) {
     if (!handleTarget) {
       return;
     }
+    const action = overrideAction || handleTarget.action;
     const values = await handleForm.validateFields();
     setHandleSubmitting(true);
     try {
       if (handleTarget.batch) {
         await batchConfirmEducationBookings(selectedRowKeys.map(Number), values.handleRemark);
         messageApi.success("批量确认完成");
-      } else if (handleTarget.record && handleTarget.action === "confirm") {
+      } else if (handleTarget.record && action === "confirm") {
         await confirmEducationBooking(handleTarget.record.id, values.handleRemark);
         messageApi.success("预约已确认");
-      } else if (handleTarget.record && handleTarget.action === "cancel") {
+      } else if (handleTarget.record && action === "cancel") {
         await cancelEducationBooking(handleTarget.record.id, values.handleRemark);
         messageApi.success("预约已取消");
-      } else if (handleTarget.record && handleTarget.action === "reschedule") {
+      } else if (handleTarget.record && action === "reschedule") {
         await sendEducationBookingRescheduleNotice(handleTarget.record.id, values.handleRemark);
         messageApi.success("改约通知已记录");
       }
@@ -502,31 +503,79 @@ function BookingRecordPage() {
 
       <Modal
         title={handleTarget ? handleTitleMap[handleTarget.action] : "处理预约"}
-        width={560}
+        width={720}
         open={!!handleTarget}
         destroyOnClose
-        confirmLoading={handleSubmitting}
-        okText="确认"
-        cancelText="关闭"
-        okButtonProps={{
-          icon: handleTarget?.action === "cancel" ? <XCircle size={16} /> : handleTarget?.action === "reschedule" ? <Bell size={16} /> : <CheckCircle2 size={16} />,
-        }}
-        onOk={() => void submitHandle()}
         onCancel={() => setHandleTarget(null)}
+        footer={[
+          <Button key="close" onClick={() => setHandleTarget(null)}>
+            关闭
+          </Button>,
+          handleTarget?.record && handleTarget.action === "confirm" ? (
+            <PermissionControl key="reschedule" permission="education:booking-record:reschedule-notice">
+              <Button
+                icon={<Bell size={16} />}
+                loading={handleSubmitting}
+                className="border-amber-500 bg-amber-500 text-white hover:!border-amber-500 hover:!bg-amber-500 hover:!text-white"
+                onClick={() => void submitHandle("reschedule")}
+              >
+                改约通知
+              </Button>
+            </PermissionControl>
+          ) : null,
+          <Button
+            key="submit"
+            type="primary"
+            loading={handleSubmitting}
+            icon={handleTarget?.action === "cancel" ? <XCircle size={16} /> : handleTarget?.action === "reschedule" ? <Bell size={16} /> : <CheckCircle2 size={16} />}
+            onClick={() => void submitHandle()}
+          >
+            确认处理
+          </Button>,
+        ]}
       >
         {handleTarget?.record ? (
-          <div className="mb-4 grid grid-cols-1 gap-3 rounded-[8px] border border-slate-100 bg-slate-50 p-3 text-sm md:grid-cols-3">
-            <div>
-              <div className="text-xs text-slate-500">学员</div>
-              <div className="mt-1 font-medium text-slate-900">{handleTarget.record.studentName}</div>
+          <div className="mb-4 space-y-4">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <div className="rounded-[8px] border border-slate-200 bg-slate-50 p-3">
+                <div className="text-xs text-slate-500">学员</div>
+                <StudentProfilePopover
+                  className="mt-2"
+                  studentId={handleTarget.record.studentId}
+                  name={handleTarget.record.studentName}
+                  phone={handleTarget.record.phone}
+                  maskPhone
+                />
+              </div>
+              <div className="rounded-[8px] border border-slate-200 bg-slate-50 p-3">
+                <div className="text-xs text-slate-500">预约课程</div>
+                <div className="mt-2 font-semibold text-slate-900">{handleTarget.record.courseName}</div>
+              </div>
+              <div className="rounded-[8px] border border-slate-200 bg-slate-50 p-3">
+                <div className="text-xs text-slate-500">预约时间</div>
+                <div className="mt-2 font-semibold text-slate-900">{buildBookingTime(handleTarget.record)}</div>
+              </div>
             </div>
-            <div>
-              <div className="text-xs text-slate-500">预约课程</div>
-              <div className="mt-1 font-medium text-slate-900">{handleTarget.record.courseName}</div>
-            </div>
-            <div>
-              <div className="text-xs text-slate-500">预约状态</div>
-              <div className="mt-1">{statusTag(handleTarget.record.status)}</div>
+
+            <div className="rounded-[8px] border border-slate-200 bg-white">
+              <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+                <div className="text-base font-semibold text-slate-900">确认依据</div>
+                {statusTag(handleTarget.record.status)}
+              </div>
+              <div className="grid grid-cols-1 gap-4 px-5 py-5 md:grid-cols-3">
+                <div>
+                  <div className="text-xs text-slate-500">权益状态</div>
+                  <div className="mt-2 font-medium text-slate-900">{textOrEmpty(handleTarget.record.entitlementStatus)}</div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-500">班级容量</div>
+                  <div className="mt-2 font-medium text-slate-900">{textOrEmpty(handleTarget.record.capacityStatus)}</div>
+                </div>
+                <div>
+                  <div className="text-xs text-slate-500">场地状态</div>
+                  <div className="mt-2 font-medium text-slate-900">{textOrEmpty(handleTarget.record.siteStatus)}</div>
+                </div>
+              </div>
             </div>
           </div>
         ) : null}
