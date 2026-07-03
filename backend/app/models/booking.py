@@ -214,6 +214,42 @@ class EducationScheduleStudent(AuditMixin, Base):
     remark: Mapped[str | None] = mapped_column(Text)
 
 
+class EducationBookingRecord(AuditMixin, Base):
+    __tablename__ = "education_booking_records"
+
+    schedule_id: Mapped[int] = mapped_column(ForeignKey("education_schedules.id"), nullable=False, index=True, comment="排课ID")
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"), index=True, comment="学员ID")
+    student_name: Mapped[str] = mapped_column(String(64), nullable=False, index=True, comment="学员姓名")
+    phone: Mapped[str | None] = mapped_column(String(32), index=True, comment="手机号")
+    student_no: Mapped[str | None] = mapped_column(String(64), comment="学员编号")
+    course_name: Mapped[str] = mapped_column(String(128), nullable=False, comment="预约课程名称")
+    certificate_short_name: Mapped[str | None] = mapped_column(String(64), comment="证书简称")
+    course_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True, comment="预约类型")
+    teacher_id: Mapped[int | None] = mapped_column(ForeignKey("unified_users.id"), index=True, comment="主讲师系统用户ID")
+    teacher_name: Mapped[str | None] = mapped_column(String(64), comment="主讲师姓名")
+    teacher_ids: Mapped[list[int] | None] = mapped_column(JSON, comment="讲师系统用户ID列表")
+    teacher_names: Mapped[list[str] | None] = mapped_column(JSON, comment="讲师姓名列表")
+    site_id: Mapped[int | None] = mapped_column(ForeignKey("education_sites.id"), index=True, comment="站点ID")
+    site_name: Mapped[str | None] = mapped_column(String(128), comment="站点名称")
+    start_time: Mapped[DateTime] = mapped_column(DateTime(timezone=True), nullable=False, index=True, comment="预约开始时间")
+    end_time: Mapped[DateTime] = mapped_column(DateTime(timezone=True), nullable=False, comment="预约结束时间")
+    status: Mapped[str] = mapped_column(String(32), default="PENDING", nullable=False, index=True, comment="预约状态")
+    entitlement_status: Mapped[str | None] = mapped_column(String(64), comment="权益状态")
+    capacity_status: Mapped[str | None] = mapped_column(String(64), comment="容量状态")
+    site_status: Mapped[str | None] = mapped_column(String(64), comment="场地状态")
+    submitted_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), nullable=False, index=True, comment="提交时间")
+    confirmed_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), comment="确认时间")
+    canceled_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), comment="取消时间")
+    handled_by: Mapped[int | None] = mapped_column(ForeignKey("unified_users.id"), index=True, comment="处理人ID")
+    handled_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), comment="处理时间")
+    reschedule_notice_sent_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), comment="改约通知发送时间")
+    handle_remark: Mapped[str | None] = mapped_column(Text, comment="处理备注")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否删除")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+    remark: Mapped[str | None] = mapped_column(Text, comment="备注")
+
+
 class EducationAutoScheduleRule(AuditMixin, Base):
     __tablename__ = "education_auto_schedule_rules"
     __table_args__ = (UniqueConstraint("rule_code", name="uq_education_auto_schedule_rules_code"),)

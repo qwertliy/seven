@@ -171,6 +171,54 @@ export type EducationCheckinStats = {
   manualCount: number;
 };
 
+export type BookingRecordStatus = "PENDING" | "CONFIRMED" | "COMPLETED" | "CANCELLED";
+
+export type EducationBookingRecord = {
+  id: number;
+  scheduleId: number;
+  studentId?: number;
+  studentName: string;
+  phone?: string;
+  studentNo?: string;
+  courseName: string;
+  certificateShortName?: string;
+  courseType: ScheduleCourseType;
+  teacherId?: number;
+  teacherName?: string;
+  teacherIds?: number[];
+  teacherNames?: string[];
+  siteId?: number;
+  siteName?: string;
+  startTime: string;
+  endTime: string;
+  status: BookingRecordStatus;
+  entitlementStatus?: string;
+  capacityStatus?: string;
+  siteStatus?: string;
+  submittedAt: string;
+  confirmedAt?: string;
+  canceledAt?: string;
+  handledBy?: number;
+  handledAt?: string;
+  rescheduleNoticeSentAt?: string;
+  handleRemark?: string;
+  remark?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type EducationBookingStats = {
+  todayCount: number;
+  pendingCount: number;
+  confirmedCount: number;
+  completedCount: number;
+  cancelledCount: number;
+};
+
+export type EducationBookingListResponse = ListResponse<EducationBookingRecord> & {
+  stats: EducationBookingStats;
+};
+
 export type EducationCheckinListResponse = ListResponse<EducationCheckinRecord> & {
   stats: EducationCheckinStats;
 };
@@ -426,6 +474,20 @@ export type CheckinRecordQuery = {
   pageSize?: number;
 };
 
+export type BookingRecordQuery = {
+  keyword?: string;
+  courseType?: ScheduleCourseType;
+  teacherName?: string;
+  siteId?: number;
+  status?: BookingRecordStatus;
+  startDate?: string;
+  endDate?: string;
+  submittedStartDate?: string;
+  submittedEndDate?: string;
+  page?: number;
+  pageSize?: number;
+};
+
 export type TeacherQuery = {
   keyword?: string;
   teacherType?: TeacherType;
@@ -510,6 +572,60 @@ export async function fetchEducationCheckins(params: CheckinRecordQuery) {
   const response = await apiClient.get<ApiResponse<EducationCheckinListResponse>>(
     "/api/admin/education/checkins",
     { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchEducationBookings(params: BookingRecordQuery) {
+  const response = await apiClient.get<ApiResponse<EducationBookingListResponse>>(
+    "/api/admin/education/bookings",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchEducationBookingStats() {
+  const response = await apiClient.get<ApiResponse<EducationBookingStats>>(
+    "/api/admin/education/bookings/stats",
+  );
+  return response.data.data;
+}
+
+export async function fetchEducationBookingDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<EducationBookingRecord>>(
+    `/api/admin/education/bookings/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function confirmEducationBooking(id: number, handleRemark?: string) {
+  const response = await apiClient.post<ApiResponse<EducationBookingRecord>>(
+    `/api/admin/education/bookings/${id}/confirm`,
+    { handleRemark },
+  );
+  return response.data.data;
+}
+
+export async function cancelEducationBooking(id: number, handleRemark?: string) {
+  const response = await apiClient.post<ApiResponse<EducationBookingRecord>>(
+    `/api/admin/education/bookings/${id}/cancel`,
+    { handleRemark },
+  );
+  return response.data.data;
+}
+
+export async function batchConfirmEducationBookings(bookingIds: number[], handleRemark?: string) {
+  const response = await apiClient.post<ApiResponse<{ confirmedCount: number; bookingIds: number[] }>>(
+    "/api/admin/education/bookings/batch-confirm",
+    { bookingIds, handleRemark },
+  );
+  return response.data.data;
+}
+
+export async function sendEducationBookingRescheduleNotice(id: number, handleRemark?: string) {
+  const response = await apiClient.post<ApiResponse<EducationBookingRecord>>(
+    `/api/admin/education/bookings/${id}/reschedule-notice`,
+    { handleRemark },
   );
   return response.data.data;
 }

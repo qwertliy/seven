@@ -220,6 +220,11 @@ export const navigationSections: NavigationSection[] = [
             path: "/education/checkins",
             permission: "education:checkin:menu",
           },
+          {
+            label: "预约记录",
+            path: "/education/bookings",
+            permission: "education:booking-record:menu",
+          },
           { label: "自动排课管理", path: "/education/auto-schedules" },
           { label: "讲师列表", path: "/education/teachers" },
         ],
@@ -236,13 +241,6 @@ export const navigationSections: NavigationSection[] = [
           { label: "学员列表", path: "/education/students" },
           { label: "学员订单", path: "/education/student-orders" },
           { label: "学习记录", path: "/education/student-learning-records" },
-        ],
-      },
-      {
-        label: "约课管理",
-        icon: "bi-calendar-check",
-        children: [
-          { label: "预约记录", disabled: true },
         ],
       },
       {
