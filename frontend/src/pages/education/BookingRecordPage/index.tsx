@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type Key } from "react";
-import { Button, DatePicker, Descriptions, Form, Input, Modal, Statistic, Tag, message, type TableColumnsType } from "antd";
+import { Button, DatePicker, Descriptions, Drawer, Form, Input, Modal, Statistic, Tag, message, type TableColumnsType } from "antd";
 import type { Dayjs } from "dayjs";
 import { Bell, CalendarPlus, CheckCircle2, RefreshCw, Search, XCircle } from "lucide-react";
 import {
@@ -109,6 +109,13 @@ function normalizeCompareText(value?: string | null) {
 
 function buildBookingTime(record: EducationBookingRecord) {
   return `${formatPrintDate(record.startTime)} ${formatPrintTime(record.startTime)} - ${formatPrintTime(record.endTime)}`;
+}
+
+function buildTimeRange(startTime?: string, endTime?: string) {
+  if (!startTime || !endTime) {
+    return "";
+  }
+  return `${formatPrintDate(startTime)} ${formatPrintTime(startTime)} - ${formatPrintTime(endTime)}`;
 }
 
 function buildScheduleTime(record: EducationScheduleItem) {
@@ -559,26 +566,56 @@ function BookingRecordPage() {
         </Form>
       </Modal>
 
-      <Modal title="预约详情" width={760} open={!!detailRecord} destroyOnClose footer={null} onCancel={() => setDetailRecord(null)}>
+      <Drawer
+        title="预约详情"
+        width={760}
+        open={!!detailRecord}
+        destroyOnClose
+        placement="right"
+        onClose={() => setDetailRecord(null)}
+      >
         {detailRecord ? (
-          <Descriptions column={2} bordered size="small">
-            <Descriptions.Item label="学员姓名">{detailRecord.studentName}</Descriptions.Item>
-            <Descriptions.Item label="预约类型">{courseTypeTag(detailRecord.courseType)}</Descriptions.Item>
-            <Descriptions.Item label="预约状态">{statusTag(detailRecord.status)}</Descriptions.Item>
-            <Descriptions.Item label="预约课程" span={2}>{detailRecord.courseName}</Descriptions.Item>
-            <Descriptions.Item label="讲师">{textOrEmpty(detailRecord.teacherName)}</Descriptions.Item>
-            <Descriptions.Item label="站点">{textOrEmpty(detailRecord.siteName)}</Descriptions.Item>
-            <Descriptions.Item label="预约时间" span={2}>{buildBookingTime(detailRecord)}</Descriptions.Item>
-            <Descriptions.Item label="提交时间">{formatDateTimeSecond(detailRecord.submittedAt, "")}</Descriptions.Item>
-            <Descriptions.Item label="处理时间">{formatDateTimeSecond(detailRecord.handledAt, "")}</Descriptions.Item>
-            <Descriptions.Item label="权益状态">{textOrEmpty(detailRecord.entitlementStatus)}</Descriptions.Item>
-            <Descriptions.Item label="容量状态">{textOrEmpty(detailRecord.capacityStatus)}</Descriptions.Item>
-            <Descriptions.Item label="场地状态">{textOrEmpty(detailRecord.siteStatus)}</Descriptions.Item>
-            <Descriptions.Item label="改约通知">{formatDateTimeSecond(detailRecord.rescheduleNoticeSentAt, "")}</Descriptions.Item>
-            <Descriptions.Item label="处理备注" span={2}>{textOrEmpty(detailRecord.handleRemark || detailRecord.remark)}</Descriptions.Item>
-          </Descriptions>
+          <div className="space-y-4">
+            <Descriptions column={2} bordered size="small">
+              <Descriptions.Item label="学员姓名">{detailRecord.studentName}</Descriptions.Item>
+              <Descriptions.Item label="预约类型">{courseTypeTag(detailRecord.courseType)}</Descriptions.Item>
+              <Descriptions.Item label="预约状态">{statusTag(detailRecord.status)}</Descriptions.Item>
+              <Descriptions.Item label="预约课程" span={2}>{detailRecord.courseName}</Descriptions.Item>
+              <Descriptions.Item label="讲师">{textOrEmpty(detailRecord.teacherName)}</Descriptions.Item>
+              <Descriptions.Item label="站点">{textOrEmpty(detailRecord.siteName)}</Descriptions.Item>
+              <Descriptions.Item label="预约时间" span={2}>{buildBookingTime(detailRecord)}</Descriptions.Item>
+              <Descriptions.Item label="提交时间">{formatDateTimeSecond(detailRecord.submittedAt, "")}</Descriptions.Item>
+              <Descriptions.Item label="处理时间">{formatDateTimeSecond(detailRecord.handledAt, "")}</Descriptions.Item>
+              <Descriptions.Item label="权益状态">{textOrEmpty(detailRecord.entitlementStatus)}</Descriptions.Item>
+              <Descriptions.Item label="容量状态">{textOrEmpty(detailRecord.capacityStatus)}</Descriptions.Item>
+              <Descriptions.Item label="场地状态">{textOrEmpty(detailRecord.siteStatus)}</Descriptions.Item>
+              <Descriptions.Item label="改约通知">{formatDateTimeSecond(detailRecord.rescheduleNoticeSentAt, "")}</Descriptions.Item>
+              <Descriptions.Item label="处理备注" span={2}>{textOrEmpty(detailRecord.handleRemark || detailRecord.remark)}</Descriptions.Item>
+            </Descriptions>
+
+            {detailRecord.rescheduleSnapshot?.before ? (
+              <div className="rounded-[8px] border border-slate-200 bg-white">
+                <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+                  <div>
+                    <div className="text-base font-semibold text-slate-900">改约前信息</div>
+                    <div className="mt-1 text-xs text-slate-500">用于追溯本次预约改约前的课程安排</div>
+                  </div>
+                  <Tag color="default">改约前</Tag>
+                </div>
+                <Descriptions column={2} bordered={false} size="small" className="p-4">
+                  <Descriptions.Item label="改约操作时间" span={2}>{formatDateTimeSecond(detailRecord.rescheduleSnapshot.rescheduledAt, "")}</Descriptions.Item>
+                  <Descriptions.Item label="课程" span={2}>{textOrEmpty(detailRecord.rescheduleSnapshot.before.courseName)}</Descriptions.Item>
+                  <Descriptions.Item label="时间" span={2}>{buildTimeRange(detailRecord.rescheduleSnapshot.before.startTime, detailRecord.rescheduleSnapshot.before.endTime)}</Descriptions.Item>
+                  <Descriptions.Item label="讲师">{buildTeacherText(detailRecord.rescheduleSnapshot.before)}</Descriptions.Item>
+                  <Descriptions.Item label="站点">{textOrEmpty(detailRecord.rescheduleSnapshot.before.siteName) || "未指定站点"}</Descriptions.Item>
+                  <Descriptions.Item label="容量状态">{textOrEmpty(detailRecord.rescheduleSnapshot.before.capacityStatus) || "未获取"}</Descriptions.Item>
+                  <Descriptions.Item label="场地状态">{textOrEmpty(detailRecord.rescheduleSnapshot.before.siteStatus) || "未获取"}</Descriptions.Item>
+                </Descriptions>
+              </div>
+            ) : null}
+          </div>
         ) : null}
-      </Modal>
+      </Drawer>
 
       <Modal
         title={handleTarget ? handleTitleMap[handleTarget.action] : "处理预约"}

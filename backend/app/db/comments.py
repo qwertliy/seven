@@ -1084,6 +1084,7 @@ COLUMN_COMMENTS: Mapping[str, str] = {
     "handled_by": "处理人ID",
     "handled_at": "处理时间",
     "reschedule_notice_sent_at": "改约通知发送时间",
+    "reschedule_snapshot": "改约前信息快照",
     "handle_remark": "处理备注",
     "sku_code": "SKU编码",
     "sku_id": "SKU ID",

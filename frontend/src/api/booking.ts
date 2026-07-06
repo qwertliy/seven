@@ -173,6 +173,28 @@ export type EducationCheckinStats = {
 
 export type BookingRecordStatus = "PENDING" | "CONFIRMED" | "COMPLETED" | "CANCELLED";
 
+export type EducationBookingRescheduleSnapshot = {
+  before?: {
+    scheduleId?: number;
+    courseName?: string;
+    certificateShortName?: string;
+    courseType?: ScheduleCourseType;
+    teacherId?: number;
+    teacherName?: string;
+    teacherIds?: number[];
+    teacherNames?: string[];
+    siteId?: number;
+    siteName?: string;
+    startTime?: string;
+    endTime?: string;
+    capacityStatus?: string;
+    siteStatus?: string;
+  };
+  targetScheduleId?: number;
+  rescheduledAt?: string;
+  handleRemark?: string;
+};
+
 export type EducationBookingRecord = {
   id: number;
   scheduleId: number;
@@ -201,6 +223,7 @@ export type EducationBookingRecord = {
   handledBy?: number;
   handledAt?: string;
   rescheduleNoticeSentAt?: string;
+  rescheduleSnapshot?: EducationBookingRescheduleSnapshot;
   handleRemark?: string;
   remark?: string;
   createdAt?: string;

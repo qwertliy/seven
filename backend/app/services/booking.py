@@ -393,10 +393,41 @@ def serialize_booking_record(item: EducationBookingRecord, schedule: EducationSc
         "handledBy": item.handled_by,
         "handledAt": _serialize_time(item.handled_at),
         "rescheduleNoticeSentAt": _serialize_time(item.reschedule_notice_sent_at),
+        "rescheduleSnapshot": item.reschedule_snapshot,
         "handleRemark": item.handle_remark,
         "remark": item.remark,
         "createdAt": _serialize_time(item.created_at),
         "updatedAt": _serialize_time(item.updated_at),
+    }
+
+
+def _build_booking_reschedule_snapshot(
+    item: EducationBookingRecord,
+    target_schedule: EducationSchedule,
+    rescheduled_at: datetime,
+    handle_remark: str | None,
+) -> dict[str, Any]:
+    """Build a JSON snapshot of booking information before rescheduling."""
+    return {
+        "before": {
+            "scheduleId": item.schedule_id,
+            "courseName": item.course_name,
+            "certificateShortName": item.certificate_short_name,
+            "courseType": item.course_type,
+            "teacherId": item.teacher_id,
+            "teacherName": item.teacher_name,
+            "teacherIds": item.teacher_ids or ([item.teacher_id] if item.teacher_id is not None else []),
+            "teacherNames": item.teacher_names or ([item.teacher_name] if item.teacher_name else []),
+            "siteId": item.site_id,
+            "siteName": item.site_name,
+            "startTime": _serialize_time(item.start_time),
+            "endTime": _serialize_time(item.end_time),
+            "capacityStatus": item.capacity_status,
+            "siteStatus": item.site_status,
+        },
+        "targetScheduleId": target_schedule.id,
+        "rescheduledAt": _serialize_time(rescheduled_at),
+        "handleRemark": handle_remark,
     }
 
 
@@ -2898,6 +2929,7 @@ def send_booking_reschedule_notice(db: Session, booking_id: int, payload: Educat
     before = serialize_booking_record(item)
     old_schedule_id = item.schedule_id
     target_schedule: EducationSchedule | None = None
+    handled_at = datetime.now()
     if payload.target_schedule_id is not None:
         if item.status != "PENDING":
             raise AppError("EDU-BOOKING-RESCHEDULE-STATUS-001", "只能改约待确认预约", 400)
@@ -2912,6 +2944,7 @@ def send_booking_reschedule_notice(db: Session, booking_id: int, payload: Educat
             raise AppError("EDU-BOOKING-RESCHEDULE-TIME-001", "请选择当前课程之后的目标课程", 400)
         if item.student_id is not None:
             _ensure_booking_available(db, item.student_id, target_schedule)
+        item.reschedule_snapshot = _build_booking_reschedule_snapshot(item, target_schedule, handled_at, payload.handle_remark)
         item.schedule_id = target_schedule.id
         item.course_name = target_schedule.course_name
         item.certificate_short_name = target_schedule.certificate_short_name or _certificate_short_name_from_course(target_schedule.course_name)
@@ -2926,8 +2959,8 @@ def send_booking_reschedule_notice(db: Session, booking_id: int, payload: Educat
         item.end_time = target_schedule.end_time
         item.capacity_status = _booking_capacity_status(target_schedule)
         item.site_status = "待核对"
-    item.reschedule_notice_sent_at = datetime.now()
-    item.handled_at = item.reschedule_notice_sent_at
+    item.reschedule_notice_sent_at = handled_at
+    item.handled_at = handled_at
     item.handled_by = operator_id
     item.handle_remark = payload.handle_remark
     item.updated_by = operator_id

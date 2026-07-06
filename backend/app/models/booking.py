@@ -243,6 +243,7 @@ class EducationBookingRecord(AuditMixin, Base):
     handled_by: Mapped[int | None] = mapped_column(ForeignKey("unified_users.id"), index=True, comment="处理人ID")
     handled_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), comment="处理时间")
     reschedule_notice_sent_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), comment="改约通知发送时间")
+    reschedule_snapshot: Mapped[dict | None] = mapped_column(JSON, comment="改约前信息快照")
     handle_remark: Mapped[str | None] = mapped_column(Text, comment="处理备注")
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否删除")
     created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
