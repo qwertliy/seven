@@ -20,11 +20,11 @@ export default defineConfig<"webpack5">(async (merge) => {
     compiler: {
       type: "webpack5",
       prebundle: {
-        enable: false,
+        enable: true,
       },
     },
     cache: {
-      enable: false,
+      enable: true,
     },
     plugins: [],
     defineConstants: {},
