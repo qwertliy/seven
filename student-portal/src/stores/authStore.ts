@@ -1,31 +1,36 @@
 import type { StudentToken, StudentUser } from "@/types/auth";
+import { getStorageText, removeStorageItem, setStorageText } from "@/utils/platform";
 
 const ACCESS_TOKEN_KEY = "studentPortal.accessToken";
 const REFRESH_TOKEN_KEY = "studentPortal.refreshToken";
 const STUDENT_KEY = "studentPortal.student";
 
 export function saveAuthSession(token: StudentToken, student: StudentUser) {
-  localStorage.setItem(ACCESS_TOKEN_KEY, token.accessToken);
-  localStorage.setItem(REFRESH_TOKEN_KEY, token.refreshToken);
-  localStorage.setItem(STUDENT_KEY, JSON.stringify(student));
+  setStorageText(ACCESS_TOKEN_KEY, token.accessToken);
+  setStorageText(REFRESH_TOKEN_KEY, token.refreshToken);
+  setStorageText(STUDENT_KEY, JSON.stringify(student));
 }
 
+/** Clear persisted student login credentials. */
 export function clearAuthSession() {
-  localStorage.removeItem(ACCESS_TOKEN_KEY);
-  localStorage.removeItem(REFRESH_TOKEN_KEY);
-  localStorage.removeItem(STUDENT_KEY);
+  removeStorageItem(ACCESS_TOKEN_KEY);
+  removeStorageItem(REFRESH_TOKEN_KEY);
+  removeStorageItem(STUDENT_KEY);
 }
 
+/** Read the current access token from cross-end storage. */
 export function readAccessToken() {
-  return localStorage.getItem(ACCESS_TOKEN_KEY);
+  return getStorageText(ACCESS_TOKEN_KEY);
 }
 
+/** Read the current refresh token from cross-end storage. */
 export function readRefreshToken() {
-  return localStorage.getItem(REFRESH_TOKEN_KEY);
+  return getStorageText(REFRESH_TOKEN_KEY);
 }
 
+/** Read the cached current student profile. */
 export function readStudent(): StudentUser | null {
-  const raw = localStorage.getItem(STUDENT_KEY);
+  const raw = getStorageText(STUDENT_KEY);
   if (!raw) return null;
   try {
     return JSON.parse(raw) as StudentUser;
@@ -34,6 +39,7 @@ export function readStudent(): StudentUser | null {
   }
 }
 
+/** Return whether the student currently has a cached access token. */
 export function isLoggedIn() {
   return Boolean(readAccessToken());
 }

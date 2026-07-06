@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Text, View } from "@tarojs/components";
 import AppPage from "@/components/AppPage";
 import BasicProfileForm, { type BasicProfileDraft } from "@/components/BasicProfileForm";
 import HeadTeacherWechatModal from "@/components/HeadTeacherWechatModal";
@@ -7,9 +7,10 @@ import UnifiedMaterialForm from "@/components/UnifiedMaterialForm";
 import Toast from "@/components/Toast";
 import { fetchBasicProfile, fetchMaterialContext, saveBasicProfile, saveMaterialContext, type StudentBasicProfile } from "@/api/profile";
 import type { MaterialContext, MaterialSubmissionItem } from "@/types/material";
+import { MATERIAL_SUCCESS_STATE_KEY, ROUTES, replaceTo, getStorageText, setStorageText } from "@/utils/platform";
 
+/** Render the student material profile page. */
 function MaterialProfilePage() {
-  const navigate = useNavigate();
   const [context, setContext] = useState<MaterialContext | null>(null);
   const [profile, setProfile] = useState<StudentBasicProfile | null>(null);
   const [basicDraft, setBasicDraft] = useState<BasicProfileDraft | null>(null);
@@ -20,8 +21,8 @@ function MaterialProfilePage() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(""), 2600);
-    return () => window.clearTimeout(timer);
+    const timer = setTimeout(() => setToast(""), 2600);
+    return () => clearTimeout(timer);
   }, [toast]);
 
   useEffect(() => {
@@ -32,9 +33,9 @@ function MaterialProfilePage() {
         const qrCodeUrl = materialContext.order?.headTeacher?.wechatQrCodeUrl;
         const orderId = materialContext.order?.id;
         const storageKey = orderId ? `student-portal-head-teacher-wechat:${orderId}` : "";
-        if (qrCodeUrl && storageKey && window.localStorage.getItem(storageKey) !== "shown") {
+        if (qrCodeUrl && storageKey && getStorageText(storageKey) !== "shown") {
           setWechatModalOpen(true);
-          window.localStorage.setItem(storageKey, "shown");
+          setStorageText(storageKey, "shown");
         }
       })
       .catch((error) => setToast(error instanceof Error ? error.message : "资料加载失败"))
@@ -55,7 +56,8 @@ function MaterialProfilePage() {
       const savedProfile = await saveBasicProfile(basicDraft);
       setProfile(savedProfile);
       await saveMaterialContext(items);
-      navigate("/profile/success", { replace: true, state: { student: context.student, order: context.order } });
+      setStorageText(MATERIAL_SUCCESS_STATE_KEY, JSON.stringify({ student: context.student, order: context.order }));
+      void replaceTo(ROUTES.materialSuccess);
     } catch (error) {
       setToast(error instanceof Error ? error.message : "资料保存失败");
     } finally {
@@ -71,17 +73,17 @@ function MaterialProfilePage() {
         teacher={context?.order?.headTeacher}
         onClose={() => setWechatModalOpen(false)}
       />
-      <div className="page-pad material-content">
-        <section className="material-hero">
-          <span>资料填写</span>
-          <h1>完善报名信息</h1>
-          <p>基础身份信息和报名附件会用于后续填报，请保持图片清晰。</p>
-        </section>
+      <View className="page-pad material-content">
+        <View className="material-hero">
+          <Text className="material-hero-badge">资料填写</Text>
+          <Text className="material-hero-title">完善报名信息</Text>
+          <Text className="material-hero-desc">基础身份信息和报名附件会用于后续填报，请保持图片清晰。</Text>
+        </View>
         {loading ? (
-          <section className="material-card state-card">
-            <h1 className="step-title">正在加载报名资料</h1>
-            <p>正在读取后台配置的资料表单</p>
-          </section>
+          <View className="material-card state-card">
+            <Text className="step-title">正在加载报名资料</Text>
+            <Text className="state-desc">正在读取后台配置的资料表单</Text>
+          </View>
         ) : context ? (
           <>
             {profile ? (
@@ -92,18 +94,19 @@ function MaterialProfilePage() {
                 onToast={setToast}
               />
             ) : null}
-            <div className="material-section-gap" />
+            <View className="material-section-gap" />
             <UnifiedMaterialForm context={context} saving={saving} onSubmit={submitAll} onToast={setToast} />
           </>
         ) : (
-          <section className="material-card state-card">
-            <h1 className="step-title">暂未找到资料表单</h1>
-            <p>当前学员暂未匹配到可填写的报名资料。</p>
-          </section>
+          <View className="material-card state-card">
+            <Text className="step-title">暂未找到资料表单</Text>
+            <Text className="state-desc">当前学员暂未匹配到可填写的报名资料。</Text>
+          </View>
         )}
-      </div>
+      </View>
     </AppPage>
   );
 }
+
 
 export default MaterialProfilePage;

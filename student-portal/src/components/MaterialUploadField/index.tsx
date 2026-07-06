@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, ImageUploader, Toast } from "antd-mobile";
-import type { ImageUploadItem } from "antd-mobile";
-import { FileText, Trash2, Upload } from "lucide-react";
-import { fetchFileAccessUrl, uploadFileToQiniu } from "@/api/storage";
+import Taro from "@tarojs/taro";
+import { Button, Image, Text, View } from "@tarojs/components";
+import { fetchFileAccessUrl, uploadFileToQiniu, type LocalUploadFile } from "@/api/storage";
 import type { FileAsset, MaterialField } from "@/types/material";
+import { previewImage, showToast } from "@/utils/platform";
 
 type MaterialUploadFieldProps = {
   field: MaterialField;
@@ -17,27 +17,51 @@ function maxUploadCount(field: MaterialField) {
   return field.fieldType === "IMAGE" ? 5 : 10;
 }
 
-function toImageUploadItem(file: FileAsset, previewUrl?: string): ImageUploadItem {
-  return {
-    key: file.key,
-    url: file.url || previewUrl || "",
-    extra: file,
-  };
-}
-
-function toFileAsset(item: ImageUploadItem): FileAsset {
-  return item.extra as FileAsset;
-}
-
 function readableFileSize(size?: number) {
   if (!size) return "";
   if (size < 1024 * 1024) return `${Math.max(1, Math.round(size / 1024))}KB`;
   return `${(size / 1024 / 1024).toFixed(1)}MB`;
 }
 
+function uploadFileName(path: string, index: number, fallbackPrefix: string) {
+  const name = path.split("/").pop();
+  return name || `${fallbackPrefix}${index + 1}.jpg`;
+}
+
+async function chooseImages(count: number): Promise<LocalUploadFile[]> {
+  const result = await Taro.chooseImage({
+    count,
+    sizeType: ["compressed", "original"],
+    sourceType: ["album", "camera"],
+  });
+  const files = (result.tempFiles || []) as Array<{ path?: string; tempFilePath?: string; size?: number; type?: string; originalFileObj?: File }>;
+  return files.map((file, index) => {
+    const path = file.path || file.tempFilePath || result.tempFilePaths[index];
+    return {
+      path,
+      name: file.originalFileObj?.name || uploadFileName(path, index, "图片"),
+      size: file.size,
+      type: file.type || file.originalFileObj?.type || "image/*",
+    };
+  });
+}
+
+async function chooseAttachments(count: number): Promise<LocalUploadFile[]> {
+  const result = await Taro.chooseMessageFile({
+    count,
+    type: "file",
+  });
+  return (result.tempFiles || []).map((file, index) => ({
+    path: file.path,
+    name: file.name || uploadFileName(file.path, index, "附件"),
+    size: file.size,
+    type: file.type,
+  }));
+}
+
 /** Render mobile material upload control backed by Qiniu credentials. */
 function MaterialUploadField({ field, value, disabled = false, onChange, onBusyChange }: MaterialUploadFieldProps) {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const choosingRef = useRef(false);
   const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
   const limit = maxUploadCount(field);
 
@@ -58,103 +82,97 @@ function MaterialUploadField({ field, value, disabled = false, onChange, onBusyC
     };
   }, [field.fieldCode, previewUrls, value]);
 
-  async function uploadOne(file: File) {
+  async function uploadOne(file: LocalUploadFile) {
     onBusyChange?.(true);
     try {
       const uploaded = await uploadFileToQiniu(file, field.fieldCode);
+      if (field.fieldType === "IMAGE") {
+        setPreviewUrls((previous) => ({ ...previous, [uploaded.key]: uploaded.url || file.path }));
+      }
       return uploaded;
     } finally {
       onBusyChange?.(false);
     }
   }
 
-  async function handleAttachmentFiles(files: FileList | null) {
-    if (!files?.length || disabled) return;
-    const incoming = Array.from(files);
-    if (value.length + incoming.length > limit) {
-      Toast.show(`最多上传${limit}个附件`);
+  async function handleChooseFiles() {
+    if (disabled || choosingRef.current) return;
+    const remainCount = limit - value.length;
+    if (remainCount <= 0) {
+      showToast(`最多上传${limit}个附件`);
       return;
     }
+    choosingRef.current = true;
     onBusyChange?.(true);
     try {
-      const uploaded = await Promise.all(incoming.map((file) => uploadFileToQiniu(file, field.fieldCode)));
+      const incoming = field.fieldType === "IMAGE" ? await chooseImages(remainCount) : await chooseAttachments(remainCount);
+      const uploaded = await Promise.all(incoming.map((file) => uploadOne(file)));
       onChange([...value, ...uploaded]);
     } catch (error) {
-      Toast.show(error instanceof Error ? error.message : "附件上传失败");
+      if (String((error as { errMsg?: string })?.errMsg || "").includes("cancel")) return;
+      showToast(error instanceof Error ? error.message : "附件上传失败");
     } finally {
       onBusyChange?.(false);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
-      }
+      choosingRef.current = false;
     }
   }
 
   if (field.fieldType === "IMAGE") {
+    const imageUrls = value.map((file) => file.url || previewUrls[file.key] || "").filter(Boolean);
     return (
-      <ImageUploader
-        value={value.map((file) => toImageUploadItem(file, previewUrls[file.key]))}
-        maxCount={limit}
-        multiple
-        accept="image/*"
-        disableUpload={disabled}
-        showUpload={!disabled}
-        deletable={!disabled}
-        columns={3}
-        upload={async (file) => {
-          const uploaded = await uploadOne(file);
-          const previewUrl = uploaded.url || URL.createObjectURL(file);
-          setPreviewUrls((previous) => ({ ...previous, [uploaded.key]: previewUrl }));
-          return {
-            key: uploaded.key,
-            url: previewUrl,
-            extra: uploaded,
-          };
-        }}
-        onChange={(items) => onChange(items.map(toFileAsset).filter(Boolean))}
-        onCountExceed={() => Toast.show(`最多上传${limit}张图片`)}
-      />
+      <View className="image-upload-grid">
+        {value.map((file) => {
+          const url = file.url || previewUrls[file.key] || "";
+          return (
+            <View className="image-upload-item" key={file.key}>
+              {url ? <Image src={url} mode="aspectFill" onClick={() => previewImage(url, imageUrls)} /> : <Text>已上传</Text>}
+              {!disabled ? (
+                <Button className="image-upload-remove" onClick={() => onChange(value.filter((item) => item.key !== file.key))}>
+                  ×
+                </Button>
+              ) : null}
+            </View>
+          );
+        })}
+        {!disabled && value.length < limit ? (
+          <Button className="image-upload-add" onClick={() => void handleChooseFiles()}>
+            <Text className="upload-plus">+</Text>
+            <Text>上传图片</Text>
+          </Button>
+        ) : null}
+      </View>
     );
   }
 
   return (
-    <div className="attachment-uploader">
+    <View className="attachment-uploader">
       <Button
-        block
-        fill="outline"
-        color="primary"
+        className="attachment-upload-button"
         disabled={disabled || value.length >= limit}
-        onClick={() => fileInputRef.current?.click()}
+        onClick={() => void handleChooseFiles()}
       >
-        <Upload size={16} />
+        <Text className="icon-text small">↑</Text>
         上传文件
       </Button>
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        hidden
-        disabled={disabled}
-        onChange={(event) => void handleAttachmentFiles(event.target.files)}
-      />
       {value.length ? (
-        <div className="attachment-list">
+        <View className="attachment-list">
           {value.map((file) => (
-            <div className="attachment-item" key={file.key}>
-              <FileText size={18} />
-              <div>
-                <strong>{file.name}</strong>
-                <span>{readableFileSize(file.size) || "已上传"}</span>
-              </div>
+            <View className="attachment-item" key={file.key}>
+              <Text className="icon-text small">□</Text>
+              <View>
+                <Text className="attachment-name">{file.name}</Text>
+                <Text className="attachment-size">{readableFileSize(file.size) || "已上传"}</Text>
+              </View>
               {!disabled ? (
-                <button type="button" aria-label="删除附件" onClick={() => onChange(value.filter((item) => item.key !== file.key))}>
-                  <Trash2 size={16} />
-                </button>
+                <Button className="attachment-remove" aria-label="删除附件" onClick={() => onChange(value.filter((item) => item.key !== file.key))}>
+                  ×
+                </Button>
               ) : null}
-            </div>
+            </View>
           ))}
-        </div>
+        </View>
       ) : null}
-    </div>
+    </View>
   );
 }
 

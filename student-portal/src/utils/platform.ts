@@ -1,0 +1,83 @@
+import Taro from "@tarojs/taro";
+
+export const ROUTES = {
+  login: "/pages/Login/index",
+  materialProfile: "/pages/MaterialProfile/index",
+  materialSuccess: "/pages/MaterialSuccess/index",
+};
+
+export const MATERIAL_SUCCESS_STATE_KEY = "student-portal-material-success";
+
+/** Read a string value from cross-end storage. */
+export function getStorageText(key: string) {
+  try {
+    const value = Taro.getStorageSync<string>(key);
+    return typeof value === "string" ? value : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Persist a string value into cross-end storage. */
+export function setStorageText(key: string, value: string) {
+  Taro.setStorageSync(key, value);
+}
+
+/** Remove a value from cross-end storage. */
+export function removeStorageItem(key: string) {
+  try {
+    Taro.removeStorageSync(key);
+  } catch {
+    // Storage removal should not block logout or navigation recovery.
+  }
+}
+
+/** Show a short native toast on H5 and mini program. */
+export function showToast(message: string) {
+  Taro.showToast({
+    title: message,
+    icon: "none",
+    duration: 2200,
+  });
+}
+
+/** Redirect to login and replace the current page when possible. */
+export function redirectToLogin() {
+  Taro.redirectTo({ url: ROUTES.login }).catch(() => {
+    void Taro.reLaunch({ url: ROUTES.login });
+  });
+}
+
+/** Navigate back with a route fallback for first-page entry. */
+export function navigateBack(fallbackUrl = ROUTES.materialProfile) {
+  const pages = Taro.getCurrentPages();
+  if (pages.length > 1) {
+    Taro.navigateBack();
+    return;
+  }
+  void Taro.redirectTo({ url: fallbackUrl });
+}
+
+/** Navigate to a page while replacing the current page. */
+export function replaceTo(url: string) {
+  return Taro.redirectTo({ url });
+}
+
+/** Open an image preview using the current platform previewer. */
+export function previewImage(url: string, urls: string[] = [url]) {
+  if (!url) return;
+  void Taro.previewImage({
+    current: url,
+    urls,
+  });
+}
+
+/** Resolve API base URL from Taro env. Empty string keeps H5 relative requests. */
+export function getApiBaseUrl() {
+  return (process.env.TARO_APP_API_BASE_URL || "").trim().replace(/\/$/, "");
+}
+
+/** Resolve request timeout from Taro env. */
+export function getRequestTimeout() {
+  return Number(process.env.TARO_APP_REQUEST_TIMEOUT || 30000);
+}

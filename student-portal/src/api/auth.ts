@@ -1,28 +1,32 @@
-import { apiClient, type ApiEnvelope } from "@/api/client";
+import { apiRequest, type ApiEnvelope } from "@/api/client";
 import type { StudentToken, StudentUser } from "@/types/auth";
 
+/** Request an SMS login code for the student mobile phone. */
 export async function sendSmsCode(phone: string) {
-  const response = await apiClient.post<ApiEnvelope<{
+  const response = await apiRequest<ApiEnvelope<{
     code?: string;
     expiresIn: number;
     debug: boolean;
-  }>>("/api/student/auth/sms-code", { phone });
-  return response.data.data;
+  }>>({ url: "/api/student/auth/sms-code", method: "POST", data: { phone } });
+  return response.data;
 }
 
+/** Login with mobile phone and SMS verification code. */
 export async function loginWithCode(phone: string, code: string) {
-  const response = await apiClient.post<ApiEnvelope<{
+  const response = await apiRequest<ApiEnvelope<{
     token: StudentToken;
     student: StudentUser;
-  }>>("/api/student/auth/login", { phone, code });
-  return response.data.data;
+  }>>({ url: "/api/student/auth/login", method: "POST", data: { phone, code }, skipAuthRefresh: true });
+  return response.data;
 }
 
+/** Fetch the current logged-in student profile. */
 export async function fetchCurrentStudent() {
-  const response = await apiClient.get<ApiEnvelope<StudentUser>>("/api/student/me");
-  return response.data.data;
+  const response = await apiRequest<ApiEnvelope<StudentUser>>({ url: "/api/student/me" });
+  return response.data;
 }
 
+/** Logout the current student session on the server. */
 export async function logoutStudent() {
-  await apiClient.post("/api/student/auth/logout");
+  await apiRequest<ApiEnvelope<unknown>>({ url: "/api/student/auth/logout", method: "POST" });
 }

@@ -1,4 +1,4 @@
-import { apiClient, type ApiEnvelope } from "@/api/client";
+import { apiRequest, type ApiEnvelope } from "@/api/client";
 import type { FileAsset, MaterialContext, MaterialSubmissionItem } from "@/types/material";
 
 export type StudentBasicProfile = {
@@ -36,42 +36,56 @@ export type StudentBasicProfilePayload = {
   educationCertificateFile?: FileAsset | null;
 };
 
+/** Fetch the basic student profile used by the material form. */
 export async function fetchBasicProfile() {
-  const response = await apiClient.get<ApiEnvelope<StudentBasicProfile>>("/api/student/profile/basic");
-  return response.data.data;
+  const response = await apiRequest<ApiEnvelope<StudentBasicProfile>>({ url: "/api/student/profile/basic" });
+  return response.data;
 }
 
+/** Save editable basic profile fields submitted by the student. */
 export async function saveBasicProfile(payload: StudentBasicProfilePayload) {
-  const response = await apiClient.put<ApiEnvelope<StudentBasicProfile>>("/api/student/profile/basic", payload);
-  return response.data.data;
+  const response = await apiRequest<ApiEnvelope<StudentBasicProfile>>({
+    url: "/api/student/profile/basic",
+    method: "PUT",
+    data: payload,
+  });
+  return response.data;
 }
 
+/** Run OCR for uploaded ID card images and return the updated profile. */
 export async function runIdCardOcr(payload: { frontFile?: FileAsset | null; backFile?: FileAsset | null }) {
-  const response = await apiClient.post<ApiEnvelope<{
+  const response = await apiRequest<ApiEnvelope<{
     status: string;
     message: string;
     recognized?: Record<string, unknown>;
     profile: StudentBasicProfile;
-  }>>("/api/student/profile/id-card-ocr", payload);
-  return response.data.data;
+  }>>({ url: "/api/student/profile/id-card-ocr", method: "POST", data: payload });
+  return response.data;
 }
 
+/** Run OCR for an uploaded education certificate and return the updated profile. */
 export async function runEducationCertificateOcr(payload: { file?: FileAsset | null }) {
-  const response = await apiClient.post<ApiEnvelope<{
+  const response = await apiRequest<ApiEnvelope<{
     status: string;
     message: string;
     recognized?: Record<string, unknown>;
     profile: StudentBasicProfile;
-  }>>("/api/student/profile/education-certificate-ocr", payload);
-  return response.data.data;
+  }>>({ url: "/api/student/profile/education-certificate-ocr", method: "POST", data: payload });
+  return response.data;
 }
 
+/** Fetch the dynamic material template and existing submissions. */
 export async function fetchMaterialContext() {
-  const response = await apiClient.get<ApiEnvelope<MaterialContext>>("/api/student/profile/materials");
-  return response.data.data;
+  const response = await apiRequest<ApiEnvelope<MaterialContext>>({ url: "/api/student/profile/materials" });
+  return response.data;
 }
 
+/** Save all dynamic material submission fields. */
 export async function saveMaterialContext(items: MaterialSubmissionItem[]) {
-  const response = await apiClient.put<ApiEnvelope<MaterialContext>>("/api/student/profile/materials", { items });
-  return response.data.data;
+  const response = await apiRequest<ApiEnvelope<MaterialContext>>({
+    url: "/api/student/profile/materials",
+    method: "PUT",
+    data: { items },
+  });
+  return response.data;
 }

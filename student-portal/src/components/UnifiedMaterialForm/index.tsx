@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Button, Text, View } from "@tarojs/components";
 import MaterialFieldRenderer, { fieldLabel } from "@/components/MaterialFieldRenderer";
 import type { MaterialContext, MaterialField, MaterialSubmissionItem, MaterialValue, MaterialValues } from "@/types/material";
 
@@ -128,31 +129,31 @@ function UnifiedMaterialForm({ context, saving = false, onSubmit, onToast }: Uni
 
   if (!context.template || !groups.length) {
     return (
-      <div className="material-card">
-        <p className="step-title">当前工种暂未配置资料模板</p>
-      </div>
+      <View className="material-card">
+        <Text className="step-title">当前工种暂未配置资料模板</Text>
+      </View>
     );
   }
 
   return (
     <>
-      <section className="material-card unified-material-card">
-        <div className="unified-section-head">
-          <h1 className="step-title">报名资料</h1>
-          <p>根据后台配置生成，带“必填”的内容需要完整填写。</p>
-        </div>
+      <View className="material-card unified-material-card">
+        <View className="unified-section-head">
+          <Text className="step-title">报名资料</Text>
+          <Text className="unified-section-desc">根据后台配置生成，带“必填”的内容需要完整填写。</Text>
+        </View>
         {groups.map((group) => (
-          <div className="material-field-group" key={group.groupName}>
-            <h2>{group.groupName}</h2>
+          <View className="material-field-group" key={group.groupName}>
+            <Text className="material-group-title">{group.groupName}</Text>
             {group.fields.filter((field) => isFieldVisible(field, fields, values)).map((field) => (
-              <div key={field.fieldId} className="material-field-card">
-                <div className="material-field-head">
-                  <span>{fieldLabel(field)}</span>
-                  <div>
-                    {isFieldRequired(field, fields, values) ? <em>必填</em> : null}
-                    {field.allowStudentFill === false ? <strong>老师填写</strong> : null}
-                  </div>
-                </div>
+              <View key={field.fieldId} className="material-field-card">
+                <View className="material-field-head">
+                  <Text className="material-field-label">{fieldLabel(field)}</Text>
+                  <View className="field-badges">
+                    {isFieldRequired(field, fields, values) ? <Text className="field-badge required">必填</Text> : null}
+                    {field.allowStudentFill === false ? <Text className="field-badge muted">老师填写</Text> : null}
+                  </View>
+                </View>
                 <MaterialFieldRenderer
                   field={field}
                   value={values[String(field.fieldId)]}
@@ -160,17 +161,17 @@ function UnifiedMaterialForm({ context, saving = false, onSubmit, onToast }: Uni
                   onChange={(value) => updateValue(field, value)}
                   onBusyChange={setUploading}
                 />
-                {field.customHelpText ? <div className="field-help">{field.customHelpText}</div> : null}
-              </div>
+                {field.customHelpText ? <Text className="field-help">{field.customHelpText}</Text> : null}
+              </View>
             ))}
-          </div>
+          </View>
         ))}
-      </section>
-      <div className="material-footer">
-        <button className="primary-button" type="button" disabled={saving || uploading} onClick={() => void submit()}>
+      </View>
+      <View className="material-footer">
+        <Button className="primary-button" disabled={saving || uploading} onClick={() => void submit()}>
           {uploading ? "文件上传中" : saving ? "保存中" : "保存全部资料"}
-        </button>
-      </div>
+        </Button>
+      </View>
     </>
   );
 }

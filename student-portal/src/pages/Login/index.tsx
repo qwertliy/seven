@@ -1,13 +1,12 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Button, Checkbox, Input, Toast } from "antd-mobile";
-import { ChevronLeft } from "lucide-react";
+import { Button, Checkbox, Input, Label, Text, View } from "@tarojs/components";
 import { loginWithCode, sendSmsCode } from "@/api/auth";
 import { isLoggedIn, saveAuthSession } from "@/stores/authStore";
 import { isValidMobilePhone, normalizePhoneInput } from "@/utils/phone";
+import { ROUTES, replaceTo, showToast } from "@/utils/platform";
 
+/** Render SMS-code login for the cross-end student portal. */
 function LoginPage() {
-  const navigate = useNavigate();
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [agreed, setAgreed] = useState(false);
@@ -16,106 +15,106 @@ function LoginPage() {
 
   useEffect(() => {
     if (isLoggedIn()) {
-      navigate("/profile/materials", { replace: true });
+      void replaceTo(ROUTES.materialProfile);
     }
-  }, [navigate]);
+  }, []);
 
   useEffect(() => {
     if (countdown <= 0) return;
-    const timer = window.setTimeout(() => setCountdown((value) => value - 1), 1000);
-    return () => window.clearTimeout(timer);
+    const timer = setTimeout(() => setCountdown((value) => value - 1), 1000);
+    return () => clearTimeout(timer);
   }, [countdown]);
 
   async function handleSendCode() {
     if (!isValidMobilePhone(phone)) {
-      Toast.show("请输入正确的手机号");
+      showToast("请输入正确的手机号");
       return;
     }
     try {
       const result = await sendSmsCode(phone);
       setCountdown(60);
-      Toast.show(result.debug && result.code ? `测试验证码：${result.code}` : "验证码已发送");
+      showToast(result.debug && result.code ? `测试验证码：${result.code}` : "验证码已发送");
     } catch (error) {
-      Toast.show(error instanceof Error ? error.message : "验证码发送失败");
+      showToast(error instanceof Error ? error.message : "验证码发送失败");
     }
   }
 
   async function handleLogin() {
     if (!agreed) {
-      Toast.show("请先阅读并同意协议");
+      showToast("请先阅读并同意协议");
       return;
     }
     if (!isValidMobilePhone(phone)) {
-      Toast.show("请输入正确的手机号");
+      showToast("请输入正确的手机号");
       return;
     }
     if (!code.trim()) {
-      Toast.show("请输入验证码");
+      showToast("请输入验证码");
       return;
     }
     setLoading(true);
     try {
       const result = await loginWithCode(phone, code);
       saveAuthSession(result.token, result.student);
-      navigate("/profile/materials", { replace: true });
+      void replaceTo(ROUTES.materialProfile);
     } catch (error) {
-      Toast.show(error instanceof Error ? error.message : "登录失败");
+      showToast(error instanceof Error ? error.message : "登录失败");
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="login-page">
-      <main className="phone-frame login-frame">
-        <header className="mobile-nav login-nav">
-          <button className="icon-button" type="button" aria-label="返回">
-            <ChevronLeft size={24} strokeWidth={2.2} />
-          </button>
-          <span />
-          <span />
-        </header>
-        <section className="login-panel">
-          <div className="login-eyebrow">学员端</div>
-          <h1 className="login-title">验证码登录</h1>
-          <p className="login-subtitle">使用报名预留手机号登录，继续完善资料和学习任务。</p>
-          <div className="line-input-row">
+    <View className="login-page">
+      <View className="phone-frame login-frame">
+        <View className="mobile-nav login-nav">
+          <Button className="icon-button" aria-label="返回">
+            <Text className="icon-text">‹</Text>
+          </Button>
+          <Text />
+          <Text />
+        </View>
+        <View className="login-panel">
+          <Text className="login-eyebrow">学员端</Text>
+          <Text className="login-title">验证码登录</Text>
+          <Text className="login-subtitle">使用报名预留手机号登录，继续完善资料和学习任务。</Text>
+          <View className="line-input-row">
             <Input
+              className="mobile-input"
               value={phone}
-              inputMode="numeric"
-              maxLength={11}
+              type="number"
+              maxlength={11}
               placeholder="请输入手机号"
-              clearable
-              onChange={(value) => setPhone(normalizePhoneInput(value))}
+              onInput={(event) => setPhone(normalizePhoneInput(String(event.detail.value || "")))}
             />
-          </div>
-          <div className="line-input-row">
+          </View>
+          <View className="line-input-row">
             <Input
+              className="mobile-input"
               value={code}
-              inputMode="numeric"
-              maxLength={6}
+              type="number"
+              maxlength={6}
               placeholder="请输入验证码"
-              clearable
-              onChange={(value) => setCode(value.replace(/\D/g, "").slice(0, 6))}
+              onInput={(event) => setCode(String(event.detail.value || "").replace(/\D/g, "").slice(0, 6))}
             />
-            <button className="ghost-button" type="button" disabled={countdown > 0} onClick={() => void handleSendCode()}>
+            <Button className="ghost-button" disabled={countdown > 0} onClick={() => void handleSendCode()}>
               {countdown > 0 ? `${countdown}s` : "发送验证码"}
-            </button>
-          </div>
-          <div className="login-actions">
-            <Button block loading={loading} className="primary-button" type="button" disabled={loading} onClick={() => void handleLogin()}>
-              手机号登录
             </Button>
-          </div>
-        </section>
-        <div className="agreement">
-          <label className="agreement-row">
-            <Checkbox checked={agreed} onChange={setAgreed} /> 我已阅读
-            <a>用户协议</a>、<a>隐私政策</a>，并同意协议内容
-          </label>
-        </div>
-      </main>
-    </div>
+          </View>
+          <View className="login-actions">
+            <Button className="primary-button" loading={loading} disabled={loading} onClick={() => void handleLogin()}>
+              {loading ? "登录中" : "手机号登录"}
+            </Button>
+          </View>
+        </View>
+        <View className="agreement">
+          <Label className="agreement-row">
+            <Checkbox className="agreement-checkbox" value="agree" checked={agreed} onClick={() => setAgreed((value) => !value)} /> 我已阅读
+            <Text className="agreement-link">用户协议</Text>、<Text className="agreement-link">隐私政策</Text>，并同意协议内容
+          </Label>
+        </View>
+      </View>
+    </View>
   );
 }
 
