@@ -154,6 +154,7 @@ function BookingRecordPage() {
   const [manualBookingSubmitting, setManualBookingSubmitting] = useState(false);
   const [handleTarget, setHandleTarget] = useState<{ action: HandleAction; record?: EducationBookingRecord; batch?: boolean } | null>(null);
   const [handleSubmitting, setHandleSubmitting] = useState(false);
+  const [rescheduleSubmitting, setRescheduleSubmitting] = useState(false);
 
   const siteSelectOptions = useMemo(
     () => siteOptions.map((item) => ({ label: item.siteName, value: item.id })),
@@ -260,7 +261,11 @@ function BookingRecordPage() {
     }
     const action = overrideAction || handleTarget.action;
     const values = await handleForm.validateFields();
-    setHandleSubmitting(true);
+    if (action === "reschedule") {
+      setRescheduleSubmitting(true);
+    } else {
+      setHandleSubmitting(true);
+    }
     try {
       if (handleTarget.batch) {
         await batchConfirmEducationBookings(selectedRowKeys.map(Number), values.handleRemark);
@@ -281,7 +286,11 @@ function BookingRecordPage() {
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "预约处理失败");
     } finally {
-      setHandleSubmitting(false);
+      if (action === "reschedule") {
+        setRescheduleSubmitting(false);
+      } else {
+        setHandleSubmitting(false);
+      }
     }
   }
 
@@ -506,16 +515,20 @@ function BookingRecordPage() {
         width={720}
         open={!!handleTarget}
         destroyOnClose
-        onCancel={() => setHandleTarget(null)}
+        onCancel={() => {
+          if (!handleSubmitting && !rescheduleSubmitting) {
+            setHandleTarget(null);
+          }
+        }}
         footer={[
-          <Button key="close" onClick={() => setHandleTarget(null)}>
+          <Button key="close" disabled={handleSubmitting || rescheduleSubmitting} onClick={() => setHandleTarget(null)}>
             关闭
           </Button>,
           handleTarget?.record && handleTarget.action === "confirm" ? (
             <PermissionControl key="reschedule" permission="education:booking-record:reschedule-notice">
               <Button
                 icon={<Bell size={16} />}
-                loading={handleSubmitting}
+                loading={rescheduleSubmitting}
                 className="border-amber-500 bg-amber-500 text-white hover:!border-amber-500 hover:!bg-amber-500 hover:!text-white"
                 onClick={() => void submitHandle("reschedule")}
               >
