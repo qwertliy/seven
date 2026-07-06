@@ -31,6 +31,7 @@ from app.services.chinaums_pay import (
     get_chinaums_payment_status,
     handle_chinaums_payment_notify,
     refund_chinaums_payment,
+    refresh_chinaums_payment_qrcode,
     sync_chinaums_payment_status,
 )
 from app.services.crm_c import create_c_payment_record, list_c_order_ledger_records, simulate_c_order_payment
@@ -1593,6 +1594,65 @@ def test_create_c_deal_payment_qrcode_keeps_selected_business_subject(monkeypatc
     finally:
         db.close()
         get_settings.cache_clear()
+
+
+def test_refresh_c_deal_payment_qrcode_closes_old_payment_and_creates_new_one(monkeypatch) -> None:
+    """Verify refreshing a C-end deal payment QR code closes the old payment order and creates a new one."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, old_payment_order = _seed_payment_order(db)
+        _grant_permissions(db, user, "crm:c-deal:pay", "crm:c-deal:pay-refresh")
+        _seed_payment_config(db)
+        old_payment_order.status = "QR_CREATED"
+        old_payment_order.request_payload = {"returnUrl": "https://fns.hlxfjy.cn/"}
+        old_payment_order.expire_at = datetime.now(UTC) + timedelta(minutes=5)
+        db.commit()
+        _FakeChinaumsClient.response = {"success": True, "billQRCode": "https://example.test/refreshed"}
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        result = refresh_chinaums_payment_qrcode(
+            db,
+            ChinaumsBillQrCodeCreateRequest.model_validate({"orderId": order.id, "expireMinutes": 30}),
+            user,
+        )
+
+        db.refresh(old_payment_order)
+        assert old_payment_order.status == "CLOSED"
+        assert old_payment_order.closed_at is not None
+        assert result["paymentOrderId"] != old_payment_order.id
+        assert result["billQRCode"] == "https://example.test/refreshed"
+        assert db.query(CPaymentOrder).filter(CPaymentOrder.order_id == order.id).count() == 2
+        assert db.query(CPaymentOrder).filter(CPaymentOrder.order_id == order.id, CPaymentOrder.status == "QR_CREATED").count() == 1
+    finally:
+        db.close()
+
+
+def test_refresh_c_deal_payment_qrcode_route_creates_new_payment_order(monkeypatch) -> None:
+    """Verify the refresh route returns a new QR payment order for a C-end deal order."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        _grant_permissions(db, user, "crm:c-deal:pay-refresh")
+        _seed_payment_config(db)
+        app = create_app()
+        _override_app_dependencies(app, db, user)
+        client = TestClient(app)
+        _FakeChinaumsClient.response = {"success": True, "billQRCode": "https://example.test/refreshed"}
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        response = client.post(
+            f"/api/admin/crm/c-deals/{order.id}/payment/qrcode/refresh",
+            json={"expireMinutes": 30},
+        )
+
+        assert response.status_code == 200
+        payload = response.json()["data"]
+        assert payload["billQRCode"] == "https://example.test/refreshed"
+        assert payload["paymentOrderId"] is not None
+    finally:
+        db.close()
 
 
 def test_hanlian_academy_sync_failure_does_not_rollback_paid_order(monkeypatch) -> None:

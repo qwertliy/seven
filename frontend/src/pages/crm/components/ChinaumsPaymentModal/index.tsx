@@ -5,6 +5,7 @@ import {
   createCDealPaymentQrCode,
   fetchCDealPaymentStatus,
   fetchPaymentBusinessSubjectOptions,
+  refreshCDealPaymentQrCode,
   simulateCDealPayment,
   syncCDealPaymentStatus,
   type BusinessSubjectItem,
@@ -55,6 +56,7 @@ function ChinaumsPaymentModal({
   const [subjectLoaded, setSubjectLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [simulating, setSimulating] = useState(false);
   const createPaymentRequestKeyRef = useRef<string | null>(null);
   const onPaidRef = useRef(onPaid);
@@ -121,6 +123,7 @@ function ChinaumsPaymentModal({
       setSubjectLoaded(false);
       setLoading(false);
       setSyncing(false);
+      setRefreshing(false);
       createPaymentRequestKeyRef.current = null;
       return;
     }
@@ -234,6 +237,24 @@ function ChinaumsPaymentModal({
       messageApi.error(error instanceof Error ? error.message : "同步支付状态失败");
     } finally {
       setSyncing(false);
+    }
+  }
+
+  async function handleRefreshPaymentQrCode() {
+    if (!order || !paymentBusinessSubjectId) return;
+    setRefreshing(true);
+    try {
+      const result = await refreshCDealPaymentQrCode(order.id, {
+        expireMinutes: 30,
+        businessSubjectId: paymentBusinessSubjectId,
+        amountCent: paymentAmountCent,
+      });
+      setPayment(result);
+      messageApi.success("支付二维码已刷新");
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "刷新支付二维码失败");
+    } finally {
+      setRefreshing(false);
     }
   }
 
@@ -362,6 +383,11 @@ function ChinaumsPaymentModal({
               <Button icon={<Copy size={15} />} disabled={!paymentUrl} onClick={copyPaymentUrl}>
                 复制链接
               </Button>
+              <PermissionControl permission="crm:c-deal:pay-refresh">
+                <Button icon={<RefreshCw size={15} />} loading={refreshing} onClick={handleRefreshPaymentQrCode}>
+                  刷新二维码
+                </Button>
+              </PermissionControl>
               <PermissionControl permission="crm:c-deal:pay-sync">
                 <Button icon={<RefreshCw size={15} />} loading={syncing} onClick={handleSync}>
                   同步状态
