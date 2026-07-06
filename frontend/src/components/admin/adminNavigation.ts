@@ -106,7 +106,7 @@ export const navigationSections: NavigationSection[] = [
         icon: "bi-diagram-3",
         path: "/approval/definitions",
       },
-      { label: "审批实例", icon: "bi-list-check", path: "/approval/instances" },
+      { label: "我的审批", icon: "bi-list-check", path: "/approval/instances" },
       { label: "我的待办", icon: "bi-hourglass-split", path: "/approval/todo" },
       { label: "我的已办", icon: "bi-check2-square", path: "/approval/done" },
       { label: "抄送我的", icon: "bi-envelope-paper", path: "/approval/cc" },
@@ -159,6 +159,21 @@ export const navigationSections: NavigationSection[] = [
             label: "供应商支出",
             path: "/finance/payables/supplier-expenses",
             permission: "finance:supplier-expense:menu",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    title: "发票管理",
+    items: [
+      {
+        label: "发票管理",
+        icon: "bi-receipt",
+        children: [
+          {
+            label: "我的发票",
+            path: "/invoices/my-invoices",
           },
         ],
       },

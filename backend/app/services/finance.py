@@ -65,6 +65,7 @@ from app.services.crm_c import (
     _generate_biz_no,
     _money,
     _normalize_text,
+    sync_c_order_low_price_effect_status,
 )
 from app.services.data_scope import resolve_operation_data_scope
 from app.services.c_order_refunds import (
@@ -899,6 +900,7 @@ def _sync_target_after_allocation(db: Session, target_type: str, target: object,
         order.unpaid_amount = float(max(_to_decimal(order.amount) - _to_decimal(order.paid_amount), Decimal("0")))
         order.payment_status = "PAID" if _to_decimal(order.unpaid_amount) <= Decimal("0") else "PARTIAL"
         order.status = "PAID" if order.payment_status == "PAID" else "EFFECTIVE_PENDING_PAYMENT" if order.service_first else "PARTIAL_PAID" if _to_decimal(order.paid_amount) > Decimal("0") else "PENDING_PAY"
+        sync_c_order_low_price_effect_status(db, order)
         order.paid_at = now.isoformat()
         if order.payment_status == "PAID":
             ensure_c_order_effective_side_effects(db, order, operator, source="FUND_LEDGER_ALLOCATION")
@@ -4140,12 +4142,22 @@ def list_finance_invoice_applications(
     created_to: str | None = None,
     issued_from: str | None = None,
     issued_to: str | None = None,
+    mine: bool = False,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
     """List finance invoice applications."""
     query = db.query(FinanceInvoiceApplication).filter(FinanceInvoiceApplication.is_deleted.is_(False))
-    query = _apply_related_scope(query, FinanceInvoiceApplication.owner_id, FinanceInvoiceApplication.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:view")[1])
+    if mine:
+        query = query.join(
+            FinanceInvoiceApprovalRequest,
+            FinanceInvoiceApprovalRequest.id == FinanceInvoiceApplication.request_id,
+        ).filter(
+            FinanceInvoiceApprovalRequest.created_by == current_user.id,
+            FinanceInvoiceApprovalRequest.is_deleted.is_(False),
+        )
+    else:
+        query = _apply_related_scope(query, FinanceInvoiceApplication.owner_id, FinanceInvoiceApplication.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:view")[1])
     if keyword:
         pattern = f"%{keyword.strip()}%"
         query = query.filter(or_(FinanceInvoiceApplication.application_no.ilike(pattern), FinanceInvoiceApplication.source_no.ilike(pattern), FinanceInvoiceApplication.invoice_title.ilike(pattern), FinanceInvoiceApplication.tax_no.ilike(pattern), FinanceInvoiceApplication.invoice_no.ilike(pattern)))
@@ -4220,6 +4232,24 @@ def get_finance_invoice_application_detail(db: Session, application_id: int, cur
     """Get finance invoice application detail."""
     row = _get_invoice_application_or_404(db, application_id)
     _assert_related_visible(row.owner_id, row.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:detail")[1])
+    result = _serialize_invoice_application(row, _get_invoice_application_items(db, row.id))
+    result["relatedInvoices"] = _invoice_application_related_records(db, row)
+    return result
+
+
+def get_my_finance_invoice_application_detail(db: Session, application_id: int, current_user: UnifiedUser) -> dict[str, Any]:
+    """Get detail for one invoice application submitted by the current user."""
+    row = _get_invoice_application_or_404(db, application_id)
+    request_owner_id = (
+        db.query(FinanceInvoiceApprovalRequest.created_by)
+        .filter(
+            FinanceInvoiceApprovalRequest.id == row.request_id,
+            FinanceInvoiceApprovalRequest.is_deleted.is_(False),
+        )
+        .scalar()
+    )
+    if request_owner_id != current_user.id:
+        raise AppError("INVOICE-APPLICATION-FORBIDDEN-001", "只能查看本人提交的发票申请", 403)
     result = _serialize_invoice_application(row, _get_invoice_application_items(db, row.id))
     result["relatedInvoices"] = _invoice_application_related_records(db, row)
     return result
