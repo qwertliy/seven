@@ -1,29 +1,58 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button, Checkbox, Input, Label, Text, View } from "@tarojs/components";
-import { loginWithCode, sendSmsCode } from "@/api/auth";
-import { isLoggedIn, saveAuthSession } from "@/stores/authStore";
+import { fetchLoginChoices, loginWithCode, sendSmsCode } from "@/api/auth";
+import { saveAuthSession } from "@/stores/authStore";
+import type { StudentLoginArchive, StudentLoginChoice, StudentLoginChoices } from "@/types/material";
 import { isValidMobilePhone, normalizePhoneInput } from "@/utils/phone";
-import { ROUTES, replaceTo, showToast } from "@/utils/platform";
+import {
+  buildUrlWithQuery,
+  ROUTES,
+  replaceTo,
+  setStorageText,
+  STUDENT_PORTAL_SELECTED_ORDER_ID_KEY,
+  showToast,
+} from "@/utils/platform";
 
-/** Render SMS-code login for the cross-end student portal. */
+type LoginFlowState = "idle" | "choice" | "archive";
+
+const DEFAULT_LOGIN_CHOICES: StudentLoginChoices = {
+  choices: [
+    {
+      code: "MATCHED_ARCHIVE",
+      title: "命中报名档案",
+      description: "手机号匹配到报名记录，请选择本次进入的身份或产品",
+      count: 0,
+      available: true,
+    },
+    {
+      code: "UNMATCHED_ARCHIVE",
+      title: "未命中报名档案",
+      description: "未查询到报名记录，进入访客态（公开课程 + 留言联系教务）",
+      count: 0,
+      available: true,
+    },
+  ],
+  orders: [],
+  matchedCount: 0,
+};
+
+/** Render the student mobile login page. */
 function LoginPage() {
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [agreed, setAgreed] = useState(false);
   const [countdown, setCountdown] = useState(0);
   const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (isLoggedIn()) {
-      void replaceTo(ROUTES.materialProfile);
-    }
-  }, []);
+  const [loginFlowState, setLoginFlowState] = useState<LoginFlowState>("idle");
+  const [loginChoices, setLoginChoices] = useState<StudentLoginChoices>(DEFAULT_LOGIN_CHOICES);
 
   useEffect(() => {
     if (countdown <= 0) return;
     const timer = setTimeout(() => setCountdown((value) => value - 1), 1000);
     return () => clearTimeout(timer);
   }, [countdown]);
+
+  const matchedArchives = useMemo(() => loginChoices.orders, [loginChoices.orders]);
 
   /** Request an SMS code after validating the mobile phone number. */
   async function handleSendCode() {
@@ -58,7 +87,11 @@ function LoginPage() {
     try {
       const result = await loginWithCode(phone, code);
       saveAuthSession(result.token, result.student);
-      void replaceTo(ROUTES.materialProfile);
+      if (result.loginChoices) {
+        setLoginChoices(result.loginChoices);
+      }
+      setLoginFlowState("choice");
+      showToast("登录成功，请选择进入方式");
     } catch (error) {
       showToast(error instanceof Error ? error.message : "登录失败");
     } finally {
@@ -66,10 +99,34 @@ function LoginPage() {
     }
   }
 
+  /** Load matching archives for the current mobile phone. */
+  async function handleMatchArchive() {
+    if (!isValidMobilePhone(phone)) {
+      showToast("请输入正确的手机号");
+      return;
+    }
+    try {
+      const result = await fetchLoginChoices(phone);
+      setLoginChoices(result);
+      setLoginFlowState(result.matchedCount > 0 ? "archive" : "choice");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "档案加载失败");
+    }
+  }
+
+  /** Continue into the current archive and persist the selected order id. */
+  async function handleSelectArchive(archive: StudentLoginArchive) {
+    setStorageText(STUDENT_PORTAL_SELECTED_ORDER_ID_KEY, String(archive.id));
+    const nextUrl = buildUrlWithQuery(ROUTES.materialProfile, { orderId: archive.id });
+    void replaceTo(nextUrl);
+  }
+
   /** Show a placeholder toast for features that are still under development. */
   function handlePending(message: string) {
     showToast(message);
   }
+
+  const choiceCards = loginChoices.choices.filter((item) => item.available);
 
   return (
     <View className="login-page">
@@ -129,7 +186,7 @@ function LoginPage() {
             <Text className="login-divider-text">或</Text>
             <View className="login-divider-line" />
           </View>
-          <Button className="wechat-login-button" onClick={() => handlePending("微信一键登录待开发中")}>
+          <Button className="wechat-login-button" onClick={() => void handleMatchArchive()}>
             <View className="wechat-login-icon" aria-hidden="true">
               <View className="wechat-login-icon-bubble wechat-login-icon-bubble-front" />
               <View className="wechat-login-icon-bubble wechat-login-icon-bubble-back" />
@@ -151,6 +208,73 @@ function LoginPage() {
           </Label>
         </View>
       </View>
+
+      {loginFlowState !== "idle" ? (
+        <View className="login-sheet-mask" onClick={() => setLoginFlowState("idle")}>
+          <View className="login-sheet" onClick={(event) => event.stopPropagation()}>
+            <Text className="login-sheet-title">{loginFlowState === "archive" ? "选择身份" : "登录成功 · 分流演示"}</Text>
+            <Text className="login-sheet-desc">
+              {loginFlowState === "archive"
+                ? `张三 · ${phone || "-"} · 匹配到 ${loginChoices.matchedCount} 个身份档案，请选择本次进入的身份`
+                : "请选择本次登录的匹配结果"}
+            </Text>
+
+            {loginFlowState === "choice" ? (
+              <View className="login-choice-list">
+                {choiceCards.map((choice: StudentLoginChoice) => (
+                  <View
+                    key={choice.code}
+                    className={`login-choice-card ${choice.code === "MATCHED_ARCHIVE" ? "matched" : "unmatched"}`}
+                    onClick={() => {
+                      if (choice.code === "MATCHED_ARCHIVE") {
+                        setLoginFlowState("archive");
+                        void handleMatchArchive();
+                      } else {
+                        showToast("未命中报名档案，进入访客态");
+                        setLoginFlowState("idle");
+                      }
+                    }}
+                  >
+                    <Text className="login-choice-index">{choice.code === "MATCHED_ARCHIVE" ? "①" : "②"}</Text>
+                    <View className="login-choice-body">
+                      <Text className="login-choice-title">{choice.title}</Text>
+                      <Text className="login-choice-desc">{choice.description}</Text>
+                    </View>
+                    <Text className="login-choice-arrow">›</Text>
+                  </View>
+                ))}
+                <Button className="login-sheet-cancel" onClick={() => setLoginFlowState("idle")}>
+                  取消
+                </Button>
+              </View>
+            ) : (
+              <View className="login-archive-list">
+                {matchedArchives.map((archive, index) => (
+                  <View
+                    key={archive.id}
+                    className={`login-archive-card ${archive.isCurrent ? "current" : ""}`}
+                    onClick={() => void handleSelectArchive(archive)}
+                  >
+                    <View className="login-archive-head">
+                      <Text className="login-archive-title">{archive.selectionTitle || archive.productName}</Text>
+                      {archive.isCurrent ? <Text className="login-archive-badge">当前</Text> : null}
+                    </View>
+                    <Text className="login-archive-desc">
+                      {archive.selectionSubtitle || archive.certificateName || archive.orderNo}
+                    </Text>
+                    <Text className="login-archive-meta">报名编号：{archive.orderNo}</Text>
+                    <Text className="login-archive-meta">产品：{archive.productName}</Text>
+                    <Text className="login-archive-arrow">{index === 0 ? "›" : "›"}</Text>
+                  </View>
+                ))}
+                <Button className="login-sheet-cancel" onClick={() => setLoginFlowState("idle")}>
+                  取消
+                </Button>
+              </View>
+            )}
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }

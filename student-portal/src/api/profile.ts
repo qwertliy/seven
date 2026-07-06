@@ -75,15 +75,17 @@ export async function runEducationCertificateOcr(payload: { file?: FileAsset | n
 }
 
 /** Fetch the dynamic material template and existing submissions. */
-export async function fetchMaterialContext() {
-  const response = await apiRequest<ApiEnvelope<MaterialContext>>({ url: "/api/student/profile/materials" });
+export async function fetchMaterialContext(orderId?: number) {
+  const query = orderId ? `?orderId=${encodeURIComponent(String(orderId))}` : "";
+  const response = await apiRequest<ApiEnvelope<MaterialContext>>({ url: `/api/student/profile/materials${query}` });
   return response.data;
 }
 
 /** Save all dynamic material submission fields. */
-export async function saveMaterialContext(items: MaterialSubmissionItem[]) {
+export async function saveMaterialContext(items: MaterialSubmissionItem[], orderId?: number) {
+  const query = orderId ? `?orderId=${encodeURIComponent(String(orderId))}` : "";
   const response = await apiRequest<ApiEnvelope<MaterialContext>>({
-    url: "/api/student/profile/materials",
+    url: `/api/student/profile/materials${query}`,
     method: "PUT",
     data: { items },
   });

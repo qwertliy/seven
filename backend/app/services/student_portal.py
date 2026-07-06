@@ -26,6 +26,7 @@ from app.schemas.student_portal import (
 )
 from app.services.education_lifecycle import get_material_submissions, save_material_submissions
 from app.services.storage import create_private_access_url, create_upload_credential
+from app.services.students import EFFECTIVE_ORDER_STATUSES, serialize_student_order_preview
 from app.services.students import _file_asset_payload, _normalize_json, _normalize_text
 from app.services.vision_recognition import recognize_education_certificate, recognize_id_card
 
@@ -161,6 +162,56 @@ def _build_student_token_payload(student: Student) -> dict[str, Any]:
     }
 
 
+def _student_login_order_previews(db: Session, student: Student) -> list[dict[str, Any]]:
+    """Return effective student order previews used by the login selection flow."""
+    rows = (
+        db.query(COrder)
+        .filter(
+            COrder.student_id == student.id,
+            COrder.is_deleted.is_(False),
+            COrder.product_id.isnot(None),
+            or_(COrder.order_effect_status == "VALID", COrder.status.in_(sorted(EFFECTIVE_ORDER_STATUSES))),
+        )
+        .order_by(COrder.created_at.desc().nullslast(), COrder.id.desc())
+        .all()
+    )
+    latest_order_id = student.latest_order_id
+    previews: list[dict[str, Any]] = []
+    for row in rows:
+        preview = serialize_student_order_preview(row)
+        preview["isCurrent"] = row.id == latest_order_id
+        preview["selectionTitle"] = row.certificate_name or row.product_name
+        preview["selectionSubtitle"] = row.product_name if row.certificate_name else (row.order_no or "")
+        previews.append(preview)
+    return previews
+
+
+def get_student_login_choices(db: Session, student: Student) -> dict[str, Any]:
+    """Return the login decision payload shown after a successful student login."""
+    order_previews = _student_login_order_previews(db, student)
+    matched_count = len(order_previews)
+    return {
+        "choices": [
+            {
+                "code": "MATCHED_ARCHIVE",
+                "title": "命中报名档案",
+                "description": f"手机号匹配到 {matched_count} 个身份档案，请选择本次进入的产品",
+                "count": matched_count,
+                "available": matched_count > 0,
+            },
+            {
+                "code": "UNMATCHED_ARCHIVE",
+                "title": "未命中报名档案",
+                "description": "未查询到报名记录，进入访客态（公开课程 + 留言联系教务）",
+                "count": 0,
+                "available": True,
+            },
+        ],
+        "orders": order_previews,
+        "matchedCount": matched_count,
+    }
+
+
 def login_student(db: Session, phone: str, code: str) -> dict[str, Any]:
     """Login one existing student with phone and code."""
     student = _find_student_by_phone(db, phone)
@@ -182,6 +233,7 @@ def login_student(db: Session, phone: str, code: str) -> dict[str, Any]:
     return {
         "token": _build_student_token_payload(student),
         "student": serialize_student(student),
+        "loginChoices": get_student_login_choices(db, student),
     }
 
 
@@ -428,13 +480,17 @@ def run_student_education_certificate_ocr(
     return {"status": "SUCCESS", "message": "识别成功", "recognized": recognized, "profile": serialize_student_basic_profile(student)}
 
 
-def _student_order_for_materials(db: Session, student: Student) -> COrder | None:
+def _student_order_for_materials(db: Session, student: Student, order_id: int | None = None) -> COrder | None:
     """Return the latest material order for one student."""
     query = db.query(COrder).filter(
         COrder.student_id == student.id,
         COrder.is_deleted.is_(False),
         or_(COrder.order_effect_status.is_(None), COrder.order_effect_status == "VALID"),
     )
+    if order_id is not None:
+        selected = query.filter(COrder.id == order_id).first()
+        if selected is not None:
+            return selected
     if student.latest_order_id:
         latest = query.filter(COrder.id == student.latest_order_id).first()
         if latest is not None:
@@ -562,9 +618,9 @@ def _student_material_status(db: Session, student: Student, order_id: int) -> st
     return "COMPLETED" if not completion["missingFieldCodes"] else "FILLING"
 
 
-def get_student_materials(db: Session, student: Student) -> dict[str, Any]:
+def get_student_materials(db: Session, student: Student, order_id: int | None = None) -> dict[str, Any]:
     """Return the configured material form and current submissions for one student."""
-    order = _student_order_for_materials(db, student)
+    order = _student_order_for_materials(db, student, order_id)
     if order is None:
         raise AppError("STUDENT-PORTAL-ORDER-NOT-FOUND", "未找到需要填写资料的报名订单，请联系老师处理", 404)
     data = _filter_migrated_material_fields(get_material_submissions(db, _student_actor(student), order.id))  # type: ignore[arg-type]
@@ -615,9 +671,9 @@ def _validate_student_material_business_rules(field_map: dict[int, dict[str, Any
                 raise AppError("STUDENT-PORTAL-MATERIAL-WORK-INFO-REQUIRED", f"报考身份非应届毕业生时，请填写{field_name}", 400)
 
 
-def save_student_materials(db: Session, student: Student, payload: StudentMaterialSaveRequest) -> dict[str, Any]:
+def save_student_materials(db: Session, student: Student, payload: StudentMaterialSaveRequest, order_id: int | None = None) -> dict[str, Any]:
     """Save material submissions for the current student."""
-    order = _student_order_for_materials(db, student)
+    order = _student_order_for_materials(db, student, order_id)
     if order is None:
         raise AppError("STUDENT-PORTAL-ORDER-NOT-FOUND", "未找到需要填写资料的报名订单，请联系老师处理", 404)
     material_context = get_material_submissions(db, _student_actor(student), order.id)  # type: ignore[arg-type]

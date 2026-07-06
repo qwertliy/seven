@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "@tarojs/taro";
 import { Text, View } from "@tarojs/components";
 import AppPage from "@/components/AppPage";
 import BasicProfileForm, { type BasicProfileDraft } from "@/components/BasicProfileForm";
@@ -7,12 +8,21 @@ import UnifiedMaterialForm from "@/components/UnifiedMaterialForm";
 import Toast from "@/components/Toast";
 import { fetchBasicProfile, fetchMaterialContext, saveBasicProfile, saveMaterialContext, type StudentBasicProfile } from "@/api/profile";
 import type { MaterialContext, MaterialSubmissionItem } from "@/types/material";
-import { MATERIAL_SUCCESS_STATE_KEY, ROUTES, replaceTo, getStorageText, setStorageText } from "@/utils/platform";
+import {
+  MATERIAL_SUCCESS_STATE_KEY,
+  ROUTES,
+  replaceTo,
+  getStorageText,
+  setStorageText,
+  STUDENT_PORTAL_SELECTED_ORDER_ID_KEY,
+} from "@/utils/platform";
 
 /** Render the student material profile page. */
 function MaterialProfilePage() {
+  const router = useRouter();
   const [context, setContext] = useState<MaterialContext | null>(null);
   const [profile, setProfile] = useState<StudentBasicProfile | null>(null);
+  const [selectedOrderId, setSelectedOrderId] = useState<number | undefined>(undefined);
   const [basicDraft, setBasicDraft] = useState<BasicProfileDraft | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -26,7 +36,11 @@ function MaterialProfilePage() {
   }, [toast]);
 
   useEffect(() => {
-    Promise.all([fetchBasicProfile(), fetchMaterialContext()])
+    const queryOrderId = router.params.orderId ? Number(router.params.orderId) : NaN;
+    const storageOrderId = Number(getStorageText(STUDENT_PORTAL_SELECTED_ORDER_ID_KEY) || "");
+    const nextSelectedOrderId = Number.isFinite(queryOrderId) && queryOrderId > 0 ? queryOrderId : Number.isFinite(storageOrderId) && storageOrderId > 0 ? storageOrderId : undefined;
+    setSelectedOrderId(nextSelectedOrderId);
+    Promise.all([fetchBasicProfile(), fetchMaterialContext(nextSelectedOrderId)])
       .then(([basicProfile, materialContext]) => {
         setProfile(basicProfile);
         setContext(materialContext);
@@ -55,7 +69,7 @@ function MaterialProfilePage() {
     try {
       const savedProfile = await saveBasicProfile(basicDraft);
       setProfile(savedProfile);
-      await saveMaterialContext(items);
+      await saveMaterialContext(items, selectedOrderId);
       setStorageText(MATERIAL_SUCCESS_STATE_KEY, JSON.stringify({ student: context.student, order: context.order }));
       void replaceTo(ROUTES.materialSuccess);
     } catch (error) {

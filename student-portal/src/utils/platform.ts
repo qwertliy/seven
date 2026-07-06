@@ -7,6 +7,7 @@ export const ROUTES = {
 };
 
 export const MATERIAL_SUCCESS_STATE_KEY = "student-portal-material-success";
+export const STUDENT_PORTAL_SELECTED_ORDER_ID_KEY = "student-portal-selected-order-id";
 
 /** Read a string value from cross-end storage. */
 export function getStorageText(key: string) {
@@ -61,6 +62,14 @@ export function navigateBack(fallbackUrl = ROUTES.materialProfile) {
 /** Navigate to a page while replacing the current page. */
 export function replaceTo(url: string) {
   return Taro.redirectTo({ url });
+}
+
+/** Build a page URL with query parameters when needed. */
+export function buildUrlWithQuery(url: string, query: Record<string, string | number | undefined | null>) {
+  const params = Object.entries(query)
+    .filter(([, value]) => value !== undefined && value !== null && `${value}` !== "")
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);
+  return params.length ? `${url}?${params.join("&")}` : url;
 }
 
 /** Open an image preview using the current platform previewer. */
