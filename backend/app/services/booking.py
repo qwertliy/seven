@@ -2708,6 +2708,51 @@ def _ensure_booking_available(db: Session, student_id: int, schedule: EducationS
         raise AppError("EDU-BOOKING-CREATE-CAPACITY-001", "当前课节容量已满", 400)
 
 
+def _bind_booking_to_schedule_student(db: Session, item: EducationBookingRecord, operator_id: int) -> int | None:
+    """Bind one confirmed booking record to the teaching plan student list."""
+    if item.student_id is None:
+        return None
+    row = (
+        db.query(EducationScheduleStudent)
+        .filter(
+            EducationScheduleStudent.schedule_id == item.schedule_id,
+            EducationScheduleStudent.student_id == item.student_id,
+        )
+        .first()
+    )
+    if row is None:
+        row = EducationScheduleStudent(
+            schedule_id=item.schedule_id,
+            student_id=item.student_id,
+            student_name=item.student_name,
+            phone=item.phone,
+            student_no=item.student_no,
+            attendance_status="PENDING",
+            created_by=operator_id,
+            updated_by=operator_id,
+            remark=f"预约确认自动加入，预约记录ID：{item.id}",
+        )
+        db.add(row)
+        db.flush()
+        return row.id
+    if row.is_deleted:
+        row.is_deleted = False
+        row.student_name = item.student_name
+        row.phone = item.phone
+        row.student_no = item.student_no
+        row.attendance_status = row.attendance_status or "PENDING"
+        row.updated_by = operator_id
+        row.remark = f"预约确认自动恢复，预约记录ID：{item.id}"
+        db.add(row)
+        return row.id
+    row.student_name = item.student_name
+    row.phone = item.phone
+    row.student_no = item.student_no
+    row.updated_by = operator_id
+    db.add(row)
+    return row.id
+
+
 def create_booking_record(db: Session, payload: EducationBookingCreateRequest, operator_id: int) -> dict[str, Any]:
     """Create one manual student booking record."""
     student = db.query(Student).filter(Student.id == payload.student_id, Student.is_deleted.is_(False)).first()
@@ -2770,13 +2815,14 @@ def confirm_booking_record(db: Session, booking_id: int, payload: EducationBooki
     item.handle_remark = payload.handle_remark
     item.updated_by = operator_id
     db.add(item)
+    schedule_student_id = _bind_booking_to_schedule_student(db, item, operator_id)
     _refresh_schedule_booked_count(db, item.schedule_id)
     db.commit()
     db.refresh(item)
     after = serialize_booking_record(item)
     set_audit_target("education_booking_record", item.id, item.student_name)
     set_audit_content(f"确认学员【{item.student_name}】预约【{item.course_name}】")
-    set_audit_diff({"before": before, "after": after})
+    set_audit_diff({"before": before, "after": after, "scheduleStudentId": schedule_student_id})
     return after
 
 
@@ -2830,8 +2876,9 @@ def batch_confirm_booking_records(db: Session, payload: EducationBookingBatchCon
         item.handle_remark = payload.handle_remark
         item.updated_by = operator_id
         db.add(item)
+        schedule_student_id = _bind_booking_to_schedule_student(db, item, operator_id)
         schedule_ids.add(item.schedule_id)
-        changed.append({"before": before, "afterId": item.id})
+        changed.append({"before": before, "afterId": item.id, "scheduleStudentId": schedule_student_id})
     for schedule_id in schedule_ids:
         _refresh_schedule_booked_count(db, schedule_id)
     db.commit()
