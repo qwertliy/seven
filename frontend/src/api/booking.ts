@@ -608,6 +608,7 @@ export async function fetchEducationBookingStudentOptions(params?: { keyword?: s
 
 export async function fetchEducationBookingScheduleOptions(params?: {
   keyword?: string;
+  courseName?: string;
   courseType?: ScheduleCourseType;
   siteId?: number;
   pageSize?: number;
@@ -658,10 +659,10 @@ export async function batchConfirmEducationBookings(bookingIds: number[], handle
   return response.data.data;
 }
 
-export async function sendEducationBookingRescheduleNotice(id: number, handleRemark?: string) {
+export async function sendEducationBookingRescheduleNotice(id: number, handleRemark?: string, targetScheduleId?: number) {
   const response = await apiClient.post<ApiResponse<EducationBookingRecord>>(
     `/api/admin/education/bookings/${id}/reschedule-notice`,
-    { handleRemark },
+    { handleRemark, targetScheduleId },
   );
   return response.data.data;
 }

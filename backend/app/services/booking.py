@@ -2601,6 +2601,7 @@ def list_booking_schedule_options(
     db: Session,
     *,
     keyword: str | None = None,
+    course_name: str | None = None,
     course_type: str | None = None,
     site_id: int | None = None,
     page_size: int = 10,
@@ -2612,6 +2613,9 @@ def list_booking_schedule_options(
         EducationSchedule.status.in_(["PENDING", "CONFIRMED"]),
     )
     normalized_keyword = _normalize_text(keyword)
+    normalized_course_name = _normalize_text(course_name)
+    if normalized_course_name:
+        query = query.filter(EducationSchedule.course_name == normalized_course_name)
     if normalized_keyword:
         like = f"%{normalized_keyword}%"
         query = query.filter(
@@ -2889,21 +2893,55 @@ def batch_confirm_booking_records(db: Session, payload: EducationBookingBatchCon
 
 
 def send_booking_reschedule_notice(db: Session, booking_id: int, payload: EducationBookingHandleRequest, operator_id: int) -> dict[str, Any]:
-    """Record one booking reschedule notice action."""
+    """Record one booking reschedule notice or move booking to another schedule."""
     item = _get_booking_record_or_404(db, booking_id)
     before = serialize_booking_record(item)
+    old_schedule_id = item.schedule_id
+    target_schedule: EducationSchedule | None = None
+    if payload.target_schedule_id is not None:
+        if item.status != "PENDING":
+            raise AppError("EDU-BOOKING-RESCHEDULE-STATUS-001", "只能改约待确认预约", 400)
+        if payload.target_schedule_id == item.schedule_id:
+            raise AppError("EDU-BOOKING-RESCHEDULE-SAME-SCHEDULE-001", "目标课程不能和当前课程相同", 400)
+        target_schedule = _get_schedule_or_404(db, payload.target_schedule_id)
+        if _normalize_text(target_schedule.course_name) != _normalize_text(item.course_name):
+            raise AppError("EDU-BOOKING-RESCHEDULE-COURSE-001", "改约课程必须和当前预约课程一致", 400)
+        if target_schedule.status not in {"PENDING", "CONFIRMED"}:
+            raise AppError("EDU-BOOKING-RESCHEDULE-SCHEDULE-STATUS-001", "目标课程状态不可预约", 400)
+        if target_schedule.start_time <= item.start_time:
+            raise AppError("EDU-BOOKING-RESCHEDULE-TIME-001", "请选择当前课程之后的目标课程", 400)
+        if item.student_id is not None:
+            _ensure_booking_available(db, item.student_id, target_schedule)
+        item.schedule_id = target_schedule.id
+        item.course_name = target_schedule.course_name
+        item.certificate_short_name = target_schedule.certificate_short_name or _certificate_short_name_from_course(target_schedule.course_name)
+        item.course_type = target_schedule.course_type
+        item.teacher_id = target_schedule.teacher_id
+        item.teacher_name = target_schedule.teacher_name
+        item.teacher_ids = target_schedule.teacher_ids
+        item.teacher_names = target_schedule.teacher_names
+        item.site_id = target_schedule.site_id
+        item.site_name = target_schedule.site_name
+        item.start_time = target_schedule.start_time
+        item.end_time = target_schedule.end_time
+        item.capacity_status = _booking_capacity_status(target_schedule)
+        item.site_status = "待核对"
     item.reschedule_notice_sent_at = datetime.now()
     item.handled_at = item.reschedule_notice_sent_at
     item.handled_by = operator_id
     item.handle_remark = payload.handle_remark
     item.updated_by = operator_id
     db.add(item)
+    if payload.target_schedule_id is not None:
+        _refresh_schedule_booked_count(db, old_schedule_id)
+        _refresh_schedule_booked_count(db, item.schedule_id)
     db.commit()
     db.refresh(item)
-    after = serialize_booking_record(item)
+    after = serialize_booking_record(item, target_schedule)
     set_audit_target("education_booking_record", item.id, item.student_name)
-    set_audit_content(f"向学员【{item.student_name}】发送预约【{item.course_name}】改约通知")
-    set_audit_diff({"before": before, "after": after})
+    action_text = f"将学员【{item.student_name}】预约改到课程【{item.course_name}】" if payload.target_schedule_id is not None else f"向学员【{item.student_name}】发送预约【{item.course_name}】改约通知"
+    set_audit_content(action_text)
+    set_audit_diff({"before": before, "after": after, "oldScheduleId": old_schedule_id, "targetScheduleId": payload.target_schedule_id})
     return after
 
 

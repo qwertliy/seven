@@ -47,6 +47,11 @@ type ManualBookingFormValues = {
   remark?: string;
 };
 
+type RescheduleFormValues = {
+  targetScheduleId?: number;
+  handleRemark?: string;
+};
+
 const COURSE_TYPE_LABELS: Record<ScheduleCourseType, string> = {
   OFFLINE: "线下实操",
   LIVE: "直播课",
@@ -98,12 +103,24 @@ function textOrEmpty(value?: string | number | null) {
   return value === undefined || value === null ? "" : String(value);
 }
 
+function normalizeCompareText(value?: string | null) {
+  return (value || "").trim();
+}
+
 function buildBookingTime(record: EducationBookingRecord) {
   return `${formatPrintDate(record.startTime)} ${formatPrintTime(record.startTime)} - ${formatPrintTime(record.endTime)}`;
 }
 
+function buildScheduleTime(record: EducationScheduleItem) {
+  return `${formatPrintDate(record.startTime)} ${formatPrintTime(record.startTime)} - ${formatPrintTime(record.endTime)}`;
+}
+
+function buildTeacherText(record: { teacherName?: string; teacherNames?: string[] }) {
+  return record.teacherNames?.length ? record.teacherNames.join("、") : textOrEmpty(record.teacherName) || "未指定讲师";
+}
+
 function buildScheduleOptionLabel(record: EducationScheduleItem) {
-  const teacherText = record.teacherNames?.length ? record.teacherNames.join("、") : record.teacherName || "未指定讲师";
+  const teacherText = buildTeacherText(record);
   const capacityText = record.capacity === undefined || record.capacity === null ? "不限容量" : `${record.bookedCount}/${record.capacity}`;
   return `${record.courseName}｜${formatPrintDate(record.startTime)} ${formatPrintTime(record.startTime)} - ${formatPrintTime(record.endTime)}｜${record.siteName || "未指定站点"}｜${teacherText}｜${capacityText}`;
 }
@@ -137,6 +154,7 @@ function BookingRecordPage() {
   const [filterForm] = Form.useForm<FilterValues>();
   const [handleForm] = Form.useForm<{ handleRemark?: string }>();
   const [manualBookingForm] = Form.useForm<ManualBookingFormValues>();
+  const [rescheduleForm] = Form.useForm<RescheduleFormValues>();
   const [items, setItems] = useState<EducationBookingRecord[]>([]);
   const [stats, setStats] = useState<EducationBookingStats>(EMPTY_STATS);
   const [siteOptions, setSiteOptions] = useState<EducationSiteOption[]>([]);
@@ -153,8 +171,14 @@ function BookingRecordPage() {
   const [manualBookingOpen, setManualBookingOpen] = useState(false);
   const [manualBookingSubmitting, setManualBookingSubmitting] = useState(false);
   const [handleTarget, setHandleTarget] = useState<{ action: HandleAction; record?: EducationBookingRecord; batch?: boolean } | null>(null);
+  const [rescheduleTarget, setRescheduleTarget] = useState<EducationBookingRecord | null>(null);
   const [handleSubmitting, setHandleSubmitting] = useState(false);
   const [rescheduleSubmitting, setRescheduleSubmitting] = useState(false);
+  const selectedRescheduleScheduleId = Form.useWatch("targetScheduleId", rescheduleForm);
+  const selectedRescheduleSchedule = useMemo(
+    () => scheduleOptions.find((item) => item.id === selectedRescheduleScheduleId),
+    [scheduleOptions, selectedRescheduleScheduleId],
+  );
 
   const siteSelectOptions = useMemo(
     () => siteOptions.map((item) => ({ label: item.siteName, value: item.id })),
@@ -170,6 +194,22 @@ function BookingRecordPage() {
     () => scheduleOptions.map((item) => ({ label: buildScheduleOptionLabel(item), value: item.id })),
     [scheduleOptions],
   );
+
+  const rescheduleScheduleSelectOptions = useMemo(() => {
+    if (!rescheduleTarget) {
+      return [];
+    }
+    const currentStartTime = new Date(rescheduleTarget.startTime).getTime();
+    const currentCourseName = normalizeCompareText(rescheduleTarget.courseName);
+    return scheduleOptions
+      .filter((item) => {
+        const itemStartTime = new Date(item.startTime).getTime();
+        const hasCapacity = item.capacity === undefined || item.capacity === null || item.bookedCount < item.capacity;
+        const isSameCourse = normalizeCompareText(item.courseName) === currentCourseName;
+        return item.id !== rescheduleTarget.scheduleId && itemStartTime > currentStartTime && hasCapacity && isSameCourse;
+      })
+      .map((item) => ({ label: buildScheduleOptionLabel(item), value: item.id }));
+  }, [rescheduleTarget, scheduleOptions]);
 
   async function loadItems(nextPage = page, nextPageSize = pageSize) {
     setLoading(true);
@@ -206,10 +246,10 @@ function BookingRecordPage() {
     }
   }
 
-  async function loadScheduleOptions(keyword?: string) {
+  async function loadScheduleOptions(keyword?: string, courseName?: string, nextPageSize = 10) {
     setScheduleOptionsLoading(true);
     try {
-      setScheduleOptions(await fetchEducationBookingScheduleOptions({ keyword, pageSize: 10 }));
+      setScheduleOptions(await fetchEducationBookingScheduleOptions({ keyword, courseName, pageSize: nextPageSize }));
     } catch (error) {
       messageApi.warning(error instanceof Error ? error.message : "课程选项加载失败");
     } finally {
@@ -238,6 +278,16 @@ function BookingRecordPage() {
     setManualBookingOpen(true);
     void loadStudentOptions();
     void loadScheduleOptions();
+  }
+
+  function openRescheduleModal(record?: EducationBookingRecord) {
+    const target = record || handleTarget?.record;
+    if (!target) {
+      return;
+    }
+    rescheduleForm.resetFields();
+    setRescheduleTarget(target);
+    void loadScheduleOptions(undefined, target.courseName, 50);
   }
 
   async function submitManualBooking() {
@@ -277,8 +327,8 @@ function BookingRecordPage() {
         await cancelEducationBooking(handleTarget.record.id, values.handleRemark);
         messageApi.success("预约已取消");
       } else if (handleTarget.record && action === "reschedule") {
-        await sendEducationBookingRescheduleNotice(handleTarget.record.id, values.handleRemark);
-        messageApi.success("改约通知已记录");
+        openRescheduleModal(handleTarget.record);
+        return;
       }
       setHandleTarget(null);
       setSelectedRowKeys([]);
@@ -291,6 +341,26 @@ function BookingRecordPage() {
       } else {
         setHandleSubmitting(false);
       }
+    }
+  }
+
+  async function submitReschedule() {
+    if (!rescheduleTarget) {
+      return;
+    }
+    const values = await rescheduleForm.validateFields();
+    setRescheduleSubmitting(true);
+    try {
+      await sendEducationBookingRescheduleNotice(rescheduleTarget.id, values.handleRemark, values.targetScheduleId);
+      messageApi.success("改约已完成");
+      setRescheduleTarget(null);
+      setHandleTarget(null);
+      setSelectedRowKeys([]);
+      void loadItems(page, pageSize);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "改约失败");
+    } finally {
+      setRescheduleSubmitting(false);
     }
   }
 
@@ -341,7 +411,7 @@ function BookingRecordPage() {
           ) : null}
           {record.status === "PENDING" ? (
             <PermissionControl permission="education:booking-record:reschedule-notice">
-              <Button size="small" color="default" variant="filled" onClick={() => openHandleModal("reschedule", record)}>
+              <Button size="small" color="default" variant="filled" onClick={() => openRescheduleModal(record)}>
                 改约
               </Button>
             </PermissionControl>
@@ -530,7 +600,7 @@ function BookingRecordPage() {
                 icon={<Bell size={16} />}
                 loading={rescheduleSubmitting}
                 className="border-amber-500 bg-amber-500 text-white hover:!border-amber-500 hover:!bg-amber-500 hover:!text-white"
-                onClick={() => void submitHandle("reschedule")}
+                onClick={() => openRescheduleModal(handleTarget.record)}
               >
                 改约通知
               </Button>
@@ -595,6 +665,128 @@ function BookingRecordPage() {
         <Form form={handleForm} layout="vertical">
           <Form.Item name="handleRemark" label="处理备注" rules={[{ max: 1000, message: "处理备注不能超过1000字" }]}>
             <Input.TextArea rows={4} placeholder="记录确认、取消或改约原因" />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title="改约课程"
+        width={680}
+        open={!!rescheduleTarget}
+        destroyOnClose
+        confirmLoading={rescheduleSubmitting}
+        okText="确认改约"
+        cancelText="关闭"
+        okButtonProps={{ icon: <Bell size={16} />, disabled: !selectedRescheduleScheduleId }}
+        onOk={() => void submitReschedule()}
+        onCancel={() => {
+          if (!rescheduleSubmitting) {
+            setRescheduleTarget(null);
+          }
+        }}
+      >
+        {rescheduleTarget ? (
+          <div className="mb-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="text-base font-semibold text-slate-900">当前预约信息</div>
+              {statusTag(rescheduleTarget.status)}
+            </div>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <div className="rounded-[8px] border border-slate-200 bg-slate-50 p-3">
+                <div className="text-xs text-slate-500">学员</div>
+                <StudentProfilePopover
+                  className="mt-2"
+                  studentId={rescheduleTarget.studentId}
+                  name={rescheduleTarget.studentName}
+                  phone={rescheduleTarget.phone}
+                  maskPhone
+                />
+              </div>
+              <div className="rounded-[8px] border border-slate-200 bg-slate-50 p-3">
+                <div className="text-xs text-slate-500">当前课程</div>
+                <div className="mt-2 font-semibold text-slate-900">{rescheduleTarget.courseName}</div>
+              </div>
+              <div className="rounded-[8px] border border-slate-200 bg-slate-50 p-3">
+                <div className="text-xs text-slate-500">改约前时间</div>
+                <div className="mt-2 font-semibold text-slate-900">{buildBookingTime(rescheduleTarget)}</div>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <div className="rounded-[8px] border border-slate-200 bg-white p-3">
+                <div className="text-xs text-slate-500">当前站点</div>
+                <div className="mt-2 font-medium text-slate-900">{textOrEmpty(rescheduleTarget.siteName) || "未指定站点"}</div>
+              </div>
+              <div className="rounded-[8px] border border-slate-200 bg-white p-3">
+                <div className="text-xs text-slate-500">当前讲师</div>
+                <div className="mt-2 font-medium text-slate-900">{buildTeacherText(rescheduleTarget)}</div>
+              </div>
+              <div className="rounded-[8px] border border-slate-200 bg-white p-3">
+                <div className="text-xs text-slate-500">容量状态</div>
+                <div className="mt-2 font-medium text-slate-900">{textOrEmpty(rescheduleTarget.capacityStatus) || "未获取"}</div>
+              </div>
+            </div>
+          </div>
+        ) : null}
+        <Form form={rescheduleForm} layout="vertical">
+          <Form.Item name="targetScheduleId" label="改约到课程" rules={[{ required: true, message: "请选择改约到课程" }]}>
+            <Select
+              searchMode="remote"
+              allowClear
+              placeholder="搜索后续有空的课程 / 站点 / 讲师"
+              options={rescheduleScheduleSelectOptions}
+              loading={scheduleOptionsLoading}
+              notFoundContent="暂无后续可改约课程"
+              onSearch={(value) => void loadScheduleOptions(value, rescheduleTarget?.courseName, 50)}
+            />
+          </Form.Item>
+          {rescheduleTarget && selectedRescheduleSchedule ? (
+            <div className="mb-4 rounded-[8px] border border-slate-200 bg-white">
+              <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+                <div>
+                  <div className="text-sm font-semibold text-slate-900">改约后变更确认</div>
+                  <div className="mt-1 text-xs text-slate-500">{selectedRescheduleSchedule.courseName}</div>
+                </div>
+                <Tag color="success">改约后</Tag>
+              </div>
+              <div className="divide-y divide-slate-100">
+                <div className="grid grid-cols-1 gap-3 px-4 py-3 md:grid-cols-[96px_1fr_1.15fr] md:items-center">
+                  <div className="text-sm font-medium text-slate-800">改约时间</div>
+                  <div>
+                    <div className="text-xs text-slate-500">改约前</div>
+                    <div className="mt-1 text-sm text-slate-600">{buildBookingTime(rescheduleTarget)}</div>
+                  </div>
+                  <div className="rounded-[8px] border border-emerald-200 bg-emerald-50 px-3 py-2">
+                    <div className="text-xs font-medium text-emerald-700">改约后</div>
+                    <div className="mt-1 font-semibold text-emerald-900">{buildScheduleTime(selectedRescheduleSchedule)}</div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-3 px-4 py-3 md:grid-cols-[96px_1fr_1.15fr] md:items-center">
+                  <div className="text-sm font-medium text-slate-800">讲师</div>
+                  <div>
+                    <div className="text-xs text-slate-500">改约前</div>
+                    <div className="mt-1 text-sm text-slate-600">{buildTeacherText(rescheduleTarget)}</div>
+                  </div>
+                  <div className="rounded-[8px] border border-emerald-200 bg-emerald-50 px-3 py-2">
+                    <div className="text-xs font-medium text-emerald-700">改约后</div>
+                    <div className="mt-1 font-semibold text-emerald-900">{buildTeacherText(selectedRescheduleSchedule)}</div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-3 px-4 py-3 md:grid-cols-[96px_1fr_1.15fr] md:items-center">
+                  <div className="text-sm font-medium text-slate-800">站点</div>
+                  <div>
+                    <div className="text-xs text-slate-500">改约前</div>
+                    <div className="mt-1 text-sm text-slate-600">{textOrEmpty(rescheduleTarget.siteName) || "未指定站点"}</div>
+                  </div>
+                  <div className="rounded-[8px] border border-emerald-200 bg-emerald-50 px-3 py-2">
+                    <div className="text-xs font-medium text-emerald-700">改约后</div>
+                    <div className="mt-1 font-semibold text-emerald-900">{textOrEmpty(selectedRescheduleSchedule.siteName) || "未指定站点"}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : null}
+          <Form.Item name="handleRemark" label="改约备注" rules={[{ max: 1000, message: "改约备注不能超过1000字" }]}>
+            <Input.TextArea rows={4} placeholder="记录改约原因、沟通情况或特殊安排" />
           </Form.Item>
         </Form>
       </Modal>

@@ -431,6 +431,7 @@ def list_booking_student_options_route(
 @router.get("/education/bookings/schedule-options")
 def list_booking_schedule_options_route(
     keyword: str | None = Query(default=None),
+    course_name: str | None = Query(default=None, alias="courseName"),
     course_type: str | None = Query(default=None, alias="courseType"),
     site_id: int | None = Query(default=None, alias="siteId"),
     page_size: int = Query(default=10, ge=1, le=50, alias="pageSize"),
@@ -439,7 +440,7 @@ def list_booking_schedule_options_route(
 ):
     """Return schedule options for manual booking."""
     return success_response(
-        list_booking_schedule_options(db, keyword=keyword, course_type=course_type, site_id=site_id, page_size=page_size),
+        list_booking_schedule_options(db, keyword=keyword, course_name=course_name, course_type=course_type, site_id=site_id, page_size=page_size),
         get_request_id(),
     )
 

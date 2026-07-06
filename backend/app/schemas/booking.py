@@ -135,6 +135,7 @@ class EducationTeachingPlanPaperSheetRequest(BaseModel):
 
 class EducationBookingHandleRequest(BaseModel):
     handle_remark: str | None = Field(default=None, alias="handleRemark", max_length=1000)
+    target_schedule_id: int | None = Field(default=None, alias="targetScheduleId", gt=0)
 
     @field_validator("handle_remark")
     @classmethod
