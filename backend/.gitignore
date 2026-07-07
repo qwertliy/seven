@@ -24,6 +24,7 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+.env.test
 
 # Environment variables
 .env.local

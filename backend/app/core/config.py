@@ -1,11 +1,12 @@
 from functools import lru_cache
+import os
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=None, env_file_encoding="utf-8", extra="ignore")
 
     app_env: str = Field(default="local", alias="APP_ENV")
     app_name: str = Field(default="jh-edu-backend", alias="APP_NAME")
@@ -127,4 +128,6 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    env_name = os.getenv("APP_ENV", "local").strip().lower()
+    env_file_name = ".env.test" if env_name == "test" else ".env"
+    return Settings(_env_file=env_file_name)

@@ -3204,6 +3204,17 @@ export async function createCDealPaymentQrCode(
   return response.data.data;
 }
 
+export async function refreshCDealPaymentQrCode(
+  id: number,
+  payload?: ChinaumsPaymentQrCodePayload,
+) {
+  const response = await apiClient.post<ApiResponse<ChinaumsPaymentOrderStatus>>(
+    `/api/admin/crm/c-deals/${id}/payment/qrcode/refresh`,
+    payload ?? {},
+  );
+  return response.data.data;
+}
+
 export async function createBatchCDealPaymentQrCode(payload: {
   orderIds: number[];
   businessSubjectId?: number;
