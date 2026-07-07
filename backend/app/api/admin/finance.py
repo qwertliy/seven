@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from app.api.deps import db_dependency, require_any_permission, require_permission
+from app.api.deps import db_dependency, get_current_user, require_any_permission, require_permission
 from app.core.exceptions import AppError
 from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
@@ -49,6 +49,7 @@ from app.services.finance import (
     get_finance_appraisal_fee_application_detail,
     get_finance_fund_ledger_detail,
     get_finance_invoice_application_detail,
+    get_my_finance_invoice_application_detail,
     get_finance_rebate_application_detail,
     get_finance_receivable_detail,
     get_finance_supplier_expense_application_detail,
@@ -361,6 +362,52 @@ def list_finance_invoice_applications_route(
         page_size=page_size,
     )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.get("/finance/my-invoices")
+def list_my_finance_invoice_applications_route(
+    keyword: str | None = Query(default=None),
+    source_type: str | None = Query(default=None, alias="sourceType"),
+    status: str | None = Query(default=None),
+    statuses: list[str] | None = Query(default=None),
+    created_from: str | None = Query(default=None, alias="createdFrom"),
+    created_to: str | None = Query(default=None, alias="createdTo"),
+    created_at_start: str | None = Query(default=None, alias="createdAtStart"),
+    created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
+    issued_at_start: str | None = Query(default=None, alias="issuedAtStart"),
+    issued_at_end: str | None = Query(default=None, alias="issuedAtEnd"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(get_current_user),
+):
+    """List invoice applications submitted by the current user."""
+    items, total, stats = list_finance_invoice_applications(
+        db,
+        current_user,
+        keyword=keyword,
+        source_type=source_type,
+        status=status,
+        statuses=statuses,
+        created_from=created_from or created_at_start,
+        created_to=created_to or created_at_end,
+        issued_from=issued_at_start,
+        issued_to=issued_at_end,
+        mine=True,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.get("/finance/my-invoices/{application_id}")
+def get_my_finance_invoice_application_detail_route(
+    application_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(get_current_user),
+):
+    """Get detail for an invoice application submitted by the current user."""
+    return success_response(get_my_finance_invoice_application_detail(db, application_id, current_user), get_request_id())
 
 
 @router.get("/finance/invoice-applications/{application_id}")

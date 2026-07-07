@@ -84,6 +84,45 @@ export type MaterialContext = {
   };
 };
 
+export type StudentLoginArchive = {
+  id: number;
+  orderNo: string;
+  productId?: number | null;
+  productName: string;
+  certificateId?: number | null;
+  certificateName?: string | null;
+  amount?: number;
+  paidAmount?: number;
+  paymentStatus?: string | null;
+  status?: string | null;
+  orderEffectStatus?: string | null;
+  orderEffectReason?: string | null;
+  enrollmentStatus?: string | null;
+  examStatus?: string | null;
+  examNextAction?: string | null;
+  refundStatus?: string | null;
+  teacherId?: number | null;
+  teacherName?: string | null;
+  createdAt?: string | null;
+  isCurrent?: boolean;
+  selectionTitle?: string;
+  selectionSubtitle?: string;
+};
+
+export type StudentLoginChoice = {
+  code: "MATCHED_ARCHIVE" | "UNMATCHED_ARCHIVE" | string;
+  title: string;
+  description: string;
+  count: number;
+  available: boolean;
+};
+
+export type StudentLoginChoices = {
+  choices: StudentLoginChoice[];
+  orders: StudentLoginArchive[];
+  matchedCount: number;
+};
+
 export type MaterialValue = string | number | boolean | string[] | FileAsset[] | Record<string, unknown> | null;
 
 export type MaterialValues = Record<string, MaterialValue>;

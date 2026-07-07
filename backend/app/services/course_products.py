@@ -5,7 +5,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
-from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
+from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target, skip_audit_log
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.business import COrder, COrderFeeItem
 from app.models.product import CourseProduct, CourseProductFeeComponent, CourseProductSku, CourseSku, CourseSkuCertificate
@@ -203,6 +203,91 @@ def _fee_component_summary(fee_components: list[CourseProductFeeComponentRequest
     if not fee_components:
         return "无费用构成"
     return "、".join(item.component_name for item in fee_components)
+
+
+def _decimal_text(value: object | None) -> str:
+    """Normalize numeric values for no-op comparison."""
+    if value is None or value == "":
+        return ""
+    return str(Decimal(str(value)).normalize())
+
+
+def _normalize_sku_request(item: ProductSkuItemRequest) -> dict[str, object | None]:
+    """Normalize a product SKU request for no-op comparison."""
+    return {
+        "sku_id": item.sku_id,
+        "sort": item.sort,
+        "quantity": item.quantity,
+        "limit_count": item.limit_count,
+        "sku_item_type": item.sku_item_type,
+        "rule_override": item.rule_override or {},
+        "display_name": normalize_text(item.display_name),
+        "display_description": normalize_text(item.display_description),
+        "is_required": item.is_required,
+    }
+
+
+def _normalize_sku_row(item: CourseProductSku) -> dict[str, object | None]:
+    """Normalize a product SKU relation for no-op comparison."""
+    return {
+        "sku_id": item.sku_id,
+        "sort": item.sort,
+        "quantity": item.quantity,
+        "limit_count": item.limit_count,
+        "sku_item_type": item.sku_item_type,
+        "rule_override": item.rule_override or {},
+        "display_name": normalize_text(item.display_name),
+        "display_description": normalize_text(item.display_description),
+        "is_required": item.is_required,
+    }
+
+
+def _normalize_fee_request(item: CourseProductFeeComponentRequest) -> dict[str, object | None]:
+    """Normalize a product fee component request for no-op comparison."""
+    return {
+        "component_code": normalize_text(item.component_code),
+        "component_name": item.component_name.strip(),
+        "component_type": item.component_type,
+        "amount": _decimal_text(item.amount),
+        "pricing_mode": item.pricing_mode,
+        "revenue_included": item.revenue_included,
+        "commission_included": item.commission_included,
+        "refundable": item.refundable,
+        "payable_required": item.payable_required,
+        "payable_type": item.payable_type,
+        "payout_limit": item.payout_limit if item.component_type == "APPRAISAL_FEE" else 1,
+        "payee_type": normalize_text(item.payee_type),
+        "payee_id": item.payee_id,
+        "payee_name": normalize_text(item.payee_name),
+        "payee_snapshot": item.payee_snapshot or {},
+        "sort": item.sort,
+        "status": item.status,
+        "remark": normalize_text(item.remark),
+    }
+
+
+def _normalize_fee_row(item: CourseProductFeeComponent) -> dict[str, object | None]:
+    """Normalize a product fee component row for no-op comparison."""
+    return {
+        "component_code": normalize_text(item.component_code),
+        "component_name": item.component_name.strip(),
+        "component_type": item.component_type,
+        "amount": _decimal_text(item.amount),
+        "pricing_mode": item.pricing_mode,
+        "revenue_included": item.revenue_included,
+        "commission_included": item.commission_included,
+        "refundable": item.refundable,
+        "payable_required": item.payable_required,
+        "payable_type": item.payable_type,
+        "payout_limit": item.payout_limit if item.component_type == "APPRAISAL_FEE" else 1,
+        "payee_type": normalize_text(item.payee_type),
+        "payee_id": item.payee_id,
+        "payee_name": normalize_text(item.payee_name),
+        "payee_snapshot": item.payee_snapshot or {},
+        "sort": item.sort,
+        "status": item.status,
+        "remark": normalize_text(item.remark),
+    }
 
 
 def _audit_product(item: CourseProduct, content: str, diff_data: list[dict[str, str]] | None = None) -> None:
@@ -738,14 +823,35 @@ def replace_fee_components(
 ) -> list[CourseProductFeeComponent]:
     """Replace fee components under one product and sync product sale price."""
     product = get_product_or_404(db, product_id)
-    created = _replace_fee_components_without_commit(db, product, payload.fee_components, operator_id)
-    if created:
-        audit_item = created[0]
-        _audit_fee_component(
-            audit_item,
-            f"替换产品【{product.product_name}】费用构成【{_fee_component_summary(payload.fee_components)}】",
-            None,
+    existing_components = (
+        db.query(CourseProductFeeComponent)
+        .filter(
+            CourseProductFeeComponent.product_id == product_id,
+            CourseProductFeeComponent.is_deleted.is_(False),
         )
+        .order_by(CourseProductFeeComponent.sort.asc(), CourseProductFeeComponent.id.asc())
+        .all()
+    )
+    before_summary = "、".join(item.component_name for item in existing_components) or "无费用构成"
+    after_summary = _fee_component_summary(payload.fee_components)
+    if [_normalize_fee_row(item) for item in existing_components] == [
+        _normalize_fee_request(item) for item in payload.fee_components
+    ]:
+        skip_audit_log()
+        return existing_components
+    created = _replace_fee_components_without_commit(db, product, payload.fee_components, operator_id)
+    _audit_product(
+        product,
+        f"修改产品【{product.product_name}】费用构成，由【{before_summary}】调整为【{after_summary}】",
+        [
+            {
+                "field": "fee_components",
+                "fieldName": "费用构成",
+                "oldValue": before_summary,
+                "newValue": after_summary,
+            }
+        ],
+    )
     db.commit()
     db.refresh(product)
     for item in created:
@@ -976,12 +1082,17 @@ def update_product(db: Session, product_id: int, payload: CourseProductUpdateReq
     item.remark = normalize_text(payload.remark)
     _set_product_code(db, item)
     changes = _product_change_diff(before, _product_snapshot(item))
-    _audit_product(
-        item,
-        f"修改产品【{item.product_name}】"
-        + ("；".join([f"{change['fieldName']}由【{change['oldValue']}】改为【{change['newValue']}】" for change in changes]) if changes else "，未变更字段"),
-        changes,
-    )
+    if not changes:
+        db.rollback()
+        skip_audit_log()
+        db.refresh(item)
+    else:
+        _audit_product(
+            item,
+            f"修改产品【{item.product_name}】"
+            + "；".join([f"{change['fieldName']}由【{change['oldValue']}】改为【{change['newValue']}】" for change in changes]),
+            changes,
+        )
     db.commit()
     db.refresh(item)
     return item
@@ -995,22 +1106,33 @@ def replace_product_skus(
 ) -> CourseProduct:
     """Replace a product SKU combination after validating certificate scope."""
     item = get_product_or_404(db, product_id)
+    existing_sku_rows = (
+        db.query(CourseProductSku)
+        .filter(CourseProductSku.product_id == product_id)
+        .order_by(CourseProductSku.sort.asc(), CourseProductSku.id.asc())
+        .all()
+    )
     before_summary = _product_sku_summary(
         [
             ProductSkuItemRequest(
-                sku_id=row.sku_id,
+                skuId=row.sku_id,
                 sort=row.sort,
                 quantity=row.quantity,
-                limit_count=row.limit_count,
-                sku_item_type=row.sku_item_type,
-                rule_override=row.rule_override,
-                display_name=row.display_name,
-                display_description=row.display_description,
-                is_required=row.is_required,
+                limitCount=row.limit_count,
+                skuItemType=row.sku_item_type,
+                ruleOverride=row.rule_override,
+                displayName=row.display_name,
+                displayDescription=row.display_description,
+                isRequired=row.is_required,
             )
-            for row in db.query(CourseProductSku).filter(CourseProductSku.product_id == product_id).all()
+            for row in existing_sku_rows
         ]
     )
+    if [_normalize_sku_row(row) for row in existing_sku_rows] == [
+        _normalize_sku_request(row) for row in payload.sku_items
+    ]:
+        skip_audit_log()
+        return item
     _replace_product_skus(db, item.id, item.certificate_id, payload.sku_items, operator_id)
     item.updated_by = operator_id
     db.add(item)
@@ -1125,6 +1247,9 @@ def update_product_status(db: Session, product_id: int, status: str, operator_id
     if status == "ON_SHELF":
         validate_on_shelf(db, item)
     before_status = item.status
+    if before_status == status:
+        skip_audit_log()
+        return item
     item.status = status
     item.updated_by = operator_id
     db.add(item)
@@ -1154,6 +1279,9 @@ def update_product_sort_order(
     """Update one product display sort order."""
     item = get_product_or_404(db, product_id)
     before_sort_order = item.sort_order
+    if before_sort_order == payload.sort_order:
+        skip_audit_log()
+        return item
     item.sort_order = payload.sort_order
     item.updated_by = operator_id
     db.add(item)

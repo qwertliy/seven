@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Input, Modal, QRCode, Spin, Steps, message } from "antd";
 import { Copy, RefreshCw } from "lucide-react";
 import {
   createCDealPaymentQrCode,
   fetchCDealPaymentStatus,
   fetchPaymentBusinessSubjectOptions,
+  refreshCDealPaymentQrCode,
   simulateCDealPayment,
   syncCDealPaymentStatus,
   type BusinessSubjectItem,
@@ -55,10 +56,15 @@ function ChinaumsPaymentModal({
   const [subjectLoaded, setSubjectLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [simulating, setSimulating] = useState(false);
+  const createPaymentRequestKeyRef = useRef<string | null>(null);
+  const onPaidRef = useRef(onPaid);
 
   const paymentUrl = payment?.billQRCode || "";
   const paid = payment?.status === "PAID" || payment?.order?.paymentStatus === "PAID";
+  const orderId = order?.id;
+  const orderPaymentBusinessSubjectId = order?.paymentBusinessSubjectId;
   const signed = order?.signStatus === "SIGNED";
   const canViewSignedContract = Boolean(signed && order?.contractId && onViewSignedContract);
   const isChannelDeal = Boolean(order?.channelId);
@@ -92,22 +98,33 @@ function ChinaumsPaymentModal({
   );
   const isDev = import.meta.env.DEV;
   const selectedBusinessSubjectName = businessSubjects.find((item) => item.id === selectedBusinessSubjectId)?.subjectName;
-  const fixedBusinessSubjectId = order?.paymentBusinessSubjectId;
+  const fixedBusinessSubjectId = orderPaymentBusinessSubjectId;
   const fixedBusinessSubjectName = order?.paymentBusinessSubjectName;
   const currentPaymentAmount = paymentAmount ?? Math.max(0, Number(order?.amount ?? 0) - Number(order?.paidAmount ?? 0));
+  const paymentBusinessSubjectId = fixedBusinessSubjectId || selectedBusinessSubjectId;
+  const paymentAmountCent = Math.round(currentPaymentAmount * 100);
+  const paymentRequestKey = open && orderId && subjectLoaded && paymentBusinessSubjectId
+    ? `${orderId}:${paymentBusinessSubjectId}:${paymentAmountCent}`
+    : "";
   const expireText = useMemo(
     () => (payment?.expireAt ? formatDateTime(payment.expireAt) : "-"),
     [payment?.expireAt],
   );
 
   useEffect(() => {
-    if (!open || !order) {
+    onPaidRef.current = onPaid;
+  }, [onPaid]);
+
+  useEffect(() => {
+    if (!open || !orderId) {
       setPayment(null);
       setBusinessSubjects([]);
       setSelectedBusinessSubjectId(undefined);
       setSubjectLoaded(false);
       setLoading(false);
       setSyncing(false);
+      setRefreshing(false);
+      createPaymentRequestKeyRef.current = null;
       return;
     }
     let ignore = false;
@@ -117,9 +134,9 @@ function ChinaumsPaymentModal({
       .then((items) => {
         if (ignore) return;
         setBusinessSubjects(items);
-        const orderSubjectAvailable = items.some((item) => item.id === order.paymentBusinessSubjectId);
+        const orderSubjectAvailable = items.some((item) => item.id === orderPaymentBusinessSubjectId);
         const initialSubjectId =
-          (orderSubjectAvailable ? order.paymentBusinessSubjectId : undefined) ||
+          (orderSubjectAvailable ? orderPaymentBusinessSubjectId : undefined) ||
           items.find((item) => item.isDefault)?.id ||
           items[0]?.id;
         setSelectedBusinessSubjectId(initialSubjectId);
@@ -137,26 +154,30 @@ function ChinaumsPaymentModal({
     return () => {
       ignore = true;
     };
-  }, [open, order?.id, order?.paymentBusinessSubjectId]);
+  }, [open, orderId, orderPaymentBusinessSubjectId]);
 
   async function handlePaidOrder(paidOrder: COrderItem) {
     showCOrderHeadTeacherWechatModal(paidOrder);
-    await onPaid?.(paidOrder);
+    await onPaidRef.current?.(paidOrder);
   }
 
   useEffect(() => {
-    if (!open || !order || !subjectLoaded || payment || !selectedBusinessSubjectId) {
+    if (!open || !orderId || !subjectLoaded || payment || !paymentBusinessSubjectId || !paymentRequestKey) {
+      return;
+    }
+    if (createPaymentRequestKeyRef.current === paymentRequestKey) {
       return;
     }
     let ignore = false;
+    createPaymentRequestKeyRef.current = paymentRequestKey;
 
     async function createPayment() {
       setLoading(true);
       try {
-        const result = await createCDealPaymentQrCode(order.id, {
+        const result = await createCDealPaymentQrCode(orderId, {
           expireMinutes: 30,
-          businessSubjectId: fixedBusinessSubjectId || selectedBusinessSubjectId,
-          amountCent: Math.round(currentPaymentAmount * 100),
+          businessSubjectId: paymentBusinessSubjectId,
+          amountCent: paymentAmountCent,
         });
         if (!ignore) {
           setPayment(result);
@@ -165,6 +186,9 @@ function ChinaumsPaymentModal({
           }
         }
       } catch (error) {
+        if (createPaymentRequestKeyRef.current === paymentRequestKey) {
+          createPaymentRequestKeyRef.current = null;
+        }
         if (!ignore) {
           messageApi.error(error instanceof Error ? error.message : "生成支付码失败");
         }
@@ -179,13 +203,13 @@ function ChinaumsPaymentModal({
     return () => {
       ignore = true;
     };
-  }, [open, order?.id, onPaid, payment, selectedBusinessSubjectId, subjectLoaded]);
+  }, [messageApi, open, orderId, payment, paymentAmountCent, paymentBusinessSubjectId, paymentRequestKey, subjectLoaded]);
 
   useEffect(() => {
-    if (!open || !order || paid) return;
+    if (!open || !orderId || paid) return;
     const timer = window.setInterval(async () => {
       try {
-        const result = await fetchCDealPaymentStatus(order.id);
+        const result = await fetchCDealPaymentStatus(orderId);
         setPayment(result);
         if (result.status === "PAID" || result.order.paymentStatus === "PAID") {
           await handlePaidOrder(result.order);
@@ -195,7 +219,7 @@ function ChinaumsPaymentModal({
       }
     }, 3000);
     return () => window.clearInterval(timer);
-  }, [open, order?.id, paid]);
+  }, [open, orderId, paid]);
 
   async function handleSync() {
     if (!order) return;
@@ -213,6 +237,24 @@ function ChinaumsPaymentModal({
       messageApi.error(error instanceof Error ? error.message : "同步支付状态失败");
     } finally {
       setSyncing(false);
+    }
+  }
+
+  async function handleRefreshPaymentQrCode() {
+    if (!order || !paymentBusinessSubjectId) return;
+    setRefreshing(true);
+    try {
+      const result = await refreshCDealPaymentQrCode(order.id, {
+        expireMinutes: 30,
+        businessSubjectId: paymentBusinessSubjectId,
+        amountCent: paymentAmountCent,
+      });
+      setPayment(result);
+      messageApi.success("支付二维码已刷新");
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "刷新支付二维码失败");
+    } finally {
+      setRefreshing(false);
     }
   }
 
@@ -341,6 +383,11 @@ function ChinaumsPaymentModal({
               <Button icon={<Copy size={15} />} disabled={!paymentUrl} onClick={copyPaymentUrl}>
                 复制链接
               </Button>
+              <PermissionControl permission="crm:c-deal:pay-refresh">
+                <Button icon={<RefreshCw size={15} />} loading={refreshing} onClick={handleRefreshPaymentQrCode}>
+                  刷新二维码
+                </Button>
+              </PermissionControl>
               <PermissionControl permission="crm:c-deal:pay-sync">
                 <Button icon={<RefreshCw size={15} />} loading={syncing} onClick={handleSync}>
                   同步状态

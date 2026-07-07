@@ -31,6 +31,7 @@ from app.services.chinaums_pay import (
     get_chinaums_payment_status,
     handle_chinaums_payment_notify,
     refund_chinaums_payment,
+    refresh_chinaums_payment_qrcode,
     sync_chinaums_payment_status,
 )
 from app.services.crm_c import create_c_payment_record, list_c_order_ledger_records, simulate_c_order_payment
@@ -630,6 +631,37 @@ def test_create_qrcode_uses_timestamp_expire_time_and_fallback_url(monkeypatch) 
         assert _FakeChinaumsClient.last_payload["totalAmount"] == 1
         assert result["billQRCode"].startswith("https://qr-test2.chinaums.com/bills/qrCode.do?id=")
         assert result["billQRCode"].endswith(str(_FakeChinaumsClient.last_payload["qrCodeId"]))
+    finally:
+        db.close()
+
+
+def test_create_qrcode_reuses_active_order_after_sequence_lock(monkeypatch) -> None:
+    """Verify duplicate qrcode requests reuse the payment order created by the first request."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        _seed_payment_config(db)
+        order, payment_order = _seed_payment_order(db)
+        payment_order.request_payload = {"returnUrl": "https://fns.hlxfjy.cn/"}
+        payment_order.amount_cent = 1
+        payment_order.expire_at = datetime.now() + timedelta(minutes=30)
+        db.commit()
+        active_results = [None, payment_order]
+        locks: list[tuple[str, str]] = []
+        _FakeChinaumsClient.response = {"errCode": "SUCCESS", "billQRCode": "https://pay.example/new"}
+        _FakeChinaumsClient.post_called = 0
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+        monkeypatch.setattr("app.services.chinaums_pay._active_payment_order", lambda *_args, **_kwargs: active_results.pop(0))
+        monkeypatch.setattr("app.services.chinaums_pay._lock_biz_no_sequence", lambda _db, _model, field_name, prefix: locks.append((field_name, prefix)))
+
+        result = create_chinaums_payment_qrcode(db, ChinaumsBillQrCodeCreateRequest.model_validate({"orderId": order.id, "expireMinutes": 30}), user)
+
+        assert result["paymentOrderId"] == payment_order.id
+        assert result["paymentNo"] == payment_order.payment_no
+        assert result["billQRCode"] == payment_order.bill_qrcode
+        assert result["amountCent"] == 1
+        assert locks == [("payment_no", "PO")]
+        assert _FakeChinaumsClient.post_called == 0
     finally:
         db.close()
 
@@ -1299,6 +1331,42 @@ def test_paid_order_syncs_to_hanlian_academy_after_payment(monkeypatch) -> None:
         get_settings.cache_clear()
 
 
+def test_hanlian_academy_post_json_sends_new_system_sync_token(monkeypatch) -> None:
+    """Verify Hanlian Academy pushes include the dedicated fixed sync-token header."""
+    monkeypatch.setenv("HANLIAN_ACADEMY_PUSH_TOKEN", "fixed-push-token")
+    get_settings.cache_clear()
+    captured: dict[str, object] = {}
+
+    class FakeResponse:
+        """Provide a minimal urlopen response object for header verification."""
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, _exc_type, _exc, _traceback):
+            return False
+
+        def read(self) -> bytes:
+            return b'{"code":200,"msg":"success","data":true,"success":true}'
+
+    def fake_urlopen(request, timeout):
+        captured["timeout"] = timeout
+        captured["token"] = request.get_header("X-new-system-sync-token")
+        captured["content_type"] = request.get_header("Content-type")
+        return FakeResponse()
+
+    monkeypatch.setattr("app.services.hanlian_academy_sync.urlopen", fake_urlopen)
+
+    from app.services.hanlian_academy_sync import _post_json
+
+    result = _post_json("http://localhost:8082/api/suffix/new-system/synchronous/acceptStudentPaidSync", {"name": "张三"})
+
+    assert result["success"] is True
+    assert captured["token"] == "fixed-push-token"
+    assert captured["content_type"] == "application/json"
+    get_settings.cache_clear()
+
+
 def test_simulate_c_order_payment_backfills_deal_pay_method() -> None:
     """Verify simulated order payment backfills the order deal pay method."""
     db = _make_db()
@@ -1526,6 +1594,65 @@ def test_create_c_deal_payment_qrcode_keeps_selected_business_subject(monkeypatc
     finally:
         db.close()
         get_settings.cache_clear()
+
+
+def test_refresh_c_deal_payment_qrcode_closes_old_payment_and_creates_new_one(monkeypatch) -> None:
+    """Verify refreshing a C-end deal payment QR code closes the old payment order and creates a new one."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, old_payment_order = _seed_payment_order(db)
+        _grant_permissions(db, user, "crm:c-deal:pay", "crm:c-deal:pay-refresh")
+        _seed_payment_config(db)
+        old_payment_order.status = "QR_CREATED"
+        old_payment_order.request_payload = {"returnUrl": "https://fns.hlxfjy.cn/"}
+        old_payment_order.expire_at = datetime.now(UTC) + timedelta(minutes=5)
+        db.commit()
+        _FakeChinaumsClient.response = {"success": True, "billQRCode": "https://example.test/refreshed"}
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        result = refresh_chinaums_payment_qrcode(
+            db,
+            ChinaumsBillQrCodeCreateRequest.model_validate({"orderId": order.id, "expireMinutes": 30}),
+            user,
+        )
+
+        db.refresh(old_payment_order)
+        assert old_payment_order.status == "CLOSED"
+        assert old_payment_order.closed_at is not None
+        assert result["paymentOrderId"] != old_payment_order.id
+        assert result["billQRCode"] == "https://example.test/refreshed"
+        assert db.query(CPaymentOrder).filter(CPaymentOrder.order_id == order.id).count() == 2
+        assert db.query(CPaymentOrder).filter(CPaymentOrder.order_id == order.id, CPaymentOrder.status == "QR_CREATED").count() == 1
+    finally:
+        db.close()
+
+
+def test_refresh_c_deal_payment_qrcode_route_creates_new_payment_order(monkeypatch) -> None:
+    """Verify the refresh route returns a new QR payment order for a C-end deal order."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        _grant_permissions(db, user, "crm:c-deal:pay-refresh")
+        _seed_payment_config(db)
+        app = create_app()
+        _override_app_dependencies(app, db, user)
+        client = TestClient(app)
+        _FakeChinaumsClient.response = {"success": True, "billQRCode": "https://example.test/refreshed"}
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        response = client.post(
+            f"/api/admin/crm/c-deals/{order.id}/payment/qrcode/refresh",
+            json={"expireMinutes": 30},
+        )
+
+        assert response.status_code == 200
+        payload = response.json()["data"]
+        assert payload["billQRCode"] == "https://example.test/refreshed"
+        assert payload["paymentOrderId"] is not None
+    finally:
+        db.close()
 
 
 def test_hanlian_academy_sync_failure_does_not_rollback_paid_order(monkeypatch) -> None:
@@ -2550,13 +2677,11 @@ def test_product_change_special_sync_uses_certificate_dimension_operation(monkey
         db.refresh(order)
         assert order.legacy_class_id == 202
         assert [call[0] for call in calls] == [
-            "http://localhost:8082/api/suffix/new-system/synchronous/acceptStudentPaidSync",
             "http://localhost:8082/api/suffix/new-system/synchronous/acceptSpecialSync",
         ]
-        assert calls[0][1]["courses"][0]["class_class_id"] == 202
-        assert calls[1][1]["operate_type"] == "ChangeDirection"
-        assert calls[1][1]["old_product_class_id"] == 101
-        assert calls[1][1]["new_product_class_id"] == 202
+        assert calls[0][1]["operate_type"] == "ChangeDirection"
+        assert calls[0][1]["old_product_class_id"] == 101
+        assert calls[0][1]["new_product_class_id"] == 202
         record = db.query(HanlianAcademyStudentSyncRecord).filter(HanlianAcademyStudentSyncRecord.sync_scene == f"PRODUCT_CHANGE_{item.id}").one()
         assert record.status == "SUCCESS"
     finally:
@@ -2695,8 +2820,8 @@ def test_product_change_special_sync_missing_target_mapping_records_failure(monk
         get_settings.cache_clear()
 
 
-def test_product_change_special_sync_primes_paid_student_before_special_sync(monkeypatch) -> None:
-    """Verify product-change sync primes the paid-student record before special sync."""
+def test_product_change_special_sync_only_posts_special_business(monkeypatch) -> None:
+    """Verify product-change sync only posts the special-business payload."""
     monkeypatch.setenv("HANLIAN_ACADEMY_SYNC_ENABLED", "true")
     monkeypatch.setenv("HANLIAN_ACADEMY_BASE_URL", "http://localhost:8082")
     get_settings.cache_clear()
@@ -2726,12 +2851,10 @@ def test_product_change_special_sync_primes_paid_student_before_special_sync(mon
         sync_applied_product_change_to_hanlian_academy(db, item.id, user)
 
         assert [call[0] for call in calls] == [
-            "http://localhost:8082/api/suffix/new-system/synchronous/acceptStudentPaidSync",
             "http://localhost:8082/api/suffix/new-system/synchronous/acceptSpecialSync",
         ]
-        assert calls[0][1]["courses"][0]["class_class_id"] == 202
-        assert calls[1][1]["old_product_class_id"] == 101
-        assert calls[1][1]["new_product_class_id"] == 202
+        assert calls[0][1]["old_product_class_id"] == 101
+        assert calls[0][1]["new_product_class_id"] == 202
         record = db.query(HanlianAcademyStudentSyncRecord).filter(HanlianAcademyStudentSyncRecord.sync_scene == f"PRODUCT_CHANGE_{item.id}").one()
         assert record.status == "SUCCESS"
     finally:

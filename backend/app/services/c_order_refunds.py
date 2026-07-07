@@ -1224,6 +1224,80 @@ def _execute_auto_refund(db: Session, item: COrderRefundApplication, operator: U
     db.add(item)
 
 
+def create_low_price_rejected_auto_refund(db: Session, order: COrder, operator: UnifiedUser) -> COrderRefundApplication | None:
+    """Create and execute a full automatic refund after low-price approval rejection."""
+    if _to_decimal(order.paid_amount) <= 0:
+        return None
+    existing = (
+        db.query(COrderRefundApplication)
+        .filter(
+            COrderRefundApplication.order_id == order.id,
+            COrderRefundApplication.refund_biz_type == "LOW_PRICE_REJECTED",
+            COrderRefundApplication.is_deleted.is_(False),
+        )
+        .order_by(COrderRefundApplication.id.desc())
+        .first()
+    )
+    if existing is not None:
+        return existing
+    active = (
+        db.query(COrderRefundApplication)
+        .filter(
+            COrderRefundApplication.order_id == order.id,
+            COrderRefundApplication.refund_status.in_(ACTIVE_REFUND_STATUSES),
+            COrderRefundApplication.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if active is not None:
+        return None
+    refundable_amount = _current_refundable_amount(db, order)
+    if refundable_amount <= 0:
+        return None
+    payment_order = _latest_paid_payment_order(db, order.id)
+    item = COrderRefundApplication(
+        application_no=_generate_biz_no(db, COrderRefundApplication, "application_no", "RA"),
+        refund_biz_type="LOW_PRICE_REJECTED",
+        order_id=order.id,
+        order_no=order.order_no,
+        student_id=order.student_id,
+        customer_id=order.customer_id,
+        refund_source_type=_refund_source_type(order, payment_order),
+        refund_method="FULL",
+        refund_amount=refundable_amount,
+        refundable_amount=refundable_amount,
+        paid_amount=_to_decimal(order.paid_amount),
+        refund_sku_items=[],
+        refund_reason="成交低价审批被驳回，系统自动退款",
+        convert_to_refund_student=True,
+        approval_status="APPROVED",
+        refund_status="REFUNDING",
+        payment_order_id=payment_order.id if payment_order else None,
+        owner_id=order.owner_id,
+        created_by=operator.id,
+        updated_by=operator.id,
+        remark="成交低价审批驳回自动退款",
+        source_snapshot={"source": "LOW_PRICE_APPROVAL_REJECTED"},
+    )
+    db.add(item)
+    order.refund_status = item.refund_status
+    order.updated_by = operator.id
+    db.add(order)
+    db.flush()
+    _execute_auto_refund(db, item, operator)
+    set_audit_target("c_order_refund_application", item.id, item.application_no)
+    set_audit_content(f"成交低价审批驳回后为订单【{order.order_no}】自动退款，金额：¥{_money(item.refund_amount)}")
+    set_audit_diff(
+        {
+            "orderNo": order.order_no,
+            "applicationNo": item.application_no,
+            "refundAmount": _money(item.refund_amount),
+            "refundStatus": item.refund_status,
+        }
+    )
+    return item
+
+
 def _mark_order_after_refund(db: Session, order: COrder, item: COrderRefundApplication, operator_id: int) -> None:
     """Mark order and student-related order validity after refund success."""
     if item.convert_to_refund_student:

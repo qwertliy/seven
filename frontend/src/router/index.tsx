@@ -164,6 +164,7 @@ const FundLedgerPage = lazy(() => import("@/pages/finance/FundLedgerPage"));
 const InvoiceApplicationPage = lazy(
   () => import("@/pages/finance/InvoiceApplicationPage")
 );
+const MyInvoicePage = lazy(() => import("@/pages/finance/MyInvoicePage"));
 const ReceivablePage = lazy(() => import("@/pages/finance/ReceivablePage"));
 const RebateApplicationPage = lazy(
   () => import("@/pages/finance/RebateApplicationPage")
@@ -384,6 +385,10 @@ function AppRouter() {
             {
               path: "finance/invoice-applications",
               element: renderPage(<InvoiceApplicationPage />),
+            },
+            {
+              path: "invoices/my-invoices",
+              element: renderPage(<MyInvoicePage />),
             },
             {
               path: "finance/payables/refund-applications",

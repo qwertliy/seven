@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, get_current_student
@@ -91,11 +91,12 @@ def run_education_certificate_ocr_route(
 
 @router.get("/materials")
 def get_materials_route(
+    order_id: int | None = Query(default=None, alias="orderId"),
     db: Session = Depends(db_dependency),
     current_student: Student = Depends(get_current_student),
 ):
     """Return current student's material template and submissions."""
-    return success_response(get_student_materials(db, current_student), get_request_id())
+    return success_response(get_student_materials(db, current_student, order_id), get_request_id())
 
 
 @router.put("/materials")
@@ -110,8 +111,9 @@ def get_materials_route(
 )
 def save_materials_route(
     payload: StudentMaterialSaveRequest,
+    order_id: int | None = Query(default=None, alias="orderId"),
     db: Session = Depends(db_dependency),
     current_student: Student = Depends(get_current_student),
 ):
     """Save current student's material submissions."""
-    return success_response(save_student_materials(db, current_student, payload), get_request_id())
+    return success_response(save_student_materials(db, current_student, payload, order_id), get_request_id())

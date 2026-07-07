@@ -128,6 +128,7 @@ CRM_C_SCOPE_MODULES = {
 }
 
 C_ORDER_APPROVAL_BIZ_TYPES = (
+    "crm_c_order_low_price",
     "crm_c_free_service",
     "crm_c_service_first",
     "crm_c_order_fund_ledger",
@@ -146,6 +147,7 @@ _C_ORDER_COLUMN_CACHE: dict[str, tuple[str, ...]] = {}
 DEFAULT_C_CONTRACT_VALIDITY_YEARS = 1
 C_ORDER_RELATED_APPROVAL_LABELS = {
     "crm_c_contract": "C端合同审批",
+    "crm_c_order_low_price": "成交低价审批",
     "finance_refund": "退费审批",
     "finance_rebate": "返费审批",
     "crm_c_free_service": "免费服务审批",
@@ -173,6 +175,9 @@ C_ORDER_ROW_OPERATION_SCOPE_PERMISSIONS = (
     "crm:c-deal:invoice-apply",
 )
 C_ORDER_CANCELLED_STATUSES = {"CANCELLED", "CANCELED"}
+LOW_PRICE_PENDING_EFFECT_REASON = "LOW_PRICE_APPROVAL"
+LOW_PRICE_REJECTED_EFFECT_REASON = "LOW_PRICE_REJECTED"
+LOW_PRICE_CANCELED_EFFECT_REASON = "LOW_PRICE_CANCELED"
 CRM_C_EXPORT_LIMIT = 10000
 DATA_SCOPE_RANK = {"ALL": 0, "DEPT_AND_CHILD": 1, "DEPT": 2, "CUSTOM": 3, "SELF": 4, "NONE": 5}
 
@@ -1681,14 +1686,20 @@ def _resolve_lead_certificates(db: Session, certificate_ids: list[int] | None) -
     return ids, [certificate_map[item] for item in ids]
 
 
-def _generate_biz_no(db: Session, model, field_name: str, prefix: str) -> str:
-    """Generate one readable business number using date and daily sequence."""
+def _lock_biz_no_sequence(db: Session, model, field_name: str, prefix: str) -> None:
+    """Serialize one PostgreSQL daily business number sequence in the current transaction."""
     today = _today_compact()
     bind = db.get_bind()
     if bind is not None and bind.dialect.name == "postgresql":
         lock_key_source = f"{model.__tablename__}:{field_name}:{prefix}:{today}"
         lock_key = int.from_bytes(hashlib.sha256(lock_key_source.encode("utf-8")).digest()[:8], "big", signed=True)
         db.execute(text("SELECT pg_advisory_xact_lock(:lock_key)"), {"lock_key": lock_key})
+
+
+def _generate_biz_no(db: Session, model, field_name: str, prefix: str) -> str:
+    """Generate one readable business number using date and daily sequence."""
+    today = _today_compact()
+    _lock_biz_no_sequence(db, model, field_name, prefix)
     like_pattern = f"{prefix}{today}%"
     column = getattr(model, field_name)
     latest_no = db.query(column).filter(column.like(like_pattern)).order_by(column.desc()).first()
@@ -1787,14 +1798,68 @@ def _should_apply_c_order_effective_side_effects(order: COrder) -> bool:
     return False
 
 
+def _order_has_unapproved_low_price_approval(
+    db: Session,
+    order_id: int | None,
+    *,
+    exclude_instance_id: int | None = None,
+) -> bool:
+    """Return whether one order has a low-price approval that is not approved yet."""
+    if not order_id:
+        return False
+    from app.models.approval import ApprovalInstance
+
+    query = db.query(ApprovalInstance.status).filter(
+        ApprovalInstance.biz_type == "crm_c_order_low_price",
+        ApprovalInstance.biz_id == order_id,
+        ApprovalInstance.is_deleted.is_(False),
+    )
+    if exclude_instance_id is not None:
+        query = query.filter(ApprovalInstance.id > exclude_instance_id)
+    latest = query.order_by(ApprovalInstance.created_at.desc(), ApprovalInstance.id.desc()).first()
+    return bool(latest and latest[0] != "APPROVED")
+
+
+def sync_c_order_low_price_effect_status(
+    db: Session,
+    order: COrder,
+    *,
+    approved_low_price_instance_id: int | None = None,
+) -> bool:
+    """Sync order effective status with low-price approval state and return whether it is effective."""
+    low_price_reasons = {
+        LOW_PRICE_PENDING_EFFECT_REASON,
+        LOW_PRICE_REJECTED_EFFECT_REASON,
+        LOW_PRICE_CANCELED_EFFECT_REASON,
+    }
+    if order.order_effect_status == "INVALID" and order.order_effect_reason not in low_price_reasons:
+        return False
+    if _order_has_unapproved_low_price_approval(db, order.id, exclude_instance_id=approved_low_price_instance_id):
+        order.order_effect_status = "PENDING_APPROVAL"
+        order.order_effect_reason = LOW_PRICE_PENDING_EFFECT_REASON
+        db.add(order)
+        return False
+    order.order_effect_status = "VALID"
+    if order.order_effect_reason in low_price_reasons:
+        order.order_effect_reason = None
+    db.add(order)
+    return True
+
+
 def ensure_c_order_effective_side_effects(
     db: Session,
     order: COrder,
     current_user: UnifiedUser | None,
     *,
     source: str,
+    approved_low_price_instance_id: int | None = None,
 ) -> Student | None:
     """Apply student binding, supplier hook and auto class assignment after an order becomes effective."""
+    sync_c_order_low_price_effect_status(
+        db,
+        order,
+        approved_low_price_instance_id=approved_low_price_instance_id,
+    )
     if not _should_apply_c_order_effective_side_effects(order):
         return None
     student = _create_or_update_student_from_paid_order(db, order, current_user)
@@ -1810,6 +1875,40 @@ def ensure_c_order_effective_side_effects(
     trigger_auto_class_assignment_for_order(db, order, current_user, source=source)
     db.flush()
     return student
+
+
+def _cancel_running_c_order_low_price_approval(
+    db: Session,
+    order: COrder,
+    operator: UnifiedUser | None,
+) -> int | None:
+    """Cancel the running low-price approval bound to one canceled C-end order."""
+    if operator is None:
+        return None
+    from app.models.approval import ApprovalInstance
+    from app.services.approval_engine import cancel_approval_instance
+
+    instance = (
+        db.query(ApprovalInstance)
+        .filter(
+            ApprovalInstance.biz_type == "crm_c_order_low_price",
+            ApprovalInstance.biz_id == order.id,
+            ApprovalInstance.status == "RUNNING",
+            ApprovalInstance.is_deleted.is_(False),
+        )
+        .order_by(ApprovalInstance.created_at.desc(), ApprovalInstance.id.desc())
+        .first()
+    )
+    if instance is None:
+        return None
+    canceled = cancel_approval_instance(
+        db,
+        instance_id=instance.id,
+        comment=f"订单取消自动撤回审批，订单号：{order.order_no}",
+        operator=operator,
+        force=True,
+    )
+    return canceled.id
 
 
 def _serialize_jsonish(value: object | None) -> object | None:
@@ -6243,11 +6342,43 @@ def _build_public_contract_payload(contract: CContract, order: COrder | None, cu
 
 def _contract_requires_approval(db: Session, payload: CConfirmDealRequest, product: CourseProduct) -> bool:
     """Return whether one C-end contract must enter approval."""
-    threshold_base_price = _order_channel_base_price(db, product.id, payload.channel_id) if payload.channel_id else _as_float(product.base_price)
     requires_approval = bool(_normalize_text(payload.special_terms))
+    threshold_base_price = _deal_approval_base_price(db, product, payload.channel_id)
     if threshold_base_price is not None:
         requires_approval = requires_approval or _money(payload.amount) < _money(threshold_base_price)
     return requires_approval
+
+
+def _effective_product_base_price(product: CourseProduct) -> float | None:
+    """Return product base price, falling back to sale price when base price is empty or zero."""
+    base_price = _as_float(product.base_price)
+    if base_price is not None and base_price > 0:
+        return base_price
+    return _as_float(product.sale_price)
+
+
+def _deal_approval_base_price(db: Session, product: CourseProduct, channel_id: int | None) -> float | None:
+    """Return the low-price approval threshold for one deal payload."""
+    product_base_price = _effective_product_base_price(product)
+    if channel_id is None:
+        return product_base_price
+    channel = (
+        db.query(SystemOrderChannel.channel_type)
+        .filter(SystemOrderChannel.id == channel_id, SystemOrderChannel.is_deleted.is_(False))
+        .first()
+    )
+    if channel is not None and channel[0] == "SPECIAL":
+        return product_base_price
+    channel_base_price = _order_channel_base_price(db, product.id, channel_id)
+    if channel_base_price is not None and channel_base_price > 0:
+        return channel_base_price
+    return product_base_price
+
+
+def _deal_requires_low_price_approval(db: Session, payload: CConfirmDealRequest, product: CourseProduct) -> bool:
+    """Return whether the deal amount is lower than the effective base price."""
+    threshold_base_price = _deal_approval_base_price(db, product, payload.channel_id)
+    return threshold_base_price is not None and _money(payload.amount) < _money(threshold_base_price)
 
 
 def _get_on_shelf_course_product_or_404(db: Session, product_id: int) -> tuple[CourseProduct, str | None]:
@@ -6940,6 +7071,9 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     receipt_account = None
     deposit_enabled = bool(payload.deposit_enabled)
     deposit_amount = _money(payload.deposit_amount) if payload.deposit_amount is not None else None
+    deal_pay_method = (payload.deal_pay_method or "ONLINE").strip().upper()
+    if deal_pay_method not in DEAL_PAY_METHODS:
+        raise AppError("CRM-C-DEAL-PAY-METHOD-001", "成交支付方式不合法", 400)
     if payload.channel_id:
         channel = (
             db.query(SystemOrderChannel)
@@ -6953,23 +7087,20 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         )
         if channel is None:
             raise AppError("CRM-C-DEAL-CHANNEL-001", "请选择已审核通过且启用的成交渠道", 400)
-        deal_pay_method = (payload.deal_pay_method or "ONLINE").strip().upper()
-        if deal_pay_method not in DEAL_PAY_METHODS:
-            raise AppError("CRM-C-DEAL-PAY-METHOD-001", "成交支付方式不合法", 400)
-        if deal_pay_method == "BANK_TRANSFER":
-            if payload.receipt_account_id is None:
-                raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-001", "对公转账请选择到账账户", 400)
-            receipt_account = (
-                db.query(SystemReceiptAccount)
-                .filter(
-                    SystemReceiptAccount.id == payload.receipt_account_id,
-                    SystemReceiptAccount.is_deleted.is_(False),
-                    SystemReceiptAccount.status == "ACTIVE",
-                )
-                .first()
+    if deal_pay_method == "BANK_TRANSFER":
+        if payload.receipt_account_id is None:
+            raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-001", "对公转账请选择到账账户", 400)
+        receipt_account = (
+            db.query(SystemReceiptAccount)
+            .filter(
+                SystemReceiptAccount.id == payload.receipt_account_id,
+                SystemReceiptAccount.is_deleted.is_(False),
+                SystemReceiptAccount.status == "ACTIVE",
             )
-            if receipt_account is None:
-                raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-002", "请选择启用中的到账账户", 400)
+            .first()
+        )
+        if receipt_account is None:
+            raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-002", "请选择启用中的到账账户", 400)
     if payload.supplier_product_price_id:
         supplier_price = (
             db.query(SystemSupplierProductPrice)
@@ -7023,7 +7154,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             raise AppError("CRM-C-DEAL-BUSINESS-SUBJECT-001", "到账账户未配置主体，请先到主体管理补充", 400)
         _active_business_subject_or_404(db, receipt_account.business_subject_id)
     payment_business_subject = None
-    if payload.business_subject_id is not None and (payload.deal_pay_method or "ONLINE").strip().upper() == "ONLINE":
+    if payload.business_subject_id is not None and deal_pay_method == "ONLINE":
         payment_business_subject = _active_business_subject_or_404(db, payload.business_subject_id)
     order_amount = 0 if is_free_service else payload.amount
     if not is_free_service and order_amount <= 0:
@@ -7036,6 +7167,10 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         if _money(deposit_amount) >= _money(order_amount):
             raise AppError("CRM-C-DEAL-DEPOSIT-003", "定金金额必须小于成交金额", 400)
     _check_student_certificate_conflict(db, phone, product.certificate_id)
+    low_price_requires_approval = (not is_free_service) and _deal_requires_low_price_approval(db, payload, product)
+    low_price_order_requires_approval = low_price_requires_approval and (
+        payload.channel_id is not None or payload.contract_template_id is None or service_first
+    )
 
     lead: Lead | None = None
     source_customer: Customer | None = None
@@ -7133,6 +7268,8 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         unpaid_amount=order_amount,
         payment_status="FREE_SERVICE" if is_free_service else "UNPAID",
         status="FREE_SERVICE" if is_free_service else "PENDING_PAY",
+        order_effect_status="PENDING_APPROVAL" if low_price_order_requires_approval else "VALID",
+        order_effect_reason=LOW_PRICE_PENDING_EFFECT_REASON if low_price_order_requires_approval else None,
         expire_at=None if is_free_service else datetime.now(UTC) + timedelta(days=7),
         deal_pay_method=deal_pay_method,
         payment_business_subject_id=payment_business_subject.id if payment_business_subject else None,
@@ -7243,6 +7380,23 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             trigger_type="ON_CREATE",
         )
         db.refresh(contract)
+    low_price_approval_instance = None
+    if low_price_order_requires_approval:
+        from app.services.approval_engine import submit_c_order_low_price_for_approval
+
+        low_price_approval_instance = submit_c_order_low_price_for_approval(
+            db,
+            order_id=order.id,
+            operator=current_user,
+            submit_source="AUTO",
+            comment="成交金额低于底价后自动提交审批",
+            trigger_type="ON_CREATE",
+            approval_base_price=_deal_approval_base_price(db, product, payload.channel_id),
+            product_base_price=_effective_product_base_price(product),
+            product_sale_price=_as_float(product.sale_price),
+            channel_base_price=_order_channel_base_price(db, product.id, payload.channel_id) if payload.channel_id else None,
+            channel_type=channel.channel_type if channel else None,
+        )
     fund_allocation = None
     fund_ledger_approval_instance = None
     if payload.fund_ledger_id is not None:
@@ -7338,6 +7492,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             "orderNo": order.order_no,
             "contractNo": contract.contract_no if contract else None,
             "contractApprovalInstanceId": contract_approval_instance.id if contract_approval_instance else None,
+            "lowPriceApprovalInstanceId": low_price_approval_instance.id if low_price_approval_instance else None,
             "contractTemplateId": contract.template_id if contract else None,
             "amount": str(order.amount),
             "depositEnabled": deposit_enabled,
@@ -7358,16 +7513,17 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         },
     )
     channel_map = _c_order_channel_map(db, [order])
+    owner_map = _get_user_profile_map(db, {order.owner_id} if order.owner_id else set())
     return {
         "order": serialize_c_order(
             order,
             contract=contract,
-            owner_name=current_user.real_name,
+            owner_name=owner_map.get(order.owner_id, {}).get("name"),
             channel=channel_map.get(order.channel_id),
             db=db,
         ),
         "contract": serialize_c_contract(contract, order, customer, current_user.real_name) if contract else None,
-        "requiresApproval": requires_approval,
+        "requiresApproval": requires_approval or low_price_order_requires_approval,
     }
 
 
@@ -7409,9 +7565,11 @@ def _cancel_c_order_internal(
         active_payment_order.updated_by = operator.id if operator else active_payment_order.updated_by
         db.add(active_payment_order)
     db.commit()
+    canceled_low_price_approval_id = _cancel_running_c_order_low_price_approval(db, order, operator)
     db.refresh(order)
     contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
     channel_map = _c_order_channel_map(db, [order])
+    owner_map = _get_user_profile_map(db, {order.owner_id} if order.owner_id else set())
     _audit_target(
         "crm_c_deal",
         order.id,
@@ -7423,10 +7581,16 @@ def _cancel_c_order_internal(
             "status": order.status,
             "paymentStatus": order.payment_status,
             "paymentOrderId": active_payment_order.id if active_payment_order else None,
+            "canceledLowPriceApprovalInstanceId": canceled_low_price_approval_id,
         },
     )
     return {
-        "order": serialize_c_order(order, contract=contract, owner_name=(operator.real_name if operator else None), channel=channel_map.get(order.channel_id)),
+        "order": serialize_c_order(
+            order,
+            contract=contract,
+            owner_name=owner_map.get(order.owner_id, {}).get("name"),
+            channel=channel_map.get(order.channel_id),
+        ),
     }
 
 
@@ -8315,6 +8479,7 @@ def create_c_payment_record(db: Session, payload: CPaymentRecordCreateRequest, c
     elif _money(order.paid_amount) > 0:
         order.payment_status = "PARTIAL"
         order.status = "PARTIAL_PAID"
+    sync_c_order_low_price_effect_status(db, order)
     order.updated_by = current_user.id
     db.add(item)
     db.add(order)
@@ -8377,11 +8542,12 @@ def simulate_c_order_payment(db: Session, order_id: int, current_user: UnifiedUs
     customer = db.query(Customer).filter(Customer.id == order.customer_id).first()
     contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
     channel_map = _c_order_channel_map(db, [order])
+    owner_map = _get_user_profile_map(db, {order.owner_id} if order.owner_id else set())
     return {
         "order": serialize_c_order(
             order,
             contract,
-            current_user.real_name,
+            owner_map.get(order.owner_id, {}).get("name"),
             fee_items=order_fee_item_map(db, [order.id]).get(order.id),
             channel=channel_map.get(order.channel_id),
             db=db,
@@ -8402,11 +8568,12 @@ def get_c_order_detail(db: Session, current_user: UnifiedUser, order_id: int) ->
     fee_item_map = order_fee_item_map(db, [order.id])
     advance_payment_orders = _advance_payment_orders_for_order(db, order.id)
     student_replacement = _c_order_student_replacement_detail(db, current_user, order)
+    owner_map = _get_user_profile_map(db, {order.owner_id} if order.owner_id else set())
     return {
         "order": serialize_c_order(
             order,
             contract=contract,
-            owner_name=current_user.real_name,
+            owner_name=owner_map.get(order.owner_id, {}).get("name"),
             product_detail=product_map.get(order.product_id),
             fee_items=fee_item_map.get(order.id),
             channel=channel_map.get(order.channel_id),

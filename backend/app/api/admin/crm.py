@@ -178,6 +178,7 @@ from app.services.chinaums_pay import (
     get_appraisal_fee_advance_payment_status,
     get_chinaums_payment_status,
     refund_chinaums_payment,
+    refresh_chinaums_payment_qrcode,
     simulate_appraisal_fee_advance_payment,
     sync_appraisal_fee_advance_payment_status,
     sync_chinaums_payment_status,
@@ -1181,6 +1182,28 @@ def create_c_deal_payment_qrcode_route(
         }
     )
     return success_response(create_chinaums_payment_qrcode(db, payload, current_user), get_request_id())
+
+
+@router.post("/crm/c-deals/{order_id}/payment/qrcode/refresh")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-deal:pay-refresh", default_content="刷新银联支付码")
+def refresh_c_deal_payment_qrcode_route(
+    order_id: int,
+    payload: ChinaumsBillQrCodeCreateRequest | None = None,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:pay-refresh")),
+):
+    """Refresh one Chinaums payment QR code for a C-end deal order."""
+    payload = payload or ChinaumsBillQrCodeCreateRequest.model_validate({})
+    payload = ChinaumsBillQrCodeCreateRequest.model_validate(
+        {
+            "orderId": order_id,
+            "businessSubjectId": payload.business_subject_id,
+            "amountCent": payload.amount_cent,
+            "expireMinutes": payload.expire_minutes,
+            "remark": payload.remark,
+        }
+    )
+    return success_response(refresh_chinaums_payment_qrcode(db, payload, current_user), get_request_id())
 
 
 @router.post("/crm/c-deals/payment/qrcode/batch")

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { DatePicker, ImageUploader, Input } from "antd-mobile";
-import type { ImageUploadItem } from "antd-mobile";
-import { ChevronRight } from "lucide-react";
+import Taro from "@tarojs/taro";
+import { Button, Image, Input, Picker, Text, View } from "@tarojs/components";
 import { runEducationCertificateOcr, runIdCardOcr, type StudentBasicProfile } from "@/api/profile";
-import { fetchFileAccessUrl, uploadFileToQiniu } from "@/api/storage";
+import { fetchFileAccessUrl, uploadFileToQiniu, type LocalUploadFile } from "@/api/storage";
 import { formatDate } from "@/utils/date";
 import type { FileAsset } from "@/types/material";
+import { previewImage, showToast } from "@/utils/platform";
 
 export type BasicProfileDraft = {
   nation?: string;
@@ -24,15 +24,6 @@ type BasicProfileFormProps = {
   onDraftChange: (draft: BasicProfileDraft) => void;
   onToast: (message: string) => void;
 };
-
-function toImageItem(file?: FileAsset | null): ImageUploadItem[] {
-  if (!file?.key || !file.url) return [];
-  return [{ key: file.key, url: file.url || "", extra: file }];
-}
-
-function toFileAsset(item?: ImageUploadItem): FileAsset | null {
-  return item?.extra ? (item.extra as FileAsset) : null;
-}
 
 function persistableFileAsset(file?: FileAsset | null): FileAsset | null {
   if (!file) return null;
@@ -93,9 +84,74 @@ function dateValue(value?: string | null) {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
-function formatLocalDate(value: Date) {
-  const pad = (item: number) => String(item).padStart(2, "0");
-  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+function uploadFileName(path: string, fallback: string) {
+  return path.split("/").pop() || fallback;
+}
+
+async function chooseOneImage(fieldCode: "id_card_front" | "id_card_back" | "education_certificate"): Promise<{
+  localFile: LocalUploadFile;
+  asset: FileAsset;
+}> {
+  const result = await Taro.chooseImage({
+    count: 1,
+    sizeType: ["compressed", "original"],
+    sourceType: ["album", "camera"],
+  });
+  const tempFile = (result.tempFiles?.[0] || {}) as { path?: string; tempFilePath?: string; size?: number; type?: string; originalFileObj?: File };
+  const path = tempFile.path || tempFile.tempFilePath || result.tempFilePaths[0];
+  const localFile = {
+    path,
+    name: tempFile.originalFileObj?.name || uploadFileName(path, `${fieldCode}.jpg`),
+    size: tempFile.size,
+    type: tempFile.type || tempFile.originalFileObj?.type || "image/*",
+  };
+  const uploaded = await uploadFileToQiniu(localFile, fieldCode);
+  return {
+    localFile,
+    asset: { ...uploaded, url: uploaded.url || localFile.path },
+  };
+}
+
+type ProfileImageFieldProps = {
+  file: FileAsset | null;
+  label: string;
+  fieldCode: "id_card_front" | "id_card_back" | "education_certificate";
+  onChange: (file: FileAsset | null) => void;
+};
+
+/** Render one profile image upload tile backed by Qiniu. */
+function ProfileImageField({ file, label, fieldCode, onChange }: ProfileImageFieldProps) {
+  const [uploading, setUploading] = useState(false);
+
+  async function handleChoose() {
+    if (uploading) return;
+    setUploading(true);
+    try {
+      const result = await chooseOneImage(fieldCode);
+      onChange(result.asset);
+    } catch (error) {
+      if (String((error as { errMsg?: string })?.errMsg || "").includes("cancel")) return;
+      showToast(error instanceof Error ? error.message : "图片上传失败");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  return (
+    <View className="profile-image-field">
+      {file?.url ? (
+        <View className="profile-image-preview">
+          <Image src={file.url} mode="aspectFill" onClick={() => previewImage(file.url || "")} />
+          <Button className="image-upload-remove" onClick={() => onChange(null)}>×</Button>
+        </View>
+      ) : (
+        <Button className="image-upload-add single" onClick={() => void handleChoose()}>
+          <Text className="upload-plus">+</Text>
+          <Text>{uploading ? "上传中" : label}</Text>
+        </Button>
+      )}
+    </View>
+  );
 }
 
 /** Render student-owned basic identity profile form. */
@@ -196,119 +252,102 @@ function BasicProfileForm({ profile, onChange, onDraftChange, onToast }: BasicPr
       .finally(() => setRecognizingEducation(false));
   }, [educationCertificateFile, educationOcrTrigger, onChange, onToast, recognizingEducation]);
 
-  async function uploadProfileImage(file: File, fieldCode: "id_card_front" | "id_card_back" | "education_certificate") {
-    const uploaded = await uploadFileToQiniu(file, fieldCode);
-    const previewUrl = uploaded.url || URL.createObjectURL(file);
-    const fileAsset = { ...uploaded, url: previewUrl };
-    return {
-      key: uploaded.key,
-      url: previewUrl,
-      extra: fileAsset,
-    };
-  }
-
   return (
-    <section className="material-card basic-profile-card">
-      <div className="profile-card-head">
-        <div>
-          <h1 className="step-title">基础信息</h1>
-          <p>{profile.studentName} · {profile.phone}</p>
-        </div>
-        <span>{recognizing || recognizingEducation ? "识别中" : ocrStatusText(profile.idCardOcrStatus)}</span>
-      </div>
-      <div className="basic-readonly-grid">
-        <div>
-          <span>身份证号</span>
-          <strong>{profile.idCardNo || "未维护"}</strong>
-        </div>
-        <div>
-          <span>年龄</span>
-          <strong>{profile.age ?? "未维护"}</strong>
-        </div>
-      </div>
-      <div className="material-field-card">
-        <div className="material-field-head"><span>身份证正面</span></div>
-        <ImageUploader
-          value={toImageItem(frontFile)}
-          maxCount={1}
-          accept="image/*"
-          upload={(file) => uploadProfileImage(file, "id_card_front")}
-          onChange={(items) => {
-            setFrontFile(toFileAsset(items[0]));
+    <View className="material-card basic-profile-card">
+      <View className="profile-card-head">
+        <View>
+          <Text className="step-title">基础信息</Text>
+          <Text className="profile-card-desc">{profile.studentName} · {profile.phone}</Text>
+        </View>
+        <Text className="profile-status">{recognizing || recognizingEducation ? "识别中" : ocrStatusText(profile.idCardOcrStatus)}</Text>
+      </View>
+      <View className="basic-readonly-grid">
+        <View>
+          <Text className="basic-readonly-label">身份证号</Text>
+          <Text className="basic-readonly-value">{profile.idCardNo || "未维护"}</Text>
+        </View>
+        <View>
+          <Text className="basic-readonly-label">年龄</Text>
+          <Text className="basic-readonly-value">{profile.age ?? "未维护"}</Text>
+        </View>
+      </View>
+      <View className="material-field-card">
+        <View className="material-field-head"><Text className="material-field-label">身份证正面</Text></View>
+        <ProfileImageField
+          file={frontFile}
+          label="上传正面"
+          fieldCode="id_card_front"
+          onChange={(file) => {
+            setFrontFile(file);
             setOcrTrigger((value) => value + 1);
           }}
         />
-      </div>
-      <div className="material-field-card">
-        <div className="material-field-head"><span>身份证反面</span></div>
-        <ImageUploader
-          value={toImageItem(backFile)}
-          maxCount={1}
-          accept="image/*"
-          upload={(file) => uploadProfileImage(file, "id_card_back")}
-          onChange={(items) => {
-            setBackFile(toFileAsset(items[0]));
+      </View>
+      <View className="material-field-card">
+        <View className="material-field-head"><Text className="material-field-label">身份证反面</Text></View>
+        <ProfileImageField
+          file={backFile}
+          label="上传反面"
+          fieldCode="id_card_back"
+          onChange={(file) => {
+            setBackFile(file);
             setOcrTrigger((value) => value + 1);
           }}
         />
-      </div>
-      <p className="profile-ocr-note">
+      </View>
+      <Text className="profile-ocr-note">
       上传身份证正面后会自动识别，识别结果仍可手动修正。
-      </p>
-      <div className="material-field-card">
-        <div className="material-field-head"><span>民族</span></div>
-        <Input value={nation} placeholder="上传身份证后可自动识别" clearable onChange={setNation} />
-      </div>
-      <div className="material-field-card">
-        <div className="material-field-head"><span>户口所在地</span></div>
-        <Input value={householdRegion} placeholder="请输入省 / 市 / 区" clearable onChange={setHouseholdRegion} />
-      </div>
-      <div className="material-field-card">
-        <div className="material-field-head"><span>身份证地址</span></div>
-        <Input value={idCardAddress} placeholder="上传身份证后可自动识别" clearable onChange={setIdCardAddress} />
-      </div>
-      <div className="material-field-card">
-        <div className="material-field-head">
-          <span>学历证明附件</span>
-          <div><em>{recognizingEducation ? "识别中" : educationOcrStatusText(profile.educationCertificateOcrStatus)}</em></div>
-        </div>
-        <ImageUploader
-          value={toImageItem(educationCertificateFile)}
-          maxCount={1}
-          accept="image/*"
-          upload={(file) => uploadProfileImage(file, "education_certificate")}
-          onChange={(items) => {
-            setEducationCertificateFile(toFileAsset(items[0]));
+      </Text>
+      <View className="material-field-card">
+        <View className="material-field-head"><Text className="material-field-label">民族</Text></View>
+        <Input className="mobile-input" value={nation} placeholder="上传身份证后可自动识别" onInput={(event) => setNation(String(event.detail.value || ""))} />
+      </View>
+      <View className="material-field-card">
+        <View className="material-field-head"><Text className="material-field-label">户口所在地</Text></View>
+        <Input className="mobile-input" value={householdRegion} placeholder="请输入省 / 市 / 区" onInput={(event) => setHouseholdRegion(String(event.detail.value || ""))} />
+      </View>
+      <View className="material-field-card">
+        <View className="material-field-head"><Text className="material-field-label">身份证地址</Text></View>
+        <Input className="mobile-input" value={idCardAddress} placeholder="上传身份证后可自动识别" onInput={(event) => setIdCardAddress(String(event.detail.value || ""))} />
+      </View>
+      <View className="material-field-card">
+        <View className="material-field-head">
+          <Text className="material-field-label">学历证明附件</Text>
+          <View><Text className="field-badge">{recognizingEducation ? "识别中" : educationOcrStatusText(profile.educationCertificateOcrStatus)}</Text></View>
+        </View>
+        <ProfileImageField
+          file={educationCertificateFile}
+          label="上传学历证明"
+          fieldCode="education_certificate"
+          onChange={(file) => {
+            setEducationCertificateFile(file);
             setEducationOcrTrigger((value) => value + 1);
           }}
         />
-      </div>
-      <p className="profile-ocr-note">
+      </View>
+      <Text className="profile-ocr-note">
         上传学历证明后会自动识别并填充所在学校和毕业时间，识别结果仍可手动修正。
-      </p>
-      <div className="material-field-card">
-        <div className="material-field-head"><span>所在学校</span></div>
-        <Input value={schoolName} placeholder="上传学历证明后可自动识别" clearable onChange={setSchoolName} />
-      </div>
-      <div className="material-field-card">
-        <div className="material-field-head"><span>毕业时间</span></div>
-        <DatePicker
-          value={dateValue(graduationDate)}
-          precision="day"
-          title="毕业时间"
-          onConfirm={(nextValue) => setGraduationDate(formatLocalDate(nextValue))}
+      </Text>
+      <View className="material-field-card">
+        <View className="material-field-head"><Text className="material-field-label">所在学校</Text></View>
+        <Input className="mobile-input" value={schoolName} placeholder="上传学历证明后可自动识别" onInput={(event) => setSchoolName(String(event.detail.value || ""))} />
+      </View>
+      <View className="material-field-card">
+        <View className="material-field-head"><Text className="material-field-label">毕业时间</Text></View>
+        <Picker
+          mode="date"
+          value={graduationDate || ""}
+          onChange={(event) => setGraduationDate(String(event.detail.value || ""))}
         >
-          {(selectedValue, actions) => (
-            <button className="material-picker-trigger" type="button" onClick={actions.open}>
-              <span className={selectedValue ? "" : "placeholder"}>
-                {selectedValue ? formatDate(selectedValue.toISOString()) : "请选择毕业时间"}
-              </span>
-              <ChevronRight size={16} />
-            </button>
-          )}
-        </DatePicker>
-      </div>
-    </section>
+          <View className="material-picker-trigger">
+            <Text className={graduationDate ? "" : "placeholder"}>
+              {dateValue(graduationDate) ? formatDate(dateValue(graduationDate)!.toISOString()) : "请选择毕业时间"}
+            </Text>
+            <Text className="picker-arrow">›</Text>
+          </View>
+        </Picker>
+      </View>
+    </View>
   );
 }
 

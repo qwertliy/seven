@@ -1,0 +1,212 @@
+{
+  "id": "5205435",
+  "name": "jh_edu",
+  "font_family": "iconfont",
+  "css_prefix_text": "icon-",
+  "description": "锦辉教育学员端的icon",
+  "glyphs": [
+    {
+      "icon_id": "712408",
+      "name": "右",
+      "font_class": "icon-arrow-right2",
+      "unicode": "e667",
+      "unicode_decimal": 58983
+    },
+    {
+      "icon_id": "3109292",
+      "name": "时间",
+      "font_class": "shijian",
+      "unicode": "e61b",
+      "unicode_decimal": 58907
+    },
+    {
+      "icon_id": "4122701",
+      "name": "向下选择",
+      "font_class": "xiangxiaxuanze",
+      "unicode": "e6b4",
+      "unicode_decimal": 59060
+    },
+    {
+      "icon_id": "12823358",
+      "name": "24_地点",
+      "font_class": "_didian",
+      "unicode": "e659",
+      "unicode_decimal": 58969
+    },
+    {
+      "icon_id": "20418973",
+      "name": "授课",
+      "font_class": "shouke",
+      "unicode": "e605",
+      "unicode_decimal": 58885
+    },
+    {
+      "icon_id": "25165927",
+      "name": "编辑",
+      "font_class": "bianji",
+      "unicode": "e60e",
+      "unicode_decimal": 58894
+    },
+    {
+      "icon_id": "39400133",
+      "name": "右",
+      "font_class": "you",
+      "unicode": "e62c",
+      "unicode_decimal": 58924
+    },
+    {
+      "icon_id": "47901763",
+      "name": "服务",
+      "font_class": "fuwu",
+      "unicode": "e60c",
+      "unicode_decimal": 58892
+    },
+    {
+      "icon_id": "8980548",
+      "name": "题库",
+      "font_class": "tiku",
+      "unicode": "e754",
+      "unicode_decimal": 59220
+    },
+    {
+      "icon_id": "22088240",
+      "name": "题库",
+      "font_class": "tiku1",
+      "unicode": "e95d",
+      "unicode_decimal": 59741
+    },
+    {
+      "icon_id": "22152927",
+      "name": "home",
+      "font_class": "home",
+      "unicode": "e7fe",
+      "unicode_decimal": 59390
+    },
+    {
+      "icon_id": "356457",
+      "name": "铃铛",
+      "font_class": "lingdang",
+      "unicode": "e61d",
+      "unicode_decimal": 58909
+    },
+    {
+      "icon_id": "606988",
+      "name": "当前状态",
+      "font_class": "dangqianzhuangtai",
+      "unicode": "e663",
+      "unicode_decimal": 58979
+    },
+    {
+      "icon_id": "26839907",
+      "name": "当前状态",
+      "font_class": "dangqianzhuangtai1",
+      "unicode": "e616",
+      "unicode_decimal": 58902
+    },
+    {
+      "icon_id": "2301640",
+      "name": "用户",
+      "font_class": "yonghu",
+      "unicode": "e60a",
+      "unicode_decimal": 58890
+    },
+    {
+      "icon_id": "4183393",
+      "name": "AK-MN_注意",
+      "font_class": "mn_zhuyi",
+      "unicode": "e601",
+      "unicode_decimal": 58881
+    },
+    {
+      "icon_id": "5985623",
+      "name": "注意",
+      "font_class": "zhuyi",
+      "unicode": "e61e",
+      "unicode_decimal": 58910
+    },
+    {
+      "icon_id": "21088716",
+      "name": "练习",
+      "font_class": "lianxi",
+      "unicode": "e623",
+      "unicode_decimal": 58915
+    },
+    {
+      "icon_id": "8288872",
+      "name": "手机",
+      "font_class": "shouji",
+      "unicode": "e853",
+      "unicode_decimal": 59475
+    },
+    {
+      "icon_id": "631375",
+      "name": "火",
+      "font_class": "huo",
+      "unicode": "e66c",
+      "unicode_decimal": 58988
+    },
+    {
+      "icon_id": "978354",
+      "name": "微信",
+      "font_class": "gongzhonghao",
+      "unicode": "e63e",
+      "unicode_decimal": 58942
+    },
+    {
+      "icon_id": "2869277",
+      "name": "约课",
+      "font_class": "yueke",
+      "unicode": "e60d",
+      "unicode_decimal": 58893
+    },
+    {
+      "icon_id": "4143531",
+      "name": "授权",
+      "font_class": "shouquan",
+      "unicode": "e613",
+      "unicode_decimal": 58899
+    },
+    {
+      "icon_id": "5068538",
+      "name": "发票",
+      "font_class": "fapiao",
+      "unicode": "e932",
+      "unicode_decimal": 59698
+    },
+    {
+      "icon_id": "7501069",
+      "name": "手机号",
+      "font_class": "shoujihao",
+      "unicode": "e61f",
+      "unicode_decimal": 58911
+    },
+    {
+      "icon_id": "8652814",
+      "name": "喇叭",
+      "font_class": "laba",
+      "unicode": "e646",
+      "unicode_decimal": 58950
+    },
+    {
+      "icon_id": "11465003",
+      "name": "待办",
+      "font_class": "daiban",
+      "unicode": "e64b",
+      "unicode_decimal": 58955
+    },
+    {
+      "icon_id": "12548834",
+      "name": "课程",
+      "font_class": "kecheng-",
+      "unicode": "e620",
+      "unicode_decimal": 58912
+    },
+    {
+      "icon_id": "16220415",
+      "name": "更新提醒",
+      "font_class": "gengxintixing",
+      "unicode": "e614",
+      "unicode_decimal": 58900
+    }
+  ]
+}

@@ -39,7 +39,12 @@ from app.services.feishu_approval_view import (
     decode_feishu_detail_token,
     decode_feishu_task_action_token,
 )
-from app.services.public_orders import get_hanlian_product_class_sync_data, list_public_latest_orders, list_public_student_exam_scores
+from app.services.public_orders import (
+    get_hanlian_product_class_sync_data,
+    list_public_latest_orders,
+    list_public_student_exam_scores,
+    list_public_student_teacher_sync,
+)
 
 router = APIRouter(prefix="/api/public", tags=["Public"])
 legacy_router = APIRouter(tags=["Public"])
@@ -178,7 +183,7 @@ def _assert_latest_orders_token(token: str | None, authorization: str | None) ->
 def _assert_public_exam_scores_token(token: str | None, authorization: str | None) -> None:
     """Validate the public student exam score API token."""
     settings = get_settings()
-    configured_token = settings.public_exam_scores_token or settings.public_latest_orders_token
+    configured_token = settings.hanlian_academy_sync_token or settings.public_exam_scores_token or settings.public_latest_orders_token
     if not configured_token:
         raise AppError("PUBLIC-EXAM-SCORES-TOKEN-NOT-CONFIGURED", "考试成绩提供接口未配置访问令牌", 503)
     header_token = None
@@ -188,6 +193,21 @@ def _assert_public_exam_scores_token(token: str | None, authorization: str | Non
     request_token = (token or header_token or "").strip()
     if request_token != configured_token:
         raise AppError("PUBLIC-EXAM-SCORES-TOKEN-INVALID", "考试成绩提供接口访问令牌无效", 403)
+
+
+def _assert_hanlian_academy_sync_token(token: str | None, authorization: str | None) -> None:
+    """Validate the fixed Hanlian Academy sync token."""
+    settings = get_settings()
+    configured_token = settings.hanlian_academy_sync_token or settings.public_latest_orders_token
+    if not configured_token:
+        raise AppError("HANLIAN-ACADEMY-TOKEN-NOT-CONFIGURED", "瀚联学苑同步接口未配置访问令牌", 503)
+    header_token = None
+    if authorization:
+        scheme, _, value = authorization.partition(" ")
+        header_token = value.strip() if scheme.lower() == "bearer" else authorization.strip()
+    request_token = (token or header_token or "").strip()
+    if request_token != configured_token:
+        raise AppError("HANLIAN-ACADEMY-TOKEN-INVALID", "瀚联学苑同步接口访问令牌无效", 403)
 
 
 @router.get("/orders/latest")
@@ -230,19 +250,38 @@ def list_public_student_exam_scores_route(
 @legacy_router.post("/api/get_student_exam_score", include_in_schema=False)
 def get_student_exam_score_legacy_route(
     payload: list[StudentExamScoreQueryItemRequest],
+    token: str | None = Query(default=None, min_length=1),
+    authorization: str | None = Header(default=None),
     db: Session = Depends(db_dependency),
 ):
     """Return latest exam scores with the legacy old-system response shape."""
+    _assert_hanlian_academy_sync_token(token, authorization)
     items = [item.model_dump(by_alias=True, exclude_none=True) for item in payload]
     return list_public_student_exam_scores(db, items)
 
 
 @legacy_router.get("/api/get_class_data_new", include_in_schema=False)
 def get_hanlian_product_class_sync_data_legacy_route(
+    token: str | None = Query(default=None, min_length=1),
+    authorization: str | None = Header(default=None),
     db: Session = Depends(db_dependency),
 ):
     """Return product class data in the legacy shape consumed by Hanlian Academy."""
+    _assert_hanlian_academy_sync_token(token, authorization)
     return get_hanlian_product_class_sync_data(db)
+
+
+@legacy_router.post("/api/get_student_teacher", include_in_schema=False)
+def get_student_teacher_legacy_route(
+    payload: list[StudentExamScoreQueryItemRequest],
+    token: str | None = Query(default=None, min_length=1),
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(db_dependency),
+):
+    """Return latest matched teacher data in the legacy old-system response shape."""
+    _assert_hanlian_academy_sync_token(token, authorization)
+    items = [item.model_dump(by_alias=True, exclude_none=True) for item in payload]
+    return list_public_student_teacher_sync(db, items)
 
 
 @router.get("/approval/feishu/detail")

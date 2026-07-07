@@ -7,6 +7,7 @@ export const APPROVAL_BIZ_TYPE_LABELS: Record<string, string> = {
   finance_appraisal_fee: "鉴定费支出审批",
   finance_invoice: "开票审批",
   system_order_channel: "渠道审核",
+  crm_c_order_low_price: "成交低价审批",
   crm_c_free_service: "免费服务审批",
   crm_c_service_first: "先服务后收费审批",
   crm_c_order_fund_ledger: "订单流水确认审批",

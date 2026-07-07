@@ -163,7 +163,7 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
     title: "审批流程设计",
   },
   "/approval/instances": {
-    title: "审批实例",
+    title: "我的审批",
   },
   "/approval/todo": {
     title: "我的待办",

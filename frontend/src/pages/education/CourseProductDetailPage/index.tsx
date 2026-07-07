@@ -8,7 +8,9 @@ import {
   Input,
   InputNumber,
   Modal,
+  Pagination,
   Space,
+  Spin,
   Switch,
   Tabs,
   Tag,
@@ -29,12 +31,16 @@ import {
   type DeliveryPreviewResponse,
 } from "@/api/courseProduct";
 import { fetchCertificateOptions, type CertificateOptionItem } from "@/api/certificates";
+import { fetchTargetOperationLogs, type OperationLogItem } from "@/api/operationLogs";
 import { fetchProductSkuOptions, type ProductSkuOption } from "@/api/productSku";
 import DataTable from "@/components/DataTable";
 import PermissionControl from "@/components/auth/PermissionControl";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
+import {
+  formatDateTimeSecond,
+} from "@/utils/date";
 import {
   DELIVERY_TEMPLATE_LABELS,
   DELIVERY_TRIGGER_RULE_LABELS,
@@ -162,6 +168,37 @@ function formatDeliveryTriggerRule(triggerRule?: string) {
   return DELIVERY_TRIGGER_RULE_LABELS[triggerRule as keyof typeof DELIVERY_TRIGGER_RULE_LABELS] ?? triggerRule;
 }
 
+function OperationLogList({ loading, records }: { loading: boolean; records: OperationLogItem[] }) {
+  if (loading) {
+    return (
+      <div className="flex justify-center py-8">
+        <Spin />
+      </div>
+    );
+  }
+  if (!records.length) {
+    return <div className="rounded-md bg-slate-50 py-8 text-center text-sm text-slate-500">暂无修改记录</div>;
+  }
+  return (
+    <div className="product-operation-log-list">
+      {records.map((record) => (
+        <div key={record.id} className="product-operation-log-item">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-semibold text-slate-900">{record.content || "操作记录"}</div>
+            <Tag color={record.success === false ? "red" : "green"}>{record.success === false ? "失败" : "成功"}</Tag>
+          </div>
+          <div className="mt-2 grid grid-cols-1 gap-2 text-xs text-slate-500 md:grid-cols-2">
+            <span>操作人：{record.operatorName || "系统"}</span>
+            <span>操作时间：{formatDateTimeSecond(record.createdAt, "")}</span>
+            <span>操作类型：{record.operationType || "-"}</span>
+            <span>请求：{record.requestMethod || ""} {record.requestPath || ""}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function AddSkuModal({
   certificateId,
   selectedIds,
@@ -238,6 +275,31 @@ function CourseProductDetailPage() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [addSkuOpen, setAddSkuOpen] = useState(false);
+  const [operationLogs, setOperationLogs] = useState<OperationLogItem[]>([]);
+  const [operationLogsLoading, setOperationLogsLoading] = useState(false);
+  const [operationLogsPage, setOperationLogsPage] = useState(1);
+  const [operationLogsTotal, setOperationLogsTotal] = useState(0);
+
+  async function loadOperationLogs(nextPage = 1) {
+    if (!productId) return;
+    setOperationLogsLoading(true);
+    try {
+      const data = await fetchTargetOperationLogs({
+        targetType: "education_course_product",
+        targetId: productId,
+        page: nextPage,
+        pageSize: 10,
+      });
+      setOperationLogs(data.items);
+      setOperationLogsPage(data.page);
+      setOperationLogsTotal(data.total);
+    } catch (error) {
+      setOperationLogs([]);
+      message.warning(error instanceof Error ? error.message : "修改记录加载失败");
+    } finally {
+      setOperationLogsLoading(false);
+    }
+  }
 
   async function loadData() {
     if (!productId) return;
@@ -247,7 +309,10 @@ function CourseProductDetailPage() {
         fetchCourseProduct(productId),
         fetchCertificateOptions(),
       ]);
-      const previewResult = await previewCourseProductDelivery(productId);
+      const [previewResult] = await Promise.all([
+        previewCourseProductDelivery(productId),
+        loadOperationLogs(1),
+      ]);
       setProduct(detail);
       setCertificates(certificateOptions);
       setSkuItems(detail.skuItems ?? []);
@@ -313,6 +378,7 @@ function CourseProductDetailPage() {
       setProduct(saved);
       setSkuItems(saved.skuItems ?? []);
       setFeeComponents(toFeeRows(saved.feeComponents ?? feeComponents));
+      loadOperationLogs(operationLogsPage);
       message.success("产品信息已保存");
     } catch (error) {
       if (error && typeof error === "object" && "errorFields" in error) return;
@@ -334,6 +400,7 @@ function CourseProductDetailPage() {
       setSkuItems(saved.skuItems ?? []);
       setFeeComponents(toFeeRows(saved.feeComponents ?? feeComponents));
       setDeliveryPreview(await previewCourseProductDelivery(product.id));
+      loadOperationLogs(operationLogsPage);
       message.success("SKU组合已保存");
     } catch (error) {
       message.error(error instanceof Error ? error.message : "SKU组合保存失败");
@@ -418,6 +485,7 @@ function CourseProductDetailPage() {
       );
       setFeeComponents(toFeeRows(result.items));
       setProduct({ ...product, feeComponents: result.items, salePrice: result.salePrice });
+      loadOperationLogs(operationLogsPage);
       message.success("费用构成已保存");
     } catch (error) {
       message.error(error instanceof Error ? error.message : "费用构成保存失败");
@@ -749,6 +817,7 @@ function CourseProductDetailPage() {
                 await saveSkuItems();
                 const saved = await onShelfCourseProduct(product.id);
                 setProduct(saved);
+                loadOperationLogs(operationLogsPage);
                 message.success("已保存并上架");
               }}>
                 <i className="bi bi-check2 mr-1" />
@@ -988,6 +1057,35 @@ function CourseProductDetailPage() {
                         </PermissionControl>
                       </div>
                     </Form>
+                  </Card>
+                ),
+              },
+              {
+                key: "logs",
+                label: <span><i className="bi bi-clock-history mr-1" />修改记录</span>,
+                children: (
+                  <Card
+                    title="修改记录"
+                    extra={
+                      <Button loading={operationLogsLoading} onClick={() => loadOperationLogs(operationLogsPage)}>
+                        刷新
+                      </Button>
+                    }
+                  >
+                    <OperationLogList loading={operationLogsLoading} records={operationLogs} />
+                    {operationLogsTotal > 10 ? (
+                      <div className="mt-4 flex justify-end">
+                        <Pagination
+                          size="small"
+                          current={operationLogsPage}
+                          pageSize={10}
+                          total={operationLogsTotal}
+                          showSizeChanger={false}
+                          showTotal={(total) => `共 ${total} 条`}
+                          onChange={(nextPage) => loadOperationLogs(nextPage)}
+                        />
+                      </div>
+                    ) : null}
                   </Card>
                 ),
               },

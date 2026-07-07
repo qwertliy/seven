@@ -1,121 +1,284 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Button, Checkbox, Input, Toast } from "antd-mobile";
-import { ChevronLeft } from "lucide-react";
-import { loginWithCode, sendSmsCode } from "@/api/auth";
-import { isLoggedIn, saveAuthSession } from "@/stores/authStore";
+import Taro from "@tarojs/taro";
+import { useEffect, useMemo, useState } from "react";
+import { Button, Checkbox, Input, Label, Text, View } from "@tarojs/components";
+import { fetchLoginChoices, loginWithCode, sendSmsCode } from "@/api/auth";
+import { saveAuthSession } from "@/stores/authStore";
+import type { StudentLoginArchive, StudentLoginChoice, StudentLoginChoices } from "@/types/material";
 import { isValidMobilePhone, normalizePhoneInput } from "@/utils/phone";
+import {
+  ROUTES,
+  setStorageText,
+  STUDENT_PORTAL_SELECTED_ARCHIVE_KEY,
+  STUDENT_PORTAL_SELECTED_ORDER_ID_KEY,
+  redirectToHome,
+  showToast,
+} from "@/utils/platform";
 
+type LoginFlowState = "idle" | "choice" | "archive";
+
+const DEFAULT_LOGIN_CHOICES: StudentLoginChoices = {
+  choices: [
+    {
+      code: "MATCHED_ARCHIVE",
+      title: "命中报名档案",
+      description: "手机号匹配到报名记录，请选择本次进入的身份或产品",
+      count: 0,
+      available: true,
+    },
+    {
+      code: "UNMATCHED_ARCHIVE",
+      title: "未命中报名档案",
+      description: "未查询到报名记录，进入访客态（公开课程 + 留言联系教务）",
+      count: 0,
+      available: true,
+    },
+  ],
+  orders: [],
+  matchedCount: 0,
+};
+
+/** Render the student mobile login page. */
 function LoginPage() {
-  const navigate = useNavigate();
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [agreed, setAgreed] = useState(false);
   const [countdown, setCountdown] = useState(0);
   const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (isLoggedIn()) {
-      navigate("/profile/materials", { replace: true });
-    }
-  }, [navigate]);
+  const [loginFlowState, setLoginFlowState] = useState<LoginFlowState>("idle");
+  const [loginChoices, setLoginChoices] = useState<StudentLoginChoices>(DEFAULT_LOGIN_CHOICES);
 
   useEffect(() => {
     if (countdown <= 0) return;
-    const timer = window.setTimeout(() => setCountdown((value) => value - 1), 1000);
-    return () => window.clearTimeout(timer);
+    const timer = setTimeout(() => setCountdown((value) => value - 1), 1000);
+    return () => clearTimeout(timer);
   }, [countdown]);
 
+  const matchedArchives = useMemo(() => loginChoices.orders, [loginChoices.orders]);
+
+  /** Request an SMS code after validating the mobile phone number. */
   async function handleSendCode() {
     if (!isValidMobilePhone(phone)) {
-      Toast.show("请输入正确的手机号");
+      showToast("请输入正确的手机号");
       return;
     }
     try {
       const result = await sendSmsCode(phone);
-      setCountdown(60);
-      Toast.show(result.debug && result.code ? `测试验证码：${result.code}` : "验证码已发送");
+      setCountdown(5);
+      if (result.debug && result.code) {
+        setCode(String(result.code).replace(/\D/g, "").slice(0, 6));
+      }
+      showToast(result.debug && result.code ? `测试验证码：${result.code}` : "验证码已发送");
     } catch (error) {
-      Toast.show(error instanceof Error ? error.message : "验证码发送失败");
+      showToast(error instanceof Error ? error.message : "验证码发送失败");
     }
   }
 
+  /** Submit the SMS login form and store the returned student session. */
   async function handleLogin() {
     if (!agreed) {
-      Toast.show("请先阅读并同意协议");
+      showToast("请先阅读并同意协议");
       return;
     }
     if (!isValidMobilePhone(phone)) {
-      Toast.show("请输入正确的手机号");
+      showToast("请输入正确的手机号");
       return;
     }
     if (!code.trim()) {
-      Toast.show("请输入验证码");
+      showToast("请输入验证码");
       return;
     }
     setLoading(true);
     try {
       const result = await loginWithCode(phone, code);
       saveAuthSession(result.token, result.student);
-      navigate("/profile/materials", { replace: true });
+      if (result.loginChoices) {
+        setLoginChoices(result.loginChoices);
+      }
+      setLoginFlowState("choice");
+      showToast("登录成功，请选择进入方式");
     } catch (error) {
-      Toast.show(error instanceof Error ? error.message : "登录失败");
+      showToast(error instanceof Error ? error.message : "登录失败");
     } finally {
       setLoading(false);
     }
   }
 
+  /** Load matching archives for the current mobile phone. */
+  async function handleMatchArchive() {
+    if (!isValidMobilePhone(phone)) {
+      showToast("请输入正确的手机号");
+      return;
+    }
+    try {
+      const result = await fetchLoginChoices(phone);
+      setLoginChoices(result);
+      setLoginFlowState(result.matchedCount > 0 ? "archive" : "choice");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "档案加载失败");
+    }
+  }
+
+  /** Continue into the current archive and persist the selected order id. */
+  async function handleSelectArchive(archive: StudentLoginArchive) {
+    setStorageText(STUDENT_PORTAL_SELECTED_ORDER_ID_KEY, String(archive.id));
+    setStorageText(STUDENT_PORTAL_SELECTED_ARCHIVE_KEY, JSON.stringify(archive));
+    const nextUrl = `${ROUTES.home}?orderId=${encodeURIComponent(String(archive.id))}`;
+    void Taro.redirectTo({ url: nextUrl }).catch(() => {
+      redirectToHome();
+    });
+  }
+
+  /** Show a placeholder toast for features that are still under development. */
+  function handlePending(message: string) {
+    showToast(message);
+  }
+
+  const choiceCards = loginChoices.choices.filter((item) => item.available);
+
   return (
-    <div className="login-page">
-      <main className="phone-frame login-frame">
-        <header className="mobile-nav login-nav">
-          <button className="icon-button" type="button" aria-label="返回">
-            <ChevronLeft size={24} strokeWidth={2.2} />
-          </button>
-          <span />
-          <span />
-        </header>
-        <section className="login-panel">
-          <div className="login-eyebrow">学员端</div>
-          <h1 className="login-title">验证码登录</h1>
-          <p className="login-subtitle">使用报名预留手机号登录，继续完善资料和学习任务。</p>
-          <div className="line-input-row">
+    <View className="login-page">
+      <View className="phone-frame login-frame">
+        <View className="login-hero">
+          <View className="login-brand">
+            <View className="login-brand-mark" />
+            <Text className="login-brand-name">瀚联教育</Text>
+          </View>
+          <Text className="login-hero-slogan">消防培训专业机构 · 消操 | 注安 | 一消 | 应急救援员</Text>
+        </View>
+        <View className="login-card">
+          <Text className="login-card-title">手机号登录</Text>
+          <Text className="login-card-subtitle">首次登录将自动匹配您的报名档案</Text>
+          <View className="login-field">
+            <View className="login-field-icon phone">
+              <Text className="iconfont icon-shouji login-field-icon-glyph" />
+            </View>
             <Input
+              className="login-field-input"
               value={phone}
-              inputMode="numeric"
-              maxLength={11}
+              type="number"
+              maxlength={11}
               placeholder="请输入手机号"
-              clearable
-              onChange={(value) => setPhone(normalizePhoneInput(value))}
+              onInput={(event) => setPhone(normalizePhoneInput(String(event.detail.value || "")))}
             />
-          </div>
-          <div className="line-input-row">
+          </View>
+          <View className="login-field">
+            <View className="login-field-icon code">
+              <Text className="iconfont icon-shouquan login-field-icon-glyph" />
+            </View>
             <Input
+              className="login-field-input"
               value={code}
-              inputMode="numeric"
-              maxLength={6}
+              type="number"
+              maxlength={6}
               placeholder="请输入验证码"
-              clearable
-              onChange={(value) => setCode(value.replace(/\D/g, "").slice(0, 6))}
+              onInput={(event) => setCode(String(event.detail.value || "").replace(/\D/g, "").slice(0, 6))}
             />
-            <button className="ghost-button" type="button" disabled={countdown > 0} onClick={() => void handleSendCode()}>
-              {countdown > 0 ? `${countdown}s` : "发送验证码"}
-            </button>
-          </div>
-          <div className="login-actions">
-            <Button block loading={loading} className="primary-button" type="button" disabled={loading} onClick={() => void handleLogin()}>
-              手机号登录
-            </Button>
-          </div>
-        </section>
-        <div className="agreement">
-          <label className="agreement-row">
-            <Checkbox checked={agreed} onChange={setAgreed} /> 我已阅读
-            <a>用户协议</a>、<a>隐私政策</a>，并同意协议内容
-          </label>
-        </div>
-      </main>
-    </div>
+            <View className="login-field-divider" />
+            <View
+              className={`login-code-text ${countdown > 0 ? "disabled" : ""}`}
+              onClick={() => {
+                if (countdown > 0) return;
+                void handleSendCode();
+              }}
+            >
+              {countdown > 0 ? `${countdown}s` : "获取验证码"}
+            </View>
+          </View>
+          <Button className="login-submit-button" loading={loading} disabled={loading} onClick={() => void handleLogin()}>
+            {loading ? "登录中" : "登录"}
+          </Button>
+          <View className="login-divider">
+            <View className="login-divider-line" />
+            <Text className="login-divider-text">或</Text>
+            <View className="login-divider-line" />
+          </View>
+          <Button className="wechat-login-button" onClick={() => void handleMatchArchive()}>
+            <View className="wechat-login-icon" aria-hidden="true">
+              <Text className="iconfont icon-gongzhonghao wechat-login-icon-glyph" />
+            </View>
+            <Text className="wechat-login-text">微信一键登录（获取手机号）</Text>
+          </Button>
+          <Label className="agreement-row">
+            <Checkbox className="agreement-checkbox" value="agree" checked={agreed} onClick={() => setAgreed((value) => !value)} />
+            <Text className="agreement-text-muted">我已阅读并同意</Text>
+            <Text className="agreement-link" onClick={() => handlePending("《用户协议》待开发中")}>
+              《用户协议》
+            </Text>
+            <Text className="agreement-text-muted">和</Text>
+            <Text className="agreement-link" onClick={() => handlePending("《隐私政策》待开发中")}>
+              《隐私政策》
+            </Text>
+          </Label>
+        </View>
+      </View>
+
+      {loginFlowState !== "idle" ? (
+        <View className="login-sheet-mask" onClick={() => setLoginFlowState("idle")}>
+          <View className="login-sheet" onClick={(event) => event.stopPropagation()}>
+              <Text className="login-sheet-title">{loginFlowState === "archive" ? "选择身份" : "登录成功 · 分流演示"}</Text>
+            <Text className="login-sheet-desc">
+              {loginFlowState === "archive"
+                ? `张三 · ${phone || "-"} · 匹配到 ${loginChoices.matchedCount} 个身份档案，请选择本次进入的身份`
+                : "请选择本次登录的匹配结果"}
+            </Text>
+
+            {loginFlowState === "choice" ? (
+              <View className="login-choice-list">
+                {choiceCards.map((choice: StudentLoginChoice) => (
+                  <View
+                    key={choice.code}
+                    className={`login-choice-card ${choice.code === "MATCHED_ARCHIVE" ? "matched" : "unmatched"}`}
+                    onClick={() => {
+                      if (choice.code === "MATCHED_ARCHIVE") {
+                        setLoginFlowState("archive");
+                        void handleMatchArchive();
+                      } else {
+                        showToast("未命中报名档案，进入访客态");
+                        setLoginFlowState("idle");
+                      }
+                    }}
+                  >
+                    <Text className="login-choice-index">{choice.code === "MATCHED_ARCHIVE" ? "①" : "②"}</Text>
+                    <View className="login-choice-body">
+                      <Text className="login-choice-title">{choice.title}</Text>
+                      <Text className="login-choice-desc">{choice.description}</Text>
+                    </View>
+                    <Text className="login-choice-arrow">›</Text>
+                  </View>
+                ))}
+                <Button className="login-sheet-cancel" onClick={() => setLoginFlowState("idle")}>
+                  取消
+                </Button>
+              </View>
+            ) : (
+              <View className="login-archive-list">
+                {matchedArchives.map((archive, index) => (
+                  <View
+                    key={archive.id}
+                    className={`login-archive-card ${archive.isCurrent ? "current" : ""}`}
+                    onClick={() => void handleSelectArchive(archive)}
+                  >
+                    <View className="login-archive-head">
+                      <Text className="login-archive-title">{archive.selectionTitle || archive.productName}</Text>
+                      {archive.isCurrent ? <Text className="login-archive-badge">当前</Text> : null}
+                    </View>
+                    <Text className="login-archive-desc">
+                      {archive.selectionSubtitle || archive.certificateName || archive.orderNo}
+                    </Text>
+                    <Text className="login-archive-meta">报名编号：{archive.orderNo}</Text>
+                    <Text className="login-archive-meta">产品：{archive.productName}</Text>
+                    <Text className="login-archive-arrow">{index === 0 ? "›" : "›"}</Text>
+                  </View>
+                ))}
+                <Button className="login-sheet-cancel" onClick={() => setLoginFlowState("idle")}>
+                  取消
+                </Button>
+              </View>
+            )}
+          </View>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
