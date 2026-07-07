@@ -6,6 +6,7 @@ import Toast from "@/components/Toast";
 import { fetchStudentHome, type StudentHomePayload } from "@/api/home";
 import { readStudent } from "@/stores/authStore";
 import { formatDateTime } from "@/utils/date";
+import { maskPhoneNumber } from "@/utils/phone";
 import {
   getStorageText,
   setStorageText,
@@ -20,12 +21,22 @@ type HomeArchive = StudentLoginArchive & {
 };
 
 const progressLabels = ["报名资料", "资料审核", "报名审核", "待安排考试", "准考证", "成绩", "取证"];
+const weekLabels = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
 function normalizeArchive(item: StudentLoginArchive): HomeArchive {
   return {
     ...item,
     statusText: item.certificateName || item.productName,
   };
+}
+
+function formatLessonSchedule(startAt?: string | null, endAt?: string | null) {
+  if (!startAt) return "时间待更新";
+  const startText = formatDateTime(startAt);
+  const endText = endAt ? formatDateTime(endAt).slice(11, 16) : "";
+  const parsed = new Date(startAt);
+  const weekText = Number.isNaN(parsed.getTime()) ? "" : ` ${weekLabels[parsed.getDay()]}`;
+  return `${startText.slice(0, 10)}${weekText} ${startText.slice(11, 16)}${endText ? ` - ${endText}` : ""}`;
 }
 
 /** Render the student home dashboard. */
@@ -92,6 +103,12 @@ function HomePage() {
   const todoItems = payload?.todoItems || [];
   const nextLesson = payload?.nextLesson || null;
   const notices = payload?.notices?.items || payload?.noticeItems || [];
+  const serviceTitle = service?.title || activeArchive?.productName || "暂无服务";
+  const isFireOperatorService = serviceTitle.includes("消防设施操作员");
+  const serviceIconClass = isFireOperatorService ? "icon-huo" : "icon-fuwu";
+  const displayPhone = maskPhoneNumber(currentStudent?.phone || payload?.student.phone || "");
+  const nextLessonTime = formatLessonSchedule(nextLesson?.startAt, nextLesson?.endAt);
+  const hasNextLesson = Boolean(nextLesson);
 
   function openPlaceholder(message: string) {
     setToast(message);
@@ -121,7 +138,7 @@ function HomePage() {
                 <Text className="home-greet-name-text">{payload?.displayName || currentStudent?.studentName || payload?.student.studentName || "学员"}</Text>
                 <Text className="iconfont icon-xiangxiaxuanze home-greet-arrow" />
               </Text>
-              <Text className="home-greet-phone">{currentStudent?.phone || payload?.student.phone || ""}</Text>
+              <Text className="home-greet-phone">{displayPhone}</Text>
             </View>
             <View className="home-bell" onClick={() => openPlaceholder("消息页待接入")}>
               <Text className="iconfont icon-lingdang home-bell-icon" />
@@ -159,16 +176,16 @@ function HomePage() {
           <View className="home-service-card" onClick={() => openPlaceholder("服务详情待接入")}>
             <View className="home-service-head">
               <View className="home-service-cover">
-                <Text className="iconfont icon-fuwu home-service-cover-icon" />
+                <Text className={`iconfont ${serviceIconClass} home-service-cover-icon ${isFireOperatorService ? "fire" : ""}`} />
               </View>
               <View className="home-service-info">
-                <Text className="home-service-title">{service?.title || activeArchive?.productName || "暂无服务"}</Text>
+                <Text className="home-service-title">{serviceTitle}</Text>
                 <Text className="home-service-sub">{service?.sub || activeArchive?.selectionSubtitle || ""}</Text>
               </View>
               <Text className="home-service-badge">进行中</Text>
             </View>
             <View className="home-service-current">
-              <Text className="iconfont icon-dangqianzhuangtai home-service-current-icon" />
+              <Text className="home-service-current-icon">✓</Text>
               <Text className="home-service-current-text">{service?.currentProgress || payload?.materialStatus || "未开始"}</Text>
             </View>
             <View className="home-life-steps">
@@ -178,8 +195,8 @@ function HomePage() {
                 const current = step === (service?.progressStep || 1);
                 return (
                   <View key={label} className={`home-life-step ${done ? "done" : ""} ${current ? "current" : ""}`}>
-                    <View className="home-life-dot">{done ? "✓" : ""}</View>
-                    <Text className="home-life-label">{label}</Text>
+                    <View className={`home-life-dot ${done ? "done" : ""} ${current ? "current" : ""}`}>{done ? "✓" : ""}</View>
+                    <Text className={`home-life-label ${done ? "done" : ""} ${current ? "current" : ""}`}>{label}</Text>
                   </View>
                 );
               })}
@@ -215,13 +232,22 @@ function HomePage() {
             <Text className="iconfont icon-yueke home-section-icon" />
             <Text>下一节课</Text>
           </View>
-          <View className="home-lesson-card" onClick={() => openPlaceholder("课节详情待接入")}>
+          <View className={`home-lesson-card ${hasNextLesson ? "" : "empty"}`} onClick={() => openPlaceholder("课节详情待接入")}>
             <Text className="home-lesson-tag">{nextLesson?.tag || "暂无课节"}</Text>
             <Text className="home-lesson-name">{nextLesson?.title || "当前没有可展示的课节"}</Text>
             <View className="home-lesson-meta">
-              <Text>⏰ {formatDateTime(nextLesson?.startAt)}{nextLesson?.endAt ? ` - ${formatDateTime(nextLesson.endAt).slice(11, 16)}` : ""}</Text>
-              <Text>📍 {nextLesson?.address || "待更新"}</Text>
-              <Text>👨‍🏫 授课老师：{nextLesson?.teacher || "待更新"}</Text>
+              <View className="home-lesson-meta-row">
+                <Text className="iconfont icon-shijian home-lesson-meta-icon" />
+                <Text className="home-lesson-meta-text">{nextLessonTime}</Text>
+              </View>
+              <View className="home-lesson-meta-row">
+                <Text className="iconfont icon-_didian home-lesson-meta-icon" />
+                <Text className="home-lesson-meta-text">{nextLesson?.address || "地点待更新"}</Text>
+              </View>
+              <View className="home-lesson-meta-row">
+                <Text className="iconfont icon-shouke home-lesson-meta-icon" />
+                <Text className="home-lesson-meta-text">授课老师：{nextLesson?.teacher || "待更新"}</Text>
+              </View>
             </View>
             <View className="home-lesson-actions">
               <Button className="home-lesson-btn ghost" onClick={() => openPlaceholder("课节详情待接入")}>课节详情</Button>

@@ -2237,6 +2237,7 @@ page {
 .home-section-icon.iconfont,
 .home-product-icon.iconfont,
 .home-service-cover-icon.iconfont,
+.home-lesson-meta-icon.iconfont,
 .home-practice-ic-icon.iconfont,
 .home-tab-icon.iconfont {
   display: inline-flex;
@@ -2490,6 +2491,10 @@ page {
   color: #4b7ef5;
 }
 
+.home-service-cover-icon.fire {
+  color: #ef4444;
+}
+
 .home-product-avatar {
   background: #fff7ed;
   color: #d97706;
@@ -2714,7 +2719,6 @@ page {
 .home-invite-banner {
   display: flex;
   align-items: center;
-  gap: 10px;
 }
 
 .home-service-cover {
@@ -2730,12 +2734,18 @@ page {
   font-weight: 700;
 }
 
+.home-service-head .home-service-info {
+  margin-left: 10px;
+}
+
 .home-service-badge {
+  margin-left: 10px;
   padding: 3px 8px;
   border-radius: 999px;
   background: #eff6ff;
-  color: var(--color-primary);
+  color: #4b7ef5;
   font-size: 11px;
+  line-height: 16px;
   white-space: nowrap;
 }
 
@@ -2746,20 +2756,30 @@ page {
   background: #fff7ed;
   display: flex;
   align-items: center;
-  gap: 6px;
 }
 
 .home-service-current-icon {
-  color: var(--color-primary);
-  font-size: 16px;
-  line-height: 1;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #4b7ef5;
+  color: #ffffff;
+  text-align: center;
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 700;
+  flex: 0 0 16px;
 }
 
 .home-service-current-text {
-  color: var(--text-primary);
+  color: #1f2430;
   font-size: 12px;
   font-weight: 600;
   line-height: 1.4;
+  flex: 1;
+  min-width: 0;
+  word-break: break-all;
 }
 
 .home-life-steps {
@@ -2770,6 +2790,7 @@ page {
 .home-life-step {
   flex: 1;
   text-align: center;
+  min-width: 0;
 }
 
 .home-life-dot {
@@ -2783,28 +2804,33 @@ page {
   line-height: 16px;
 }
 
+.home-life-dot.done,
 .home-life-step.done .home-life-dot {
   background: #25b86f;
 }
 
+.home-life-dot.current,
 .home-life-step.current .home-life-dot {
-  background: var(--color-primary);
+  background: #4b7ef5;
   box-shadow: 0 0 0 3px rgba(75, 126, 245, 0.18);
 }
 
 .home-life-label {
   display: block;
-  color: var(--text-tertiary);
+  color: #8b94a3;
   font-size: 10px;
   line-height: 1.3;
+  word-break: keep-all;
 }
 
+.home-life-label.done,
 .home-life-step.done .home-life-label {
   color: #25b86f;
 }
 
+.home-life-label.current,
 .home-life-step.current .home-life-label {
-  color: var(--color-primary);
+  color: #4b7ef5;
   font-weight: 600;
 }
 
@@ -2846,40 +2872,120 @@ page {
   white-space: nowrap;
 }
 
+.home-lesson-card {
+  overflow: hidden;
+  padding: 18px;
+  border-color: #e7edf5;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 5px 18px rgba(31, 36, 48, 0.06);
+}
+
+.home-lesson-card.empty {
+  background: #ffffff;
+}
+
 .home-lesson-tag {
-  display: inline-flex;
-  align-items: center;
-  margin-bottom: 8px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: #eff6ff;
-  color: var(--color-primary);
-  font-size: 11px;
+  display: inline-block;
+  max-width: 100%;
+  margin-bottom: 12px;
+  padding: 5px 12px;
+  overflow: hidden;
+  border-radius: 11px;
+  background: #eaf3ff;
+  color: #2f7df6;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-lesson-name {
+  margin-top: 0;
+  color: #111827;
+  font-size: 16px;
+  line-height: 1.42;
+  font-weight: 700;
+  word-break: break-word;
 }
 
 .home-lesson-meta {
-  margin-top: 6px;
+  margin-top: 12px;
+}
+
+.home-lesson-meta-row {
+  display: flex;
+  align-items: center;
+}
+
+.home-lesson-meta-row + .home-lesson-meta-row {
+  margin-top: 7px;
+}
+
+.home-lesson-meta-icon {
+  flex: 0 0 16px;
+  width: 16px;
+  margin-right: 8px;
+  color: #8ea2bd;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.home-lesson-meta-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: #4f6686;
+  font-size: 13px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .home-lesson-actions {
-  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  margin-top: 17px;
 }
 
 .home-lesson-btn {
   flex: 1;
-  min-height: 38px;
-  border-radius: 10px;
-  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 47px;
+  min-height: 47px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 47px;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.home-lesson-btn + .home-lesson-btn {
+  margin-left: 10px;
+}
+
+.home-lesson-btn::after {
+  border: 0;
 }
 
 .home-lesson-btn.ghost {
-  background: #f1f5f9;
-  color: #475569;
+  background: #eef2f7;
+  color: #334155;
 }
 
 .home-lesson-btn.primary {
-  background: var(--color-primary);
+  background: #4b8fe6;
   color: #ffffff;
+  box-shadow: none;
 }
 
 .home-practice-card {
@@ -3055,11 +3161,12 @@ page {
 }
 
 .home-tab-icon {
-  font-size: 20px;
+  font-size: 1.2rem;
   line-height: 1;
 }
 
 .home-tab-label {
+  color: inherit;
   font-size: 10px;
   line-height: 1.2;
 }

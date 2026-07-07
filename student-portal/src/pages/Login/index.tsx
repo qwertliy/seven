@@ -1,6 +1,6 @@
 import Taro from "@tarojs/taro";
 import { useEffect, useMemo, useState } from "react";
-import { Button, Checkbox, Input, Label, Text, View } from "@tarojs/components";
+import { Button, Checkbox, CheckboxGroup, Input, Label, Text, View } from "@tarojs/components";
 import { fetchLoginChoices, loginWithCode, sendSmsCode } from "@/api/auth";
 import { saveAuthSession } from "@/stores/authStore";
 import type { StudentLoginArchive, StudentLoginChoice, StudentLoginChoices } from "@/types/material";
@@ -194,23 +194,25 @@ function LoginPage() {
             <Text className="login-divider-text">或</Text>
             <View className="login-divider-line" />
           </View>
-          <Button className="wechat-login-button" onClick={() => void handleMatchArchive()}>
+          <Button className="wechat-login-button" onClick={() => handlePending("功能待完善中")}>
             <View className="wechat-login-icon" aria-hidden="true">
               <Text className="iconfont icon-gongzhonghao wechat-login-icon-glyph" />
             </View>
             <Text className="wechat-login-text">微信一键登录（获取手机号）</Text>
           </Button>
-          <Label className="agreement-row">
-            <Checkbox className="agreement-checkbox" value="agree" checked={agreed} onClick={() => setAgreed((value) => !value)} />
-            <Text className="agreement-text-muted">我已阅读并同意</Text>
-            <Text className="agreement-link" onClick={() => handlePending("《用户协议》待开发中")}>
-              《用户协议》
-            </Text>
-            <Text className="agreement-text-muted">和</Text>
-            <Text className="agreement-link" onClick={() => handlePending("《隐私政策》待开发中")}>
-              《隐私政策》
-            </Text>
-          </Label>
+          <CheckboxGroup onChange={(event) => setAgreed((event.detail.value || []).includes("agree"))}>
+            <Label className="agreement-row">
+              <Checkbox className="agreement-checkbox" value="agree" checked={agreed} />
+              <Text className="agreement-text-muted">我已阅读并同意</Text>
+              <Text className="agreement-link" onClick={() => handlePending("《用户协议》待开发中")}>
+                《用户协议》
+              </Text>
+              <Text className="agreement-text-muted">和</Text>
+              <Text className="agreement-link" onClick={() => handlePending("《隐私政策》待开发中")}>
+                《隐私政策》
+              </Text>
+            </Label>
+          </CheckboxGroup>
         </View>
       </View>
 
