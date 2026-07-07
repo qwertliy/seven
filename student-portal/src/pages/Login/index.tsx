@@ -46,6 +46,7 @@ function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [loginFlowState, setLoginFlowState] = useState<LoginFlowState>("idle");
   const [loginChoices, setLoginChoices] = useState<StudentLoginChoices>(DEFAULT_LOGIN_CHOICES);
+  const [matchedStudentName, setMatchedStudentName] = useState("");
 
   useEffect(() => {
     if (countdown <= 0) return;
@@ -91,6 +92,7 @@ function LoginPage() {
     try {
       const result = await loginWithCode(phone, code);
       saveAuthSession(result.token, result.student);
+      setMatchedStudentName(result.student.studentName || "");
       if (result.loginChoices) {
         setLoginChoices(result.loginChoices);
       }
@@ -218,7 +220,7 @@ function LoginPage() {
               <Text className="login-sheet-title">{loginFlowState === "archive" ? "选择身份" : "登录成功 · 分流演示"}</Text>
             <Text className="login-sheet-desc">
               {loginFlowState === "archive"
-                ? `张三 · ${phone || "-"} · 匹配到 ${loginChoices.matchedCount} 个身份档案，请选择本次进入的身份`
+                ? `${matchedStudentName || "学员"} · ${phone || "-"} · 匹配到 ${loginChoices.matchedCount} 个身份档案，请选择本次进入的身份`
                 : "请选择本次登录的匹配结果"}
             </Text>
 
@@ -252,22 +254,18 @@ function LoginPage() {
               </View>
             ) : (
               <View className="login-archive-list">
-                {matchedArchives.map((archive, index) => (
+                {matchedArchives.map((archive) => (
                   <View
                     key={archive.id}
                     className={`login-archive-card ${archive.isCurrent ? "current" : ""}`}
                     onClick={() => void handleSelectArchive(archive)}
                   >
                     <View className="login-archive-head">
-                      <Text className="login-archive-title">{archive.selectionTitle || archive.productName}</Text>
+                      <Text className="login-archive-title">{archive.certificateName || archive.productName}</Text>
                       {archive.isCurrent ? <Text className="login-archive-badge">当前</Text> : null}
                     </View>
-                    <Text className="login-archive-desc">
-                      {archive.selectionSubtitle || archive.certificateName || archive.orderNo}
-                    </Text>
-                    <Text className="login-archive-meta">报名编号：{archive.orderNo}</Text>
-                    <Text className="login-archive-meta">产品：{archive.productName}</Text>
-                    <Text className="login-archive-arrow">{index === 0 ? "›" : "›"}</Text>
+                    <Text className="login-archive-desc">有效期至 {archive.selectionSubtitle || archive.expireAt || "待更新"}</Text>
+                    <Text className="login-archive-arrow">›</Text>
                   </View>
                 ))}
                 <Button className="login-sheet-cancel" onClick={() => setLoginFlowState("idle")}>

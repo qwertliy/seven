@@ -570,6 +570,7 @@ def serialize_student_order_preview(item: COrder, teacher_name_map: dict[int, st
         "refundStatus": item.refund_status,
         "teacherId": item.teacher_id,
         "teacherName": (teacher_name_map or {}).get(item.teacher_id or -1),
+        "expireAt": _serialize_timestamp(item.expire_at),
         "createdAt": _serialize_timestamp(item.created_at),
     }
 

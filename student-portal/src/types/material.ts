@@ -103,6 +103,7 @@ export type StudentLoginArchive = {
   refundStatus?: string | null;
   teacherId?: number | null;
   teacherName?: string | null;
+  expireAt?: string | null;
   createdAt?: string | null;
   isCurrent?: boolean;
   selectionTitle?: string;

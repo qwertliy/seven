@@ -9,7 +9,7 @@ from app.api.student.storage import router as storage_router
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.business import Student
-from app.services.student_portal import current_student_payload
+from app.services.student_portal import current_student_payload, get_student_home_payload
 
 router = APIRouter(prefix="/api/student", tags=["Student"])
 
@@ -25,3 +25,12 @@ def get_me_route(
 ):
     """Return current student profile summary."""
     return success_response(current_student_payload(db, current_student), get_request_id())
+
+
+@router.get("/home")
+def get_home_route(
+    db: Session = Depends(db_dependency),
+    current_student: Student = Depends(get_current_student),
+):
+    """Return current student home dashboard payload."""
+    return success_response(get_student_home_payload(db, current_student), get_request_id())

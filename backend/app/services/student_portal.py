@@ -28,6 +28,7 @@ from app.services.education_lifecycle import get_material_submissions, save_mate
 from app.services.storage import create_private_access_url, create_upload_credential
 from app.services.students import EFFECTIVE_ORDER_STATUSES, serialize_student_order_preview
 from app.services.students import _file_asset_payload, _normalize_json, _normalize_text
+from app.services.students import _student_learning_payload
 from app.services.vision_recognition import recognize_education_certificate, recognize_id_card
 
 
@@ -181,9 +182,21 @@ def _student_login_order_previews(db: Session, student: Student) -> list[dict[st
         preview = serialize_student_order_preview(row)
         preview["isCurrent"] = row.id == latest_order_id
         preview["selectionTitle"] = row.certificate_name or row.product_name
-        preview["selectionSubtitle"] = row.product_name if row.certificate_name else (row.order_no or "")
+        preview["selectionSubtitle"] = (
+            row.expire_at.date().isoformat() if getattr(row, "expire_at", None) else (row.created_at.date().isoformat() if getattr(row, "created_at", None) else "")
+        )
         previews.append(preview)
     return previews
+
+
+def _student_display_name(student: Student) -> str:
+    """Return a short display name for the current student."""
+    name = _normalize_text(student.student_name) or ""
+    if not name:
+        return "学员"
+    if len(name) <= 2:
+        return name
+    return f"{name[0]}*{name[-1]}"
 
 
 def get_student_login_choices(db: Session, student: Student) -> dict[str, Any]:
@@ -267,6 +280,137 @@ def current_student_payload(db: Session, student: Student) -> dict[str, Any]:
     order = _student_order_for_materials(db, student)
     payload["materialStatus"] = _student_material_status(db, student, order.id) if order else "NOT_STARTED"
     return payload
+
+
+def _home_progress_step(value: str | None) -> int:
+    """Map one material status into a coarse home progress step."""
+    status = _normalize_text(value) or ""
+    mapping = {
+        "NOT_STARTED": 1,
+        "FILLING": 2,
+        "COMPLETED": 3,
+    }
+    return mapping.get(status, 1)
+
+
+def _home_todo_items(db: Session, student: Student, order: COrder | None, learning_data: dict[str, Any], unread_count: int) -> list[dict[str, Any]]:
+    """Build the home todo snippets from existing student data."""
+    items: list[dict[str, Any]] = []
+    material_status = _student_material_status(db, student, order.id) if order else "NOT_STARTED"
+    if material_status != "COMPLETED":
+        items.append(
+            {
+                "title": "报名资料待完善",
+                "desc": "请先补齐报名资料，避免影响后续审核。",
+                "tag": "需处理",
+                "color": "danger",
+                "icon": "icon-bianji",
+            }
+        )
+    if learning_data.get("learningStats", {}).get("progressPercent", 0) < 100 and learning_data.get("learningRecords"):
+        items.append(
+            {
+                "title": "待完成学习记录",
+                "desc": "最近的学习记录仍有未完成内容。",
+                "tag": "学习中",
+                "color": "info",
+                "icon": "icon-tiku",
+            }
+        )
+    if unread_count > 0:
+        items.append(
+            {
+                "title": "站内消息未读",
+                "desc": f"当前有 {unread_count} 条未读通知，请及时查看。",
+                "tag": "未读",
+                "color": "warn",
+                "icon": "icon-laba",
+            }
+        )
+    if not items:
+        items.append(
+            {
+                "title": "暂无待办事项",
+                "desc": "当前没有需要立即处理的事项。",
+                "tag": "正常",
+                "color": "success",
+                "icon": "icon-daiban",
+            }
+        )
+    return items[:5]
+
+
+def _home_next_lesson(db: Session, student: Student, learning_data: dict[str, Any], order: COrder | None) -> dict[str, Any] | None:
+    """Build a next-lesson card from existing learning records or order data."""
+    records = learning_data.get("learningRecords") if isinstance(learning_data.get("learningRecords"), list) else []
+    latest_record = records[0] if records else None
+    if isinstance(latest_record, dict) and latest_record.get("courseName") and latest_record.get("lessonTitle"):
+        studied_at = latest_record.get("lastStudiedAt")
+        return {
+            "tag": "最近学习",
+            "title": str(latest_record.get("lessonTitle") or ""),
+            "startAt": studied_at,
+            "endAt": studied_at,
+            "address": str(latest_record.get("courseName") or ""),
+            "teacher": "教务老师",
+        }
+    if order is None:
+        return None
+    created_at = order.created_at.isoformat() if getattr(order, "created_at", None) else None
+    return {
+        "tag": "当前报名",
+        "title": order.product_name,
+        "startAt": created_at,
+        "endAt": created_at,
+        "address": order.certificate_name or order.order_no,
+        "teacher": "教务老师",
+    }
+
+
+def get_student_home_payload(db: Session, student: Student) -> dict[str, Any]:
+    """Return the student home dashboard payload."""
+    orders = _student_login_order_previews(db, student)
+    active_order = None
+    if student.latest_order_id:
+        active_order = db.query(COrder).filter(COrder.id == student.latest_order_id, COrder.is_deleted.is_(False)).first()
+    if active_order is None and orders:
+        active_order = (
+            db.query(COrder)
+            .filter(COrder.id == int(orders[0]["id"]), COrder.is_deleted.is_(False))
+            .first()
+        )
+    learning_data = _student_learning_payload(db, student.id)
+    material_status = current_student_payload(db, student).get("materialStatus", "NOT_STARTED")
+    unread_count = 0
+    next_lesson = _home_next_lesson(db, student, learning_data, active_order)
+    stats = learning_data.get("learningStats") or {}
+    return {
+        "student": serialize_student(student),
+        "displayName": _student_display_name(student),
+        "selectedArchive": orders[0] if orders else None,
+        "archives": orders,
+        "stats": {
+            "studyCount": str(len(orders)),
+            "studyHours": str(int(stats.get("learningDurationHours") or 0)),
+            "certificateCount": str(len(learning_data.get("learningCertificates") or [])),
+        },
+        "service": {
+            "title": active_order.product_name if active_order else (orders[0].get("productName") if orders else student.student_name),
+            "sub": orders[0].get("selectionSubtitle") if orders else material_status,
+            "progressStep": _home_progress_step(material_status),
+            "currentProgress": material_status,
+        },
+        "todoItems": _home_todo_items(db, student, active_order, learning_data, unread_count),
+        "todoCount": len(_home_todo_items(db, student, active_order, learning_data, unread_count)),
+        "nextLesson": next_lesson,
+        "practice": {
+            "title": f"{active_order.product_name if active_order else '学员'} · 今日练习建议",
+            "summary": f"已学习 {int(stats.get('studiedLessons') or 0)} 课时 · 学习时长 {int(stats.get('learningDurationHours') or 0)} 小时",
+        },
+        "notices": {"count": unread_count, "items": []},
+        "noticeItems": [],
+        "materialStatus": material_status,
+    }
 
 
 def _student_file_has_key(file_item: Any, key: str) -> bool:

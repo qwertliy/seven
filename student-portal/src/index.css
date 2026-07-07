@@ -2745,19 +2745,21 @@ page {
   border-radius: 8px;
   background: #fff7ed;
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
+  align-items: center;
+  gap: 6px;
 }
 
-.home-service-current-label {
-  color: #b45309;
-  font-size: 12px;
+.home-service-current-icon {
+  color: var(--color-primary);
+  font-size: 16px;
+  line-height: 1;
 }
 
 .home-service-current-text {
-  color: #92400e;
+  color: var(--text-primary);
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.4;
 }
 
 .home-life-steps {
@@ -2991,6 +2993,30 @@ page {
 
 .home-notice-card {
   background: linear-gradient(180deg, #ffffff 0%, #fbfdff 100%);
+}
+
+.home-empty {
+  padding: 18px 12px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.home-error {
+  position: fixed;
+  left: 50%;
+  bottom: calc(84px + var(--safe-bottom));
+  transform: translateX(-50%);
+  width: calc(100% - 32px);
+  max-width: calc(var(--page-max-width) - 32px);
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(243, 91, 85, 0.1);
+  color: #b42318;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
 }
 
 .home-apply-card {
