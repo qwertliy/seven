@@ -10,6 +10,7 @@ import {
   previewCOrderProductChange,
   type CDealProductOption,
   type COrderItem,
+  type COrderProductChangeApplication,
   type COrderProductChangePreview,
   type OptionItem,
 } from "@/api/crm";
@@ -20,7 +21,7 @@ type ProductChangeApplicationDrawerProps = {
   order: COrderItem | null;
   users: OptionItem[];
   onClose: () => void;
-  onSuccess?: () => void;
+  onSuccess?: (item: COrderProductChangeApplication) => void;
 };
 
 type FormValues = {
@@ -113,7 +114,7 @@ function ProductChangeApplicationDrawer({
     const values = await form.validateFields();
     setSubmitting(true);
     try {
-      await createCOrderProductChangeApplication(order.id, {
+      const item = await createCOrderProductChangeApplication(order.id, {
         targetProductId: Number(values.targetProductId),
         internalReferrerId: values.internalReferrerId,
         dealPrice: isLowerTargetProduct ? Number(values.dealPrice) : undefined,
@@ -122,8 +123,8 @@ function ProductChangeApplicationDrawer({
         changeReason: values.changeReason || "",
         remark: values.remark,
       });
-      messageApi.success("产品变更申请已提交");
-      onSuccess?.();
+      messageApi.success(finalExtraPaymentAmount > 0 ? "产品变更申请已提交，请完成补款后发起审批" : "产品变更申请已提交");
+      onSuccess?.(item);
       onClose();
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "提交产品变更失败");

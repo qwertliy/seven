@@ -2,6 +2,7 @@
 import DataTable from "@/components/DataTable";
 import { Button, Input, message, type TableColumnsType } from "antd";
 import { Printer } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import {
   fetchApprovalInstances,
   fetchApprovalInstanceDetail,
@@ -13,6 +14,7 @@ import {
   type COrderStudentReplacementApplicationDetail,
 } from "@/api/crm";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
+import { APPROVAL_BIZ_TYPE_OPTIONS } from "@/components/approval/approvalBizTypes";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import useAuth from "@/components/auth/useAuth";
 import { openApprovalPrintWindow, renderApprovalPrintWindow } from "@/components/approval/approvalPrint";
@@ -37,6 +39,7 @@ type ApprovalInstanceQuery = {
  */
 function ApprovalInstanceListPage() {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [messageApi, contextHolder] = message.useMessage();
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<ApprovalInstanceItem[]>([]);
@@ -77,7 +80,7 @@ function ApprovalInstanceListPage() {
       setStats(statsResponse);
     } catch (error) {
       messageApi.error(
-        error instanceof Error ? error.message : "加载审批实例失败"
+        error instanceof Error ? error.message : "加载我的审批失败"
       );
     } finally {
       setLoading(false);
@@ -93,6 +96,25 @@ function ApprovalInstanceListPage() {
       pageSize: DEFAULT_PAGE_SIZE,
     });
   }, []);
+
+  useEffect(() => {
+    const instanceId = Number(searchParams.get("instanceId"));
+    if (!Number.isInteger(instanceId) || instanceId <= 0) {
+      return;
+    }
+    setDetailInstanceId(instanceId);
+    setDetailOpen(true);
+  }, [searchParams]);
+
+  function closeDetailDrawer() {
+    setDetailOpen(false);
+    setDetailInstanceId(undefined);
+    if (searchParams.has("instanceId")) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete("instanceId");
+      setSearchParams(nextParams, { replace: true });
+    }
+  }
 
   function handleSearch() {
     const query = { keyword: keyword.trim(), bizType, status, page: 1, pageSize };
@@ -246,7 +268,7 @@ function ApprovalInstanceListPage() {
   return (
     <div className="prototype-page-shell">
       {contextHolder}
-      <PageHeader title="审批实例" />
+      <PageHeader title="我的审批" />
 
       <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
         <MetricCard
@@ -292,16 +314,9 @@ function ApprovalInstanceListPage() {
             <label className="prototype-filter-label">业务类型</label>
             <Select
               allowClear
-              searchMode="off"
               value={bizType}
               onChange={setBizType}
-              options={[
-                { label: "合同审批", value: "crm_contract" },
-                { label: "C端合同审批", value: "crm_c_contract" },
-                { label: "免费服务审批", value: "crm_c_free_service" },
-                { label: "供应商支出审批", value: "finance_supplier_expense" },
-                { label: "费用审批", value: "finance_expense" },
-              ]}
+              options={APPROVAL_BIZ_TYPE_OPTIONS}
             />
           </div>
           <div>
@@ -355,17 +370,12 @@ function ApprovalInstanceListPage() {
       <ApprovalDetailDrawer
         open={detailOpen}
         instanceId={detailInstanceId}
-        onClose={() => {
-          setDetailOpen(false);
-          setDetailInstanceId(undefined);
-        }}
+        onClose={closeDetailDrawer}
       />
     </div>
   );
 }
 
 export default ApprovalInstanceListPage;
-
-
 
 

@@ -65,6 +65,7 @@ from app.services.crm_c import (
     _generate_biz_no,
     _money,
     _normalize_text,
+    sync_c_order_low_price_effect_status,
 )
 from app.services.data_scope import resolve_operation_data_scope
 from app.services.c_order_refunds import (
@@ -372,6 +373,7 @@ def _serialize_receivable(row: FinanceReceivable, owner_name: str | None, ledger
         "approvalInstanceId": row.approval_instance_id,
         "fundLedgerId": row.fund_ledger_id,
         "ledgerNo": ledger_no,
+        "orderId": row.order_id,
     }
 
 
@@ -897,7 +899,8 @@ def _sync_target_after_allocation(db: Session, target_type: str, target: object,
         order.paid_amount = float(_to_decimal(order.paid_amount) + amount)
         order.unpaid_amount = float(max(_to_decimal(order.amount) - _to_decimal(order.paid_amount), Decimal("0")))
         order.payment_status = "PAID" if _to_decimal(order.unpaid_amount) <= Decimal("0") else "PARTIAL"
-        order.status = "PAID" if order.payment_status == "PAID" else "EFFECTIVE_PENDING_PAYMENT" if order.service_first else "PENDING_PAY"
+        order.status = "PAID" if order.payment_status == "PAID" else "EFFECTIVE_PENDING_PAYMENT" if order.service_first else "PARTIAL_PAID" if _to_decimal(order.paid_amount) > Decimal("0") else "PENDING_PAY"
+        sync_c_order_low_price_effect_status(db, order)
         order.paid_at = now.isoformat()
         if order.payment_status == "PAID":
             ensure_c_order_effective_side_effects(db, order, operator, source="FUND_LEDGER_ALLOCATION")
@@ -1868,6 +1871,26 @@ def _apply_payment_channel_config_payload(row: SystemPaymentChannelConfig, paylo
     status = (payload.status or "ACTIVE").upper()
     if status not in {"ACTIVE", "DISABLED"}:
         raise AppError("SETTINGS-PAYMENT-CONFIG-STATUS-001", "支付配置状态不合法", 400)
+    settings = payload.settings or {}
+    required_settings = {
+        "apiBase": "接口地址",
+        "appId": "开放平台 App ID",
+        "appKey": "开放平台 App Key",
+        "commKey": "通讯密钥",
+        "instMid": "业务类型",
+        "env": "环境",
+    }
+    missing_settings = [label for key, label in required_settings.items() if not _normalize_text(settings.get(key))]
+    required_fields = {
+        "merchantNo": (payload.merchant_no, "商户号"),
+        "terminalNo": (payload.terminal_no, "终端号"),
+        "msgSrcId": (payload.msg_src_id, "来源号"),
+        "notifyUrl": (payload.notify_url, "回调地址"),
+        "returnUrl": (payload.return_url, "返回地址"),
+    }
+    missing_fields = [label for value, label in required_fields.values() if not _normalize_text(value)]
+    if missing_fields or missing_settings:
+        raise AppError("SETTINGS-PAYMENT-CONFIG-REQUIRED-001", f"银联商务配置不完整：{', '.join(missing_fields + missing_settings)}", 400)
     row.business_subject_id = payload.business_subject_id
     row.config_name = _normalize_text(payload.config_name) or ""
     row.channel_type = (_normalize_text(payload.channel_type) or "CHINAUMS_BILLS_QR").upper()
@@ -1876,7 +1899,7 @@ def _apply_payment_channel_config_payload(row: SystemPaymentChannelConfig, paylo
     row.msg_src_id = _normalize_text(payload.msg_src_id)
     row.notify_url = _normalize_text(payload.notify_url)
     row.return_url = _normalize_text(payload.return_url)
-    row.settings = payload.settings or {}
+    row.settings = settings
     row.is_default = bool(payload.is_default)
     row.status = status
     row.sort_order = payload.sort_order or 0
@@ -3386,17 +3409,6 @@ def submit_finance_invoice_order_approval_request(db: Session, payload, current_
     payload.advance_invoice = application_mode == "SINGLE" and len(payload.items) == 1
     if payload.advance_invoice and application_mode != "SINGLE":
         raise AppError("FINANCE-INVOICE-ADVANCE-002", "批量开票不支持提前开票", 400)
-    if batch_invoice_mode == "INDEPENDENT":
-        for payload_item in payload.items:
-            item_payload = _invoice_payload_from_item(
-                payload,
-                FinanceInvoiceApprovalRequestItem(
-                    source_snapshot={"invoiceInfo": _invoice_info_snapshot_from_order_item(payload, payload_item)}
-                ),
-            )
-            _validate_invoice_tax_fields(item_payload)
-    else:
-        _validate_invoice_tax_fields(payload)
     order_ids = [int(item.order_id) for item in payload.items]
     unique_order_ids = sorted(set(order_ids))
     orders = _filter_operation_scoped_orders(db, current_user, C_ORDER_INVOICE_APPLY_PERMISSION).filter(COrder.id.in_(unique_order_ids)).all()
@@ -3410,10 +3422,23 @@ def submit_finance_invoice_order_approval_request(db: Session, payload, current_
     for payload_item, order, _candidate in selected_candidates:
         if not _normalize_text(payload_item.buyer_mobile):
             payload_item.buyer_mobile = _order_buyer_mobile_for_invoice(db, order)
+    if not _normalize_text(getattr(payload, "buyer_mobile", None)) and len(selected_candidates) == 1:
+        payload.buyer_mobile = selected_candidates[0][0].buyer_mobile
     subject_id = _assert_single_business_subject(
         {candidate.get("businessSubjectId") for _, _, candidate in selected_candidates}
     )
     seller_snapshot = _invoice_subject_snapshot_from_subject(db, subject_id)
+    if batch_invoice_mode == "INDEPENDENT":
+        for payload_item in payload.items:
+            item_payload = _invoice_payload_from_item(
+                payload,
+                FinanceInvoiceApprovalRequestItem(
+                    source_snapshot={"invoiceInfo": _invoice_info_snapshot_from_order_item(payload, payload_item)}
+                ),
+            )
+            _validate_invoice_tax_fields(item_payload, seller_snapshot)
+    else:
+        _validate_invoice_tax_fields(payload, seller_snapshot)
     _validate_invoice_subject_for_current_platform(seller_snapshot)
     if application_mode == "BATCH" and any(order.payment_status == "UNPAID" for order in order_map.values()):
         raise AppError("FINANCE-INVOICE-BATCH-UNPAID-001", "未支付订单不可参与批量开票", 400)
@@ -4117,12 +4142,22 @@ def list_finance_invoice_applications(
     created_to: str | None = None,
     issued_from: str | None = None,
     issued_to: str | None = None,
+    mine: bool = False,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
     """List finance invoice applications."""
     query = db.query(FinanceInvoiceApplication).filter(FinanceInvoiceApplication.is_deleted.is_(False))
-    query = _apply_related_scope(query, FinanceInvoiceApplication.owner_id, FinanceInvoiceApplication.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:view")[1])
+    if mine:
+        query = query.join(
+            FinanceInvoiceApprovalRequest,
+            FinanceInvoiceApprovalRequest.id == FinanceInvoiceApplication.request_id,
+        ).filter(
+            FinanceInvoiceApprovalRequest.created_by == current_user.id,
+            FinanceInvoiceApprovalRequest.is_deleted.is_(False),
+        )
+    else:
+        query = _apply_related_scope(query, FinanceInvoiceApplication.owner_id, FinanceInvoiceApplication.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:view")[1])
     if keyword:
         pattern = f"%{keyword.strip()}%"
         query = query.filter(or_(FinanceInvoiceApplication.application_no.ilike(pattern), FinanceInvoiceApplication.source_no.ilike(pattern), FinanceInvoiceApplication.invoice_title.ilike(pattern), FinanceInvoiceApplication.tax_no.ilike(pattern), FinanceInvoiceApplication.invoice_no.ilike(pattern)))
@@ -4197,6 +4232,24 @@ def get_finance_invoice_application_detail(db: Session, application_id: int, cur
     """Get finance invoice application detail."""
     row = _get_invoice_application_or_404(db, application_id)
     _assert_related_visible(row.owner_id, row.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:detail")[1])
+    result = _serialize_invoice_application(row, _get_invoice_application_items(db, row.id))
+    result["relatedInvoices"] = _invoice_application_related_records(db, row)
+    return result
+
+
+def get_my_finance_invoice_application_detail(db: Session, application_id: int, current_user: UnifiedUser) -> dict[str, Any]:
+    """Get detail for one invoice application submitted by the current user."""
+    row = _get_invoice_application_or_404(db, application_id)
+    request_owner_id = (
+        db.query(FinanceInvoiceApprovalRequest.created_by)
+        .filter(
+            FinanceInvoiceApprovalRequest.id == row.request_id,
+            FinanceInvoiceApprovalRequest.is_deleted.is_(False),
+        )
+        .scalar()
+    )
+    if request_owner_id != current_user.id:
+        raise AppError("INVOICE-APPLICATION-FORBIDDEN-001", "只能查看本人提交的发票申请", 403)
     result = _serialize_invoice_application(row, _get_invoice_application_items(db, row.id))
     result["relatedInvoices"] = _invoice_application_related_records(db, row)
     return result
@@ -5380,6 +5433,7 @@ def list_finance_receivables(
     keyword: str | None = None,
     receivable_type: str | None = None,
     status: str | None = None,
+    order_id: int | None = None,
     created_from: str | None = None,
     created_to: str | None = None,
     page: int = 1,
@@ -5406,6 +5460,8 @@ def list_finance_receivables(
         query = query.filter(FinanceReceivable.receivable_type == receivable_type)
     if status:
         query = query.filter(FinanceReceivable.status == status)
+    if order_id is not None:
+        query = query.filter(FinanceReceivable.order_id == order_id)
     created_start = _parse_datetime(created_from, "申请开始时间")
     if created_start:
         query = query.filter(FinanceReceivable.created_at >= created_start)
@@ -5456,11 +5512,14 @@ def list_receivable_match_ledgers(
     receivable_visible_user_ids = _get_scope_user_ids(db, current_user, "finance:receivable:view")[1]
     if receivable_visible_user_ids is not None and {candidate for candidate in [receivable.owner_id, receivable.created_by] if candidate is not None}.isdisjoint(receivable_visible_user_ids):
         raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
-    query = _matchable_fund_ledgers_query(db, current_user, receipt_account_id=None, keyword=keyword)
+    receipt_account_id = None
+    order = None
     if receivable.order_id:
         order = db.query(COrder).filter(COrder.id == receivable.order_id, COrder.is_deleted.is_(False)).first()
-        if order and order.channel_id:
-            query = query.filter(or_(FinanceFundLedger.channel_id.is_(None), FinanceFundLedger.channel_id == order.channel_id))
+        receipt_account_id = order.receipt_account_id if order else None
+    query = _matchable_fund_ledgers_query(db, current_user, receipt_account_id=receipt_account_id, keyword=keyword)
+    if order and order.channel_id:
+        query = query.filter(or_(FinanceFundLedger.channel_id.is_(None), FinanceFundLedger.channel_id == order.channel_id))
     total = query.count()
     rows = query.order_by(FinanceFundLedger.occurred_at.desc().nullslast(), FinanceFundLedger.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
@@ -5485,19 +5544,29 @@ def confirm_receivable_income(
         raise AppError("AUTH-FORBIDDEN-003", "当前数据无权限访问", 403)
     if receivable.status == "SETTLED" or _to_decimal(receivable.outstanding_amount) <= Decimal("0"):
         raise AppError("FINANCE-RECEIVABLE-INCOME-001", "该应收已结清", 409)
-    if receivable.payment_method != "BANK_TRANSFER":
+    if receivable.payment_method and receivable.payment_method != "BANK_TRANSFER":
         raise AppError("FINANCE-RECEIVABLE-INCOME-002", "只有对公转账应收可以手动确认收入", 400)
     order = db.query(COrder).filter(COrder.id == receivable.order_id, COrder.is_deleted.is_(False)).first() if receivable.order_id else None
     if receivable.receivable_type == "C_ORDER" and order is None:
         raise AppError("FINANCE-RECEIVABLE-INCOME-003", "应收账款未关联有效订单", 400)
+    ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
+    if ledger is None:
+        raise AppError("FINANCE-RECEIVABLE-INCOME-LEDGER-404", "资金流水不存在", 404)
+    if order and order.receipt_account_id:
+        account = _receipt_account_or_404(db, order.receipt_account_id)
+        account_no_masked = account.account_no_masked or _mask_account_no(account.account_no)
+        if ledger.account_name != account.account_name or (account_no_masked and ledger.account_no_masked != account_no_masked):
+            raise AppError("FINANCE-RECEIVABLE-INCOME-LEDGER-ACCOUNT-001", "请选择订单到账账户下的收款流水", 400)
     if order and order.channel_id:
-        ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
-        if ledger is not None and ledger.channel_id is not None and ledger.channel_id != order.channel_id:
+        if ledger.channel_id is not None and ledger.channel_id != order.channel_id:
             raise AppError("FINANCE-RECEIVABLE-INCOME-LEDGER-CHANNEL-001", "请选择未关联渠道或当前订单渠道下的收款流水", 400)
-        if ledger is not None and ledger.channel_id is None:
+        if ledger.channel_id is None:
             ledger.channel_id = order.channel_id
             ledger.updated_by = current_user.id
             db.add(ledger)
+    receivable.payment_method = "BANK_TRANSFER"
+    receivable.updated_by = current_user.id
+    db.add(receivable)
     allocation = allocate_fund_ledger(
         db,
         fund_ledger_id,
@@ -5516,6 +5585,7 @@ def confirm_receivable_income(
             "receivableNo": receivable.receivable_no,
             "ledgerNo": allocation.source_snapshot.get("ledgerNo"),
             "settledAmount": float(settled_amount),
+            "paymentMethod": "BANK_TRANSFER",
             "remark": _normalize_text(remark),
         }
     )
@@ -5523,6 +5593,131 @@ def confirm_receivable_income(
     db.refresh(receivable)
     user_map = _get_user_profile_map(db, {receivable.owner_id} if receivable.owner_id else set())
     return _serialize_receivable(receivable, user_map.get(receivable.owner_id, {}).get("name"))
+
+
+def batch_confirm_order_tail_receivables(
+    db: Session,
+    *,
+    order_ids: list[int],
+    fund_ledger_id: int,
+    remark: str | None,
+    current_user: UnifiedUser,
+) -> dict:
+    """Confirm multiple partial-order tail receivables with one income fund ledger."""
+    normalized_order_ids = list(dict.fromkeys(int(order_id) for order_id in order_ids))
+    if not normalized_order_ids:
+        raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-ORDER-001", "请选择要关联尾款的订单", 400)
+    ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
+    if ledger is None:
+        raise AppError("FINANCE-RECEIVABLE-INCOME-LEDGER-404", "资金流水不存在", 404)
+    if ledger.direction != "INCOME" or ledger.confirm_status == "VOIDED" or _to_decimal(ledger.unsettled_amount) <= Decimal("0"):
+        raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-LEDGER-001", "请选择未匹配完的收入流水", 400)
+
+    orders = (
+        db.query(COrder)
+        .filter(COrder.id.in_(normalized_order_ids), COrder.is_deleted.is_(False))
+        .all()
+    )
+    order_map = {order.id: order for order in orders}
+    missing_ids = [order_id for order_id in normalized_order_ids if order_id not in order_map]
+    if missing_ids:
+        raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-ORDER-404", f"订单不存在：{missing_ids[:5]}", 404)
+
+    visible_user_ids = _get_scope_user_ids(db, current_user, "finance:receivable:view")[1]
+    receivable_rows: list[tuple[COrder, FinanceReceivable, Decimal]] = []
+    receipt_account_ids = {order.receipt_account_id for order in orders if order.receipt_account_id}
+    if len(receipt_account_ids) > 1:
+        raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-ACCOUNT-001", "请选择到账账户一致的订单批量关联流水", 400)
+    channel_ids = {order.channel_id for order in orders if order.channel_id}
+    if len(channel_ids) > 1:
+        raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-CHANNEL-001", "请选择渠道一致的订单批量关联流水", 400)
+
+    receipt_account_id = next(iter(receipt_account_ids), None)
+    if receipt_account_id:
+        account = _receipt_account_or_404(db, receipt_account_id)
+        account_no_masked = account.account_no_masked or _mask_account_no(account.account_no)
+        if ledger.account_name != account.account_name or (account_no_masked and ledger.account_no_masked != account_no_masked):
+            raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-ACCOUNT-002", "请选择订单到账账户下的收款流水", 400)
+    channel_id = next(iter(channel_ids), None)
+    if channel_id and ledger.channel_id is not None and ledger.channel_id != channel_id:
+        raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-CHANNEL-002", "请选择未关联渠道或当前订单渠道下的收款流水", 400)
+
+    for order_id in normalized_order_ids:
+        order = order_map[order_id]
+        paid_amount = _to_decimal(order.paid_amount)
+        outstanding_amount = max(_to_decimal(order.amount) - paid_amount, Decimal("0"))
+        if order.status != "PARTIAL_PAID" or paid_amount <= Decimal("0") or outstanding_amount <= Decimal("0"):
+            raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-ORDER-STATUS-001", f"订单【{order.order_no}】不是可关联尾款的部分支付订单", 400)
+        receivable = (
+            db.query(FinanceReceivable)
+            .filter(
+                FinanceReceivable.order_id == order.id,
+                FinanceReceivable.receivable_type == "C_ORDER",
+                FinanceReceivable.is_deleted.is_(False),
+                FinanceReceivable.status != "SETTLED",
+                FinanceReceivable.outstanding_amount > 0,
+            )
+            .order_by(FinanceReceivable.created_at.desc().nullslast(), FinanceReceivable.id.desc())
+            .first()
+        )
+        if receivable is None:
+            raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-RECEIVABLE-404", f"订单【{order.order_no}】未找到未结清尾款应收", 404)
+        if visible_user_ids is not None and {candidate for candidate in [receivable.owner_id, receivable.created_by] if candidate is not None}.isdisjoint(visible_user_ids):
+            raise AppError("AUTH-FORBIDDEN-003", f"订单【{order.order_no}】尾款应收无权限访问", 403)
+        if receivable.payment_method and receivable.payment_method != "BANK_TRANSFER":
+            raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-PAYMENT-METHOD-001", f"订单【{order.order_no}】尾款应收不是对公转账收款方式", 400)
+        receivable_rows.append((order, receivable, _to_decimal(receivable.outstanding_amount)))
+
+    total_amount = sum((amount for _, _, amount in receivable_rows), Decimal("0"))
+    if total_amount <= Decimal("0"):
+        raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-AMOUNT-001", "本次批量关联金额必须大于0", 400)
+    if total_amount > _to_decimal(ledger.unsettled_amount):
+        raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-AMOUNT-002", "所选流水未匹配金额不足以覆盖全部尾款", 400)
+    if channel_id and ledger.channel_id is None:
+        ledger.channel_id = channel_id
+        ledger.updated_by = current_user.id
+        db.add(ledger)
+
+    results = []
+    for order, receivable, amount in receivable_rows:
+        receivable.payment_method = "BANK_TRANSFER"
+        receivable.updated_by = current_user.id
+        db.add(receivable)
+        allocation = allocate_fund_ledger(
+            db,
+            fund_ledger_id,
+            target_type="FINANCE_RECEIVABLE",
+            target_id=receivable.id,
+            allocated_amount=float(amount),
+            current_user=current_user,
+            remark=remark,
+            allocation_source_type="RECEIVABLE_BATCH_CONFIRM_INCOME",
+            commit=False,
+        )
+        results.append(
+            {
+                "orderId": order.id,
+                "orderNo": order.order_no,
+                "receivableId": receivable.id,
+                "receivableNo": receivable.receivable_no,
+                "allocatedAmount": float(amount),
+                "allocationId": allocation.id,
+            }
+        )
+    set_audit_target("finance_receivable", None, f"批量尾款应收{len(results)}笔")
+    set_audit_content(f"批量关联尾款流水【{ledger.ledger_no}】，订单 {len(results)} 笔，金额 {float(total_amount):.2f} 元")
+    set_audit_diff(
+        {
+            "fundLedgerId": ledger.id,
+            "ledgerNo": ledger.ledger_no,
+            "orderNos": [item["orderNo"] for item in results],
+            "totalAmount": float(total_amount),
+            "paymentMethod": "BANK_TRANSFER",
+            "remark": _normalize_text(remark),
+        }
+    )
+    db.commit()
+    return {"fundLedgerId": ledger.id, "ledgerNo": ledger.ledger_no, "totalAmount": float(total_amount), "items": results}
 
 
 def list_finance_rebate_application_candidates(

@@ -126,6 +126,7 @@ CLASS_STATUSES = {"ACTIVE", "DISABLED"}
 CLASS_RULE_STATUSES = {"ACTIVE", "DISABLED"}
 CLASS_ASSIGNMENT_STATUSES = {"SUCCESS", "FAILED", "IGNORED"}
 CLASS_STUDENT_IMPORT_HEADERS = ["学员名称", "身份证号", "证书名称"]
+EDUCATION_CLASS_SCOPE_MODULE = "education:class:view"
 
 def _normalize_text(value: str | None) -> str | None:
     """Return trimmed text or None."""
@@ -568,6 +569,77 @@ def serialize_class_student(item: EducationClassStudent) -> dict[str, Any]:
     }
 
 
+def _serialize_class_student_with_order_teacher(
+    item: EducationClassStudent,
+    order_teacher_map: dict[int, dict[str, Any] | None],
+    student_id_card_map: dict[int, str | None],
+) -> dict[str, Any]:
+    """Serialize one class student row with the head teacher currently assigned to its order."""
+    data = serialize_class_student(item)
+    teacher = order_teacher_map.get(item.order_id or -1)
+    data["orderHeadTeacherId"] = teacher.get("id") if teacher else None
+    data["orderHeadTeacherName"] = teacher.get("name") if teacher else None
+    data["idCardNo"] = student_id_card_map.get(item.student_id)
+    return data
+
+
+def _class_student_order_teacher_map(db: Session, students: list[EducationClassStudent]) -> dict[int, dict[str, Any] | None]:
+    """Return current order head-teacher summaries keyed by order id for class student rows."""
+    order_ids = sorted({row.order_id for row in students if row.order_id})
+    if not order_ids:
+        return {}
+    orders = db.query(COrder).filter(COrder.id.in_(order_ids), COrder.is_deleted.is_(False)).all()
+    class_ids = {order.teaching_class_id for order in orders if order.teaching_class_id}
+    class_map = {
+        item.id: item
+        for item in db.query(EducationClass)
+        .filter(EducationClass.id.in_(class_ids or {-1}), EducationClass.is_deleted.is_(False))
+        .all()
+    }
+    teacher_ids: set[int] = set()
+    teacher_seed: dict[int, tuple[int | None, str | None]] = {}
+    for order in orders:
+        teacher_id = order.teacher_id
+        teacher_name: str | None = None
+        class_item = class_map.get(order.teaching_class_id)
+        if class_item is not None:
+            teacher_id = teacher_id or class_item.head_teacher_id
+            teacher_name = class_item.head_teacher_name
+        teacher_seed[order.id] = (teacher_id, teacher_name)
+        if teacher_id is not None:
+            teacher_ids.add(teacher_id)
+    user_map = {
+        item.id: item
+        for item in db.query(UnifiedUser)
+        .filter(UnifiedUser.id.in_(teacher_ids or {-1}), UnifiedUser.is_deleted.is_(False))
+        .all()
+    }
+    result: dict[int, dict[str, Any] | None] = {}
+    for order_id, (teacher_id, teacher_name) in teacher_seed.items():
+        if teacher_id is None:
+            result[order_id] = None
+            continue
+        user = user_map.get(teacher_id)
+        result[order_id] = {
+            "id": teacher_id,
+            "name": teacher_name or (user.real_name if user else None) or (user.username if user else None),
+        }
+    return result
+
+
+def _class_student_id_card_map(db: Session, students: list[EducationClassStudent]) -> dict[int, str | None]:
+    """Return student ID-card numbers keyed by student id for class student rows."""
+    student_ids = sorted({row.student_id for row in students if row.student_id})
+    if not student_ids:
+        return {}
+    rows = (
+        db.query(Student.id, Student.id_card_no)
+        .filter(Student.id.in_(student_ids), Student.is_deleted.is_(False))
+        .all()
+    )
+    return {student_id: id_card_no for student_id, id_card_no in rows}
+
+
 def _serialize_class_rule_product(item: EducationClassRuleProduct) -> dict[str, Any]:
     """Serialize one class rule product relation."""
     return {"id": item.id, "productId": item.product_id, "productName": item.product_name_snapshot}
@@ -708,6 +780,30 @@ def _get_class_or_404(db: Session, class_id: int) -> EducationClass:
     if item is None:
         raise AppError("EDU-CLASS-NOT-FOUND-001", "班级不存在", 404)
     return item
+
+
+def _apply_class_scope(query, visible_user_ids: set[int] | None):
+    """Apply related-user data permission to an education class query."""
+    if visible_user_ids is None:
+        return query
+    if not visible_user_ids:
+        return query.filter(EducationClass.id.in_([-1]))
+    sorted_ids = sorted(visible_user_ids)
+    return query.filter(or_(EducationClass.head_teacher_id.in_(sorted_ids), EducationClass.created_by.in_(sorted_ids)))
+
+
+def _get_class_visible_or_404(db: Session, class_id: int, current_user: UnifiedUser | None = None) -> EducationClass:
+    """Return one education class only when the current user has data permission."""
+    if current_user is None:
+        return _get_class_or_404(db, class_id)
+    query = db.query(EducationClass).filter(EducationClass.id == class_id, EducationClass.is_deleted.is_(False))
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, EDUCATION_CLASS_SCOPE_MODULE)
+    item = _apply_class_scope(query, visible_user_ids).first()
+    if item is not None:
+        return item
+    if db.query(EducationClass.id).filter(EducationClass.id == class_id, EducationClass.is_deleted.is_(False)).first() is None:
+        raise AppError("EDU-CLASS-NOT-FOUND-001", "班级不存在", 404)
+    raise AppError("EDU-CLASS-FORBIDDEN-001", "无权查看该班级", 403)
 
 
 def _get_class_rule_or_404(db: Session, rule_id: int) -> EducationClassRule:
@@ -2417,11 +2513,15 @@ def list_classes(
     keyword: str | None = None,
     head_teacher_id: int | None = None,
     status: str | None = None,
+    current_user: UnifiedUser | None = None,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[EducationClass], int]:
     """List education classes with backend pagination."""
     query = db.query(EducationClass).filter(EducationClass.is_deleted.is_(False))
+    if current_user is not None:
+        _, visible_user_ids = _get_scope_user_ids(db, current_user, EDUCATION_CLASS_SCOPE_MODULE)
+        query = _apply_class_scope(query, visible_user_ids)
     normalized_keyword = _normalize_text(keyword)
     if normalized_keyword:
         like = f"%{normalized_keyword}%"
@@ -2625,14 +2725,19 @@ def get_auto_schedule_rule_detail(db: Session, rule_id: int) -> dict[str, Any]:
     )
 
 
-def get_class_detail(db: Session, class_id: int) -> dict[str, Any]:
+def get_class_detail(db: Session, class_id: int, current_user: UnifiedUser | None = None) -> dict[str, Any]:
     """Return one education class detail."""
-    item = _get_class_or_404(db, class_id)
+    item = _get_class_visible_or_404(db, class_id, current_user)
     students = _class_student_map(db, [class_id]).get(class_id, [])
+    order_teacher_map = _class_student_order_teacher_map(db, students)
+    student_id_card_map = _class_student_id_card_map(db, students)
     qr_code_map = get_head_teacher_wechat_qr_code_map(db, [item.head_teacher_id])
     class_data = serialize_class(item, qr_code_map.get(item.head_teacher_id))
     class_data["studentCount"] = len(students)
-    return {**class_data, "students": [serialize_class_student(row) for row in students]}
+    return {
+        **class_data,
+        "students": [_serialize_class_student_with_order_teacher(row, order_teacher_map, student_id_card_map) for row in students],
+    }
 
 
 def get_class_rule_detail(db: Session, rule_id: int) -> dict[str, Any]:
@@ -3162,11 +3267,12 @@ def list_class_eligible_students(
     *,
     keyword: str | None = None,
     product_id: int | None = None,
+    current_user: UnifiedUser | None = None,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[dict[str, Any]], int]:
     """List valid enrolled orders for pulling students into one class."""
-    _get_class_or_404(db, class_id)
+    _get_class_visible_or_404(db, class_id, current_user)
     query = (
         db.query(COrder, Student)
         .join(Student, Student.id == COrder.student_id)
@@ -3182,6 +3288,7 @@ def list_class_eligible_students(
                 COrder.certificate_name.ilike(like),
                 Student.student_name.ilike(like),
                 Student.phone.ilike(like),
+                Student.id_card_no.ilike(like),
             )
         )
     if product_id is not None:
@@ -3197,6 +3304,7 @@ def list_class_eligible_students(
                 "studentId": student.id,
                 "studentName": student.student_name,
                 "phone": student.phone,
+                "idCardNo": student.id_card_no,
                 "productId": order.product_id,
                 "productName": order.product_name,
                 "certificateId": order.certificate_id,
@@ -3248,9 +3356,9 @@ def _write_class_student_export_sheet(rows: list[dict[str, Any]]) -> bytes:
     return stream.getvalue()
 
 
-def export_class_students_workbook(db: Session, class_id: int) -> bytes:
+def export_class_students_workbook(db: Session, class_id: int, current_user: UnifiedUser | None = None) -> bytes:
     """Export all active students in one education class as an Excel workbook."""
-    item = _get_class_or_404(db, class_id)
+    item = _get_class_visible_or_404(db, class_id, current_user)
     rows = [
         {
             "studentName": class_student.student_name_snapshot,
@@ -3476,9 +3584,9 @@ def list_teaching_plan_operation_logs(db: Session, schedule_id: int, page: int =
     return [serialize_operation_log(row) for row in rows], total
 
 
-def list_class_operation_logs(db: Session, class_id: int, page: int = 1, page_size: int = 50) -> tuple[list[dict], int]:
+def list_class_operation_logs(db: Session, class_id: int, current_user: UnifiedUser | None = None, page: int = 1, page_size: int = 50) -> tuple[list[dict], int]:
     """Return operation logs for one education class and related class students."""
-    item = _get_class_or_404(db, class_id)
+    item = _get_class_visible_or_404(db, class_id, current_user)
     student_row_ids = [
         row_id
         for row_id, in db.query(EducationClassStudent.id)

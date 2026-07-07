@@ -1034,7 +1034,12 @@ function createEmptyPaymentChannelConfig(subjectId?: number): PaymentChannelConf
     isDefault: false,
     status: "ACTIVE",
     sortOrder: 0,
-    settings: {},
+    settings: {
+      env: "test",
+      apiBase: "https://test-api-open.chinaums.com",
+      instMid: "QRPAYDEFAULT",
+      requestTimeoutSeconds: 15,
+    },
   };
 }
 
@@ -1314,6 +1319,7 @@ function PaymentChannelConfigPanel() {
         destroyOnHidden
         open={modalOpen}
         title={editing ? "编辑在线支付配置" : "新增在线支付配置"}
+        width={760}
         onCancel={() => setModalOpen(false)}
         onOk={submitConfig}
       >
@@ -1336,24 +1342,59 @@ function PaymentChannelConfigPanel() {
           <Form.Item name="channelType" label="支付渠道" rules={[{ required: true, message: "请选择支付渠道" }]}>
             <Select searchMode="off" options={[{ label: "银联商务二维码", value: "CHINAUMS_BILLS_QR" }]} />
           </Form.Item>
+          <div className="mb-3 text-sm font-semibold text-slate-800">商户信息</div>
           <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
-            <Form.Item name="merchantNo" label="商户号" rules={[{ max: 128, message: "商户号不能超过128个字符" }]}>
+            <Form.Item name="merchantNo" label="商户号" rules={[{ required: true, message: "请输入商户号" }, { max: 128, message: "商户号不能超过128个字符" }]}>
               <Input placeholder="请输入商户号" />
             </Form.Item>
-            <Form.Item name="terminalNo" label="终端号" rules={[{ max: 128, message: "终端号不能超过128个字符" }]}>
+            <Form.Item name="terminalNo" label="终端号" rules={[{ required: true, message: "请输入终端号" }, { max: 128, message: "终端号不能超过128个字符" }]}>
               <Input placeholder="请输入终端号" />
             </Form.Item>
-            <Form.Item name="msgSrcId" label="来源号" rules={[{ max: 128, message: "来源号不能超过128个字符" }]}>
+            <Form.Item name="msgSrcId" label="来源号" rules={[{ required: true, message: "请输入来源号" }, { max: 128, message: "来源号不能超过128个字符" }]}>
               <Input placeholder="请输入来源号" />
+            </Form.Item>
+            <Form.Item name={["settings", "instMid"]} label="业务类型" rules={[{ required: true, message: "请输入业务类型" }, { max: 64, message: "业务类型不能超过64个字符" }]}>
+              <Input placeholder="例如 QRPAYDEFAULT" />
+            </Form.Item>
+          </div>
+          <div className="mb-3 text-sm font-semibold text-slate-800">开放平台参数</div>
+          <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
+            <Form.Item name={["settings", "env"]} label="环境" rules={[{ required: true, message: "请选择环境" }]}>
+              <Select
+                searchMode="off"
+                options={[
+                  { label: "测试环境", value: "test" },
+                  { label: "生产环境", value: "prod" },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item name={["settings", "apiBase"]} label="接口地址" rules={[{ required: true, message: "请输入接口地址" }, { type: "url", message: "请输入合法接口地址" }, { max: 500, message: "接口地址不能超过500个字符" }]}>
+              <Input placeholder="请输入银联商务接口地址" />
+            </Form.Item>
+            <Form.Item name={["settings", "appId"]} label="开放平台 App ID" rules={[{ required: true, message: "请输入开放平台 App ID" }, { max: 128, message: "App ID不能超过128个字符" }]}>
+              <Input placeholder="请输入开放平台 App ID" />
+            </Form.Item>
+            <Form.Item name={["settings", "appKey"]} label="开放平台 App Key" rules={[{ required: true, message: "请输入开放平台 App Key" }, { max: 256, message: "App Key不能超过256个字符" }]}>
+              <Input.Password placeholder="请输入开放平台 App Key" />
+            </Form.Item>
+            <Form.Item name={["settings", "commKey"]} label="通讯密钥" rules={[{ required: true, message: "请输入通讯密钥" }, { max: 256, message: "通讯密钥不能超过256个字符" }]}>
+              <Input.Password placeholder="请输入通讯密钥" />
+            </Form.Item>
+            <Form.Item name={["settings", "requestTimeoutSeconds"]} label="请求超时秒数" rules={[{ required: true, message: "请输入请求超时秒数" }]}>
+              <InputNumber min={5} max={120} className="w-full" />
+            </Form.Item>
+            <Form.Item name={["settings", "orderPaymentTestAmountCent"]} label="测试支付金额（分）" rules={[{ type: "number", min: 1, max: 99999999, message: "请输入1到99999999之间的金额" }]}>
+              <InputNumber min={1} max={99999999} precision={0} className="w-full" placeholder="生产环境留空" />
             </Form.Item>
             <Form.Item name="sortOrder" label="排序" rules={[{ required: true, message: "请输入排序" }]}>
               <InputNumber min={0} max={9999} className="w-full" />
             </Form.Item>
           </div>
-          <Form.Item name="notifyUrl" label="回调地址" rules={[{ max: 500, message: "回调地址不能超过500个字符" }]}>
+          <div className="mb-3 text-sm font-semibold text-slate-800">回调参数</div>
+          <Form.Item name="notifyUrl" label="回调地址" rules={[{ required: true, message: "请输入支付回调地址" }, { type: "url", message: "请输入合法回调地址" }, { max: 500, message: "回调地址不能超过500个字符" }]}>
             <Input placeholder="请输入支付回调地址" />
           </Form.Item>
-          <Form.Item name="returnUrl" label="返回地址" rules={[{ max: 500, message: "返回地址不能超过500个字符" }]}>
+          <Form.Item name="returnUrl" label="返回地址" rules={[{ required: true, message: "请输入支付完成返回地址" }, { type: "url", message: "请输入合法返回地址" }, { max: 500, message: "返回地址不能超过500个字符" }]}>
             <Input placeholder="请输入支付完成返回地址" />
           </Form.Item>
           <div className="flex items-center gap-6">

@@ -395,6 +395,72 @@ def _student_exam_row_query(db: Session, item: dict[str, Any]):
                 CourseProduct.legacy_class_id == class_class_id,
                 CourseProduct.product_code == f"LEGACY_CLASS_{class_class_id}",
             )
+    )
+    return query.order_by(COrder.created_at.desc(), COrder.id.desc()).limit(1)
+
+
+def _student_teacher_row_query(db: Session, item: dict[str, Any]):
+    """Build one exact-match query for a public student teacher request item."""
+    tel = (item.get("tel") or "").strip()
+    real_name = (item.get("realName") or "").strip()
+    id_card = (item.get("idCard") or "").strip()
+    word_class_id = _normalize_int(item.get("wordClassId"))
+    card_level_class_id = _normalize_int(item.get("cardLevelClassId"))
+    word_direction_class_id = _normalize_int(item.get("wordDirectionClassId"))
+    class_class_id = _normalize_int(item.get("classClassId"))
+
+    teacher_alias = aliased(UnifiedUser)
+    class_teacher_alias = aliased(UnifiedUser)
+    query = (
+        db.query(
+            COrder,
+            Student,
+            CourseProduct,
+            Certificate,
+            WorkType,
+            WorkLevel,
+            WorkDirection,
+            teacher_alias,
+            EducationClass,
+            class_teacher_alias,
+        )
+        .join(Student, Student.id == COrder.student_id)
+        .outerjoin(CourseProduct, CourseProduct.id == COrder.product_id)
+        .outerjoin(Certificate, Certificate.id == func.coalesce(COrder.certificate_id, CourseProduct.certificate_id))
+        .outerjoin(WorkType, WorkType.id == Certificate.work_type_id)
+        .outerjoin(WorkLevel, WorkLevel.id == Certificate.work_level_id)
+        .outerjoin(WorkDirection, WorkDirection.id == Certificate.work_direction_id)
+        .outerjoin(teacher_alias, teacher_alias.id == COrder.teacher_id)
+        .outerjoin(EducationClass, EducationClass.id == COrder.teaching_class_id)
+        .outerjoin(class_teacher_alias, class_teacher_alias.id == EducationClass.head_teacher_id)
+        .filter(COrder.is_deleted.is_(False), Student.is_deleted.is_(False))
+    )
+    if tel:
+        query = query.filter(Student.phone == tel)
+    if real_name:
+        query = query.filter(Student.student_name == real_name)
+    if id_card:
+        query = query.filter(Student.id_card_no == id_card)
+    if word_class_id is not None:
+        query = query.filter(or_(WorkType.legacy_id == word_class_id, and_(WorkType.legacy_id.is_(None), WorkType.id == word_class_id)))
+    if card_level_class_id is not None:
+        query = query.filter(
+            or_(WorkLevel.legacy_id == card_level_class_id, and_(WorkLevel.legacy_id.is_(None), WorkLevel.id == card_level_class_id))
+        )
+    if word_direction_class_id is not None:
+        query = query.filter(
+            or_(
+                WorkDirection.legacy_id == word_direction_class_id,
+                and_(WorkDirection.legacy_id.is_(None), WorkDirection.id == word_direction_class_id),
+            )
+        )
+    if class_class_id is not None:
+        query = query.filter(
+            or_(
+                COrder.legacy_class_id == class_class_id,
+                CourseProduct.legacy_class_id == class_class_id,
+                CourseProduct.product_code == f"LEGACY_CLASS_{class_class_id}",
+            )
         )
     return query.order_by(COrder.created_at.desc(), COrder.id.desc()).limit(1)
 
@@ -417,6 +483,55 @@ def _serialize_student_exam_score(row: tuple[Any, ...], scores: list[EducationEx
         "isPass": _student_exam_pass_code(scores),
         "mark": 1,
     }
+
+
+def _student_teacher_name(
+    teacher: UnifiedUser | None,
+    education_class: EducationClass | None,
+    class_teacher: UnifiedUser | None,
+) -> str | None:
+    """Return the matched teacher display name for one student course row."""
+    if teacher and (teacher.real_name or teacher.username):
+        return teacher.real_name or teacher.username
+    if class_teacher and (class_teacher.real_name or class_teacher.username):
+        return class_teacher.real_name or class_teacher.username
+    if education_class and education_class.head_teacher_name:
+        return education_class.head_teacher_name
+    return None
+
+
+def _student_teacher_phone(
+    teacher: UnifiedUser | None,
+    class_teacher: UnifiedUser | None,
+) -> str | None:
+    """Return the matched teacher phone for one student course row."""
+    if teacher and teacher.phone:
+        return teacher.phone
+    if class_teacher and class_teacher.phone:
+        return class_teacher.phone
+    return None
+
+
+def _serialize_student_teacher_score(row: tuple[Any, ...], user_id: int | None = None) -> dict[str, Any]:
+    """Serialize one student teacher response row."""
+    order, student, product, _certificate, work_type, work_level, work_direction, teacher, education_class, class_teacher = row
+    teacher_name = _student_teacher_name(teacher, education_class, class_teacher)
+    teacher_phone = _student_teacher_phone(teacher, class_teacher)
+    mark = 1 if teacher_name and teacher_name != "王艺" else 0
+    payload = {
+        "userId": user_id,
+        "tel": student.phone if student else order.phone,
+        "realName": student.student_name if student else order.customer_name,
+        "idCard": student.id_card_no if student else None,
+        "classClassId": _product_legacy_id(order, product, order.legacy_payload if isinstance(order.legacy_payload, dict) else {}),
+        "wordClassId": work_type.legacy_id if work_type else None,
+        "cardLevelClassId": work_level.legacy_id if work_level else None,
+        "wordDirectionClassId": work_direction.legacy_id if work_direction else None,
+        "teacherName": teacher_name,
+        "teacherTel": teacher_phone,
+        "mark": mark,
+    }
+    return payload
 
 
 def list_public_latest_orders(db: Session, limit: int = 1000) -> list[dict[str, Any]]:
@@ -522,6 +637,25 @@ def list_public_student_exam_scores(db: Session, items: list[dict[str, Any]]) ->
                     "userId": item.get("userId"),
                 }
             )
+    return result
+
+
+def list_public_student_teacher_sync(db: Session, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return latest matched teacher info for one batch of student keys."""
+    if not items:
+        return []
+    matched_rows: dict[int, tuple[Any, ...]] = {}
+    for index, item in enumerate(items):
+        row = _student_teacher_row_query(db, item).first()
+        if row is not None:
+            matched_rows[index] = row
+    result: list[dict[str, Any]] = []
+    for index, item in enumerate(items):
+        matched_row = matched_rows.get(index)
+        if matched_row is None:
+            result.append({**item, "mark": 0})
+        else:
+            result.append(_serialize_student_teacher_score(matched_row, item.get("userId")))
     return result
 
 

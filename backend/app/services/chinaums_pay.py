@@ -15,17 +15,19 @@ from app.models.auth import UnifiedUser
 from app.models.business import Customer, CContract, COrder, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, FinanceAppraisalFeeAdvancePayment, FinanceFundLedger, FinanceFundLedgerAllocation, SystemInvoiceSubject, SystemPaymentChannelConfig, SystemReceiptAccount
 from app.models.certificate import Certificate
 from app.models.product import CourseProduct
-from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentNotifyPayload, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
+from app.schemas.chinaums_pay import ChinaumsBatchBillQrCodeCreateRequest, ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentNotifyPayload, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.services.chinaums_pay_client import ChinaumsPayClient
 from app.services.crm_c import (
     _assert_c_order_access,
     _generate_biz_no,
+    _lock_biz_no_sequence,
     _money,
     _normalize_text,
     _get_c_order_or_404,
     ensure_c_order_effective_side_effects,
     serialize_c_order,
     serialize_c_payment_record,
+    sync_c_order_low_price_effect_status,
     sync_customer_deal_status,
 )
 from app.services.course_products import order_fee_item_map, sync_order_fee_item_payments, sync_order_fee_item_refunds
@@ -33,6 +35,7 @@ from app.services.fund_ledger_allocation_release import release_order_fund_ledge
 
 APPRAISAL_ADVANCE_TARGET_TYPE = "APPRAISAL_FEE_ADVANCE"
 PRODUCT_CHANGE_TARGET_TYPE = "C_ORDER_PRODUCT_CHANGE"
+C_ORDER_BATCH_TARGET_TYPE = "C_ORDER_BATCH"
 PUBLIC_FRONTEND_PAYMENT_RETURN_URL = "https://fns.hlxfjy.cn/"
 
 
@@ -149,6 +152,30 @@ def _chinaums_client_from_snapshot(snapshot: dict | None = None) -> ChinaumsPayC
     return ChinaumsPayClient(overrides)
 
 
+def _payment_config_snapshot_for_order(db: Session, payment_order: CPaymentOrder | None) -> dict:
+    """Return the stored or current backend payment config snapshot for one payment order."""
+    if payment_order is None:
+        raise AppError("CHINAUMS-CONFIG-ORDER-001", "支付单不存在，无法读取银联商务配置", 404)
+    snapshot = _coerce_mapping(payment_order.payment_config_snapshot)
+    if snapshot:
+        return snapshot
+    payment_config: SystemPaymentChannelConfig | None = None
+    if payment_order.payment_config_id:
+        payment_config = (
+            db.query(SystemPaymentChannelConfig)
+            .filter(
+                SystemPaymentChannelConfig.id == payment_order.payment_config_id,
+                SystemPaymentChannelConfig.is_deleted.is_(False),
+            )
+            .first()
+        )
+    if payment_config is None and payment_order.business_subject_id:
+        payment_config = _default_payment_config_for_subject(db, payment_order.business_subject_id)
+    if payment_config is None:
+        raise AppError("CHINAUMS-CONFIG-ORDER-002", "支付单未关联后台在线支付配置，请先补齐支付配置", 500)
+    return _payment_config_snapshot(payment_config)
+
+
 def _default_payment_config_for_subject(db: Session, subject_id: int | None) -> SystemPaymentChannelConfig | None:
     """Return the default active Chinaums payment config for one subject or globally."""
     query = db.query(SystemPaymentChannelConfig).filter(
@@ -187,6 +214,38 @@ def _active_payment_order(db: Session, order_id: int) -> CPaymentOrder | None:
         .order_by(CPaymentOrder.id.desc())
         .first()
     )
+
+
+def _can_reuse_order_payment_qrcode(
+    payment_order: CPaymentOrder | None,
+    *,
+    amount_cent: int,
+    payment_config_id: int | None,
+    return_url: str,
+) -> bool:
+    """Return whether an existing order payment QR code matches this request."""
+    return bool(
+        payment_order
+        and _is_future_datetime(payment_order.expire_at)
+        and payment_order.bill_qrcode
+        and payment_order.amount_cent == amount_cent
+        and payment_order.payment_config_id == payment_config_id
+        and _coerce_mapping(payment_order.request_payload).get("returnUrl") == return_url
+    )
+
+
+def _serialize_order_payment_qrcode(payment_order: CPaymentOrder) -> dict:
+    """Serialize one order payment QR code response."""
+    return {
+        "paymentOrderId": payment_order.id,
+        "paymentNo": payment_order.payment_no,
+        "billNo": payment_order.bill_no,
+        "billDate": payment_order.bill_date,
+        "billQRCode": payment_order.bill_qrcode,
+        "expireAt": payment_order.expire_at.isoformat() if payment_order.expire_at else None,
+        "status": payment_order.status,
+        "amountCent": payment_order.amount_cent,
+    }
 
 
 def _latest_payment_order(db: Session, order_id: int) -> CPaymentOrder | None:
@@ -388,18 +447,29 @@ def _china_now() -> datetime:
     return datetime.now(ZoneInfo("Asia/Shanghai"))
 
 
+def _chinaums_msg_src_prefix(client: ChinaumsPayClient) -> str:
+    """Return the merchant source prefix used by Chinaums order identifiers."""
+    prefix = (client._settings.chinaums_msg_src_id or "MSG").strip()[:4] or "MSG"
+    return prefix
+
+
 def _bill_no(client: ChinaumsPayClient) -> str:
     """Generate one bill number that starts with msgSrcId as required by merchant convention."""
-    prefix = (client._settings.chinaums_msg_src_id or "MSG").strip()[:4] or "MSG"
+    prefix = _chinaums_msg_src_prefix(client)
     timestamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S") + f"{int(datetime.now(UTC).microsecond / 1000):03d}"
     return f"{prefix}{timestamp}{secrets.randbelow(10_000_000):07d}"
 
 
 def _qr_code_id(client: ChinaumsPayClient) -> str:
     """Generate one QR code id that follows Chinaums merchant convention."""
-    prefix = (client._settings.chinaums_msg_src_id or "MSG").strip()[:4] or "MSG"
+    prefix = _chinaums_msg_src_prefix(client)
     timestamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S") + f"{int(datetime.now(UTC).microsecond / 1000):03d}"
     return f"{prefix}{timestamp}{secrets.randbelow(100_000_000_000):011d}"
+
+
+def _refund_no(db: Session, client: ChinaumsPayClient) -> str:
+    """Generate one refund order id with the payment subject's Chinaums source prefix."""
+    return _generate_biz_no(db, CPaymentRefund, "refund_no", _chinaums_msg_src_prefix(client))
 
 
 def _bill_qrcode_url(client: ChinaumsPayClient, qr_code_id: str) -> str:
@@ -841,6 +911,7 @@ def finalize_paid_order(
     order.paid_at = paid_at.isoformat()
     order.payment_status = "PAID" if order.unpaid_amount <= 0 else "PARTIAL"
     order.status = "PAID" if order.payment_status == "PAID" else "PARTIAL_PAID"
+    sync_c_order_low_price_effect_status(db, order)
     order.updated_by = current_user.id if current_user else (order.updated_by or order.created_by or 1)
     if order.product_id and not order.certificate_id:
         product = db.query(CourseProduct).filter(CourseProduct.id == order.product_id).first()
@@ -939,23 +1010,24 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
         raise AppError("CHINAUMS-PAY-AMOUNT-005", "支付金额不能超过订单剩余应付金额", 400)
     desired_return_url = _order_payment_return_url(client)
     active = _active_payment_order(db, order.id)
-    if (
-        active
-        and _is_future_datetime(active.expire_at)
-        and active.bill_qrcode
-        and active.amount_cent == desired_amount_cent
-        and active.payment_config_id == (payment_config.id if payment_config else None)
-        and _coerce_mapping(active.request_payload).get("returnUrl") == desired_return_url
+    payment_config_id = payment_config.id if payment_config else None
+    if _can_reuse_order_payment_qrcode(
+        active,
+        amount_cent=desired_amount_cent,
+        payment_config_id=payment_config_id,
+        return_url=desired_return_url,
     ):
-        return {
-            "paymentOrderId": active.id,
-            "paymentNo": active.payment_no,
-            "billNo": active.bill_no,
-            "billDate": active.bill_date,
-            "billQRCode": active.bill_qrcode,
-            "expireAt": active.expire_at.isoformat() if active.expire_at else None,
-            "status": active.status,
-        }
+        return _serialize_order_payment_qrcode(active)
+
+    _lock_biz_no_sequence(db, CPaymentOrder, "payment_no", "PO")
+    active = _active_payment_order(db, order.id)
+    if _can_reuse_order_payment_qrcode(
+        active,
+        amount_cent=desired_amount_cent,
+        payment_config_id=payment_config_id,
+        return_url=desired_return_url,
+    ):
+        return _serialize_order_payment_qrcode(active)
 
     china_now = _china_now()
     bill_date = china_now.strftime("%Y-%m-%d")
@@ -968,7 +1040,7 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
         business_subject_id=payment_subject.id,
         business_subject_name=payment_subject.subject_name,
         business_subject_snapshot=_business_subject_snapshot(payment_subject),
-        payment_config_id=payment_config.id if payment_config else None,
+        payment_config_id=payment_config_id,
         payment_config_snapshot=payment_config_snapshot,
         provider="CHINAUMS",
         channel="BILLS_QR",
@@ -1025,6 +1097,101 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
     set_audit_target("c_payment_order", payment_order.id, payment_order.payment_no)
     set_audit_content(f"为订单【{order.order_no}】生成银联支付码")
     set_audit_diff({"orderNo": order.order_no, "paymentNo": payment_order.payment_no, "billNo": payment_order.bill_no, "amountCent": payment_order.amount_cent})
+    return _serialize_order_payment_qrcode(payment_order)
+
+
+def create_batch_chinaums_payment_qrcode(db: Session, payload: ChinaumsBatchBillQrCodeCreateRequest, current_user: UnifiedUser) -> dict:
+    """Create one Chinaums QR payment order for multiple partial C-end orders."""
+    order_ids = list(dict.fromkeys(int(order_id) for order_id in payload.order_ids))
+    orders = db.query(COrder).filter(COrder.id.in_(order_ids), COrder.is_deleted.is_(False)).all()
+    order_map = {order.id: order for order in orders}
+    missing_ids = [order_id for order_id in order_ids if order_id not in order_map]
+    if missing_ids:
+        raise AppError("CHINAUMS-BATCH-PAY-ORDER-404", f"订单不存在：{missing_ids[:5]}", 404)
+    batch_items = []
+    subject_ids = set()
+    for order_id in order_ids:
+        order = order_map[order_id]
+        _assert_payment_order_access(db, current_user, order)
+        if order.payment_status == "FREE_SERVICE" or order.payment_status == "PAID" or order.status in {"CANCELLED", "CANCELED"}:
+            raise AppError("CHINAUMS-BATCH-PAY-ORDER-STATUS-001", f"订单【{order.order_no}】不可生成批量支付单", 400)
+        remaining_cent = _to_cent(order.amount) - _to_cent(order.paid_amount)
+        if remaining_cent <= 0:
+            raise AppError("CHINAUMS-BATCH-PAY-AMOUNT-001", f"订单【{order.order_no}】暂无待支付尾款", 400)
+        subject_id = order.payment_business_subject_id or payload.business_subject_id
+        if subject_id:
+            subject_ids.add(subject_id)
+        batch_items.append({"orderId": order.id, "orderNo": order.order_no, "amountCent": remaining_cent})
+    if len(subject_ids) > 1:
+        raise AppError("CHINAUMS-BATCH-PAY-SUBJECT-001", "请选择支付主体一致的订单生成同一支付单", 400)
+    subject_id = next(iter(subject_ids), payload.business_subject_id)
+    payment_config = _default_payment_config_for_subject(db, subject_id)
+    if payment_config is None:
+        raise AppError("CHINAUMS-PAY-CONFIG-001", "请先在主体管理中配置启用的在线支付参数", 400)
+    payment_subject = _active_subject_for_payment_config(db, payment_config)
+    payment_config_snapshot = _payment_config_snapshot(payment_config)
+    client = _chinaums_client_from_snapshot(payment_config_snapshot)
+    amount_cent = sum(item["amountCent"] for item in batch_items)
+    china_now = _china_now()
+    bill_date = china_now.strftime("%Y-%m-%d")
+    payment_order = CPaymentOrder(
+        payment_no=_generate_biz_no(db, CPaymentOrder, "payment_no", "PO"),
+        order_id=None,
+        target_type=C_ORDER_BATCH_TARGET_TYPE,
+        target_id=None,
+        target_no=f"批量订单{len(batch_items)}笔",
+        business_subject_id=payment_subject.id,
+        business_subject_name=payment_subject.subject_name,
+        business_subject_snapshot=_business_subject_snapshot(payment_subject),
+        payment_config_id=payment_config.id,
+        payment_config_snapshot=payment_config_snapshot,
+        provider="CHINAUMS",
+        channel="BILLS_QR",
+        bill_no=_bill_no(client),
+        bill_date=bill_date,
+        qr_code_id=_qr_code_id(client),
+        amount_cent=amount_cent,
+        status="INIT",
+        expire_at=datetime.now(UTC) + timedelta(minutes=payload.expire_minutes),
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=_normalize_text(payload.remark),
+    )
+    request_payload = {
+        "requestTimestamp": china_now.strftime("%Y-%m-%d %H:%M:%S"),
+        "mid": client._settings.chinaums_mid,
+        "tid": client._settings.chinaums_tid,
+        "instMid": client._settings.chinaums_inst_mid,
+        "billNo": payment_order.bill_no,
+        "billDate": payment_order.bill_date,
+        "billDesc": payment_order.payment_no,
+        "totalAmount": amount_cent,
+        "qrCodeId": payment_order.qr_code_id,
+        "expireTime": (china_now + timedelta(minutes=payload.expire_minutes)).strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    if client._settings.chinaums_notify_url:
+        request_payload["notifyUrl"] = client._settings.chinaums_notify_url
+    request_payload["returnUrl"] = _order_payment_return_url(client)
+    response = client.post("/v1/netpay/bills/get-qrcode", request_payload)
+    _assert_success_response(response, error_code="CHINAUMS-BATCH-PAY-QRCODE-001", default_message="银联商务二维码生成失败")
+    bill_qrcode = response.get("billQRCode") or response.get("billQrcode") or response.get("qrCodeUrl") or _bill_qrcode_url(client, payment_order.qr_code_id)
+    if not bill_qrcode:
+        raise AppError("CHINAUMS-BATCH-PAY-QRCODE-002", "银联商务未返回二维码地址", 502, details={"response": response})
+    payment_order.request_payload = {**request_payload, "batchOrders": batch_items}
+    payment_order.response_payload = response
+    payment_order.bill_qrcode = bill_qrcode
+    payment_order.status = "QR_CREATED"
+    for order in orders:
+        order.payment_business_subject_id = payment_subject.id
+        order.payment_business_subject_name = payment_subject.subject_name
+        order.payment_business_subject_snapshot = _business_subject_snapshot(payment_subject)
+        db.add(order)
+    db.add(payment_order)
+    db.commit()
+    db.refresh(payment_order)
+    set_audit_target("c_payment_order", payment_order.id, payment_order.payment_no)
+    set_audit_content(f"批量生成银联支付码，订单 {len(batch_items)} 笔，金额 {amount_cent / 100:.2f} 元")
+    set_audit_diff({"paymentNo": payment_order.payment_no, "billNo": payment_order.bill_no, "amountCent": amount_cent, "orderNos": [item["orderNo"] for item in batch_items]})
     return {
         "paymentOrderId": payment_order.id,
         "paymentNo": payment_order.payment_no,
@@ -1034,6 +1201,7 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
         "expireAt": payment_order.expire_at.isoformat() if payment_order.expire_at else None,
         "status": payment_order.status,
         "amountCent": payment_order.amount_cent,
+        "orders": [serialize_c_order(order_map[item["orderId"]], db=db) for item in batch_items],
     }
 
 
@@ -1175,7 +1343,7 @@ def sync_chinaums_payment_status(db: Session, payload: ChinaumsPaymentSyncReques
     if payment_order is None:
         raise AppError("CHINAUMS-PAY-ORDER-404", "该订单尚未生成支付单", 404)
 
-    client = _chinaums_client_from_snapshot(payment_order.payment_config_snapshot)
+    client = _chinaums_client_from_snapshot(_payment_config_snapshot_for_order(db, payment_order))
     china_now = _china_now()
     query_payload = {
         "requestTimestamp": china_now.strftime("%Y-%m-%d %H:%M:%S"),
@@ -1227,7 +1395,7 @@ def sync_appraisal_fee_advance_payment_status(db: Session, advance_payment_id: i
     payment_order = _active_target_payment_order(db, APPRAISAL_ADVANCE_TARGET_TYPE, advance.id) or _latest_target_payment_order(db, APPRAISAL_ADVANCE_TARGET_TYPE, advance.id)
     if payment_order is None:
         raise AppError("CHINAUMS-ADVANCE-PAY-ORDER-404", "该代缴单据尚未生成支付单", 404)
-    client = ChinaumsPayClient()
+    client = _chinaums_client_from_snapshot(_payment_config_snapshot_for_order(db, payment_order))
     china_now = _china_now()
     query_payload = {
         "requestTimestamp": china_now.strftime("%Y-%m-%d %H:%M:%S"),
@@ -1281,7 +1449,10 @@ def simulate_appraisal_fee_advance_payment(db: Session, advance_payment_id: int,
         raise AppError("CHINAUMS-ADVANCE-SIMULATE-001", "代缴鉴定费已支付，无需重复支付", 409)
     payment_order = _active_target_payment_order(db, APPRAISAL_ADVANCE_TARGET_TYPE, advance.id) or _latest_target_payment_order(db, APPRAISAL_ADVANCE_TARGET_TYPE, advance.id)
     if payment_order is None:
-        client = ChinaumsPayClient()
+        source_order = _get_c_order_or_404(db, advance.source_order_id)
+        _, payment_config = _advance_payment_config_for_source_order(db, source_order)
+        payment_config_snapshot = _payment_config_snapshot(payment_config)
+        client = _chinaums_client_from_snapshot(payment_config_snapshot)
         china_now = _china_now()
         payment_order = CPaymentOrder(
             payment_no=_generate_biz_no(db, CPaymentOrder, "payment_no", "PO"),
@@ -1289,6 +1460,9 @@ def simulate_appraisal_fee_advance_payment(db: Session, advance_payment_id: int,
             target_type=APPRAISAL_ADVANCE_TARGET_TYPE,
             target_id=advance.id,
             target_no=advance.advance_no,
+            business_subject_id=payment_config.business_subject_id,
+            payment_config_id=payment_config.id,
+            payment_config_snapshot=payment_config_snapshot,
             provider="CHINAUMS",
             channel="BILLS_QR",
             bill_no=_bill_no(client),
@@ -1330,7 +1504,7 @@ def handle_chinaums_payment_notify(db: Session, payload: ChinaumsPaymentNotifyPa
 
     normalized_raw = _parse_notify_raw_body(raw_body)
     payment_order = db.query(CPaymentOrder).filter(CPaymentOrder.bill_no == payload.bill_no).first()
-    client = _chinaums_client_from_snapshot(payment_order.payment_config_snapshot if payment_order else None)
+    client = _chinaums_client_from_snapshot(_payment_config_snapshot_for_order(db, payment_order))
     if not client.verify_notify_sign(normalized_raw):
         notification = CPaymentNotification(
             payment_order_id=payment_order.id if payment_order else None,
@@ -1507,6 +1681,88 @@ def handle_chinaums_payment_notify(db: Session, payload: ChinaumsPaymentNotifyPa
         db.commit()
         return {"ok": True, "payment": result}
 
+    if payment_order.target_type == C_ORDER_BATCH_TARGET_TYPE:
+        if payment_order.status == "PAID":
+            notification = CPaymentNotification(
+                payment_order_id=payment_order.id,
+                provider="CHINAUMS",
+                notify_id=payload.notify_id,
+                bill_no=payload.bill_no,
+                sign_valid=True,
+                process_status="SUCCESS",
+                bill_status=payload.bill_status,
+                raw_payload=normalized_raw or raw_body,
+                created_by=1,
+                updated_by=1,
+            )
+            db.add(notification)
+            db.commit()
+            return {"ok": True, "duplicate": True}
+        bill_payment = _coerce_mapping(payload.bill_payment)
+        amount_cent = int(bill_payment.get("totalAmount") or payload.total_amount or payment_order.amount_cent)
+        if amount_cent != payment_order.amount_cent:
+            db.add(
+                CPaymentNotification(
+                    payment_order_id=payment_order.id,
+                    provider="CHINAUMS",
+                    notify_id=payload.notify_id,
+                    bill_no=payload.bill_no,
+                    sign_valid=True,
+                    process_status="FAILED",
+                    bill_status=payload.bill_status,
+                    raw_payload=normalized_raw or raw_body,
+                    error_message="金额不一致",
+                    created_by=1,
+                    updated_by=1,
+                )
+            )
+            db.commit()
+            raise AppError("CHINAUMS-NOTIFY-AMOUNT-001", "支付金额与批量订单尾款金额不一致", 400)
+        batch_items = (_coerce_mapping(payment_order.request_payload).get("batchOrders") or [])
+        results = []
+        for item in batch_items:
+            order = _get_c_order_or_404(db, int(item.get("orderId")))
+            if order.payment_status == "PAID":
+                continue
+            results.append(
+                finalize_paid_order(
+                    db,
+                    order=order,
+                    amount_cent=int(item.get("amountCent") or 0),
+                    pay_method="CHINAUMS_BILLS_QR",
+                    transaction_no=f"{bill_payment.get('paySeqId') or payment_order.bill_no}-{order.id}",
+                    current_user=None,
+                    remark="银联商务批量支付回调入账",
+                    paid_at=datetime.now(UTC),
+                    payment_order=payment_order,
+                )
+            )
+        payment_order.status = "PAID"
+        payment_order.notify_id = payload.notify_id
+        payment_order.seq_id = payload.seq_id or payment_order.seq_id
+        payment_order.target_order_id = bill_payment.get("targetOrderId") or payment_order.target_order_id
+        payment_order.target_sys = bill_payment.get("targetSys") or payment_order.target_sys
+        payment_order.notify_payload = normalized_raw or raw_body
+        payment_order.pay_seq_id = bill_payment.get("paySeqId") or payment_order.bill_no
+        payment_order.paid_at = datetime.now(UTC)
+        db.add(payment_order)
+        db.add(
+            CPaymentNotification(
+                payment_order_id=payment_order.id,
+                provider="CHINAUMS",
+                notify_id=payload.notify_id,
+                bill_no=payload.bill_no,
+                sign_valid=True,
+                process_status="SUCCESS",
+                bill_status=payload.bill_status,
+                raw_payload=normalized_raw or raw_body,
+                created_by=1,
+                updated_by=1,
+            )
+        )
+        db.commit()
+        return {"ok": True, "payments": results}
+
     order = _get_c_order_or_404(db, payment_order.order_id)
     if payment_order.status == "PAID" or order.payment_status == "PAID":
         notification = CPaymentNotification(
@@ -1615,9 +1871,11 @@ def refund_chinaums_payment(db: Session, payload: ChinaumsRefundRequest, current
     )
     if int(refunded_cent or 0) + payload.refund_amount_cent > payment_order.amount_cent:
         raise AppError("CHINAUMS-REFUND-AMOUNT-001", "退款金额不能超过支付金额", 400)
+    payment_config_snapshot = _payment_config_snapshot_for_order(db, payment_order)
+    client = _chinaums_client_from_snapshot(payment_config_snapshot)
     refund = CPaymentRefund(
         payment_order_id=payment_order.id,
-        refund_no=_generate_biz_no(db, CPaymentRefund, "refund_no", "103A"),
+        refund_no=_refund_no(db, client),
         refund_amount_cent=payload.refund_amount_cent,
         refund_status="INIT",
         refund_reason=_normalize_text(payload.refund_reason),
@@ -1629,7 +1887,6 @@ def refund_chinaums_payment(db: Session, payload: ChinaumsRefundRequest, current
     db.add(refund)
     db.flush()
 
-    client = ChinaumsPayClient()
     china_now = _china_now()
     request_payload = {
         "requestTimestamp": china_now.strftime("%Y-%m-%d %H:%M:%S"),

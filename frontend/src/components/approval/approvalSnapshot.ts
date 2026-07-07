@@ -101,6 +101,23 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "dealPayMethod",
     "applicationReason",
   ],
+  crm_c_order_low_price: [
+    "orderNo",
+    "studentName",
+    "phone",
+    "idCardNo",
+    "productName",
+    "amount",
+    "approvalBasePrice",
+    "productBasePrice",
+    "productSalePrice",
+    "channelBasePrice",
+    "dealPayMethod",
+    "channelName",
+    "channelCode",
+    "channelTypeLabel",
+    "applicantName",
+  ],
   crm_c_service_first: [
     "orderNo",
     "studentName",
@@ -136,6 +153,9 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
   crm_c_order_product_change: [
     "applicationNo",
     "orderNo",
+    "studentName",
+    "phone",
+    "idCardNo",
     "sourceProductName",
     "targetProductName",
     "sourceTotalAmount",
@@ -202,6 +222,8 @@ const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   student_name: "学员姓名",
   studentNo: "学员编号",
   student_no: "学员编号",
+  studentId: "学员ID",
+  student_id: "学员ID",
   applicationType: "申请类型编码",
   applicationTypeLabel: "申请类型",
   changeSummary: "变更摘要",
@@ -245,7 +267,7 @@ const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   extraPaymentBeforeDiscount: "优惠前需补款金额",
   discountAmount: "优惠抵扣金额",
   discountReason: "优惠抵扣原因",
-  extraPaymentAmount: "需补款金额",
+  extraPaymentAmount: "补款金额",
   actualRefundableAmount: "实际可退金额",
   blockedRefundAmount: "不可退金额",
   revenueDiffAmount: "计收入差额",
@@ -375,6 +397,23 @@ const C_FREE_SERVICE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   applicant_name: "提交人",
 };
 
+const C_ORDER_LOW_PRICE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+  ...C_FREE_SERVICE_SNAPSHOT_FIELD_LABELS,
+  amount: "成交金额",
+  approvalBasePrice: "审批底价",
+  approval_base_price: "审批底价",
+  productBasePrice: "产品底价",
+  product_base_price: "产品底价",
+  productSalePrice: "产品原价",
+  product_sale_price: "产品原价",
+  channelBasePrice: "渠道底价",
+  channel_base_price: "渠道底价",
+  channelCode: "渠道编码",
+  channel_code: "渠道编码",
+  channelTypeLabel: "渠道类型",
+  channel_type_label: "渠道类型",
+};
+
 const C_SERVICE_FIRST_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   ...C_FREE_SERVICE_SNAPSHOT_FIELD_LABELS,
   amount: "成交金额",
@@ -410,6 +449,11 @@ const C_ORDER_FUND_LEDGER_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
 const C_ORDER_PRODUCT_CHANGE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   applicationNo: "申请单号",
   orderNo: "订单编号",
+  studentId: "学员ID",
+  studentNo: "学员编号",
+  studentName: "学员姓名",
+  phone: "手机号",
+  idCardNo: "身份证号",
   sourceProductName: "原产品",
   targetProductName: "目标产品",
   sourceTotalAmount: "原费用合计",
@@ -419,7 +463,7 @@ const C_ORDER_PRODUCT_CHANGE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   extraPaymentBeforeDiscount: "优惠前需补款金额",
   discountAmount: "优惠抵扣金额",
   discountReason: "优惠抵扣原因",
-  extraPaymentAmount: "需补款金额",
+  extraPaymentAmount: "补款金额",
   refundAmount: "需退款金额",
   actualRefundableAmount: "实际可退金额",
   blockedRefundAmount: "不可退金额",
@@ -697,6 +741,7 @@ const FINANCE_INVOICE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
 const SNAPSHOT_LABEL_MAP_BY_BIZ_TYPE: Record<string, Record<string, string>> = {
   crm_contract: CONTRACT_SNAPSHOT_FIELD_LABELS,
   crm_c_contract: C_CONTRACT_SNAPSHOT_FIELD_LABELS,
+  crm_c_order_low_price: C_ORDER_LOW_PRICE_SNAPSHOT_FIELD_LABELS,
   crm_c_free_service: C_FREE_SERVICE_SNAPSHOT_FIELD_LABELS,
   crm_c_service_first: C_SERVICE_FIRST_SNAPSHOT_FIELD_LABELS,
   crm_c_order_fund_ledger: C_ORDER_FUND_LEDGER_SNAPSHOT_FIELD_LABELS,
@@ -1194,11 +1239,27 @@ export function buildApprovalSnapshotDisplayItems(
   instance?: Pick<ApprovalInstanceItem, "bizType" | "snapshotJson"> | null,
 ): ApprovalSnapshotDisplayItem[] {
   const snapshot = instance?.snapshotJson || {};
+  const isProductChange = instance?.bizType === "crm_c_order_product_change";
+  const productChangeExtraPaymentPaid = Boolean(
+    snapshot.extraPaymentPaid ||
+      snapshot.extra_payment_paid ||
+      snapshot.extraFundLedgerId ||
+      snapshot.extra_fund_ledger_id,
+  );
   const preferredFieldKeys =
     QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE[instance?.bizType || ""] || [];
   const hiddenKeys = new Set(
-    instance?.bizType === "crm_c_order_product_change"
-      ? ["riskSnapshot", "feeDiffItems"]
+    isProductChange
+      ? [
+          "riskSnapshot",
+          "feeDiffItems",
+          "extraPaymentPaid",
+          "extra_payment_paid",
+          "extraFundLedgerId",
+          "extra_fund_ledger_id",
+          "extraPaymentOrderId",
+          "extra_payment_order_id",
+        ]
       : instance?.bizType === "education_student_basic_change" || instance?.bizType === "education_student_replacement"
         ? ["changeSummary", "diffItems", "beforeSnapshot", "afterSnapshot"]
         : [],
@@ -1212,7 +1273,12 @@ export function buildApprovalSnapshotDisplayItems(
   return [...orderedEntries, ...remainingEntries]
     .map(([key, value]) => ({
       key,
-      label: getApprovalSnapshotFieldLabel(instance?.bizType, key),
+      label:
+        isProductChange &&
+        productChangeExtraPaymentPaid &&
+        (key === "extraPaymentAmount" || key === "extra_payment_amount")
+          ? "已补款金额"
+          : getApprovalSnapshotFieldLabel(instance?.bizType, key),
       value: formatApprovalSnapshotValue(key, value),
     }))
     .filter((item) => item.value !== "-");

@@ -9,6 +9,7 @@ from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.approval import ApprovalInstance
 from app.models.auth import UnifiedUser
+from app.models.booking import EducationClass
 from app.models.business import (
     COrder,
     CContract,
@@ -40,6 +41,9 @@ GENDER_LABELS = {"0": "未知", "1": "男", "2": "女"}
 STUDENT_REGION_OPTIONS = {"主城", "区县", "省外"}
 ID_CARD_PATTERN = r"(^\d{15}$)|(^\d{17}[\dXx]$)"
 EFFECTIVE_ORDER_STATUSES = {"PAID", "PARTIAL_PAID", "FREE_SERVICE", "EFFECTIVE_PENDING_PAYMENT", "PENDING_EXTRA_PAYMENT"}
+DETAIL_ENROLLED_PENDING_STATUSES = {"PENDING_PAY"}
+DETAIL_ENROLLED_PENDING_PAYMENT_STATUSES = {"UNPAID", "PENDING_PAY"}
+DETAIL_ENROLLED_EXCLUDED_STATUSES = {"CANCELLED", "CANCELED", "REFUNDED"}
 LOCAL_TIMEZONE = ZoneInfo("Asia/Shanghai")
 ACTIVE_PRODUCT_CHANGE_STATUSES = {
     "PENDING_APPROVAL",
@@ -99,6 +103,19 @@ def _student_order_contract_map(db: Session, order_ids: list[int]) -> dict[int, 
     for row in rows:
         result.setdefault(row.order_id, row)
     return result
+
+
+def _student_order_class_name_map(db: Session, class_ids: list[int]) -> dict[int, str]:
+    """Return active education class names keyed by class id."""
+    normalized_class_ids = [int(class_id) for class_id in dict.fromkeys(class_ids) if class_id]
+    if not normalized_class_ids:
+        return {}
+    rows = (
+        db.query(EducationClass.id, EducationClass.class_name)
+        .filter(EducationClass.id.in_(normalized_class_ids), EducationClass.is_deleted.is_(False))
+        .all()
+    )
+    return {row.id: row.class_name for row in rows}
 
 
 def _student_order_product_change_summary_map(db: Session, order_ids: list[int]) -> dict[int, dict]:
@@ -473,6 +490,15 @@ def _can_access_student_by_related_order(db: Session, student_id: int, visible_u
     return exists is not None
 
 
+def _student_related_order_conditions(student: Student) -> list:
+    """Return order identity conditions related to one student profile."""
+    conditions = [COrder.student_id == student.id]
+    normalized_phone = (student.phone or "").strip()
+    if normalized_phone:
+        conditions.append(COrder.phone == normalized_phone)
+    return conditions
+
+
 def _student_order_counts(db: Session, student_ids: list[int]) -> dict[int, int]:
     """Return non-deleted order counts keyed by student id."""
     if not student_ids:
@@ -546,6 +572,19 @@ def serialize_student_order_preview(item: COrder, teacher_name_map: dict[int, st
         "teacherName": (teacher_name_map or {}).get(item.teacher_id or -1),
         "createdAt": _serialize_timestamp(item.created_at),
     }
+
+
+def _detail_enrolled_order_condition():
+    """Return the order condition for products shown on a student detail preview."""
+    return (
+        or_(
+            COrder.order_effect_status == "VALID",
+            COrder.status.in_(sorted(DETAIL_ENROLLED_PENDING_STATUSES)),
+            COrder.payment_status.in_(sorted(DETAIL_ENROLLED_PENDING_PAYMENT_STATUSES)),
+        ),
+        or_(COrder.status.is_(None), COrder.status.notin_(sorted(DETAIL_ENROLLED_EXCLUDED_STATUSES))),
+        or_(COrder.payment_status.is_(None), COrder.payment_status.notin_(sorted(DETAIL_ENROLLED_EXCLUDED_STATUSES))),
+    )
 
 
 def _effective_student_order_query(db: Session):
@@ -699,6 +738,7 @@ def _serialize_student_order_list_item(
     student: Student | None,
     owner_name: str | None,
     teacher_name: str | None,
+    class_name: str | None = None,
     supplier_expense_status: dict | None = None,
     contract: CContract | None = None,
     invoice_amounts: dict[str, float] | None = None,
@@ -781,6 +821,8 @@ def _serialize_student_order_list_item(
         "ownerName": owner_name,
         "teacherId": item.teacher_id,
         "teacherName": teacher_name,
+        "classId": item.teaching_class_id,
+        "className": class_name,
         "sourceType": item.source_type,
         "sourceId": item.source_id,
         "supplierId": item.supplier_id,
@@ -898,6 +940,7 @@ def list_student_orders(
     }
     user_ids = {row.owner_id for row in rows if row.owner_id} | {row.teacher_id for row in rows if row.teacher_id}
     user_map = _get_user_profile_map(db, user_ids)
+    class_name_map = _student_order_class_name_map(db, [row.teaching_class_id for row in rows if row.teaching_class_id])
     supplier_expense_status_map = _supplier_expense_order_status_map(db, [row.id for row in rows])
     order_ids = [row.id for row in rows]
     contract_map = _student_order_contract_map(db, order_ids)
@@ -917,7 +960,8 @@ def list_student_orders(
             student_map.get(row.student_id or -1),
             user_map.get(row.owner_id or -1, {}).get("name"),
             user_map.get(row.teacher_id or -1, {}).get("name"),
-            supplier_expense_status_map.get(row.id),
+            class_name=class_name_map.get(row.teaching_class_id or -1),
+            supplier_expense_status=supplier_expense_status_map.get(row.id),
             contract=contract_map.get(row.id),
             invoice_amounts=invoice_amount_map.get(row.id),
             product_change_summary=product_change_map.get(row.id),
@@ -1676,7 +1720,11 @@ def get_student_detail(db: Session, current_user: UnifiedUser, student_id: int) 
     set_audit_content(f"查看学员【{item.student_name}】详情和学习记录")
     orders = (
         db.query(COrder)
-        .filter(COrder.student_id == student_id, COrder.is_deleted.is_(False))
+        .filter(
+            or_(*_student_related_order_conditions(item)),
+            COrder.is_deleted.is_(False),
+            *_detail_enrolled_order_condition(),
+        )
         .order_by(COrder.created_at.desc(), COrder.id.desc())
         .all()
     )

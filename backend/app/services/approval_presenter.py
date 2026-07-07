@@ -218,6 +218,12 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "service_first_reason": "申请原因",
     "dealPayMethod": "支付方式",
     "deal_pay_method": "支付方式",
+    "approvalBasePrice": "审批底价",
+    "approval_base_price": "审批底价",
+    "productBasePrice": "产品底价",
+    "product_base_price": "产品底价",
+    "productSalePrice": "产品原价",
+    "product_sale_price": "产品原价",
     "applicantName": "提交人",
     "applicant_name": "提交人",
     "requestNo": "申请单号",
@@ -265,7 +271,9 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "productPrice": "产品价格",
     "contractPrice": "合同价",
     "channelBasePrice": "渠道底价",
+    "channel_base_price": "渠道底价",
     "basePrice": "底价",
+    "base_price": "底价",
     "rebateAmount": "反费金额",
     "requestNo": "开票审批单号",
     "applicationMode": "申请模式",
@@ -291,6 +299,15 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "itemType": "明细类型",
     "ledgerNo": "资金流水号",
     "contractNo": "合同编号",
+}
+
+PRODUCT_CHANGE_PAYMENT_MARKER_KEYS = {
+    "extraPaymentPaid",
+    "extra_payment_paid",
+    "extraFundLedgerId",
+    "extra_fund_ledger_id",
+    "extraPaymentOrderId",
+    "extra_payment_order_id",
 }
 
 SNAPSHOT_VALUE_LABELS: dict[str, dict[str, str]] = {
@@ -461,6 +478,12 @@ CURRENCY_FIELD_KEYS = {
     "product_price",
     "contractPrice",
     "contract_price",
+    "approvalBasePrice",
+    "approval_base_price",
+    "productBasePrice",
+    "product_base_price",
+    "productSalePrice",
+    "product_sale_price",
     "channelBasePrice",
     "channel_base_price",
     "basePrice",
@@ -720,14 +743,26 @@ def format_snapshot_value(key: Any, value: Any) -> str:
 def build_snapshot_display_items(snapshot: dict[str, Any] | None) -> list[dict[str, str]]:
     """Build ordered display items from one approval snapshot payload."""
     items: list[dict[str, str]] = []
-    for key, raw_value in (snapshot or {}).items():
+    snapshot_payload = snapshot or {}
+    product_change_extra_payment_paid = bool(
+        snapshot_payload.get("extraPaymentPaid")
+        or snapshot_payload.get("extra_payment_paid")
+        or snapshot_payload.get("extraFundLedgerId")
+        or snapshot_payload.get("extra_fund_ledger_id")
+    )
+    for key, raw_value in snapshot_payload.items():
+        if key in PRODUCT_CHANGE_PAYMENT_MARKER_KEYS:
+            continue
         value = format_snapshot_value(key, raw_value)
         if not value:
             continue
+        label = humanize_snapshot_key(key)
+        if product_change_extra_payment_paid and key in {"extraPaymentAmount", "extra_payment_amount"}:
+            label = "已补款金额"
         items.append(
             {
                 "key": str(key),
-                "label": humanize_snapshot_key(key),
+                "label": label,
                 "value": value,
             }
         )

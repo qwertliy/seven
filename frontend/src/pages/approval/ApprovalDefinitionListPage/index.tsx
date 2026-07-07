@@ -15,11 +15,16 @@ import {
   type ApprovalDefinitionFormPayload,
   type ApprovalDefinitionItem,
 } from "@/api/approval";
+import { APPROVAL_BIZ_TYPE_OPTIONS } from "@/components/approval/approvalBizTypes";
 import PermissionControl from "@/components/auth/PermissionControl";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import { formatDateTime } from "@/utils/date";
+
+const nowrapCellProps = {
+  style: { whiteSpace: "nowrap" as const },
+};
 
 function DefinitionFormModal({
   open,
@@ -71,14 +76,7 @@ function DefinitionFormModal({
           rules={[{ required: true, message: "请选择业务类型" }]}
         >
           <Select
-            searchMode="off"
-            options={[
-              { label: "合同审批", value: "crm_contract" },
-              { label: "C端合同审批", value: "crm_c_contract" },
-              { label: "免费服务审批", value: "crm_c_free_service" },
-              { label: "供应商支出审批", value: "finance_supplier_expense" },
-              { label: "费用审批", value: "finance_expense" },
-            ]}
+            options={APPROVAL_BIZ_TYPE_OPTIONS}
           />
         </Form.Item>
         <Form.Item
@@ -139,9 +137,10 @@ function ApprovalDefinitionListPage() {
       title: "定义名称",
       dataIndex: "name",
       width: 220,
+      onCell: () => nowrapCellProps,
       render: (value: string, record) => (
         <button
-          className="text-left font-semibold text-slate-900 transition hover:text-sky-600"
+          className="whitespace-nowrap text-left font-semibold text-slate-900 transition hover:text-sky-600"
           onClick={() =>
             navigate(`/approval/definitions/${record.id}/designer`)
           }
@@ -150,42 +149,54 @@ function ApprovalDefinitionListPage() {
         </button>
       ),
     },
-    { title: "定义编码", dataIndex: "code", width: 180 },
+    {
+      title: "定义编码",
+      dataIndex: "code",
+      width: 180,
+      onCell: () => nowrapCellProps,
+    },
     {
       title: "业务类型",
       dataIndex: "bizTypeLabel",
       width: 140,
+      onCell: () => nowrapCellProps,
       render: (_, record) => record.bizTypeLabel || record.bizType || "-",
     },
     {
       title: "当前版本",
       dataIndex: "currentVersionNo",
       width: 120,
+      onCell: () => nowrapCellProps,
       render: (value?: number) => value || "-",
     },
     {
       title: "状态",
       dataIndex: "status",
       width: 120,
+      onCell: () => nowrapCellProps,
       render: (value: string) => <ApprovalStatusTag status={value} />,
     },
     {
       title: "创建时间",
       dataIndex: "createdAt",
       width: 180,
+      onCell: () => nowrapCellProps,
       render: (value?: string) => formatDateTime(value),
     },
     {
       title: "描述",
       dataIndex: "description",
+      width: 360,
+      onCell: () => nowrapCellProps,
       render: (value?: string) => value || "-",
     },
     {
       title: "操作",
       key: "actions",
       width: 120,
+      onCell: () => nowrapCellProps,
       render: (_, record) => (
-        <div className="flex flex-wrap gap-2">
+        <div className="prototype-table-actions">
           <Button
             size="small"
             onClick={() =>
@@ -233,16 +244,9 @@ function ApprovalDefinitionListPage() {
             <label className="prototype-filter-label">业务类型</label>
             <Select
               allowClear
-              searchMode="off"
               value={bizType}
               onChange={setBizType}
-              options={[
-                { label: "合同审批", value: "crm_contract" },
-                { label: "C端合同审批", value: "crm_c_contract" },
-                { label: "免费服务审批", value: "crm_c_free_service" },
-                { label: "供应商支出审批", value: "finance_supplier_expense" },
-                { label: "费用审批", value: "finance_expense" },
-              ]}
+              options={APPROVAL_BIZ_TYPE_OPTIONS}
             />
           </div>
           <div>
@@ -285,7 +289,7 @@ function ApprovalDefinitionListPage() {
           dataSource={items}
           loading={loading}
           pagination={false}
-          scroll={{ x: 1360 }}
+          scroll={{ x: "max-content" }}
         />
       </div>
 
@@ -314,4 +318,3 @@ function ApprovalDefinitionListPage() {
 }
 
 export default ApprovalDefinitionListPage;
-

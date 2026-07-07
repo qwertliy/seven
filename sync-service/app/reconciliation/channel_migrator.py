@@ -1001,14 +1001,36 @@ def sync_legacy_student_order_channels(force: bool = False) -> ChannelMigrationS
         rows = _fetchall(
             source,
             """
-            SELECT id, ditch_class_id
+            SELECT id, source_class_id, ditch_class_id
             FROM students
-            WHERE deleted_at IS NULL AND ditch_class_id IS NOT NULL
+            WHERE deleted_at IS NULL
             ORDER BY id
             """,
         )
         channel_map = _channel_map(target)
         for row in rows:
+            source_class_id = int(row.get("source_class_id") or 0)
+            if source_class_id != 3:
+                target.execute(
+                    text(
+                        """
+                        UPDATE c_orders
+                        SET channel_id = NULL,
+                            channel_assigned_at = NULL,
+                            channel_assigned_by = NULL,
+                            updated_at = NOW(),
+                            updated_by = 1
+                        WHERE source_type = 'legacy_student'
+                          AND source_id = :legacy_student_id
+                          AND is_deleted = FALSE
+                          AND channel_id IS NOT NULL
+                        """
+                    ),
+                    {"legacy_student_id": int(row["id"])},
+                )
+                continue
+            if row.get("ditch_class_id") is None:
+                continue
             legacy_channel_id = int(row.get("ditch_class_id") or 0)
             target_channel_id = channel_map.get(legacy_channel_id)
             if target_channel_id is None:
@@ -1046,7 +1068,11 @@ def verify_channel_migration() -> dict[str, Any]:
             "source": {
                 "channels": _scalar(source, "SELECT COUNT(*) FROM ditch_class WHERE deleted_at IS NULL"),
                 "prices": _scalar(source, "SELECT COUNT(*) FROM source_details_class WHERE deleted_at IS NULL"),
-                "studentChannelRows": _scalar(source, "SELECT COUNT(*) FROM students WHERE deleted_at IS NULL AND ditch_class_id IS NOT NULL"),
+                "studentChannelRows": _scalar(source, "SELECT COUNT(*) FROM students WHERE deleted_at IS NULL"),
+                "studentChannelEligibleRows": _scalar(
+                    source,
+                    "SELECT COUNT(*) FROM students WHERE deleted_at IS NULL AND source_class_id = 3 AND ditch_class_id IS NOT NULL",
+                ),
             },
             "target": {
                 "entities": _scalar(target, "SELECT COUNT(*) FROM contract_entities WHERE source_type = 'LEGACY_DITCH' AND is_deleted = FALSE"),

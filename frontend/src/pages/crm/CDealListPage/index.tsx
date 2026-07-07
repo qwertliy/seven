@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import DataTable from "@/components/DataTable";
-import { Button, DatePicker, Descriptions, Empty, Input, Modal, Spin, Tooltip, message, type TableColumnsType, type TableProps } from "antd";
+import { Button, DatePicker, Descriptions, Empty, Input, Modal, QRCode, Spin, Tooltip, message, type TableColumnsType, type TableProps } from "antd";
 import MaskedCopyText from "@/components/MaskedCopyText";
 import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
+  batchConfirmOrderTailReceivables,
   confirmCDeal,
   cancelCDealOrder,
+  createBatchCDealPaymentQrCode,
   fetchCFieldOptions,
   fetchCCrmMetaOptions,
   fetchCContractDetail,
@@ -15,13 +17,18 @@ import {
   fetchCDealHanlianSyncLogs,
   fetchCDealHanlianSyncLogDetail,
   fetchCDeals,
+  fetchMatchableFundLedgers,
+  exportCDeals,
   refreshCDealHanlianSync,
   signCContract,
   type CContractSignInitiation,
+  type CDealQueryParams,
   type CPaymentHanlianSyncRecord,
   type CPaymentHanlianSyncLog,
   type FieldOptionGroups,
+  type FinanceFundLedgerItem,
   type COrderItem,
+  type COrderProductChangeApplication,
   type OptionItem,
 } from "@/api/crm";
 import { fetchOrganizationSiteOptions, type OrganizationSiteItem } from "@/api/auth";
@@ -31,6 +38,7 @@ import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModa
 import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
 import ProductChangeApplicationDrawer from "@/pages/crm/components/ProductChangeApplicationDrawer";
+import ProductChangePaymentModal from "@/pages/crm/components/ProductChangePaymentModal";
 import StudentReplacementApplicationDrawer from "@/pages/crm/components/StudentReplacementApplicationDrawer";
 import COrderActions from "@/pages/crm/components/COrderActions";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
@@ -113,6 +121,14 @@ function syncStatusLabel(status?: string) {
   if (status === "FAILED") return "失败";
   if (status === "PENDING") return "待同步";
   return textOrDash(status);
+}
+
+function orderTailAmount(order: COrderItem) {
+  return Math.max(0, Number(order.unpaidAmount ?? (Number(order.amount || 0) - Number(order.paidAmount || 0))));
+}
+
+function canBatchLinkOrderTail(order: COrderItem) {
+  return Boolean(!order.depositEnabled && order.status === "PARTIAL_PAID" && Number(order.paidAmount || 0) > 0 && orderTailAmount(order) > 0);
 }
 
 function successLabel(value?: boolean | null) {
@@ -265,16 +281,36 @@ function CDealListPage() {
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);
   const [queryKey, setQueryKey] = useState(0);
+  const [exporting, setExporting] = useState(false);
   const [approvalOrder, setApprovalOrder] = useState<COrderItem | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
   const [refundOrder, setRefundOrder] = useState<COrderItem | null>(null);
   const [productChangeOrder, setProductChangeOrder] = useState<COrderItem | null>(null);
+  const [productChangePaying, setProductChangePaying] = useState<COrderProductChangeApplication | null>(null);
   const [studentReplacementOrder, setStudentReplacementOrder] = useState<COrderItem | null>(null);
   const [ledgerOrder, setLedgerOrder] = useState<COrderItem | null>(null);
   const [detailOrder, setDetailOrder] = useState<COrderItem | null>(null);
   const [materialOrder, setMaterialOrder] = useState<COrderItem | null>(null);
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
   const [batchRefundOpen, setBatchRefundOpen] = useState(false);
+  const [batchTailOpen, setBatchTailOpen] = useState(false);
+  const [batchTailLedgers, setBatchTailLedgers] = useState<FinanceFundLedgerItem[]>([]);
+  const [batchTailLedgerKeyword, setBatchTailLedgerKeyword] = useState("");
+  const [selectedBatchTailLedger, setSelectedBatchTailLedger] = useState<FinanceFundLedgerItem | null>(null);
+  const [batchTailLoading, setBatchTailLoading] = useState(false);
+  const [batchTailSubmitting, setBatchTailSubmitting] = useState(false);
+  const [batchTailRemark, setBatchTailRemark] = useState("");
+  const [batchPaymentOpen, setBatchPaymentOpen] = useState(false);
+  const [batchPaymentLoading, setBatchPaymentLoading] = useState(false);
+  const [batchPaymentResult, setBatchPaymentResult] = useState<{
+    paymentOrderId: number;
+    paymentNo: string;
+    billNo: string;
+    billQRCode?: string;
+    expireAt?: string;
+    status: string;
+    amountCent?: number;
+  } | null>(null);
   const [rebateOpen, setRebateOpen] = useState(false);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [invoiceOrders, setInvoiceOrders] = useState<COrderItem[]>([]);
@@ -331,13 +367,18 @@ function CDealListPage() {
       cancelText: "返回",
       centered: true,
       onOk: async () => {
-        const normalizedReason = reason.trim();
-        if (!normalizedReason) {
-          throw new Error("取消原因不能为空");
+        try {
+          const normalizedReason = reason.trim();
+          if (!normalizedReason) {
+            throw new Error("取消原因不能为空");
+          }
+          await cancelCDealOrder(record.id, { reason: normalizedReason });
+          messageApi.success("订单已取消");
+          setQueryKey((previous) => previous + 1);
+        } catch (error) {
+          messageApi.error(error instanceof Error ? error.message : "取消订单失败");
+          throw error;
         }
-        await cancelCDealOrder(record.id, { reason: normalizedReason });
-        messageApi.success("订单已取消");
-        setQueryKey((previous) => previous + 1);
       },
     });
   };
@@ -525,35 +566,59 @@ function CDealListPage() {
     }
   };
 
+  const buildSubmittedQueryParams = (): Omit<CDealQueryParams, "page" | "pageSize"> => ({
+    keyword: submittedFilters.keyword || undefined,
+    siteId: submittedFilters.siteId,
+    channelId: submittedFilters.channelId,
+    hasInvoice: submittedFilters.hasInvoice,
+    productId: submittedFilters.productSelection?.productId,
+    certificateId: submittedFilters.productSelection?.certificateId,
+    workTypeId: submittedFilters.productSelection?.workTypeId,
+    workLevelId: submittedFilters.productSelection?.workLevelId,
+    workDirectionId: submittedFilters.productSelection?.workDirectionId,
+    ownerId: ownerScopeType === "SELF" ? undefined : submittedFilters.ownerId,
+    createdAtStart: submittedFilters.createdAtRange?.[0]?.startOf("day").toISOString(),
+    createdAtEnd: submittedFilters.createdAtRange?.[1]?.endOf("day").toISOString(),
+    paidAtStart: submittedFilters.paidAtRange?.[0]?.startOf("day").toISOString(),
+    paidAtEnd: submittedFilters.paidAtRange?.[1]?.endOf("day").toISOString(),
+    invoiceStatus: submittedFilters.invoiceStatus,
+    sortField: createdAtSortOrder ? "createdAt" : undefined,
+    sortOrder: createdAtSortOrder,
+  });
+
+  const downloadBlob = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   const loadData = async () => {
     setLoading(true);
     try {
-      const baseParams = {
-        keyword: submittedFilters.keyword || undefined,
-        siteId: submittedFilters.siteId,
-        channelId: submittedFilters.channelId,
-        hasInvoice: submittedFilters.hasInvoice,
-        productId: submittedFilters.productSelection?.productId,
-        certificateId: submittedFilters.productSelection?.certificateId,
-        workTypeId: submittedFilters.productSelection?.workTypeId,
-        workLevelId: submittedFilters.productSelection?.workLevelId,
-        workDirectionId: submittedFilters.productSelection?.workDirectionId,
-        ownerId: ownerScopeType === "SELF" ? undefined : submittedFilters.ownerId,
-        createdAtStart: submittedFilters.createdAtRange?.[0]?.startOf("day").toISOString(),
-        createdAtEnd: submittedFilters.createdAtRange?.[1]?.endOf("day").toISOString(),
-        paidAtStart: submittedFilters.paidAtRange?.[0]?.startOf("day").toISOString(),
-        paidAtEnd: submittedFilters.paidAtRange?.[1]?.endOf("day").toISOString(),
-        invoiceStatus: submittedFilters.invoiceStatus,
-      };
-      const response = await fetchCDeals({
-        ...baseParams,
-        status: submittedFilters.status,
-        sortField: createdAtSortOrder ? "createdAt" : undefined,
-        sortOrder: createdAtSortOrder,
-        page,
-        pageSize,
-      });
-      const statusCounts = response.stats.statusCounts ?? {};
+      const baseParams = buildSubmittedQueryParams();
+      const [response, statusCountResponse] = await Promise.all([
+        fetchCDeals({
+          ...baseParams,
+          status: submittedFilters.status,
+          page,
+          pageSize,
+        }),
+        submittedFilters.status
+          ? fetchCDeals({
+              ...baseParams,
+              page: 1,
+              pageSize: 1,
+            })
+          : Promise.resolve(null),
+      ]);
+      const statusCounts = (
+        statusCountResponse?.stats.statusCounts
+        ?? response.stats.statusCounts
+        ?? {}
+      );
       setItems(response.items);
       setStats({
         ...response.stats,
@@ -714,6 +779,7 @@ function CDealListPage() {
             orderEffectReason={record.orderEffectReason}
             paidAmount={record.paidAmount}
             refundedAmount={record.refundedAmount}
+            depositEnabled={record.depositEnabled}
           />
         ),
       },
@@ -895,6 +961,22 @@ function CDealListPage() {
     });
   };
 
+  const exportData = async () => {
+    setExporting(true);
+    try {
+      const blob = await exportCDeals({
+        ...buildSubmittedQueryParams(),
+        status: submittedFilters.status,
+      });
+      downloadBlob(blob, `成交订单列表-${new Date().toISOString().slice(0, 10)}.csv`);
+      messageApi.success("成交订单列表已导出");
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "导出成交订单列表失败");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleTableChange: TableProps<COrderItem>["onChange"] = (pagination, _filters, sorter) => {
     const nextSorter = Array.isArray(sorter) ? sorter[0] : sorter;
     setPage(pagination.current || 1);
@@ -941,6 +1023,110 @@ function CDealListPage() {
       ),
     [selectedOrders],
   );
+  const selectedOrdersCanBatchTail = useMemo(
+    () =>
+      submittedFilters.status === "PARTIAL_PAID" &&
+      selectedOrders.length > 0 &&
+      selectedOrders.every(canBatchLinkOrderTail),
+    [selectedOrders, submittedFilters.status],
+  );
+  const selectedOrdersTailAmount = useMemo(
+    () => selectedOrders.reduce((totalAmount, order) => totalAmount + orderTailAmount(order), 0),
+    [selectedOrders],
+  );
+
+  const loadBatchTailLedgers = async (nextKeyword = batchTailLedgerKeyword) => {
+    if (!selectedOrdersCanBatchTail) {
+      messageApi.warning("请选择可关联尾款的部分支付订单");
+      return;
+    }
+    const receiptAccountIds = Array.from(new Set(selectedOrders.map((order) => order.receiptAccountId).filter(Boolean)));
+    const channelIds = Array.from(new Set(selectedOrders.map((order) => order.channelId).filter(Boolean)));
+    if (receiptAccountIds.length > 1) {
+      messageApi.warning("请选择到账账户一致的订单批量关联流水");
+      return;
+    }
+    if (channelIds.length > 1) {
+      messageApi.warning("请选择渠道一致的订单批量关联流水");
+      return;
+    }
+    setBatchTailLoading(true);
+    try {
+      const response = await fetchMatchableFundLedgers({
+        receiptAccountId: receiptAccountIds[0],
+        channelId: channelIds[0],
+        keyword: nextKeyword || undefined,
+        page: 1,
+        pageSize: 10,
+      });
+      setBatchTailLedgers(response.items);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载可关联流水失败");
+    } finally {
+      setBatchTailLoading(false);
+    }
+  };
+
+  const openBatchTailModal = () => {
+    setBatchTailOpen(true);
+    setBatchTailLedgerKeyword("");
+    setSelectedBatchTailLedger(null);
+    setBatchTailLedgers([]);
+    setBatchTailRemark("");
+    void loadBatchTailLedgers("");
+  };
+
+  const submitBatchTailLink = async () => {
+    if (!selectedBatchTailLedger) {
+      messageApi.warning("请选择要关联的到账流水");
+      return;
+    }
+    setBatchTailSubmitting(true);
+    try {
+      await batchConfirmOrderTailReceivables({
+        orderIds: selectedOrders.map((order) => order.id),
+        fundLedgerId: selectedBatchTailLedger.id,
+        remark: batchTailRemark || undefined,
+      });
+      messageApi.success("批量尾款流水已关联");
+      setBatchTailOpen(false);
+      setSelectedOrderIds([]);
+      setQueryKey((previous) => previous + 1);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "批量关联尾款失败");
+    } finally {
+      setBatchTailSubmitting(false);
+    }
+  };
+
+  const openBatchOnlinePayment = async () => {
+    if (!selectedOrdersCanBatchTail) {
+      messageApi.warning("请选择可生成尾款支付单的部分支付订单");
+      return;
+    }
+    const subjectIds = Array.from(new Set(selectedOrders.map((order) => order.paymentBusinessSubjectId).filter(Boolean)));
+    if (subjectIds.length > 1) {
+      messageApi.warning("请选择支付主体一致的订单生成同一在线支付单");
+      return;
+    }
+    setBatchPaymentOpen(true);
+    setBatchPaymentLoading(true);
+    setBatchPaymentResult(null);
+    try {
+      const result = await createBatchCDealPaymentQrCode({
+        orderIds: selectedOrders.map((order) => order.id),
+        businessSubjectId: subjectIds[0],
+        expireMinutes: 30,
+        remark: "统一支付尾款",
+      });
+      setBatchPaymentResult(result);
+      messageApi.success("统一支付码已生成");
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "生成统一支付码失败");
+    } finally {
+      setBatchPaymentLoading(false);
+    }
+  };
 
   return (
     <div className="prototype-page-shell">
@@ -976,7 +1162,12 @@ function CDealListPage() {
           </Button>
         </PermissionControl>
         <PermissionControl permission="crm:c-deal:export">
-          <Button className="c-deal-action-button c-deal-action-export" icon={<i className="bi bi-download" />}>
+          <Button
+            className="c-deal-action-button c-deal-action-export"
+            icon={<i className="bi bi-download" />}
+            loading={exporting}
+            onClick={exportData}
+          >
             导出
           </Button>
         </PermissionControl>
@@ -1179,6 +1370,31 @@ function CDealListPage() {
                   批量开票
                 </Button>
               </PermissionControl>
+              {submittedFilters.status === "PARTIAL_PAID" ? (
+                <PermissionControl permission="finance:receivable:confirm-income">
+                  <Button
+                    size="small"
+                    type="primary"
+                    disabled={!selectedOrdersCanBatchTail}
+                    onClick={openBatchTailModal}
+                  >
+                    批量关联流水
+                  </Button>
+                </PermissionControl>
+              ) : null}
+              {submittedFilters.status === "PARTIAL_PAID" ? (
+                <PermissionControl permission="crm:c-deal:pay">
+                  <Button
+                    size="small"
+                    color="default"
+                    variant="filled"
+                    disabled={!selectedOrdersCanBatchTail}
+                    onClick={() => void openBatchOnlinePayment()}
+                  >
+                    统一支付
+                  </Button>
+                </PermissionControl>
+              ) : null}
           <Button size="small" onClick={() => setSelectedOrderIds([])}>
                 清空选择
               </Button>
@@ -1196,13 +1412,146 @@ function CDealListPage() {
             selectedRowKeys: selectedOrderIds,
             onChange: (keys) => setSelectedOrderIds(keys.map((key) => Number(key))),
             getCheckboxProps: (record) => ({
-              disabled: !canSelectCOrderForBatch(record),
+              disabled: submittedFilters.status === "PARTIAL_PAID" ? !canBatchLinkOrderTail(record) : !canSelectCOrderForBatch(record),
             }),
           }}
           scroll={{ x: 2180 }}
           onChange={handleTableChange}
         />
       </div>
+      <Modal
+        destroyOnHidden
+        open={batchTailOpen}
+        width={860}
+        title="批量关联尾款流水"
+        okText="确认关联"
+        cancelText="关闭"
+        confirmLoading={batchTailSubmitting}
+        onCancel={() => setBatchTailOpen(false)}
+        onOk={submitBatchTailLink}
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 rounded-[8px] border border-slate-100 bg-slate-50 p-3 text-sm md:grid-cols-3">
+            <div>
+              <div className="text-xs text-slate-500">订单数量</div>
+              <div className="mt-1 font-medium text-slate-800">{selectedOrders.length} 单</div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">待关联尾款</div>
+              <div className="mt-1 font-medium text-slate-800">{formatCurrency(selectedOrdersTailAmount)}</div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">到账账户</div>
+              <div className="mt-1 font-medium text-slate-800">
+                {selectedOrders[0]?.receiptAccountSnapshot
+                  ? [
+                      selectedOrders[0].receiptAccountSnapshot.accountName,
+                      selectedOrders[0].receiptAccountSnapshot.bankName,
+                      selectedOrders[0].receiptAccountSnapshot.accountNoMasked,
+                    ].filter(Boolean).join(" / ")
+                  : "-"}
+              </div>
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <Input
+              allowClear
+              placeholder="搜索流水号 / 来源单号 / 对方户名 / 交易号"
+              value={batchTailLedgerKeyword}
+              onChange={(event) => setBatchTailLedgerKeyword(event.target.value)}
+              onPressEnter={() => void loadBatchTailLedgers()}
+            />
+            <Button onClick={() => void loadBatchTailLedgers()}>搜索</Button>
+          </div>
+          <DataTable<FinanceFundLedgerItem>
+            rowKey="id"
+            size="small"
+            className="prototype-ant-table"
+            loading={batchTailLoading}
+            columns={[
+              { title: "流水号", dataIndex: "ledgerNo", width: 160 },
+              { title: "来源单号", dataIndex: "sourceNo", width: 150, render: (value?: string) => value || "-" },
+              { title: "对方户名", dataIndex: "counterpartyName", width: 140, render: (value?: string) => value || "-" },
+              { title: "流水金额", dataIndex: "amount", width: 110, render: (value?: number) => formatCurrency(value) },
+              { title: "未匹配金额", dataIndex: "unsettledAmount", width: 120, render: (value?: number) => formatCurrency(value) },
+              { title: "发生时间", dataIndex: "occurredAt", width: 170, render: dateTimeOrDash },
+            ]}
+            dataSource={batchTailLedgers}
+            pagination={false}
+            scroll={{ x: 850 }}
+            rowSelection={{
+              type: "radio",
+              selectedRowKeys: selectedBatchTailLedger ? [selectedBatchTailLedger.id] : [],
+              getCheckboxProps: (record) => ({
+                disabled: Number(record.unsettledAmount || 0) < selectedOrdersTailAmount,
+              }),
+              onChange: (_, rows) => setSelectedBatchTailLedger(rows[0] || null),
+            }}
+          />
+          <Input.TextArea
+            rows={3}
+            maxLength={500}
+            showCount
+            placeholder="备注"
+            value={batchTailRemark}
+            onChange={(event) => setBatchTailRemark(event.target.value)}
+          />
+        </div>
+      </Modal>
+      <Modal
+        destroyOnHidden
+        open={batchPaymentOpen}
+        width={560}
+        title="统一支付"
+        footer={[
+          <Button key="close" onClick={() => setBatchPaymentOpen(false)}>
+            关闭
+          </Button>,
+          <Button
+            key="refresh"
+            type="primary"
+            onClick={() => {
+              setBatchPaymentOpen(false);
+              setSelectedOrderIds([]);
+              setQueryKey((previous) => previous + 1);
+            }}
+          >
+            刷新列表
+          </Button>,
+        ]}
+        onCancel={() => setBatchPaymentOpen(false)}
+      >
+        <Spin spinning={batchPaymentLoading}>
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 rounded-[8px] border border-slate-100 bg-slate-50 p-3 text-sm">
+              <div>
+                <div className="text-xs text-slate-500">订单数量</div>
+                <div className="mt-1 font-medium text-slate-800">{selectedOrders.length} 单</div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-500">支付金额</div>
+                <div className="mt-1 font-medium text-slate-800">{formatCurrency((batchPaymentResult?.amountCent || Math.round(selectedOrdersTailAmount * 100)) / 100)}</div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-500">支付单号</div>
+                <div className="mt-1 font-medium text-slate-800">{batchPaymentResult?.paymentNo || "-"}</div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-500">有效期至</div>
+                <div className="mt-1 font-medium text-slate-800">{dateTimeOrDash(batchPaymentResult?.expireAt)}</div>
+              </div>
+            </div>
+            {batchPaymentResult?.billQRCode ? (
+              <div className="flex flex-col items-center gap-3 rounded-[8px] border border-slate-100 bg-white p-4">
+                <QRCode value={batchPaymentResult.billQRCode} size={240} />
+                <div className="text-sm text-slate-500">学员扫码后将按所选订单尾款自动分摊入账</div>
+              </div>
+            ) : (
+              <Empty description={batchPaymentLoading ? "正在生成支付码" : "暂无支付码"} />
+            )}
+          </div>
+        </Spin>
+      </Modal>
       <ChinaumsPaymentModal
         open={Boolean(paymentOrder)}
         order={paymentOrder}
@@ -1264,9 +1613,24 @@ function CDealListPage() {
         order={productChangeOrder}
         users={users}
         onClose={() => setProductChangeOrder(null)}
-        onSuccess={() => {
+        onSuccess={(item) => {
           setProductChangeOrder(null);
           void loadData();
+          if (Number(item.extraPaymentAmount || 0) > 0) {
+            setProductChangePaying(item);
+          }
+        }}
+      />
+      <ProductChangePaymentModal
+        open={Boolean(productChangePaying)}
+        item={productChangePaying}
+        onClose={() => setProductChangePaying(null)}
+        onPaid={(item) => {
+          setProductChangePaying(null);
+          void loadData();
+          if (detailOrder?.id === item.orderId) {
+            setDetailOrder(null);
+          }
         }}
       />
       <StudentReplacementApplicationDrawer

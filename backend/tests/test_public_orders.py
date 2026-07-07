@@ -235,10 +235,44 @@ def test_public_exam_scores_token_falls_back_to_latest_orders_token(monkeypatch)
     monkeypatch.setattr(
         routes_public,
         "get_settings",
-        lambda: SimpleNamespace(public_latest_orders_token="shared-token", public_exam_scores_token=None),
+        lambda: SimpleNamespace(
+            public_latest_orders_token="shared-token",
+            public_exam_scores_token=None,
+            hanlian_academy_sync_token=None,
+        ),
     )
 
     routes_public._assert_public_exam_scores_token("shared-token", None)
+
+
+def test_hanlian_academy_sync_token_prefers_dedicated_token(monkeypatch) -> None:
+    """Verify Hanlian sync uses the dedicated fixed token when configured."""
+    monkeypatch.setattr(
+        routes_public,
+        "get_settings",
+        lambda: SimpleNamespace(
+            public_latest_orders_token="shared-token",
+            public_exam_scores_token="exam-token",
+            hanlian_academy_sync_token="fixed-token",
+        ),
+    )
+
+    routes_public._assert_hanlian_academy_sync_token("fixed-token", None)
+
+
+def test_hanlian_academy_sync_token_accepts_bearer_header(monkeypatch) -> None:
+    """Verify Hanlian sync token can be supplied through Authorization bearer header."""
+    monkeypatch.setattr(
+        routes_public,
+        "get_settings",
+        lambda: SimpleNamespace(
+            public_latest_orders_token="shared-token",
+            public_exam_scores_token="exam-token",
+            hanlian_academy_sync_token="fixed-token",
+        ),
+    )
+
+    routes_public._assert_hanlian_academy_sync_token(None, "Bearer fixed-token")
 
 
 def test_hanlian_product_class_sync_uses_legacy_mapping_ids() -> None:

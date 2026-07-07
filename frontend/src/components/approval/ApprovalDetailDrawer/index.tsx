@@ -34,6 +34,7 @@ import {
   type COrderItem,
 } from "@/api/crm";
 import { buildApprovalSnapshotDisplayItems } from "@/components/approval/approvalSnapshot";
+import { getApprovalBizTypeLabel } from "@/components/approval/approvalBizTypes";
 import { printApprovalInstance } from "@/components/approval/approvalPrint";
 import FilePreviewModal from "@/components/FilePreviewModal";
 import useAuth from "@/components/auth/useAuth";
@@ -192,24 +193,6 @@ type StudentChangeDiffItem = {
   new_value?: string;
 };
 
-const APPROVAL_BIZ_TYPE_LABELS: Record<string, string> = {
-  crm_contract: "合同审批",
-  crm_c_contract: "C端合同审批",
-  finance_refund: "退费审批",
-  finance_rebate: "返费审批",
-  finance_supplier_expense: "供应商支出审批",
-  finance_appraisal_fee: "鉴定费支出审批",
-  finance_invoice: "开票审批",
-  system_order_channel: "渠道审核",
-  crm_c_free_service: "免费服务审批",
-  crm_c_service_first: "先服务后收费审批",
-  crm_c_order_fund_ledger: "订单流水确认审批",
-  crm_c_order_product_change: "产品变更审批",
-  crm_c_order_student_replacement: "订单换人审批",
-  education_student_basic_change: "学员基础信息变更审批",
-  education_student_replacement: "学员换人审批",
-  finance_expense: "费用审批",
-};
 
 const channelProductPriceColumns: TableColumnsType<ChannelProductPriceSnapshot> =
   [
@@ -446,9 +429,7 @@ function approvalBizTypeLabel(
   bizType?: string | null,
   bizTypeLabel?: string | null,
 ) {
-  return (
-    bizTypeLabel || APPROVAL_BIZ_TYPE_LABELS[bizType || ""] || bizType || "-"
-  );
+  return bizTypeLabel || getApprovalBizTypeLabel(bizType);
 }
 
 function chunkApprovalSnapshotItems(
@@ -717,7 +698,7 @@ function approvalTaskStatusLabel(status: string, isCurrent = false) {
     REJECTED: "已驳回",
     PENDING: "待审批",
     TRANSFERRED: "已转交",
-    CANCELED: "已取消",
+    CANCELED: "已撤回",
     SKIPPED: "已跳过",
   };
   return map[status] || status || "-";
@@ -892,6 +873,16 @@ function ApprovalOpinionTimeline({
         const approved = isApprovedTaskStatus(task.status);
         const logsForTask = logByTaskId.get(task.id) || [];
         const latestLog = logsForTask[logsForTask.length - 1];
+        const opinionText =
+          latestLog?.comment ||
+          (task.status === "CANCELED" && task.actionComment
+            ? `撤回原因：${task.actionComment}`
+            : task.actionComment) ||
+          (task.status === "PENDING"
+            ? "待审批"
+            : task.status === "CANCELED"
+              ? "审批已撤回"
+              : approvalTaskStatusLabel(task.status, isCurrent));
         const avatarClass = approved
           ? "border-emerald-500 bg-emerald-50 text-emerald-600"
           : task.status === "REJECTED"
@@ -932,11 +923,7 @@ function ApprovalOpinionTimeline({
                 </span>
               </div>
               <div className="mt-2 rounded-[6px] bg-[#f4f7fb] px-4 py-2 text-[14px] leading-6 text-[#344054]">
-                {latestLog?.comment ||
-                  task.actionComment ||
-                  (task.status === "PENDING"
-                    ? "待审批"
-                    : approvalTaskStatusLabel(task.status, isCurrent))}
+                {opinionText}
               </div>
               <div className="mt-2 text-[13px] leading-5 text-[#6b7a99]">
                 {formatDateTime(
@@ -1198,6 +1185,15 @@ function ApprovalDetailDrawer({
               "application_no",
               "orderNo",
               "order_no",
+              "studentId",
+              "student_id",
+              "studentNo",
+              "student_no",
+              "studentName",
+              "student_name",
+              "phone",
+              "idCardNo",
+              "id_card_no",
               "sourceProductName",
               "source_product_name",
               "targetProductName",
@@ -1218,6 +1214,12 @@ function ApprovalDetailDrawer({
               "discount_reason",
               "extraPaymentAmount",
               "extra_payment_amount",
+              "extraPaymentPaid",
+              "extra_payment_paid",
+              "extraFundLedgerId",
+              "extra_fund_ledger_id",
+              "extraPaymentOrderId",
+              "extra_payment_order_id",
               "refundAmount",
               "refund_amount",
               "actualRefundableAmount",
@@ -1283,6 +1285,10 @@ function ApprovalDetailDrawer({
     "extraPaymentAmount",
     "extra_payment_amount",
   );
+  const productChangeExtraPaymentPaid = Boolean(
+    snapshotValue(productChangeSnapshot, "extraPaymentPaid", "extra_payment_paid") ||
+      snapshotValue(productChangeSnapshot, "extraFundLedgerId", "extra_fund_ledger_id"),
+  );
   const productChangeRefundAmount = snapshotNumber(
     productChangeSnapshot,
     "refundAmount",
@@ -1303,12 +1309,33 @@ function ApprovalDetailDrawer({
     productChangeRefundAmount > 0
       ? "需退款"
       : productChangeExtraPaymentAmount > 0
-        ? "需补款"
+        ? productChangeExtraPaymentPaid
+          ? "已补款"
+          : "需补款"
         : "无需补退";
   const productChangeSettlementAmount =
     productChangeRefundAmount > 0
       ? productChangeRefundAmount
       : productChangeExtraPaymentAmount;
+  const productChangeStudentId = Number(
+    snapshotValue(productChangeSnapshot, "studentId", "student_id"),
+  );
+  const productChangeStudentName = snapshotText(
+    productChangeSnapshot,
+    "studentName",
+    "student_name",
+  );
+  const productChangeStudentPhone = snapshotText(productChangeSnapshot, "phone");
+  const productChangeStudentNo = snapshotText(
+    productChangeSnapshot,
+    "studentNo",
+    "student_no",
+  );
+  const productChangeStudentIdCardNo = snapshotText(
+    productChangeSnapshot,
+    "idCardNo",
+    "id_card_no",
+  );
   const rebateOrderItems = useMemo(() => {
     const value = instance?.snapshotJson?.rebateItems;
     return isRebateItemList(value) ? value : [];
@@ -2238,7 +2265,7 @@ function ApprovalDetailDrawer({
                 </Button>
                 <Button
                   type="primary"
-                  className="h-9 min-w-[82px] rounded-[4px]"
+                  className="approval-detail-approve-btn h-9 min-w-[82px] rounded-[4px]"
                   loading={actionLoading}
                   onClick={handleTaskApprove}
                 >
@@ -2398,6 +2425,35 @@ function ApprovalDetailDrawer({
                     tone={productChangeSettlementTone}
                   />
                 </div>
+                <div className="mt-4 grid grid-cols-1 gap-x-8 gap-y-2 rounded-[6px] border border-slate-100 bg-slate-50 px-4 py-3 md:grid-cols-2 lg:grid-cols-4">
+                  <ApprovalInfoLine
+                    label="学员"
+                    value={
+                      <StudentProfilePopover
+                        studentId={
+                          Number.isFinite(productChangeStudentId)
+                            ? productChangeStudentId
+                            : undefined
+                        }
+                        name={productChangeStudentName}
+                        phone={productChangeStudentPhone}
+                      />
+                    }
+                    strong
+                  />
+                  <ApprovalInfoLine
+                    label="手机号"
+                    value={productChangeStudentPhone}
+                  />
+                  <ApprovalInfoLine
+                    label="学员编号"
+                    value={productChangeStudentNo}
+                  />
+                  <ApprovalInfoLine
+                    label="身份证号"
+                    value={productChangeStudentIdCardNo}
+                  />
+                </div>
                 <div className="mt-4 border-t border-slate-100">
                   <div className="hidden grid-cols-[96px_minmax(0,1fr)_minmax(0,1fr)] gap-6 border-b border-slate-100 py-2 text-xs font-semibold text-slate-400 md:grid">
                     <span>对比项</span>
@@ -2464,7 +2520,7 @@ function ApprovalDetailDrawer({
                   ) : null}
                   {productChangeExtraPaymentAmount > 0 ? (
                     <ApprovalInfoLine
-                      label="需补款金额"
+                      label={productChangeExtraPaymentPaid ? "已补款金额" : "需补款金额"}
                       value={formatCurrency(productChangeExtraPaymentAmount)}
                       tone="payment"
                       strong
@@ -2867,6 +2923,11 @@ function ApprovalDetailDrawer({
           border-color: #d0d7e2;
           color: #101828;
           font-weight: 500;
+        }
+        .approval-detail-modal .ant-modal-footer .approval-detail-approve-btn,
+        .approval-detail-modal .ant-modal-footer .approval-detail-approve-btn:hover,
+        .approval-detail-modal .ant-modal-footer .approval-detail-approve-btn:focus {
+          color: #ffffff;
         }
         .approval-detail-modal .ant-table-wrapper .ant-table {
           color: #101828;

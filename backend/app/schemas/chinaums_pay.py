@@ -11,6 +11,13 @@ class ChinaumsBillQrCodeCreateRequest(BaseModel):
     remark: str | None = None
 
 
+class ChinaumsBatchBillQrCodeCreateRequest(BaseModel):
+    order_ids: list[int] = Field(alias="orderIds", min_length=1, max_length=100)
+    business_subject_id: int | None = Field(default=None, alias="businessSubjectId")
+    expire_minutes: int = Field(default=30, alias="expireMinutes", ge=5, le=1440)
+    remark: str | None = None
+
+
 class ChinaumsPaymentSyncRequest(BaseModel):
     order_id: int | None = Field(default=None, alias="orderId")
     remark: str | None = None

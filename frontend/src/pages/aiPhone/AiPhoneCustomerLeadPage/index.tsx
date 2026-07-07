@@ -57,6 +57,7 @@ import {
   fetchAiPhoneCustomerDetail,
   fetchAiPhoneCustomerLeadDepartments,
   fetchAiPhoneCustomerLeads,
+  fetchAiPhoneCustomerChannels,
   fetchAiPhoneCustomerSyncLogs,
   fetchAiPhonePendingCustomerFormOptions,
   fetchAiPhonePendingCustomerImportHistories,
@@ -69,6 +70,7 @@ import {
   updateAiPhoneCustomerLead,
   type AiPhoneCustomerDetail,
   type AiPhoneCustomerLeadItem,
+  type AiPhoneCustomerChannelItem,
   type AiPhoneCustomerSyncLogItem,
   type AiPhoneDepartmentItem,
   type AiPhonePendingCustomerFormOptions,
@@ -382,6 +384,7 @@ export default function AiPhoneCustomerLeadPage({
   const [keyword, setKeyword] = useState("");
   const [departmentExternalId, setDepartmentExternalId] = useState<string>();
   const [customerStatus, setCustomerStatus] = useState<string>();
+  const [channelSource, setChannelSource] = useState<string>();
   const [selectedTag, setSelectedTag] = useState<string>();
   const [selectedInterest, setSelectedInterest] = useState<string>();
   const [ownerEmployeeId, setOwnerEmployeeId] = useState<string>();
@@ -399,6 +402,7 @@ export default function AiPhoneCustomerLeadPage({
     followStatuses: [],
     interestFields: [],
   });
+  const [customerChannels, setCustomerChannels] = useState<AiPhoneCustomerChannelItem[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
   const [createSubmitting, setCreateSubmitting] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -472,6 +476,20 @@ export default function AiPhoneCustomerLeadPage({
         label: item.channelName || item.channelCode || item.externalId || String(item.id),
       })),
     [formOptions.channels],
+  );
+
+  const channelSourceOptions = useMemo(
+    () =>
+      customerChannels.map((item) => {
+        const value = item.name || "";
+        const label = item.code ? `${item.name} / ${item.code}` : item.name || "-";
+        return {
+          value,
+          label,
+          searchText: buildSearchText([item.name, item.code, value].filter(Boolean).join(" "), value),
+        };
+      }),
+    [customerChannels],
   );
 
   const tagOptions = useMemo(
@@ -625,6 +643,7 @@ export default function AiPhoneCustomerLeadPage({
         keyword,
         departmentExternalId,
         customerStatus,
+        source: channelSource,
         tag: selectedTag,
         interestItem: selectedInterest,
         ownerEmployeeId,
@@ -652,6 +671,25 @@ export default function AiPhoneCustomerLeadPage({
       setFormOptions(response);
     } catch {
       setFormOptions({ channels: [], tags: [], followStatuses: [], interestFields: [] });
+    }
+  }
+
+  async function loadCustomerChannels() {
+    const pageSizeForOptions = 100;
+    try {
+      const firstPage = await fetchAiPhoneCustomerChannels({ page: 1, pageSize: pageSizeForOptions });
+      const mergedItems = [...(firstPage.items || [])];
+      const totalPages = Math.ceil((firstPage.total || mergedItems.length) / pageSizeForOptions);
+      for (let nextPage = 2; nextPage <= totalPages; nextPage += 1) {
+        const response = await fetchAiPhoneCustomerChannels({
+          page: nextPage,
+          pageSize: pageSizeForOptions,
+        });
+        mergedItems.push(...(response.items || []));
+      }
+      setCustomerChannels(mergedItems);
+    } catch {
+      setCustomerChannels([]);
     }
   }
 
@@ -1038,6 +1076,7 @@ export default function AiPhoneCustomerLeadPage({
     setKeyword("");
     setDepartmentExternalId(undefined);
     setCustomerStatus(undefined);
+    setChannelSource(undefined);
     setSelectedTag(undefined);
     setSelectedInterest(undefined);
     setOwnerEmployeeId(undefined);
@@ -1183,6 +1222,7 @@ export default function AiPhoneCustomerLeadPage({
       });
     fetchSystemTagOptions("CUSTOMER").then(setCustomerTagGroups).catch(() => setCustomerTagGroups([]));
     void loadPendingFormOptions();
+    void loadCustomerChannels();
   }, []);
 
   useEffect(() => {
@@ -1607,6 +1647,18 @@ export default function AiPhoneCustomerLeadPage({
                 value={customerStatus}
                 onChange={setCustomerStatus}
                 options={customerStatusOptions}
+              />
+            </div>
+            <div className="min-w-[176px] flex-[1_1_176px]">
+              <label className="prototype-filter-label">渠道来源</label>
+              <Select
+                allowClear
+                showSearch
+                placeholder="全部渠道"
+                value={channelSource}
+                optionFilterProp="searchText"
+                onChange={setChannelSource}
+                options={channelSourceOptions}
               />
             </div>
             <div className="min-w-[176px] flex-[1_1_176px]">

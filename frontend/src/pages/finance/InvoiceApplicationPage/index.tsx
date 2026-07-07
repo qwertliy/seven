@@ -16,6 +16,8 @@ import {
   fetchFinanceInvoiceApplicationDetail,
   fetchFinanceInvoiceApplications,
   fetchFinanceInvoiceExternalRecords,
+  fetchMyFinanceInvoiceDetail,
+  fetchMyFinanceInvoices,
   issueFinanceInvoiceApplication,
   retryAutoIssueFinanceInvoiceApplication,
   retryAutoRedFlushFinanceInvoiceApplication,
@@ -176,6 +178,13 @@ type VoidFormValues = {
   files: FileAsset[];
 };
 
+type InvoiceApplicationPageMode = "finance" | "mine";
+
+type InvoiceApplicationPageProps = {
+  mode?: InvoiceApplicationPageMode;
+  title?: string;
+};
+
 function getItemSnapshotValue(item: FinanceInvoiceApplicationItem, key: string, fallbackKey?: string) {
   const snapshot = item.sourceSnapshot || {};
   return snapshot[key] ?? (fallbackKey ? snapshot[fallbackKey] : undefined);
@@ -201,7 +210,8 @@ function isLedgerUnifiedInvoiceApplication(record?: FinanceInvoiceApplication | 
 /**
  * Render finance invoice application list and processing actions.
  */
-function InvoiceApplicationPage() {
+function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: InvoiceApplicationPageProps) {
+  const isMineMode = mode === "mine";
   const [messageApi, contextHolder] = message.useMessage();
   const [items, setItems] = useState<FinanceInvoiceApplication[]>([]);
   const [loading, setLoading] = useState(false);
@@ -229,7 +239,7 @@ function InvoiceApplicationPage() {
   async function loadData() {
     setLoading(true);
     try {
-      const response = await fetchFinanceInvoiceApplications({
+      const response = await (isMineMode ? fetchMyFinanceInvoices : fetchFinanceInvoiceApplications)({
         keyword: keyword || undefined,
         sourceType,
         status: statusList ? undefined : status,
@@ -256,7 +266,7 @@ function InvoiceApplicationPage() {
   const openDetail = async (record: FinanceInvoiceApplication) => {
     setDetail(record);
     try {
-      setDetail(await fetchFinanceInvoiceApplicationDetail(record.id));
+      setDetail(await (isMineMode ? fetchMyFinanceInvoiceDetail : fetchFinanceInvoiceApplicationDetail)(record.id));
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "加载开票申请详情失败");
     }
@@ -264,7 +274,7 @@ function InvoiceApplicationPage() {
 
   const openRelatedDetail = async (id: number) => {
     try {
-      setRelatedDetail(await fetchFinanceInvoiceApplicationDetail(id));
+      setRelatedDetail(await (isMineMode ? fetchMyFinanceInvoiceDetail : fetchFinanceInvoiceApplicationDetail)(id));
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "加载关联开票详情失败");
     }
@@ -364,9 +374,9 @@ function InvoiceApplicationPage() {
   );
 
   const moreItems = (record: FinanceInvoiceApplication): MenuProps["items"] => [
-    { key: "external", label: "开票调用记录" },
-    ...(canSyncExternalStatus(record) ? [{ key: "sync", label: "同步状态" }] : []),
-    ...(record.status === "EXCEPTION" ? [{ key: "manual-issue", label: "人工登记开票" }] : []),
+    ...(!isMineMode ? [{ key: "external", label: "开票调用记录" }] : []),
+    ...(!isMineMode && canSyncExternalStatus(record) ? [{ key: "sync", label: "同步状态" }] : []),
+    ...(!isMineMode && record.status === "EXCEPTION" ? [{ key: "manual-issue", label: "人工登记开票" }] : []),
   ];
 
   const handleMore = (record: FinanceInvoiceApplication, key: string) => {
@@ -521,32 +531,34 @@ function InvoiceApplicationPage() {
             <Button size="small" color="default" variant="filled" onClick={() => void openDetail(record)}>
               详情
             </Button>
-            {canRetryAutoIssue(record) ? (
+            {!isMineMode && canRetryAutoIssue(record) ? (
               <PermissionControl permission="finance:invoice-application:retry-auto-issue">
                 <Button size="small" color="default" variant="filled" onClick={() => void retryAutoIssue(record)}>
                   重试开票
                 </Button>
               </PermissionControl>
             ) : null}
-            {record.status === "PENDING_RED_FLUSH" ? (
+            {!isMineMode && record.status === "PENDING_RED_FLUSH" ? (
               <PermissionControl permission="finance:invoice-application:retry-auto-red-flush">
                 <Button size="small" color="danger" variant="filled" onClick={() => void retryAutoRedFlush(record)}>
                   重试红冲
                 </Button>
               </PermissionControl>
             ) : null}
-            <Dropdown menu={{ items: moreItems(record), onClick: ({ key }) => handleMore(record, key) }} trigger={["hover"]}>
-              <Button
-                aria-label="更多操作"
-                title="更多操作"
-                size="small"
-                color="default"
-                variant="filled"
-                icon={<i className="bi bi-three-dots" />}
-              >
-                <span className="sr-only">更多操作</span>
-              </Button>
-            </Dropdown>
+            {moreItems(record)?.length ? (
+              <Dropdown menu={{ items: moreItems(record), onClick: ({ key }) => handleMore(record, key) }} trigger={["hover"]}>
+                <Button
+                  aria-label="更多操作"
+                  title="更多操作"
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  icon={<i className="bi bi-three-dots" />}
+                >
+                  <span className="sr-only">更多操作</span>
+                </Button>
+              </Dropdown>
+            ) : null}
           </div>
         ),
       },
@@ -614,7 +626,7 @@ function InvoiceApplicationPage() {
   return (
     <div className="prototype-page-shell">
       {contextHolder}
-      <PageHeader title="开票申请" />
+      <PageHeader title={title} />
       <div className="prototype-filter-card">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div>

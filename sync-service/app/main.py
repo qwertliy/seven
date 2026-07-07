@@ -7,10 +7,11 @@ from app.reconciliation.runner import (
     print_source_summary,
     print_student_summary,
     print_channel_summary,
-    print_channel_verify,
     print_sync_plan,
     print_legacy_exam_summary,
     print_legacy_cost_summary,
+    print_legacy_teaching_summary,
+    print_legacy_teaching_class_summary,
     print_legacy_course_learning_summary,
     print_legacy_course_learning_verify,
     print_course_sku_verify,
@@ -27,9 +28,10 @@ from app.reconciliation.runner import (
     run_certificate_dimension_sync,
     run_class_product_sync,
     run_channel_sync,
-    run_student_order_channel_sync,
     run_legacy_exam_sync,
     run_legacy_cost_sync,
+    run_legacy_teaching_sync,
+    run_legacy_teaching_class_sync,
     run_legacy_course_learning_sync,
     run_course_sku_sync,
     run_order_student_link_sync,
@@ -62,14 +64,11 @@ if __name__ == "__main__":
     elif command == "summary-channels":
         print_channel_summary()
     elif command == "sync-channels":
-        run_channel_sync()
-    elif command == "sync-student-order-channels":
         parser = argparse.ArgumentParser()
+        parser.add_argument("--output", type=str, default=None)
         parser.add_argument("--force", action="store_true")
         args = parser.parse_args(sys.argv[2:])
-        run_student_order_channel_sync(force=args.force)
-    elif command == "verify-channels":
-        print_channel_verify()
+        run_channel_sync(output_path=args.output, force=args.force)
     elif command == "summary-students":
         parser = argparse.ArgumentParser()
         parser.add_argument("--min-legacy-student-id", type=int, default=None)
@@ -117,6 +116,30 @@ if __name__ == "__main__":
         )
     elif command == "summary-legacy-costs":
         print_legacy_cost_summary()
+    elif command == "summary-legacy-teaching":
+        print_legacy_teaching_summary()
+    elif command == "sync-legacy-teaching":
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--min-id", type=int, default=None)
+        parser.add_argument("--min-legacy-plan-id", type=int, default=None)
+        parser.add_argument("--output", type=str, default=None)
+        args = parser.parse_args(sys.argv[2:])
+        run_legacy_teaching_sync(
+            output_path=args.output,
+            min_legacy_plan_id=args.min_legacy_plan_id or args.min_id,
+        )
+    elif command == "summary-legacy-teaching-classes":
+        print_legacy_teaching_class_summary()
+    elif command == "sync-legacy-teaching-classes":
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--min-id", type=int, default=None)
+        parser.add_argument("--min-legacy-class-id", type=int, default=None)
+        parser.add_argument("--output", type=str, default=None)
+        args = parser.parse_args(sys.argv[2:])
+        run_legacy_teaching_class_sync(
+            output_path=args.output,
+            min_legacy_class_id=args.min_legacy_class_id or args.min_id,
+        )
     elif command == "sync-legacy-costs":
         parser = argparse.ArgumentParser()
         parser.add_argument("--sample-limit", type=int, default=None)

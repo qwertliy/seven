@@ -8,10 +8,26 @@ import time
 import uuid
 from collections.abc import Mapping
 from types import SimpleNamespace
-from urllib import request
+from urllib import error, request
 
-from app.core.config import get_settings
 from app.core.exceptions import AppError
+
+
+CHINAUMS_DEFAULTS = {
+    "chinaums_env": "test",
+    "chinaums_api_base": "https://test-api-open.chinaums.com",
+    "chinaums_app_id": None,
+    "chinaums_app_key": None,
+    "chinaums_mid": None,
+    "chinaums_tid": None,
+    "chinaums_inst_mid": "QRPAYDEFAULT",
+    "chinaums_msg_src_id": None,
+    "chinaums_comm_key": None,
+    "chinaums_notify_url": None,
+    "chinaums_return_url": None,
+    "chinaums_request_timeout_seconds": 15,
+    "chinaums_order_payment_test_amount_cent": None,
+}
 
 
 def _canonical_json(value: dict | list | str | int | float | bool | None) -> str:
@@ -38,19 +54,11 @@ class ChinaumsPayClient:
     """Minimal HTTP client for Chinaums bill payment APIs."""
 
     def __init__(self, overrides: dict[str, object] | None = None) -> None:
-        settings = get_settings()
-        if overrides:
-            values = settings.model_dump()
-            values.update({key: value for key, value in overrides.items() if value is not None and value != ""})
-            self._settings = SimpleNamespace(**values)
-        else:
-            self._settings = settings
-        self._base_url = settings.chinaums_api_base.rstrip("/")
-        if overrides and overrides.get("chinaums_api_base"):
-            self._base_url = str(overrides["chinaums_api_base"]).rstrip("/")
-        self._timeout = max(5, settings.chinaums_request_timeout_seconds)
-        if overrides and overrides.get("chinaums_request_timeout_seconds"):
-            self._timeout = max(5, int(overrides["chinaums_request_timeout_seconds"]))
+        values = dict(CHINAUMS_DEFAULTS)
+        values.update({key: value for key, value in (overrides or {}).items() if value is not None and value != ""})
+        self._settings = SimpleNamespace(**values)
+        self._base_url = str(self._settings.chinaums_api_base).rstrip("/")
+        self._timeout = max(5, int(self._settings.chinaums_request_timeout_seconds or 15))
 
     def _require_settings(self) -> None:
         """Ensure required payment credentials are configured."""
@@ -100,6 +108,14 @@ class ChinaumsPayClient:
             with request.urlopen(req, timeout=self._timeout) as resp:
                 text = resp.read().decode("utf-8")
                 return json.loads(text)
+        except error.HTTPError as exc:  # pragma: no cover - network/runtime guard
+            response_text = ""
+            try:
+                response_text = exc.read().decode("utf-8", errors="replace")
+            except Exception:
+                response_text = ""
+            detail = f"HTTP Error {exc.code}: {response_text}" if response_text else f"HTTP Error {exc.code}:"
+            raise AppError("CHINAUMS-HTTP-001", f"银联商务接口调用失败：{detail}", 502) from exc
         except Exception as exc:  # pragma: no cover - network/runtime guard
             raise AppError("CHINAUMS-HTTP-001", f"银联商务接口调用失败：{exc}", 502) from exc
 

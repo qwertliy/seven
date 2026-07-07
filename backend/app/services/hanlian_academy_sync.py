@@ -292,11 +292,16 @@ def _endpoint_url(path: str) -> str | None:
 
 def _post_json(url: str, payload: dict[str, Any]) -> dict[str, Any]:
     """Post JSON to Hanlian Academy and return the parsed response."""
-    timeout = max(3, get_settings().hanlian_academy_request_timeout_seconds)
+    settings = get_settings()
+    timeout = max(3, settings.hanlian_academy_request_timeout_seconds)
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    push_token = (settings.hanlian_academy_push_token or "").strip()
+    if push_token:
+        headers["X-New-System-Sync-Token"] = push_token
     request = Request(
         url=url,
         data=_stable_json(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        headers=headers,
         method="POST",
     )
     try:
@@ -510,7 +515,6 @@ def sync_product_change_to_hanlian_academy(
         return None
     student = db.query(Student).filter(Student.id == order.student_id, Student.is_deleted.is_(False)).first() if order.student_id else None
     operator_id = current_user.id if current_user else (item.updated_by or order.updated_by or order.created_by or 1)
-    sync_paid_order_to_hanlian_academy(db, order, student, current_user)
     snapshot = item.source_snapshot if isinstance(item.source_snapshot, dict) else {}
     academy_snapshot = snapshot.get("hanlianAcademy") if isinstance(snapshot.get("hanlianAcademy"), dict) else {}
     old_product_class_id = _normalize_int(academy_snapshot.get("oldProductClassId"))

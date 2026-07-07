@@ -19,6 +19,7 @@ import {
 import { FileDown, FileUp, Plus, RefreshCw, Search, UserPlus } from "lucide-react";
 import DataTable from "@/components/DataTable";
 import AcademicTeacherSelect from "@/components/AcademicTeacherSelect";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
@@ -470,16 +471,48 @@ function ClassListPage() {
   ];
 
   const detailStudentColumns: TableColumnsType<EducationClassStudent> = [
+    { title: "订单ID", dataIndex: "orderId", width: 90, render: (value) => value || "" },
     {
       title: "学员",
       dataIndex: "studentName",
-      width: 180,
-      render: (_, record) => <StudentProfilePopover studentId={record.studentId} name={record.studentName} phone={record.phone} />,
+      width: 150,
+      render: (_, record) => (
+        <StudentProfilePopover
+          studentId={record.studentId}
+          name={record.studentName}
+          phone={record.phone}
+          idCardNo={record.idCardNo}
+          maskPhone
+          maskIdCard
+        />
+      ),
     },
-    { title: "手机号", dataIndex: "phone", width: 130, render: (value) => value || "" },
-    { title: "订单ID", dataIndex: "orderId", width: 90, render: (value) => value || "" },
+    {
+      title: "身份证号",
+      dataIndex: "idCardNo",
+      width: 180,
+      render: (value) => (
+        <MaskedCopyText
+          value={value}
+          masked
+          maskType="idCard"
+          tooltipTitle="点击复制身份证号"
+          copySuccessMessage="身份证号已复制"
+          copyErrorMessage="复制身份证号失败"
+        />
+      ),
+    },
+    {
+      title: "班主任",
+      dataIndex: "orderHeadTeacherName",
+      width: 140,
+      render: (_, record) => (
+        record.orderHeadTeacherId || record.orderHeadTeacherName
+          ? <UserProfilePopover userId={record.orderHeadTeacherId} name={record.orderHeadTeacherName} />
+          : ""
+      ),
+    },
     { title: "产品", dataIndex: "productName", width: 180, render: (value) => value || "" },
-    { title: "证书", dataIndex: "certificateName", width: 180, render: (value) => value || "" },
     { title: "加入时间", dataIndex: "joinedAt", width: 170, render: (value) => formatDateTimeSecond(value, "") },
     {
       title: "操作",
@@ -510,9 +543,32 @@ function ClassListPage() {
       title: "学员",
       dataIndex: "studentName",
       width: 180,
-      render: (_, record) => <StudentProfilePopover studentId={record.studentId} name={record.studentName} phone={record.phone} />,
+      render: (_, record) => (
+        <StudentProfilePopover
+          studentId={record.studentId}
+          name={record.studentName}
+          phone={record.phone}
+          idCardNo={record.idCardNo}
+          maskPhone
+          maskIdCard
+        />
+      ),
     },
-    { title: "手机号", dataIndex: "phone", width: 130, render: (value) => value || "" },
+    {
+      title: "身份证号",
+      dataIndex: "idCardNo",
+      width: 180,
+      render: (value) => (
+        <MaskedCopyText
+          value={value}
+          masked
+          maskType="idCard"
+          tooltipTitle="点击复制身份证号"
+          copySuccessMessage="身份证号已复制"
+          copyErrorMessage="复制身份证号失败"
+        />
+      ),
+    },
     { title: "订单号", dataIndex: "orderNo", width: 180 },
     { title: "产品", dataIndex: "productName", width: 180, render: (value) => value || "" },
     { title: "证书", dataIndex: "certificateName", width: 180, render: (value) => value || "" },
@@ -544,7 +600,7 @@ function ClassListPage() {
             <Input allowClear placeholder="班级名称 / 班级号" />
           </Form.Item>
           <Form.Item name="headTeacherId" label="班主任" className="mb-0">
-            <AcademicTeacherSelect allowClear placeholder="全部班主任" />
+            <AcademicTeacherSelect allowClear includeInactive placeholder="全部班主任" />
           </Form.Item>
           <Form.Item name="status" label="状态" className="mb-0">
             <Select allowClear options={STATUS_OPTIONS} placeholder="全部状态" />
@@ -738,7 +794,7 @@ function ClassListPage() {
         <Form form={studentFilterForm} className="mb-4" onKeyDown={submitOnEnter(() => loadEligibleStudents(1, studentPageSize))}>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <Form.Item name="keyword" label="关键词" className="mb-0">
-              <Input allowClear placeholder="姓名 / 手机号 / 订单号" />
+              <Input allowClear placeholder="姓名 / 身份证号 / 订单号" />
             </Form.Item>
             <Form.Item name="productId" label="产品" className="mb-0">
               <Select allowClear showSearch filterOption={false} options={productSelectOptions} placeholder="全部产品" onSearch={(value) => loadProducts(value)} />

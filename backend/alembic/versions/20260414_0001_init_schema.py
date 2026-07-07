@@ -202,7 +202,7 @@ def upgrade() -> None:
         sa.Column("target_type", sa.String(length=64), nullable=True),
         sa.Column("target_id", sa.String(length=64), nullable=True),
         sa.Column("result_code", sa.String(length=64), nullable=True),
-        sa.Column("result_message", sa.String(length=255), nullable=True),
+        sa.Column("result_message", sa.Text(), nullable=True, comment="结果消息"),
         sa.Column("ip", sa.String(length=64), nullable=True),
         sa.Column("user_agent", sa.String(length=255), nullable=True),
         sa.Column("duration_ms", sa.Integer(), nullable=True),

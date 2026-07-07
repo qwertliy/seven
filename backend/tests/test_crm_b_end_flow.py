@@ -27,6 +27,7 @@ from app.models.business import (
     FinanceInvoiceApplicationItem,
     OpportunityBidding,
     Student,
+    SystemBusinessSubject,
     SystemOrderChannel,
     SystemOrderChannelProductPrice,
     SystemReceiptAccount,
@@ -58,7 +59,7 @@ from app.services.crm import (
     get_enterprise_detail,
     sync_b_contract_channel,
 )
-from app.services.crm_c import confirm_c_deal, list_c_orders
+from app.services.crm_c import confirm_c_deal, get_c_order_detail, list_c_orders
 from app.services.crm_c import initiate_c_contract_signing
 from app.services.approval_engine import approve_task
 from app.services.finance import bind_fund_ledger_to_channel, list_channel_fund_ledgers, list_contract_fund_allocations, list_finance_invoice_channel_ledger_candidates, list_finance_invoice_contract_ledger_candidates
@@ -349,6 +350,110 @@ def _seed_service_first_approval_definition(db_session) -> None:
     version = ApprovalDefinitionVersion(
         id=5001,
         definition_id=5001,
+        version_no=1,
+        status="PUBLISHED",
+        dsl_json=dsl_json,
+        variables_schema=dsl_json["variables"],
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db_session.add_all([definition, version])
+    db_session.flush()
+
+
+def _seed_free_service_approval_definition(db_session) -> None:
+    """Seed the minimal free-service approval definition for deal confirmation tests."""
+    dsl_json = {
+        "meta": {
+            "definitionCode": "CRM_C_FREE_SERVICE_APPROVAL",
+            "version": 1,
+            "bizType": "crm_c_free_service",
+        },
+        "nodes": [
+            {"key": "start_1", "type": "start", "name": "开始"},
+            {
+                "key": "approve_1",
+                "type": "approval",
+                "name": "主管审批",
+                "assigneeRule": {"type": "USER", "userIds": [1]},
+            },
+            {"key": "end_1", "type": "end", "name": "结束"},
+        ],
+        "edges": [
+            {"source": "start_1", "target": "approve_1"},
+            {"source": "approve_1", "target": "end_1"},
+        ],
+        "variables": [{"field": "amount", "label": "订单金额", "type": "number", "required": True}],
+        "settings": {"allowCancelByApplicant": True},
+    }
+    definition = ApprovalDefinition(
+        id=5003,
+        code="CRM_C_FREE_SERVICE_APPROVAL",
+        name="免费服务审批",
+        biz_type="crm_c_free_service",
+        category="crm",
+        status="ACTIVE",
+        current_version_id=5003,
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    version = ApprovalDefinitionVersion(
+        id=5003,
+        definition_id=5003,
+        version_no=1,
+        status="PUBLISHED",
+        dsl_json=dsl_json,
+        variables_schema=dsl_json["variables"],
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db_session.add_all([definition, version])
+    db_session.flush()
+
+
+def _seed_c_order_fund_ledger_approval_definition(db_session) -> None:
+    """Seed the minimal order fund-ledger approval definition for deal confirmation tests."""
+    dsl_json = {
+        "meta": {
+            "definitionCode": "CRM_C_ORDER_FUND_LEDGER_APPROVAL",
+            "version": 1,
+            "bizType": "crm_c_order_fund_ledger",
+        },
+        "nodes": [
+            {"key": "start_1", "type": "start", "name": "开始"},
+            {
+                "key": "approve_1",
+                "type": "approval",
+                "name": "财务确认",
+                "assigneeRule": {"type": "USER", "userIds": [1]},
+            },
+            {"key": "end_1", "type": "end", "name": "结束"},
+        ],
+        "edges": [
+            {"source": "start_1", "target": "approve_1"},
+            {"source": "approve_1", "target": "end_1"},
+        ],
+        "variables": [{"field": "amount", "label": "订单金额", "type": "number", "required": True}],
+        "settings": {"allowCancelByApplicant": True},
+    }
+    definition = ApprovalDefinition(
+        id=5004,
+        code="CRM_C_ORDER_FUND_LEDGER_APPROVAL",
+        name="订单流水确认审批",
+        biz_type="crm_c_order_fund_ledger",
+        category="crm",
+        status="ACTIVE",
+        current_version_id=5004,
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    version = ApprovalDefinitionVersion(
+        id=5004,
+        definition_id=5004,
         version_no=1,
         status="PUBLISHED",
         dsl_json=dsl_json,
@@ -1532,6 +1637,184 @@ def test_confirm_c_deal_allows_direct_payment_without_contract_when_no_channel(d
     assert result["contract"] is None
     assert result["order"]["channelId"] is None
     assert result["order"]["contractId"] is None
+
+
+def test_confirm_c_deal_allows_bank_transfer_without_channel(db_session, monkeypatch) -> None:
+    """Verify a no-channel deal can use bank transfer and complete after ledger approval."""
+    monkeypatch.setattr("app.services.feishu_deal_success.is_feishu_approval_enabled", lambda: False)
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+    _seed_c_order_fund_ledger_approval_definition(db_session)
+    subject = SystemBusinessSubject(
+        id=1,
+        subject_code="SUBJECT001",
+        subject_name="测试主体",
+        seller_tax_no="91500100000000000X",
+        default_tax_rate=0.06,
+        goods_code="3070200000000000000",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    receipt_account = SystemReceiptAccount(
+        business_subject_id=subject.id,
+        business_subject_name=subject.subject_name,
+        business_subject_snapshot={"id": subject.id, "subjectName": subject.subject_name},
+        account_name="无渠道到账账户",
+        bank_name="测试银行",
+        account_no="6222020202020202",
+        account_no_masked="6222****0202",
+        account_type="BANK",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add_all([subject, receipt_account])
+    db_session.flush()
+    ledger = FinanceFundLedger(
+        ledger_no="FL202607010001",
+        direction="INCOME",
+        amount=1280,
+        occurred_at=datetime.now(UTC),
+        biz_type="C_ORDER_PAYMENT",
+        source_table="manual",
+        source_no="R202607010001",
+        counterparty_name="无渠道客户",
+        pay_method="BANK_TRANSFER",
+        pay_channel="对公转账",
+        account_name=receipt_account.account_name,
+        account_no_masked=receipt_account.account_no_masked,
+        match_status="UNMATCHED",
+        confirm_status="CONFIRMED",
+        settled_amount=0,
+        unsettled_amount=1280,
+        owner_id=user.id,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(ledger)
+    db_session.commit()
+
+    result = confirm_c_deal(
+        db_session,
+        CConfirmDealRequest.model_validate(
+            {
+                "sourceType": "manual",
+                "studentDealMode": "NEW",
+                "customerName": "无渠道对公客户",
+                "phone": "13500135003",
+                "idCardNo": "110101199505053459",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "productId": product.id,
+                "dealPayMethod": "BANK_TRANSFER",
+                "receiptAccountId": receipt_account.id,
+                "fundLedgerId": ledger.id,
+                "amount": 1280.0,
+                "serviceFirst": False,
+            }
+        ),
+        user,
+    )
+
+    order = db_session.query(COrder).filter(COrder.id == result["order"]["id"]).one()
+    assert order.channel_id is None
+    assert order.deal_pay_method == "BANK_TRANSFER"
+    assert order.payment_status == "UNPAID"
+    assert order.fund_ledger_approval_status == "APPROVING"
+    assert order.fund_ledger_approval_instance_id is not None
+
+    task = (
+        db_session.query(ApprovalTask)
+        .filter(
+            ApprovalTask.instance_id == order.fund_ledger_approval_instance_id,
+            ApprovalTask.status == "PENDING",
+            ApprovalTask.is_deleted.is_(False),
+        )
+        .one()
+    )
+    approve_task(db_session, task_id=task.id, comment="同意", operator=user)
+    db_session.refresh(order)
+
+    assert order.payment_status == "PAID"
+
+
+def test_confirm_c_deal_allows_free_service_without_channel(db_session, monkeypatch) -> None:
+    """Verify a no-channel deal can use the free-service payment method."""
+    monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+    _seed_free_service_approval_definition(db_session)
+
+    result = confirm_c_deal(
+        db_session,
+        CConfirmDealRequest.model_validate(
+            {
+                "sourceType": "manual",
+                "studentDealMode": "NEW",
+                "customerName": "无渠道免费客户",
+                "phone": "13500135004",
+                "idCardNo": "110101199505053460",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "productId": product.id,
+                "dealPayMethod": "FREE_SERVICE",
+                "amount": 0,
+                "remark": "无渠道免费服务申请",
+            }
+        ),
+        user,
+    )
+
+    order = db_session.query(COrder).filter(COrder.id == result["order"]["id"]).one()
+    assert order.channel_id is None
+    assert order.deal_pay_method == "FREE_SERVICE"
+    assert order.payment_status == "FREE_SERVICE"
+    assert order.free_service_approval_status == "APPROVING"
+
+
+def test_get_c_order_detail_uses_order_owner_name_not_viewer(db_session) -> None:
+    """Verify order detail returns the order owner, not the current viewer."""
+    viewer = _seed_user(db_session)
+    owner = UnifiedUser(
+        id=2,
+        username="order_owner",
+        password_hash="hashed",
+        real_name="订单负责人",
+        status="ACTIVE",
+        token_version=0,
+        is_deleted=False,
+    )
+    db_session.add(owner)
+    _certificate, product = _seed_certificate_product(db_session)
+    order = COrder(
+        order_no="COOWNERDETAIL001",
+        owner_id=owner.id,
+        customer_name="负责人测试客户",
+        phone="13900139008",
+        product_id=product.id,
+        product_name=product.product_name,
+        amount=1280,
+        paid_amount=0,
+        refunded_amount=0,
+        payment_status="UNPAID",
+        status="PENDING_PAY",
+        is_deleted=False,
+        created_by=viewer.id,
+        updated_by=viewer.id,
+    )
+    db_session.add(order)
+    db_session.commit()
+
+    detail = get_c_order_detail(db_session, viewer, order.id)
+
+    assert detail["order"]["ownerId"] == owner.id
+    assert detail["order"]["ownerName"] == "订单负责人"
+    assert detail["order"]["ownerName"] != viewer.real_name
 
 
 def test_manual_existing_student_deal_owner_uses_current_user(db_session) -> None:

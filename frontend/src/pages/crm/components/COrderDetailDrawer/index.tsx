@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Button, Descriptions, Drawer, Empty, Modal, Tag, message, Input } from "antd";
+import { Button, Descriptions, Drawer, Empty, Form, Input, InputNumber, Modal, Space, Tag, message, type TableColumnsType } from "antd";
 import {
   fetchCDealDetail,
   cancelCDealOrder,
   fetchCOrderProductChangeApplications,
+  fetchFinanceReceivables,
+  fetchReceivableMatchLedgers,
+  confirmFinanceReceivableIncome,
   signCContract,
   type AppraisalFeeAdvancePaymentItem,
   type CContractSignInitiation,
@@ -12,10 +15,13 @@ import {
   type COrderItem,
   type COrderProductChangeApplication,
   type COrderStudentReplacementSummary,
+  type FinanceFundLedgerItem,
+  type FinanceReceivableItem,
 } from "@/api/crm";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import PermissionControl from "@/components/auth/PermissionControl";
+import DataTable from "@/components/DataTable";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import {
   DELIVERY_TEMPLATE_LABELS,
@@ -57,8 +63,26 @@ function productChangeStatusVariant(status?: string) {
   return "info" as const;
 }
 
+function productChangeExtraPaymentLabel(item: COrderProductChangeApplication) {
+  return item.extraPaymentPaid || item.extraFundLedgerId ? "已补款" : "需补款";
+}
+
 const HIDDEN_PRODUCT_CHANGE_STATUSES = new Set(["APPROVAL_REJECTED"]);
-const DEAL_PAY_METHOD_LABELS = { ONLINE: "在线支付", BANK_TRANSFER: "对公转账", FREE_SERVICE: "免费服务" };
+const PRODUCT_CHANGE_EXTRA_PAYMENT_STATUSES = new Set(["PENDING_EXTRA_PAYMENT", "EXTRA_PAYMENT_PENDING_CONFIRM"]);
+
+function isOrdinaryTailPaymentOrder(order?: COrderItem | null) {
+  // Non-deposit partial orders use tail-payment linking instead of deposit wording.
+  const amount = Number(order?.amount || 0);
+  const paidAmount = Number(order?.paidAmount || 0);
+  const unpaidAmount = Number(order?.unpaidAmount ?? Math.max(amount - paidAmount, 0));
+  return Boolean(
+    order &&
+      !order.depositEnabled &&
+      order.status === "PARTIAL_PAID" &&
+      paidAmount > 0 &&
+      unpaidAmount > 0,
+  );
+}
 
 /**
  * Shared drawer for viewing C-end deal order details from CRM pages.
@@ -92,15 +116,28 @@ function COrderDetailDrawer({
   const [productChangeListOpen, setProductChangeListOpen] = useState(false);
   const [contractSigning, setContractSigning] = useState(false);
   const [signInitiation, setSignInitiation] = useState<CContractSignInitiation | null>(null);
+  const [tailReceivable, setTailReceivable] = useState<FinanceReceivableItem | null>(null);
+  const [tailModalOpen, setTailModalOpen] = useState(false);
+  const [tailLoading, setTailLoading] = useState(false);
+  const [tailLedgerItems, setTailLedgerItems] = useState<FinanceFundLedgerItem[]>([]);
+  const [tailLedgerLoading, setTailLedgerLoading] = useState(false);
+  const [tailLedgerKeyword, setTailLedgerKeyword] = useState("");
+  const [selectedTailLedger, setSelectedTailLedger] = useState<FinanceFundLedgerItem | null>(null);
+  const [tailConfirming, setTailConfirming] = useState(false);
+  const [tailForm] = Form.useForm<{ settledAmount?: number; remark?: string }>();
   const product = detailOrder?.productDetail;
   const visibleProductChangeApplications = productChangeApplications.filter((item) => !HIDDEN_PRODUCT_CHANGE_STATUSES.has(item.changeStatus));
-  const canPay = canShowCOrderOnlinePay(detailOrder);
+  const hasProductChangeExtraPayment = visibleProductChangeApplications.some((item) => PRODUCT_CHANGE_EXTRA_PAYMENT_STATUSES.has(item.changeStatus));
+  const canLinkTailPayment = isOrdinaryTailPaymentOrder(detailOrder);
+  const canPay = canShowCOrderOnlinePay(detailOrder) && !canLinkTailPayment && !hasProductChangeExtraPayment;
+  const canStartContractSign = canStartCOrderContractSign(detailOrder);
+  const canStartContractSignAction = canStartContractSign && !canLinkTailPayment;
   const canCancel = canCancelCOrder(detailOrder);
   const isFreeServiceOrder = detailOrder?.status === "FREE_SERVICE" || detailOrder?.paymentStatus === "FREE_SERVICE";
   const isServiceFirstOrder = Boolean(detailOrder?.serviceFirst);
   const hasRefundHistory = Number(detailOrder?.refundedAmount || 0) > 0 || detailOrder?.refundStatus === "REFUNDED" || detailOrder?.refundStatus === "PARTIAL_REFUNDED";
   const hasSupplier = Boolean(detailOrder?.supplierId);
-  const canStartContractSign = canStartCOrderContractSign(detailOrder);
+  const hasContract = Boolean(detailOrder?.contractId || detailOrder?.contractNo);
 
   useEffect(() => {
     if (!open || !order?.id) {
@@ -109,6 +146,10 @@ function COrderDetailDrawer({
       setAdvancePaymentOrders([]);
       setStudentReplacement(null);
       setProductChangeApplications([]);
+      setTailModalOpen(false);
+      setTailReceivable(null);
+      setTailLedgerItems([]);
+      setSelectedTailLedger(null);
       return;
     }
     let active = true;
@@ -170,6 +211,92 @@ function COrderDetailDrawer({
     }
   }
 
+  async function refreshDetailOrder(orderId = detailOrder?.id) {
+    if (!orderId) return;
+    const latest = await fetchCDealDetail(orderId);
+    setDetailOrder(latest.order);
+    setFeeItems(latest.feeItems || latest.order.feeItems || []);
+    setAdvancePaymentOrders(latest.advancePayments || latest.advancePaymentOrders || []);
+    setStudentReplacement(latest.studentReplacement || null);
+  }
+
+  async function loadTailLedgers(receivable: FinanceReceivableItem, nextKeyword = tailLedgerKeyword) {
+    setTailLedgerLoading(true);
+    try {
+      const response = await fetchReceivableMatchLedgers(receivable.id, {
+        keyword: nextKeyword || undefined,
+        page: 1,
+        pageSize: 10,
+      });
+      setTailLedgerItems(response.items);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载可关联流水失败");
+    } finally {
+      setTailLedgerLoading(false);
+    }
+  }
+
+  async function openTailPaymentModal() {
+    if (!detailOrder?.id) return;
+    setTailModalOpen(true);
+    setTailLoading(true);
+    setTailLedgerKeyword("");
+    setSelectedTailLedger(null);
+    setTailLedgerItems([]);
+    tailForm.setFieldsValue({ settledAmount: Number(detailOrder.unpaidAmount || 0), remark: undefined });
+    try {
+      const response = await fetchFinanceReceivables({
+        orderId: detailOrder.id,
+        receivableType: "C_ORDER",
+        page: 1,
+        pageSize: 10,
+      });
+      const receivable =
+        response.items.find((item) => item.status !== "SETTLED" && Number(item.outstandingAmount || 0) > 0) ||
+        null;
+      setTailReceivable(receivable);
+      if (receivable) {
+        tailForm.setFieldValue("settledAmount", Number(receivable.outstandingAmount || detailOrder.unpaidAmount || 0));
+        await loadTailLedgers(receivable, "");
+      }
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "加载尾款应收失败");
+    } finally {
+      setTailLoading(false);
+    }
+  }
+
+  async function submitTailLedgerLink() {
+    if (!tailReceivable || !selectedTailLedger) {
+      messageApi.warning("请选择要关联的到账流水");
+      return;
+    }
+    const values = await tailForm.validateFields();
+    setTailConfirming(true);
+    try {
+      await confirmFinanceReceivableIncome(tailReceivable.id, {
+        fundLedgerId: selectedTailLedger.id,
+        settledAmount: Number(values.settledAmount || 0),
+        remark: values.remark,
+      });
+      messageApi.success("尾款流水已关联");
+      setTailModalOpen(false);
+      setTailReceivable(null);
+      setSelectedTailLedger(null);
+      await refreshDetailOrder();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "关联尾款失败");
+    } finally {
+      setTailConfirming(false);
+    }
+  }
+
+  function handleTailOnlinePay() {
+    if (!detailOrder) return;
+    setTailModalOpen(false);
+    onPay?.(detailOrder);
+  }
+
   async function handleStartContractSign() {
     if (!detailOrder?.contractId) return;
     setContractSigning(true);
@@ -209,17 +336,22 @@ function COrderDetailDrawer({
       cancelText: "返回",
       centered: true,
       onOk: async () => {
-        const normalizedReason = reason.trim();
-        if (!normalizedReason) {
-          throw new Error("取消原因不能为空");
+        try {
+          const normalizedReason = reason.trim();
+          if (!normalizedReason) {
+            throw new Error("取消原因不能为空");
+          }
+          await cancelCDealOrder(detailOrder.id, { reason: normalizedReason });
+          messageApi.success("订单已取消");
+          const latest = await fetchCDealDetail(detailOrder.id);
+          setDetailOrder(latest.order);
+          setFeeItems(latest.feeItems || latest.order.feeItems || []);
+          setAdvancePaymentOrders(latest.advancePayments || latest.advancePaymentOrders || []);
+          setStudentReplacement(latest.studentReplacement || null);
+        } catch (error) {
+          messageApi.error(error instanceof Error ? error.message : "取消订单失败");
+          throw error;
         }
-        await cancelCDealOrder(detailOrder.id, { reason: normalizedReason });
-        messageApi.success("订单已取消");
-        const latest = await fetchCDealDetail(detailOrder.id);
-        setDetailOrder(latest.order);
-        setFeeItems(latest.feeItems || latest.order.feeItems || []);
-        setAdvancePaymentOrders(latest.advancePayments || latest.advancePaymentOrders || []);
-        setStudentReplacement(latest.studentReplacement || null);
       },
     });
   }
@@ -243,10 +375,17 @@ function COrderDetailDrawer({
               审批记录
             </Button>
           ) : null}
-          {canStartContractSign ? (
+          {canStartContractSignAction ? (
             <PermissionControl permission="crm:c-contract:sign">
               <Button color="default" variant="filled" loading={contractSigning} onClick={handleStartContractSign}>
                 签署支付
+              </Button>
+            </PermissionControl>
+          ) : null}
+          {canLinkTailPayment ? (
+            <PermissionControl permission="finance:receivable:confirm-income">
+              <Button type="primary" loading={tailLoading} onClick={openTailPaymentModal}>
+                关联尾款
               </Button>
             </PermissionControl>
           ) : null}
@@ -270,9 +409,9 @@ function COrderDetailDrawer({
     >
       {contextHolder}
       <div className="space-y-4">
-        {canPay && !isFreeServiceOrder ? (
+        {(canPay || canLinkTailPayment) && !isFreeServiceOrder ? (
           <div className="rounded-[8px] border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            当前订单尚未支付，生成银联商务支付码后可让学员扫码完成付款。
+            {canLinkTailPayment ? "当前订单已部分支付，可优先关联到账账户下的尾款流水，也可继续发起在线尾款支付。" : "当前订单尚未支付，生成银联商务支付码后可让学员扫码完成付款。"}
           </div>
         ) : null}
 
@@ -288,6 +427,7 @@ function COrderDetailDrawer({
                 orderEffectReason={detailOrder?.orderEffectReason}
                 paidAmount={detailOrder?.paidAmount}
                 refundedAmount={detailOrder?.refundedAmount}
+                depositEnabled={detailOrder?.depositEnabled}
               />
             </Descriptions.Item>
             <Descriptions.Item label="成交金额">{formatCurrency(detailOrder?.amount)}</Descriptions.Item>
@@ -301,7 +441,7 @@ function COrderDetailDrawer({
             <Descriptions.Item label="支付状态">
               <StatusTag
                 variant={detailOrder?.paymentStatus === "PAID" ? "success" : detailOrder?.paymentStatus === "FREE_SERVICE" ? "info" : "warning"}
-                label={enumLabel({}, "C_PAYMENT_STATUS", detailOrder?.paymentStatus)}
+                label={enumLabel({ C_PAYMENT_STATUS: fixedEnumLabels.C_PAYMENT_STATUS }, "C_PAYMENT_STATUS", detailOrder?.paymentStatus)}
               />
             </Descriptions.Item>
             {detailOrder?.receiptAccountSnapshot ? (
@@ -344,8 +484,18 @@ function COrderDetailDrawer({
               </>
             ) : null}
             <Descriptions.Item label="创建时间">{dateTimeOrDash(detailOrder?.createdAt)}</Descriptions.Item>
-            <Descriptions.Item label="合同编号">{textOrDash(detailOrder?.contractNo)}</Descriptions.Item>
-            <Descriptions.Item label="签署状态">{enumLabel({}, "C_SIGN_STATUS", detailOrder?.signStatus)}</Descriptions.Item>
+            {detailOrder?.cancelReason ? (
+              <>
+                <Descriptions.Item label="取消时间">{dateTimeOrDash(detailOrder?.canceledAt)}</Descriptions.Item>
+                <Descriptions.Item label="取消原因" span={2}>{textOrDash(detailOrder.cancelReason)}</Descriptions.Item>
+              </>
+            ) : null}
+            {hasContract ? (
+              <>
+                <Descriptions.Item label="合同编号">{textOrDash(detailOrder?.contractNo)}</Descriptions.Item>
+                <Descriptions.Item label="签署状态">{enumLabel({}, "C_SIGN_STATUS", detailOrder?.signStatus)}</Descriptions.Item>
+              </>
+            ) : null}
             <Descriptions.Item label="成交渠道">{textOrDash(detailOrder?.channelName)}</Descriptions.Item>
             <Descriptions.Item label="成交站点">{textOrDash(detailOrder?.siteName)}</Descriptions.Item>
             <Descriptions.Item label="归属公司">{textOrDash(detailOrder?.companyName)}</Descriptions.Item>
@@ -391,6 +541,7 @@ function COrderDetailDrawer({
                     orderEffectReason={studentReplacement.targetOrder.orderEffectReason}
                     paidAmount={studentReplacement.targetOrder.paidAmount}
                     refundedAmount={studentReplacement.targetOrder.refundedAmount}
+                    depositEnabled={studentReplacement.targetOrder.depositEnabled}
                   />
                 ) : "-"}
               </Descriptions.Item>
@@ -412,7 +563,11 @@ function COrderDetailDrawer({
             <Descriptions.Item label="客户ID">{textOrDash(detailOrder?.customerId)}</Descriptions.Item>
             <Descriptions.Item label="关联线索">{textOrDash(detailOrder?.leadId)}</Descriptions.Item>
             <Descriptions.Item label="关联学员">{textOrDash(detailOrder?.studentId)}</Descriptions.Item>
-            <Descriptions.Item label="负责人">{textOrDash(detailOrder?.ownerName)}</Descriptions.Item>
+            <Descriptions.Item label="负责人">
+              {detailOrder?.ownerId || detailOrder?.ownerName ? (
+                <UserProfilePopover userId={detailOrder.ownerId} name={detailOrder.ownerName} />
+              ) : "-"}
+            </Descriptions.Item>
           </Descriptions>
         </section>
 
@@ -432,7 +587,7 @@ function COrderDetailDrawer({
                     </div>
                     <StatusTag
                       variant={item.paymentStatus === "PAID" ? "success" : "warning"}
-                      label={enumLabel({}, "C_PAYMENT_STATUS", item.paymentStatus)}
+                      label={enumLabel({ C_PAYMENT_STATUS: fixedEnumLabels.C_PAYMENT_STATUS }, "C_PAYMENT_STATUS", item.paymentStatus)}
                     />
                   </div>
                   <div className="mt-2 grid grid-cols-1 gap-2 text-sm text-slate-600 md:grid-cols-3">
@@ -506,7 +661,7 @@ function COrderDetailDrawer({
                         <div>目标产品价格：{formatCurrency(item.targetTotalAmount)}</div>
                         <div>成交价格：{formatCurrency(item.dealPrice ?? item.targetTotalAmount)}</div>
                         <div>总差价：{formatCurrency(item.totalDiffAmount)}</div>
-                        <div>需补款：{formatCurrency(item.extraPaymentAmount)}</div>
+                        <div>{productChangeExtraPaymentLabel(item)}：{formatCurrency(item.extraPaymentAmount)}</div>
                         <div>需退款：{formatCurrency(item.refundAmount)}</div>
                         <div>内部推荐：{textOrDash(item.internalReferrerName)}</div>
                       </div>
@@ -617,14 +772,16 @@ function COrderDetailDrawer({
           )}
         </section>
 
-        <section className="rounded-[8px] border border-slate-100 bg-white p-4">
-          <div className="mb-3 text-sm font-semibold text-slate-900">合同信息</div>
-          <Descriptions column={2} size="small">
-            <Descriptions.Item label="合同编号">{textOrDash(detailOrder?.contractNo)}</Descriptions.Item>
-            <Descriptions.Item label="合同状态">{enumLabel({}, "C_CONTRACT_STATUS", detailOrder?.contractStatus)}</Descriptions.Item>
-            <Descriptions.Item label="签署状态">{enumLabel({}, "C_SIGN_STATUS", detailOrder?.signStatus)}</Descriptions.Item>
-          </Descriptions>
-        </section>
+        {hasContract ? (
+          <section className="rounded-[8px] border border-slate-100 bg-white p-4">
+            <div className="mb-3 text-sm font-semibold text-slate-900">合同信息</div>
+            <Descriptions column={2} size="small">
+              <Descriptions.Item label="合同编号">{textOrDash(detailOrder?.contractNo)}</Descriptions.Item>
+              <Descriptions.Item label="合同状态">{enumLabel({}, "C_CONTRACT_STATUS", detailOrder?.contractStatus)}</Descriptions.Item>
+              <Descriptions.Item label="签署状态">{enumLabel({}, "C_SIGN_STATUS", detailOrder?.signStatus)}</Descriptions.Item>
+            </Descriptions>
+          </section>
+        ) : null}
 
         <section className="rounded-[8px] border border-slate-100 bg-white p-4">
           <div className="mb-3 flex items-center justify-between">
@@ -722,7 +879,7 @@ function COrderDetailDrawer({
                     <div>目标产品价格：{formatCurrency(item.targetTotalAmount)}</div>
                     <div>成交价格：{formatCurrency(item.dealPrice ?? item.targetTotalAmount)}</div>
                     <div>总差价：{formatCurrency(item.totalDiffAmount)}</div>
-                    <div>需补款：{formatCurrency(item.extraPaymentAmount)}</div>
+                    <div>{productChangeExtraPaymentLabel(item)}：{formatCurrency(item.extraPaymentAmount)}</div>
                     <div>需退款：{formatCurrency(item.refundAmount)}</div>
                     <div>内部推荐：{textOrDash(item.internalReferrerName)}</div>
                   </div>
@@ -779,6 +936,112 @@ function COrderDetailDrawer({
           }
         }}
       />
+      <Modal
+        destroyOnHidden
+        open={tailModalOpen}
+        width={860}
+        title="关联尾款"
+        confirmLoading={tailConfirming}
+        okText="确认关联"
+        cancelText="关闭"
+        onCancel={() => setTailModalOpen(false)}
+        onOk={submitTailLedgerLink}
+        footer={(_, { OkBtn, CancelBtn }) => (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <PermissionControl permission="crm:c-deal:pay">
+              <Button onClick={handleTailOnlinePay}>在线支付</Button>
+            </PermissionControl>
+            <Space>
+              <CancelBtn />
+              <OkBtn />
+            </Space>
+          </div>
+        )}
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 rounded-[8px] border border-slate-100 bg-slate-50 p-3 text-sm md:grid-cols-4">
+            <div>
+              <div className="text-xs text-slate-500">订单编号</div>
+              <div className="mt-1 font-medium text-slate-800">{textOrDash(detailOrder?.orderNo)}</div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">已收金额</div>
+              <div className="mt-1 font-medium text-slate-800">{formatCurrency(detailOrder?.paidAmount)}</div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">待收尾款</div>
+              <div className="mt-1 font-medium text-slate-800">{formatCurrency(tailReceivable?.outstandingAmount ?? detailOrder?.unpaidAmount)}</div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">到账账户</div>
+              <div className="mt-1 font-medium text-slate-800">
+                {detailOrder?.receiptAccountSnapshot
+                  ? [
+                      detailOrder.receiptAccountSnapshot.accountName,
+                      detailOrder.receiptAccountSnapshot.bankName,
+                      detailOrder.receiptAccountSnapshot.accountNoMasked,
+                    ].filter(Boolean).join(" / ")
+                  : "-"}
+              </div>
+            </div>
+          </div>
+          {tailReceivable ? (
+            <>
+              <Space.Compact className="w-full">
+                <Input
+                  allowClear
+                  placeholder="搜索流水号 / 来源单号 / 对方户名 / 交易号"
+                  value={tailLedgerKeyword}
+                  onChange={(event) => setTailLedgerKeyword(event.target.value)}
+                  onPressEnter={() => void loadTailLedgers(tailReceivable)}
+                />
+                <Button onClick={() => void loadTailLedgers(tailReceivable)}>搜索</Button>
+              </Space.Compact>
+              <DataTable<FinanceFundLedgerItem>
+                rowKey="id"
+                size="small"
+                className="prototype-ant-table"
+                loading={tailLoading || tailLedgerLoading}
+                columns={[
+                  { title: "流水号", dataIndex: "ledgerNo", width: 160 },
+                  { title: "来源单号", dataIndex: "sourceNo", width: 150, render: (value?: string) => value || "-" },
+                  { title: "对方户名", dataIndex: "counterpartyName", width: 140, render: (value?: string) => value || "-" },
+                  { title: "流水金额", dataIndex: "amount", width: 110, render: (value?: number) => formatCurrency(value) },
+                  { title: "未匹配金额", dataIndex: "unsettledAmount", width: 120, render: (value?: number) => formatCurrency(value) },
+                  { title: "发生时间", dataIndex: "occurredAt", width: 170, render: dateTimeOrDash },
+                ] as TableColumnsType<FinanceFundLedgerItem>}
+                dataSource={tailLedgerItems}
+                pagination={false}
+                scroll={{ x: 850 }}
+                rowSelection={{
+                  type: "radio",
+                  selectedRowKeys: selectedTailLedger ? [selectedTailLedger.id] : [],
+                  onChange: (_, rows) => {
+                    const ledger = rows[0];
+                    setSelectedTailLedger(ledger || null);
+                    if (ledger) {
+                      tailForm.setFieldValue(
+                        "settledAmount",
+                        Math.min(Number(tailReceivable.outstandingAmount || 0), Number(ledger.unsettledAmount || 0)),
+                      );
+                    }
+                  },
+                }}
+              />
+              <Form form={tailForm} layout="vertical">
+                <Form.Item label="关联金额" name="settledAmount" rules={[{ required: true, message: "请输入关联金额" }]}>
+                  <InputNumber min={0.01} precision={2} className="w-full" placeholder="请输入关联金额" />
+                </Form.Item>
+                <Form.Item label="备注" name="remark" rules={[{ max: 500, message: "备注不能超过 500 个字符" }]}>
+                  <Input.TextArea rows={3} placeholder="请输入备注" />
+                </Form.Item>
+              </Form>
+            </>
+          ) : (
+            <Empty description={tailLoading ? "正在加载尾款应收" : "未找到该订单未结清的尾款应收"} />
+          )}
+        </div>
+      </Modal>
       <SignInitiationModal
         value={signInitiation}
         onClose={() => setSignInitiation(null)}

@@ -493,6 +493,8 @@ export type COrderItem = {
   canApplyProductChangeByScope?: boolean;
   orderEffectStatus?: string;
   orderEffectReason?: string;
+  canceledAt?: string;
+  cancelReason?: string;
   sourceType?: string;
   sourceId?: number;
   studentMaterialSnapshot?: Record<string, unknown>;
@@ -669,6 +671,7 @@ export type CPaymentHanlianSyncRecord = {
 };
 
 export type CPaymentHanlianSyncLog = {
+  success?: boolean;
   syncRecordExisted?: boolean;
   previousSyncStatus?: string;
   order?: COrderItem;
@@ -796,6 +799,20 @@ export type COrderRebateSummary = {
   recoveryReceivableStatus?: string;
 };
 
+export type FinanceRefundPaymentLog = {
+  id: number;
+  refundNo: string;
+  refundStatus: string;
+  refundAmountCent: number;
+  failureReason?: string;
+  errorCode?: string;
+  errorMessage?: string;
+  requestTimestamp?: string;
+  responseTimestamp?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
 export type COrderRefundApplicationPayload = {
   refundMethod: string;
   refundAmount?: number;
@@ -834,10 +851,13 @@ export type FinanceRefundApplicationItem = {
   approvalStatus: string;
   refundStatus: string;
   approvalInstanceId?: number;
+  paymentRefundStatus?: string;
+  paymentRefundLogs?: FinanceRefundPaymentLog[];
   financeProcessedAt?: string;
   financeProcessorId?: number;
   financeProcessorName?: string;
   financeRemark?: string;
+  financeProcessMode?: string;
   failureReason?: string;
   supplierId?: number;
   supplierNameSnapshot?: string;
@@ -1286,6 +1306,8 @@ export type COrderProductChangeApplication = COrderProductChangePreview & {
   changeStatus: string;
   approvalInstanceId?: number;
   extraPaymentOrderId?: number;
+  extraFundLedgerId?: number;
+  extraPaymentPaid?: boolean;
   refundApplicationId?: number;
   changeReason: string;
   failureReason?: string;
@@ -3058,7 +3080,12 @@ export async function confirmCDeal(payload: CConfirmDealPayload) {
   return response.data.data;
 }
 
-export async function fetchCDealProductOptions(params?: { keyword?: string; studentId?: number; limit?: number }) {
+export async function fetchCDealProductOptions(params?: {
+  keyword?: string;
+  phone?: string;
+  idCardNo?: string;
+  limit?: number;
+}) {
   const response = await apiClient.get<ApiResponse<CDealProductOption[]>>(
     "/api/admin/crm/c-deals/product-options",
     { params },
@@ -3074,7 +3101,7 @@ export async function fetchCDealStudentMatch(params: { phone?: string; idCardNo?
   return response.data.data;
 }
 
-export async function fetchCDeals(params?: {
+export type CDealQueryParams = {
   keyword?: string;
   status?: string;
   paymentStatus?: string;
@@ -3097,12 +3124,22 @@ export async function fetchCDeals(params?: {
   sortOrder?: "ascend" | "descend";
   page?: number;
   pageSize?: number;
-}) {
+};
+
+export async function fetchCDeals(params?: CDealQueryParams) {
   const response = await apiClient.get<ApiResponse<COrderListResponse>>(
     "/api/admin/crm/c-deals",
     { params },
   );
   return response.data.data;
+}
+
+export async function exportCDeals(params?: Omit<CDealQueryParams, "page" | "pageSize">) {
+  const response = await apiClient.get<Blob>("/api/admin/crm/c-deals/export", {
+    params,
+    responseType: "blob",
+  });
+  return response.data;
 }
 
 export async function fetchCDealDetail(id: number) {
@@ -3164,6 +3201,26 @@ export async function createCDealPaymentQrCode(
     `/api/admin/crm/c-deals/${id}/payment/qrcode`,
     payload ?? {},
   );
+  return response.data.data;
+}
+
+export async function createBatchCDealPaymentQrCode(payload: {
+  orderIds: number[];
+  businessSubjectId?: number;
+  expireMinutes?: number;
+  remark?: string;
+}) {
+  const response = await apiClient.post<ApiResponse<{
+    paymentOrderId: number;
+    paymentNo: string;
+    billNo: string;
+    billDate: string;
+    billQRCode?: string;
+    expireAt?: string;
+    status: string;
+    amountCent?: number;
+    orders: COrderItem[];
+  }>>("/api/admin/crm/c-deals/payment/qrcode/batch", payload);
   return response.data.data;
 }
 
@@ -3652,6 +3709,14 @@ export async function confirmFinanceRefundApplication(id: number, payload?: { re
   return response.data.data;
 }
 
+export async function retryFinanceRefundApplication(id: number, payload?: { remark?: string }) {
+  const response = await apiClient.post<ApiResponse<FinanceRefundApplicationItem>>(
+    `/api/admin/finance/payables/refund-applications/${id}/retry`,
+    payload ?? {},
+  );
+  return response.data.data;
+}
+
 export async function failFinanceRefundApplication(id: number, payload?: { remark?: string }) {
   const response = await apiClient.post<ApiResponse<FinanceRefundApplicationItem>>(
     `/api/admin/finance/payables/refund-applications/${id}/fail`,
@@ -3745,6 +3810,7 @@ export async function fetchFinanceReceivables(params?: {
   keyword?: string;
   receivableType?: string;
   status?: string;
+  orderId?: number;
   createdFrom?: string;
   createdTo?: string;
   createdAtStart?: string;
@@ -3798,6 +3864,27 @@ export async function confirmFinanceReceivableIncome(id: number, payload: {
     `/api/admin/finance/receivables/${id}/confirm-income`,
     payload,
   );
+  return response.data.data;
+}
+
+export async function batchConfirmOrderTailReceivables(payload: {
+  orderIds: number[];
+  fundLedgerId: number;
+  remark?: string;
+}) {
+  const response = await apiClient.post<ApiResponse<{
+    fundLedgerId: number;
+    ledgerNo: string;
+    totalAmount: number;
+    items: Array<{
+      orderId: number;
+      orderNo: string;
+      receivableId: number;
+      receivableNo: string;
+      allocatedAmount: number;
+      allocationId: number;
+    }>;
+  }>>("/api/admin/finance/receivables/batch-confirm-order-tail", payload);
   return response.data.data;
 }
 
