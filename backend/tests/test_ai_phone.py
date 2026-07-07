@@ -162,6 +162,124 @@ def test_ai_phone_customer_lead_owner_options_use_crm_permission_only(db_session
     assert payload["items"][0]["employeeName"] == "王负责人"
 
 
+def test_ai_phone_customer_lead_departments_fallback_to_customer_snapshots(db_session: Session) -> None:
+    """Verify lead department filters still have options when department cache is empty."""
+    role = UnifiedRole(code="CRM_LEAD_DEPT_ROLE", name="AI客户线索部门角色", status="ACTIVE", is_system=False, is_deleted=False)
+    permission = UnifiedPermission(
+        code="crm:ai-customer-lead:list",
+        name="查看AI客户线索",
+        type="BUTTON",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    user = UnifiedUser(
+        username="lead_department_user",
+        password_hash="x",
+        real_name="线索部门用户",
+        status="ACTIVE",
+        token_version=0,
+    )
+    customer = AiPhoneCustomer(
+        external_id="CUST_DEPT_001",
+        customer_name="部门客户",
+        customer_phone="13800000001",
+        department_external_id="DEPT001",
+        department_name="市场一部",
+        is_deleted=False,
+    )
+    db_session.add_all([role, permission, user, customer])
+    db_session.flush()
+    user_id = user.id
+    db_session.add_all(
+        [
+            UnifiedUserRole(user_id=user.id, role_id=role.id),
+            UnifiedRolePermission(role_id=role.id, permission_id=permission.id),
+        ]
+    )
+    db_session.commit()
+
+    client = TestClient(app)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=user_id)
+    app.dependency_overrides[db_dependency] = lambda: db_session
+
+    try:
+        response = client.get("/api/admin/ai-phone/customer-leads/departments")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    items = response.json()["data"]["items"]
+    assert items == [
+        {
+            "id": None,
+            "externalId": "DEPT001",
+            "parentExternalId": None,
+            "departmentName": "市场一部",
+            "departmentPath": "市场一部",
+            "sort": 1,
+            "status": "ACTIVE",
+        }
+    ]
+
+
+def test_ai_phone_customer_lead_owner_options_fallback_to_customer_snapshots(db_session: Session) -> None:
+    """Verify owner filters still have options when AI phone employee cache is empty."""
+    role = UnifiedRole(code="CRM_LEAD_OWNER_FALLBACK_ROLE", name="AI客户线索负责人兜底角色", status="ACTIVE", is_system=False, is_deleted=False)
+    permission = UnifiedPermission(
+        code="crm:ai-customer-lead:list",
+        name="查看AI客户线索",
+        type="BUTTON",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    user = UnifiedUser(
+        username="lead_owner_fallback_user",
+        password_hash="x",
+        real_name="线索负责人兜底用户",
+        status="ACTIVE",
+        token_version=0,
+    )
+    customer = AiPhoneCustomer(
+        external_id="CUST_OWNER_001",
+        customer_name="负责人客户",
+        customer_phone="13800000002",
+        employee_external_id="EMP-FALLBACK-001",
+        employee_name="客户负责人",
+        department_name="招生部",
+        is_deleted=False,
+    )
+    db_session.add_all([role, permission, user, customer])
+    db_session.flush()
+    user_id = user.id
+    db_session.add_all(
+        [
+            UnifiedUserRole(user_id=user.id, role_id=role.id),
+            UnifiedRolePermission(role_id=role.id, permission_id=permission.id),
+        ]
+    )
+    db_session.commit()
+
+    client = TestClient(app)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=user_id)
+    app.dependency_overrides[db_dependency] = lambda: db_session
+
+    try:
+        response = client.get("/api/admin/ai-phone/customer-leads/owner-options?page=1&pageSize=100")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    payload = response.json()["data"]
+    assert payload["total"] == 1
+    assert payload["items"][0]["employeeId"] == "EMP-FALLBACK-001"
+    assert payload["items"][0]["employeeName"] == "客户负责人"
+    assert payload["items"][0]["department"] == "招生部"
+
+
 def test_ai_phone_customer_list_respects_view_operation_scope(db_session: Session) -> None:
     """Verify AI phone customer list honors SELF scope configured on the view permission."""
     role = UnifiedRole(code="CRM_AI_PHONE_SCOPE_ROLE", name="AI客户线索范围角色", status="ACTIVE", is_system=False, is_deleted=False)
