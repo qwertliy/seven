@@ -36,7 +36,6 @@ export const navigationSections: NavigationSection[] = [
       {
         label: "C端线索",
         icon: "bi-person-lines-fill",
-        badge: "12",
         children: [
           { label: "线索列表", path: "/crm/leads" },
           { label: "公海池", path: "/crm/lead-pool" },
