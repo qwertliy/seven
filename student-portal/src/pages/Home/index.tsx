@@ -178,7 +178,10 @@ function HomePage() {
             </View>
             <View className="home-greet" onClick={() => openPlaceholder("切换身份")}>
               <Text className="home-greet-hi">下午好，欢迎回来</Text>
-              <Text className="home-greet-name">{currentStudent?.studentName || "张三"} <Text className="home-greet-arrow">⌄</Text></Text>
+              <Text className="home-greet-name">
+                <Text className="home-greet-name-text">{currentStudent?.studentName || "张三"}</Text>
+                <Text className="iconfont icon-xiangxiaxuanze home-greet-arrow" />
+              </Text>
               <Text className="home-greet-phone">{currentStudent?.phone || "138****5678"}</Text>
             </View>
             <View className="home-bell" onClick={() => openPlaceholder("消息页待接入")}>
@@ -211,13 +214,13 @@ function HomePage() {
 
         <View className="home-content">
           <View className="home-section-title">
-            <Text className="iconfont icon-home home-section-icon" />
+            <Text className="iconfont icon-fuwu home-section-icon" />
             <Text>进行中的服务</Text>
           </View>
           <View className="home-service-card">
             <View className="home-service-head">
               <View className="home-service-cover">
-                <Text className={`iconfont ${activeIdentity.avatarIcon === "shield-check" ? "icon-shouquan" : "icon-huo"} home-service-cover-icon`} />
+                <Text className="iconfont icon-fuwu home-service-cover-icon" />
               </View>
               <View className="home-service-info">
                 <Text className="home-service-title">{activeIdentity.serviceTitle}</Text>

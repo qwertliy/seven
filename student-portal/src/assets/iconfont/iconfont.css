@@ -1,9 +1,9 @@
 @font-face {
   font-family: "iconfont"; /* Project id 5205435 */
-  src: url('iconfont.woff2?t=1783388881837') format('woff2'),
-       url('iconfont.woff?t=1783388881837') format('woff'),
-       url('iconfont.ttf?t=1783388881837') format('truetype'),
-       url('iconfont.svg?t=1783388881837#iconfont') format('svg');
+  src: url('iconfont.woff2?t=1783392280612') format('woff2'),
+       url('iconfont.woff?t=1783392280612') format('woff'),
+       url('iconfont.ttf?t=1783392280612') format('truetype'),
+       url('iconfont.svg?t=1783392280612#iconfont') format('svg');
 }
 
 .iconfont {
@@ -12,6 +12,38 @@
   font-style: normal;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+.icon-icon-arrow-right2:before {
+  content: "\e667";
+}
+
+.icon-shijian:before {
+  content: "\e61b";
+}
+
+.icon-xiangxiaxuanze:before {
+  content: "\e6b4";
+}
+
+.icon-_didian:before {
+  content: "\e659";
+}
+
+.icon-shouke:before {
+  content: "\e605";
+}
+
+.icon-bianji:before {
+  content: "\e60e";
+}
+
+.icon-you:before {
+  content: "\e62c";
+}
+
+.icon-fuwu:before {
+  content: "\e60c";
 }
 
 .icon-tiku:before {
