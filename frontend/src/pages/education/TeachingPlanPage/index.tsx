@@ -56,15 +56,15 @@ import {
   type TeachingPlanCategory,
   type TeachingPlanDetail,
   type TeachingPlanItem,
-  type TeachingPlanPrintStudent,
   type TeachingPlanStudent,
   type TeachingPlanStudentAttendanceStatus,
 } from "@/api/booking";
 import type { OperationLogItem } from "@/api/operationLogs";
 import type { StudentListItem, StudentStatus } from "@/api/students";
 import type { FileAsset } from "@/api/storage";
-import { formatDate, formatDateTime, formatDateTimeSecond, formatPrintDate, formatPrintDateTimeMinute, formatPrintTime, formatTime } from "@/utils/date";
+import { formatDate, formatDateTime, formatDateTimeSecond, formatTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
+import { openTeachingPlanPrintWindow, renderTeachingPlanPrintWindow } from "./teachingPlanPrint";
 import "@/styles/common.css";
 import "./index.css";
 
@@ -149,13 +149,6 @@ const ATTENDANCE_STATUS_OPTIONS = [
   { label: "已出勤", value: "ATTENDED" },
   { label: "缺勤", value: "ABSENT" },
   { label: "请假", value: "LEAVE" },
-];
-
-const STUDENT_STATUS_OPTIONS = [
-  { label: "在学", value: "ACTIVE" },
-  { label: "待确认", value: "PENDING" },
-  { label: "已完成", value: "COMPLETED" },
-  { label: "已退费", value: "REFUNDED" },
 ];
 
 function OperationLogList({ loading, records }: { loading: boolean; records: OperationLogItem[] }) {
@@ -270,7 +263,6 @@ function TeachingPlanPage() {
   const [attendanceOpen, setAttendanceOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<TeachingPlanStudent | null>(null);
   const [attendanceSaving, setAttendanceSaving] = useState(false);
-  const [printPreviewOpen, setPrintPreviewOpen] = useState(false);
   const [printLoadingId, setPrintLoadingId] = useState<number | null>(null);
   const [operationLogOpen, setOperationLogOpen] = useState(false);
   const [operationLogLoading, setOperationLogLoading] = useState(false);
@@ -534,13 +526,23 @@ function TeachingPlanPage() {
   }
 
   async function openPrintPreview(record: TeachingPlanItem | TeachingPlanDetail) {
+    let printWindow: Window;
+    try {
+      printWindow = openTeachingPlanPrintWindow();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "打开打印预览失败");
+      return;
+    }
+
     setPrintLoadingId(record.id);
     try {
       const detail = await fetchTeachingPlanPrintPreview(record.id);
-      setActivePlan(detail);
-      setPrintPreviewOpen(true);
+      renderTeachingPlanPrintWindow(detail, printWindow);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "打印预览加载失败");
+      if (!printWindow.closed) {
+        printWindow.close();
+      }
+      messageApi.error(error instanceof Error ? error.message : "打开打印预览失败");
     } finally {
       setPrintLoadingId(null);
     }
@@ -560,10 +562,6 @@ function TeachingPlanPage() {
     } finally {
       setOperationLogLoading(false);
     }
-  }
-
-  function printSignSheet() {
-    window.print();
   }
 
   function getSignUrl(record: TeachingPlanItem | TeachingPlanDetail) {
@@ -984,404 +982,6 @@ function TeachingPlanPage() {
         </Form>
       </Modal>
 
-      <Modal
-        title={null}
-        open={printPreviewOpen}
-        width="min(1120px, calc(100vw - 32px))"
-        footer={null}
-        destroyOnHidden
-        onCancel={() => setPrintPreviewOpen(false)}
-        className="teaching-plan-print-modal"
-      >
-        {activePlan ? (
-          <div className="teaching-plan-print-preview-wrap">
-            <div className="teaching-plan-print-toolbar mb-4 flex items-center justify-between gap-3 pr-10">
-              <div>
-                <div className="text-base font-semibold text-slate-900">签到表打印预览</div>
-                <div className="mt-1 text-xs text-slate-500">预览会按当前纸张宽度自适应，打印时自动切换为横向页面。</div>
-              </div>
-              <PermissionControl anyOf={["education:teaching-plan:print", "education:teaching-service-plan:print"]}>
-                <Button type="primary" icon={<PrinterOutlined />} onClick={printSignSheet}>
-                  打印
-                </Button>
-              </PermissionControl>
-            </div>
-            <TeachingPlanPrintPreview plan={activePlan} />
-          </div>
-        ) : null}
-      </Modal>
-    </div>
-  );
-}
-
-function printableText(value?: string | number | null) {
-  if (value === undefined || value === null || value === "") {
-    return "";
-  }
-  return String(value);
-}
-
-function latestPracticeExamText(value?: string | null) {
-  if (!value) {
-    return "";
-  }
-  return formatPrintDateTimeMinute(value);
-}
-
-function teachingPlanPrintStudents(plan: TeachingPlanDetail) {
-  const rows: TeachingPlanPrintStudent[] = plan.printStudents?.length
-    ? plan.printStudents
-    : plan.students.map((student) => ({ ...student, lessonCount: 0 }));
-  return rows.map((row, index) => ({
-    ...row,
-    displayIndex: index + 1,
-    professionalType: row.professionalType || plan.courseName,
-  }));
-}
-
-function publicScheduleSignUrl(scheduleId: number) {
-  return `${window.location.origin}/public/education/schedules/${scheduleId}/sign`;
-}
-
-function TeachingPlanPrintPreview({ plan }: { plan: TeachingPlanDetail }) {
-  const rows = teachingPlanPrintStudents(plan);
-  const signUrl = publicScheduleSignUrl(plan.id);
-  return (
-    <div className="teaching-plan-print-surface text-slate-900">
-      <style>
-        {`
-          .teaching-plan-print-modal .ant-modal-content {
-            background: #f6f8fb;
-            padding: 18px;
-          }
-          .teaching-plan-print-modal .ant-modal-body {
-            padding: 0;
-          }
-          .teaching-plan-print-preview-wrap {
-            max-height: calc(100vh - 96px);
-            overflow: hidden;
-            display: flex;
-            flex-direction: column;
-          }
-          .teaching-plan-print-surface {
-            overflow: auto;
-            border-radius: 8px;
-            background: #eef2f7;
-            padding: 16px;
-          }
-          .teaching-plan-print-sheet {
-            width: 100%;
-            min-width: 900px;
-            position: relative;
-            border: 1px solid #e5e7eb;
-            border-radius: 8px;
-            background: #fff;
-            box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
-            padding: 18px;
-          }
-          .teaching-plan-print-header {
-            display: grid;
-            grid-template-columns: 104px 1fr 104px;
-            align-items: start;
-            gap: 12px;
-          }
-          .teaching-plan-print-qr {
-            width: 92px;
-            color: #64748b;
-            font-size: 11px;
-            line-height: 16px;
-            text-align: center;
-          }
-          .teaching-plan-print-qr .ant-qrcode {
-            padding: 4px;
-            border-color: #e5e7eb;
-            background: #fff;
-          }
-          .teaching-plan-print-qr svg {
-            display: block;
-          }
-          .teaching-plan-print-meta {
-            display: grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-            gap: 8px;
-            margin: 14px 0 16px;
-          }
-          .teaching-plan-print-meta-item {
-            border: 1px solid #e5e7eb;
-            border-radius: 6px;
-            background: #f8fafc;
-            padding: 8px 10px;
-            min-width: 0;
-          }
-          .teaching-plan-print-meta-label {
-            color: #64748b;
-            font-size: 12px;
-            line-height: 18px;
-          }
-          .teaching-plan-print-meta-value {
-            margin-top: 2px;
-            color: #0f172a;
-            font-size: 13px;
-            font-weight: 600;
-            line-height: 20px;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-          }
-          .teaching-plan-print-table {
-            width: 100%;
-            min-width: 860px;
-            border-collapse: collapse;
-            table-layout: auto;
-            font-size: 12px;
-          }
-          .teaching-plan-print-table th {
-            background: #f1f5f9;
-            color: #334155;
-            font-weight: 600;
-            text-align: center;
-            border: 1px solid #dbe3ee;
-            padding: 9px 8px;
-            white-space: nowrap;
-          }
-          .teaching-plan-print-table td {
-            border: 1px solid #e5e7eb;
-            padding: 10px 8px;
-            text-align: center;
-            vertical-align: middle;
-            height: 46px;
-            word-break: break-all;
-          }
-          .teaching-plan-print-phone {
-            white-space: nowrap;
-            word-break: keep-all;
-          }
-          .teaching-plan-print-nowrap {
-            white-space: nowrap;
-            word-break: keep-all;
-          }
-          .teaching-plan-print-table tbody tr:hover td {
-            background: #f8fafc;
-          }
-          .teaching-plan-print-table tbody tr:nth-child(even) td {
-            background: #fbfdff;
-          }
-          .teaching-plan-print-empty-cell {
-            min-width: 90px;
-            height: 28px;
-          }
-          @media (max-width: 768px) {
-            .teaching-plan-print-modal .ant-modal-content {
-              padding: 12px;
-            }
-            .teaching-plan-print-toolbar {
-              align-items: flex-start;
-              flex-direction: column;
-            }
-            .teaching-plan-print-surface {
-              padding: 10px;
-            }
-            .teaching-plan-print-sheet {
-              min-width: 780px;
-              padding: 14px;
-            }
-            .teaching-plan-print-header {
-              grid-template-columns: 86px 1fr 20px;
-            }
-            .teaching-plan-print-qr {
-              width: 78px;
-            }
-          }
-          @media print {
-            body * {
-              visibility: hidden !important;
-            }
-            // .teaching-plan-print-modal,
-            // .teaching-plan-print-modal * {
-            //   visibility: visible !important;
-            // }
-            .teaching-plan-print-modal .ant-modal-content,
-            .teaching-plan-print-modal .ant-modal-body {
-              box-shadow: none !important;
-              padding: 0 !important;
-            }
-            .teaching-plan-print-modal .ant-modal-close,
-            .teaching-plan-print-toolbar {
-              display: none !important;
-            }
-            .teaching-plan-print-modal {
-              position: absolute !important;
-              inset: 0 auto auto 0 !important;
-              width: 100% !important;
-              max-width: none !important;
-              margin: 0 !important;
-              padding: 0 !important;
-            }
-            .teaching-plan-print-surface {
-              width: 100% !important;
-              overflow: visible !important;
-              background: #fff !important;
-              padding: 0 !important;
-            }
-              .teaching-plan-print-sheet  * {
-              visibility: visible !important;
-              }
-            .teaching-plan-print-sheet {
-              visibility: visible !important;
-              min-width: 0 !important;
-              width: 100% !important;
-              border: 0 !important;
-              border-radius: 0 !important;
-              box-shadow: none !important;
-              padding: 0 !important;
-            }
-            .teaching-plan-print-meta-item {
-              background: #fff !important;
-            }
-            .teaching-plan-print-header {
-              grid-template-columns: 84px 1fr 84px !important;
-            }
-            .teaching-plan-print-header .text-xs {
-              font-size: 14px !important;
-              line-height: 20px !important;
-            }
-            .teaching-plan-print-header h2 {
-              font-size: 24px !important;
-              line-height: 32px !important;
-            }
-            .teaching-plan-print-qr {
-              width: 76px !important;
-              font-size: 12px !important;
-              line-height: 16px !important;
-              break-inside: avoid !important;
-              -webkit-print-color-adjust: exact !important;
-              print-color-adjust: exact !important;
-            }
-            .teaching-plan-print-qr .ant-qrcode,
-            .teaching-plan-print-qr svg {
-              width: 76px !important;
-              height: 76px !important;
-              background: #fff !important;
-            }
-            .teaching-plan-print-meta-label {
-              font-size: 13px !important;
-              line-height: 20px !important;
-            }
-            .teaching-plan-print-meta-value {
-              font-size: 15px !important;
-              line-height: 24px !important;
-            }
-            .teaching-plan-print-table {
-              min-width: 0 !important;
-              table-layout: fixed !important;
-              font-size: 12px !important;
-            }
-            .teaching-plan-print-table th {
-              background: #eef2f7 !important;
-              color: #0f172a !important;
-              padding: 4px 3px !important;
-            }
-            .teaching-plan-print-table td {
-              padding: 4px 3px !important;
-              height: 40px !important;
-            }
-            @page {
-              size: A4;
-              margin: 10mm;
-            }
-          }
-        `}
-      </style>
-      <div className="teaching-plan-print-sheet">
-        <div className="teaching-plan-print-header">
-          <div className="teaching-plan-print-qr">
-            <QRCode type="svg" value={signUrl} size={76} bordered />
-            <div className="mt-1">课程签到码</div>
-          </div>
-          <div className="text-center">
-            <div className="text-xs font-medium text-slate-500">教学计划签到表</div>
-            <h2 className="m-0 mt-1 text-xl font-semibold text-slate-900">
-              《{plan.courseName}》
-            </h2>
-          </div>
-          <div />
-        </div>
-        <div className="teaching-plan-print-meta">
-          <div className="teaching-plan-print-meta-item">
-            <div className="teaching-plan-print-meta-label">上课日期</div>
-            <div className="teaching-plan-print-meta-value">{formatPrintDate(plan.startTime)}</div>
-          </div>
-          <div className="teaching-plan-print-meta-item">
-            <div className="teaching-plan-print-meta-label">上课时间</div>
-            <div className="teaching-plan-print-meta-value">{formatPrintTime(plan.startTime)} - {formatPrintTime(plan.endTime)}</div>
-          </div>
-          <div className="teaching-plan-print-meta-item">
-            <div className="teaching-plan-print-meta-label">讲师</div>
-            <div className="teaching-plan-print-meta-value">{printableText(plan.teacherName)}</div>
-          </div>
-          <div className="teaching-plan-print-meta-item">
-            <div className="teaching-plan-print-meta-label">站点</div>
-            <div className="teaching-plan-print-meta-value">{printableText(plan.siteName)}</div>
-          </div>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="teaching-plan-print-table">
-              <colgroup>
-                <col style={{ width: "4.5%" }} />
-                <col style={{ width: "10%" }} />
-                <col style={{ width: "13%" }} />
-                <col style={{ width: "11%" }} />
-                <col style={{ width: "9%" }} />
-                <col style={{ width: "12%" }} />
-                <col style={{ width: "6.5%" }} />
-                <col style={{ width: "8%" }} />
-                <col style={{ width: "9%" }} />
-                <col style={{ width: "9%" }} />
-                <col style={{ width: "8%" }} />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th>序号</th>
-                  <th>姓名</th>
-                  <th>专业类型</th>
-                  <th>联系电话</th>
-                  <th>教务老师</th>
-                  <th>最新实操考试</th>
-                  <th>上课次数</th>
-                  <th>签到人</th>
-                  <th>上午签到时间</th>
-                  <th>下午签到时间</th>
-                  <th>备注</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.length ? (
-                  rows.map((row, index) => (
-                    <tr key={row.id}>
-                      <td className="teaching-plan-print-nowrap">{index + 1}</td>
-                      <td className="teaching-plan-print-nowrap">{printableText(row.studentName)}</td>
-                      <td className="teaching-plan-print-nowrap">{printableText(row.professionalType || plan.courseName)}</td>
-                      <td className="teaching-plan-print-phone">{printableText(row.phone)}</td>
-                      <td>{printableText(row.academicTeacherName || plan.teacherName)}</td>
-                      <td>{latestPracticeExamText(row.latestPracticeExam)}</td>
-                      <td>{row.lessonCount ?? 0}</td>
-                      <td><div className="teaching-plan-print-empty-cell" /></td>
-                      <td>{formatDateTimeSecond(row.morningSignTime, "")}</td>
-                      <td>{formatDateTimeSecond(row.afternoonSignTime, "")}</td>
-                      <td>{printableText(row.remark)}</td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={11} className="text-slate-500">
-                      暂无学员
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-        </div>
-      </div>
     </div>
   );
 }

@@ -73,6 +73,8 @@ from app.schemas.booking import (
     EducationPublicScheduleSignRequest,
 )
 
+PRACTICAL_EXAM_SUBJECT_TYPES = {"LEARN", "PRACTICE", "SKILL"}
+
 DEFAULT_MORNING_SIGN_START_TIME = time(7, 30)
 DEFAULT_MORNING_SIGN_END_TIME = time(12, 0)
 DEFAULT_AFTERNOON_SIGN_START_TIME = time(12, 1)
@@ -392,20 +394,24 @@ def _schedule_student_lesson_counts(db: Session, student_ids: list[int], before_
     return result
 
 
-def _latest_practice_exam_map(db: Session, student_ids: list[int]) -> dict[int, str]:
-    """Return latest practical exam date text grouped by student ID."""
-    if not student_ids:
+def _latest_practice_exam_map(db: Session, order_ids: list[int]) -> dict[int, str]:
+    """Return latest practical exam date text grouped by order ID."""
+    if not order_ids:
         return {}
     rows = (
-        db.query(EducationExamScore.student_id, func.max(EducationExamScore.exam_time))
-        .filter(EducationExamScore.student_id.in_(student_ids), EducationExamScore.subject_type == "LEARN")
-        .group_by(EducationExamScore.student_id)
+        db.query(EducationExamScore.order_id, func.max(EducationExamScore.exam_time))
+        .filter(
+            EducationExamScore.order_id.in_(order_ids),
+            EducationExamScore.exam_time.is_not(None),
+            func.upper(EducationExamScore.subject_type).in_(PRACTICAL_EXAM_SUBJECT_TYPES),
+        )
+        .group_by(EducationExamScore.order_id)
         .all()
     )
     result: dict[int, str] = {}
-    for student_id, exam_time in rows:
-        if exam_time:
-            result[student_id] = exam_time.isoformat()
+    for order_id, exam_time in rows:
+        if order_id is not None and exam_time:
+            result[order_id] = exam_time.date().isoformat()
     return result
 
 
@@ -3237,7 +3243,7 @@ def get_teaching_plan_detail(db: Session, schedule_id: int) -> dict[str, Any]:
     student_ids = [item.student_id for item in rows]
     order_map = _latest_student_order_map(db, student_ids)
     lesson_count_map = _schedule_student_lesson_counts(db, student_ids, schedule.start_time)
-    latest_practice_exam_map = _latest_practice_exam_map(db, student_ids)
+    latest_practice_exam_map = _latest_practice_exam_map(db, [order.id for order in order_map.values()])
     user_ids = [order.teacher_id for order in order_map.values() if order.teacher_id]
     user_map = {
         user.id: user.real_name or user.username
@@ -3250,7 +3256,7 @@ def get_teaching_plan_detail(db: Session, schedule_id: int) -> dict[str, Any]:
             item,
             order=order,
             lesson_count=lesson_count_map.get(item.student_id, 0),
-            latest_practice_exam=latest_practice_exam_map.get(item.student_id),
+            latest_practice_exam=latest_practice_exam_map.get(order.id) if order else None,
         )
         row["academicTeacherName"] = user_map.get(order.teacher_id) if order and order.teacher_id else None
         print_rows.append(row)
