@@ -1,3 +1,4 @@
+import Taro from "@tarojs/taro";
 import { useEffect, useMemo, useState } from "react";
 import { Button, Checkbox, Input, Label, Text, View } from "@tarojs/components";
 import { fetchLoginChoices, loginWithCode, sendSmsCode } from "@/api/auth";
@@ -5,11 +6,11 @@ import { saveAuthSession } from "@/stores/authStore";
 import type { StudentLoginArchive, StudentLoginChoice, StudentLoginChoices } from "@/types/material";
 import { isValidMobilePhone, normalizePhoneInput } from "@/utils/phone";
 import {
-  buildUrlWithQuery,
   ROUTES,
-  replaceTo,
   setStorageText,
+  STUDENT_PORTAL_SELECTED_ARCHIVE_KEY,
   STUDENT_PORTAL_SELECTED_ORDER_ID_KEY,
+  redirectToHome,
   showToast,
 } from "@/utils/platform";
 
@@ -63,6 +64,9 @@ function LoginPage() {
     try {
       const result = await sendSmsCode(phone);
       setCountdown(5);
+      if (result.debug && result.code) {
+        setCode(String(result.code).replace(/\D/g, "").slice(0, 6));
+      }
       showToast(result.debug && result.code ? `测试验证码：${result.code}` : "验证码已发送");
     } catch (error) {
       showToast(error instanceof Error ? error.message : "验证码发送失败");
@@ -117,8 +121,11 @@ function LoginPage() {
   /** Continue into the current archive and persist the selected order id. */
   async function handleSelectArchive(archive: StudentLoginArchive) {
     setStorageText(STUDENT_PORTAL_SELECTED_ORDER_ID_KEY, String(archive.id));
-    const nextUrl = buildUrlWithQuery(ROUTES.materialProfile, { orderId: archive.id });
-    void replaceTo(nextUrl);
+    setStorageText(STUDENT_PORTAL_SELECTED_ARCHIVE_KEY, JSON.stringify(archive));
+    const nextUrl = `${ROUTES.home}?orderId=${encodeURIComponent(String(archive.id))}`;
+    void Taro.redirectTo({ url: nextUrl }).catch(() => {
+      redirectToHome();
+    });
   }
 
   /** Show a placeholder toast for features that are still under development. */
@@ -143,8 +150,7 @@ function LoginPage() {
           <Text className="login-card-subtitle">首次登录将自动匹配您的报名档案</Text>
           <View className="login-field">
             <View className="login-field-icon phone">
-              <View className="login-field-icon-phone-screen" />
-              <View className="login-field-icon-phone-home" />
+              <Text className="iconfont icon-shouji login-field-icon-glyph" />
             </View>
             <Input
               className="login-field-input"
@@ -157,7 +163,7 @@ function LoginPage() {
           </View>
           <View className="login-field">
             <View className="login-field-icon code">
-              <View className="login-field-icon-code-dot" />
+              <Text className="iconfont icon-shouquan login-field-icon-glyph" />
             </View>
             <Input
               className="login-field-input"
@@ -188,10 +194,7 @@ function LoginPage() {
           </View>
           <Button className="wechat-login-button" onClick={() => void handleMatchArchive()}>
             <View className="wechat-login-icon" aria-hidden="true">
-              <View className="wechat-login-icon-bubble wechat-login-icon-bubble-front" />
-              <View className="wechat-login-icon-bubble wechat-login-icon-bubble-back" />
-              <View className="wechat-login-icon-dot wechat-login-icon-dot-left" />
-              <View className="wechat-login-icon-dot wechat-login-icon-dot-right" />
+              <Text className="iconfont icon-gongzhonghao wechat-login-icon-glyph" />
             </View>
             <Text className="wechat-login-text">微信一键登录（获取手机号）</Text>
           </Button>
@@ -212,7 +215,7 @@ function LoginPage() {
       {loginFlowState !== "idle" ? (
         <View className="login-sheet-mask" onClick={() => setLoginFlowState("idle")}>
           <View className="login-sheet" onClick={(event) => event.stopPropagation()}>
-            <Text className="login-sheet-title">{loginFlowState === "archive" ? "选择身份" : "登录成功 · 分流演示"}</Text>
+              <Text className="login-sheet-title">{loginFlowState === "archive" ? "选择身份" : "登录成功 · 分流演示"}</Text>
             <Text className="login-sheet-desc">
               {loginFlowState === "archive"
                 ? `张三 · ${phone || "-"} · 匹配到 ${loginChoices.matchedCount} 个身份档案，请选择本次进入的身份`

@@ -305,55 +305,22 @@ page {
 }
 
 .login-field-icon {
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
   color: #8b94a3;
   position: relative;
   box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.login-field-icon.phone {
-  border: 2px solid #8b94a3;
-  border-radius: 4px;
-}
-
-.login-field-icon-phone-screen {
-  content: "";
-  position: absolute;
-  inset: 4px 4px 6px;
-  border: 1.5px solid #8b94a3;
-  border-radius: 2px;
-  box-sizing: border-box;
-}
-
-.login-field-icon-phone-home {
-  position: absolute;
-  left: 50%;
-  bottom: 1px;
-  width: 6px;
-  height: 1.5px;
-  background: #8b94a3;
-  transform: translateX(-50%);
-  border-radius: 999px;
-}
-
-.login-field-icon.code {
-  border: 2px solid #8b94a3;
-  border-radius: 6px;
-}
-
-.login-field-icon-code-dot {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  background: #8b94a3;
-  border-radius: 999px;
-  transform: translate(-50%, -50%);
-  box-sizing: border-box;
+.login-field-icon-glyph {
+  display: block;
+  font-size: 14px;
+  line-height: 1;
+  color: #8b94a3;
 }
 
 .login-field-input {
@@ -434,56 +401,33 @@ page {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   box-shadow: none;
   margin-bottom: 14px;
+  padding: 0 14px;
 }
 
 .wechat-login-icon {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   position: relative;
-  flex: 0 0 18px;
+  flex: 0 0 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.wechat-login-icon-bubble {
-  position: absolute;
-  border: 2px solid #ffffff;
-  background: transparent;
-  border-radius: 999px;
-  box-sizing: border-box;
+.wechat-login-icon-glyph {
+  display: block;
+  font-size: 17px;
+  line-height: 1;
+  color: #ffffff;
 }
 
-.wechat-login-icon-bubble-front {
-  width: 12px;
-  height: 10px;
-  left: 1px;
-  top: 3px;
-}
-
-.wechat-login-icon-bubble-back {
-  width: 10px;
-  height: 8px;
-  left: 7px;
-  top: 5px;
-}
-
-.wechat-login-icon-dot {
-  position: absolute;
-  width: 1.8px;
-  height: 1.8px;
-  background: #ffffff;
-  border-radius: 999px;
-}
-
-.wechat-login-icon-dot-left {
-  left: 5px;
-  top: 8px;
-}
-
-.wechat-login-icon-dot-right {
-  left: 9px;
-  top: 8px;
+.wechat-login-text {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
 }
 
 .wechat-login-text {
@@ -2241,4 +2185,828 @@ page {
   color: #8b94a3;
   font-size: 14px;
   font-weight: 600;
+}
+
+.home-page {
+  min-height: 100dvh;
+  background: var(--color-bg);
+}
+
+.home-shell {
+  min-height: 100dvh;
+  padding-bottom: calc(92px + var(--safe-bottom));
+  background: var(--color-bg);
+}
+
+.home-header {
+  padding: 38px 16px 18px;
+  color: #ffffff;
+  background: linear-gradient(135deg, #58a8ff 0%, #4b7ef5 62%, #6ea9ff 100%);
+}
+
+.home-header-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.home-avatar,
+.home-bell {
+  flex: 0 0 auto;
+}
+
+.home-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.home-avatar-icon,
+.home-bell-icon {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.home-avatar-icon.iconfont,
+.home-bell-icon.iconfont,
+.home-section-icon.iconfont,
+.home-product-icon.iconfont,
+.home-service-cover-icon.iconfont,
+.home-practice-ic-icon.iconfont,
+.home-tab-icon.iconfont {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: auto;
+  line-height: 1;
+}
+
+.home-greet {
+  flex: 1;
+  min-width: 0;
+}
+
+.home-greet-hi {
+  display: block;
+  font-size: 13px;
+  line-height: 1.4;
+  opacity: 0.92;
+}
+
+.home-greet-name {
+  display: block;
+  margin-top: 4px;
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 700;
+}
+
+.home-greet-arrow {
+  font-size: 12px;
+  opacity: 0.86;
+}
+
+.home-greet-phone {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  opacity: 0.84;
+}
+
+.home-bell {
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.14);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.home-bell-dot {
+  position: absolute;
+  top: 9px;
+  right: 10px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff4d4f;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+}
+
+.home-identity-switch {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.16);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.home-identity-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.home-identity-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.home-identity-more {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.home-stats {
+  margin-top: 16px;
+  display: flex;
+}
+
+.home-stat {
+  flex: 1;
+  text-align: center;
+}
+
+.home-stat-value {
+  display: block;
+  font-size: 20px;
+  line-height: 1.1;
+  font-weight: 700;
+}
+
+.home-stat-label {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.4;
+  opacity: 0.85;
+}
+
+.home-content {
+  padding: 16px;
+}
+
+.home-section-title,
+.home-section-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 10px;
+}
+
+.home-section-row {
+  margin-top: 16px;
+}
+
+.home-section-icon {
+  color: var(--color-primary);
+  font-size: 12px;
+}
+
+.home-section-title > text:last-child,
+.home-section-row > .home-section-title > text:nth-child(2),
+.home-section-row > .home-more {
+  font-weight: 700;
+}
+
+.home-section-title > text:last-child {
+  color: var(--text-primary);
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.home-section-icon.warn {
+  color: #f35b55;
+}
+
+.home-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  margin-left: 2px;
+  border-radius: 999px;
+  background: #ff4d4f;
+  color: #ffffff;
+  font-size: 10px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.home-more {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.home-product-list,
+.home-todo-card,
+.home-service-card,
+.home-lesson-card,
+.home-practice-card,
+.home-notice-card,
+.home-invite-banner,
+.home-apply-card {
+  margin-bottom: 14px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.home-product-list,
+.home-todo-card,
+.home-notice-card {
+  overflow: hidden;
+}
+
+.home-product-card,
+.home-todo-item,
+.home-notice-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.home-product-card:last-child,
+.home-todo-item:last-child,
+.home-notice-item:last-child {
+  border-bottom: 0;
+}
+
+.home-product-card.active {
+  background: #eff6ff;
+}
+
+.home-product-avatar,
+.home-todo-icon,
+.home-practice-ic {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  flex: 0 0 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.home-product-icon,
+.home-service-cover-icon,
+.home-practice-ic-icon {
+  font-size: 18px;
+}
+
+.home-product-avatar {
+  background: #fff7ed;
+  color: #d97706;
+}
+
+.home-product-avatar.shield {
+  background: #eef2ff;
+  color: #4f46e5;
+}
+
+.home-product-main,
+.home-todo-main,
+.home-notice-main,
+.home-invite-body,
+.home-practice-body,
+.home-service-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.home-product-name,
+.home-service-title,
+.home-lesson-name,
+.home-practice-title,
+.home-apply-title {
+  display: block;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 600;
+}
+
+.home-product-sub,
+.home-service-sub,
+.home-todo-desc,
+.home-practice-desc,
+.home-practice-num,
+.home-apply-desc,
+.home-notice-time {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.home-product-arrow,
+.home-practice-arrow {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.home-switch-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(31, 36, 48, 0.34);
+  display: flex;
+  align-items: flex-end;
+}
+
+.home-switch-sheet {
+  width: 100%;
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+  border-radius: 18px 18px 0 0;
+  background: #ffffff;
+  padding: 16px 16px calc(16px + var(--safe-bottom));
+  box-shadow: 0 -12px 40px rgba(31, 36, 48, 0.16);
+}
+
+.home-switch-title {
+  display: block;
+  color: var(--text-primary);
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 700;
+}
+
+.home-switch-desc {
+  display: block;
+  margin-top: 6px;
+  color: var(--text-tertiary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.home-switch-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.home-switch-item {
+  min-height: 82px;
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+  background: #ffffff;
+  padding: 14px 14px 14px 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.home-switch-item.active {
+  border-color: #4b7ef5;
+  background: #eff6ff;
+}
+
+.home-switch-icon {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  border-radius: 50%;
+  background: #f8faff;
+  color: #4b7ef5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.home-switch-icon.shield {
+  background: #eef2ff;
+}
+
+.home-switch-icon-glyph {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.home-switch-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.home-switch-name {
+  display: block;
+  color: var(--text-primary);
+  font-size: 15px;
+  line-height: 1.45;
+  font-weight: 700;
+}
+
+.home-switch-sub {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.home-switch-check {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  border-radius: 50%;
+  border: 1px solid #cfd8e6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  background: #ffffff;
+}
+
+.home-switch-check.active {
+  border-color: #4b7ef5;
+  background: #4b7ef5;
+}
+
+.home-switch-check-icon {
+  font-size: 14px;
+  line-height: 1;
+  font-weight: 700;
+}
+
+.home-switch-cancel {
+  margin-top: 12px;
+  height: 44px;
+  border-radius: 12px;
+  background: #f3f5f9;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.home-service-card,
+.home-lesson-card,
+.home-practice-card,
+.home-invite-banner,
+.home-apply-card {
+  padding: 14px;
+}
+
+.home-service-card,
+.home-todo-card,
+.home-lesson-card,
+.home-practice-card,
+.home-notice-card,
+.home-invite-banner,
+.home-apply-card {
+  border-color: #e5eaf2;
+  background: linear-gradient(180deg, #ffffff 0%, #fbfcff 100%);
+}
+
+.home-service-card,
+.home-todo-card,
+.home-lesson-card,
+.home-practice-card,
+.home-notice-card,
+.home-invite-banner,
+.home-apply-card {
+  box-shadow: 0 4px 16px rgba(39, 87, 166, 0.05);
+}
+
+.home-service-head,
+.home-lesson-actions,
+.home-invite-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.home-service-cover {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fee2e2, #fef3c7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 44px;
+  color: #b91c1c;
+  font-weight: 700;
+}
+
+.home-service-badge {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: var(--color-primary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.home-service-current {
+  margin: 12px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fff7ed;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.home-service-current-label {
+  color: #b45309;
+  font-size: 12px;
+}
+
+.home-service-current-text {
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.home-life-steps {
+  display: flex;
+  align-items: flex-start;
+}
+
+.home-life-step {
+  flex: 1;
+  text-align: center;
+}
+
+.home-life-dot {
+  width: 16px;
+  height: 16px;
+  margin: 0 auto 5px;
+  border-radius: 50%;
+  background: #e5e7eb;
+  color: #ffffff;
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.home-life-step.done .home-life-dot {
+  background: #25b86f;
+}
+
+.home-life-step.current .home-life-dot {
+  background: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(75, 126, 245, 0.18);
+}
+
+.home-life-label {
+  display: block;
+  color: var(--text-tertiary);
+  font-size: 10px;
+  line-height: 1.3;
+}
+
+.home-life-step.done .home-life-label {
+  color: #25b86f;
+}
+
+.home-life-step.current .home-life-label {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.home-todo-icon.danger {
+  background: #fee2e2;
+}
+
+.home-todo-icon.warn {
+  background: #fef3c7;
+}
+
+.home-todo-icon.info {
+  background: #e0f2fe;
+}
+
+.home-todo-icon.success {
+  background: #dcfce7;
+}
+
+.home-todo-icon.purple {
+  background: #f3e8ff;
+}
+
+.home-todo-title {
+  display: block;
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 700;
+}
+
+.home-todo-tag {
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.home-lesson-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: var(--color-primary);
+  font-size: 11px;
+}
+
+.home-lesson-meta {
+  margin-top: 6px;
+}
+
+.home-lesson-actions {
+  margin-top: 12px;
+}
+
+.home-lesson-btn {
+  flex: 1;
+  min-height: 38px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.home-lesson-btn.ghost {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.home-lesson-btn.primary {
+  background: var(--color-primary);
+  color: #ffffff;
+}
+
+.home-practice-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.home-practice-ic {
+  background: var(--color-primary);
+  color: #ffffff;
+}
+
+.home-notice-item {
+  align-items: flex-start;
+}
+
+.home-notice-dot {
+  margin-top: 1px;
+  color: var(--color-primary);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.home-notice-text {
+  display: block;
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 600;
+}
+
+.home-notice-new {
+  margin-left: 4px;
+  color: #f35b55;
+  font-size: 10px;
+}
+
+.home-invite-banner {
+  background: linear-gradient(135deg, #fef3c7, #fee2e2);
+}
+
+.home-invite-icon {
+  font-size: 24px;
+  flex: 0 0 auto;
+}
+
+.home-invite-title {
+  display: block;
+  color: #b45309;
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+.home-invite-desc {
+  display: block;
+  margin-top: 3px;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.home-invite-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.6);
+  color: #64748b;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.home-apply-card {
+  background: linear-gradient(180deg, #ffffff 0%, #fbfdff 100%);
+}
+
+.home-service-card {
+  border-radius: 14px;
+  background: linear-gradient(180deg, #ffffff 0%, #fbfcff 100%);
+}
+
+.home-todo-card {
+  border-radius: 14px;
+}
+
+.home-todo-item {
+  padding: 14px;
+}
+
+.home-todo-item + .home-todo-item {
+  border-top: 1px solid var(--color-line);
+}
+
+.home-lesson-card,
+.home-practice-card,
+.home-notice-card,
+.home-apply-card {
+  border-radius: 14px;
+}
+
+.home-practice-card {
+  background: linear-gradient(180deg, #f8fbff 0%, #ffffff 100%);
+}
+
+.home-lesson-card {
+  background: linear-gradient(180deg, #ffffff 0%, #f9fbff 100%);
+}
+
+.home-notice-card {
+  background: linear-gradient(180deg, #ffffff 0%, #fbfdff 100%);
+}
+
+.home-apply-card {
+  background: linear-gradient(180deg, #ffffff 0%, #fbfdff 100%);
+}
+
+.home-tab-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  width: 100%;
+  max-width: var(--page-max-width);
+  transform: translateX(-50%);
+  min-height: 64px;
+  padding: 10px 0 calc(10px + var(--safe-bottom));
+  background: #ffffff;
+  border-top: 1px solid var(--color-line);
+  display: flex;
+  z-index: 30;
+}
+
+.home-tab {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 4px 0;
+  gap: 2px;
+  color: #a8b0b8;
+}
+
+.home-tab.active {
+  color: var(--color-primary);
+}
+
+.home-tab-icon {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.home-tab-label {
+  font-size: 10px;
+  line-height: 1.2;
 }

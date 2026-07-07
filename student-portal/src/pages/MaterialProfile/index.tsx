@@ -71,8 +71,8 @@ function MaterialProfilePage() {
       setProfile(savedProfile);
       await saveMaterialContext(items, selectedOrderId);
       setStorageText(MATERIAL_SUCCESS_STATE_KEY, JSON.stringify({ student: context.student, order: context.order }));
-      void replaceTo(ROUTES.materialSuccess);
-    } catch (error) {
+    void replaceTo(ROUTES.materialSuccess);
+  } catch (error) {
       setToast(error instanceof Error ? error.message : "资料保存失败");
     } finally {
       setSaving(false);

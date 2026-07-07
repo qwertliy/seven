@@ -2,12 +2,14 @@ import Taro from "@tarojs/taro";
 
 export const ROUTES = {
   login: "/pages/Login/index",
+  home: "/pages/Home/index",
   materialProfile: "/pages/MaterialProfile/index",
   materialSuccess: "/pages/MaterialSuccess/index",
 };
 
 export const MATERIAL_SUCCESS_STATE_KEY = "student-portal-material-success";
 export const STUDENT_PORTAL_SELECTED_ORDER_ID_KEY = "student-portal-selected-order-id";
+export const STUDENT_PORTAL_SELECTED_ARCHIVE_KEY = "student-portal-selected-archive";
 
 /** Read a string value from cross-end storage. */
 export function getStorageText(key: string) {
@@ -46,6 +48,13 @@ export function showToast(message: string) {
 export function redirectToLogin() {
   Taro.redirectTo({ url: ROUTES.login }).catch(() => {
     void Taro.reLaunch({ url: ROUTES.login });
+  });
+}
+
+/** Redirect to the student home page and replace the current page when possible. */
+export function redirectToHome() {
+  Taro.redirectTo({ url: ROUTES.home }).catch(() => {
+    void Taro.reLaunch({ url: ROUTES.home });
   });
 }
 
