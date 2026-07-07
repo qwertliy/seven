@@ -257,14 +257,16 @@ function HomePage() {
           </View>
           <View className="home-todo-card">
             {[
-              { title: "待确认考试时间", desc: "鉴定站已排期，请在 07-08 前确认", tag: "需处理", color: "danger" },
-              { title: "资料需更新 2 项", desc: "工作证明照片模糊已驳回 · 白底证件照已过期", tag: "2 项", color: "warn" },
-              { title: "待约课", desc: "实操集训约课权益剩 4/10 次", tag: "剩 4/10 次", color: "info" },
-              { title: "待完成练习", desc: "今日错题重练 12 题未完成", tag: "12题", color: "success" },
-              { title: "发票待处理", desc: "剩余可开票额度 ¥2,700，可申请开票", tag: "可开票", color: "purple" },
+              { title: "待确认考试时间", desc: "鉴定站已排期，请在 07-08 前确认", tag: "需处理", color: "danger", icon: "icon-shijian" },
+              { title: "资料需更新 2 项", desc: "工作证明照片模糊已驳回 · 白底证件照已过期", tag: "2 项", color: "warn", icon: "icon-bianji" },
+              { title: "待约课", desc: "实操集训约课权益剩 4/10 次", tag: "剩 4/10 次", color: "info", icon: "icon-yueke" },
+              { title: "待完成练习", desc: "今日错题重练 12 题未完成", tag: "12题", color: "success", icon: "icon-tiku" },
+              { title: "发票待处理", desc: "剩余可开票额度 ¥2,700，可申请开票", tag: "可开票", color: "purple", icon: "icon-fapiao" },
             ].map((item) => (
               <View key={item.title} className="home-todo-item" onClick={() => openPlaceholder(item.title)}>
-                <View className={`home-todo-icon ${item.color}`} />
+                <View className={`home-todo-icon ${item.color}`}>
+                  <Text className={`iconfont ${item.icon} home-todo-icon-glyph`} />
+                </View>
                 <View className="home-todo-main">
                   <Text className="home-todo-title">{item.title}</Text>
                   <Text className="home-todo-desc">{item.desc}</Text>

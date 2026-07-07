@@ -271,8 +271,9 @@ page {
   margin: -24px 16px 0;
   padding: 16px;
   border-radius: 14px;
-  background: linear-gradient(180deg, #ffffff 0%, #fbfdff 100%);
-  box-shadow: var(--shadow-card);
+  border: 1px solid #e6edf9;
+  background: linear-gradient(180deg, #ffffff 0%, #f5f9ff 100%);
+  box-shadow: 0 8px 20px rgba(39, 87, 166, 0.08);
 }
 
 .login-card-title {
@@ -2273,7 +2274,7 @@ page {
 }
 
 .home-greet-arrow {
-  font-size: 14px;
+  font-size: 11px;
   opacity: 0.9;
   transform: translateY(1px);
 }
@@ -2474,10 +2475,19 @@ page {
   font-weight: 700;
 }
 
+.home-todo-icon-glyph {
+  font-size: 17px;
+  line-height: 1;
+}
+
 .home-product-icon,
 .home-service-cover-icon,
 .home-practice-ic-icon {
   font-size: 18px;
+}
+
+.home-service-cover-icon {
+  color: #4b7ef5;
 }
 
 .home-product-avatar {
@@ -2797,23 +2807,28 @@ page {
 }
 
 .home-todo-icon.danger {
-  background: #fee2e2;
+  background: linear-gradient(180deg, #fff5f5 0%, #ffe4e6 100%);
+  color: #f35b55;
 }
 
 .home-todo-icon.warn {
-  background: #fef3c7;
+  background: linear-gradient(180deg, #fff9eb 0%, #fef3c7 100%);
+  color: #d97706;
 }
 
 .home-todo-icon.info {
-  background: #e0f2fe;
+  background: linear-gradient(180deg, #f6fbff 0%, #dbeafe 100%);
+  color: #2f8cff;
 }
 
 .home-todo-icon.success {
-  background: #dcfce7;
+  background: linear-gradient(180deg, #f3fff7 0%, #dcfce7 100%);
+  color: #25b86f;
 }
 
 .home-todo-icon.purple {
-  background: #f3e8ff;
+  background: linear-gradient(180deg, #faf5ff 0%, #f3e8ff 100%);
+  color: #8b5cf6;
 }
 
 .home-todo-title {
