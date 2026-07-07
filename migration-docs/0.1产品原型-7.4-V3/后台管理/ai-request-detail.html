@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 请求详情</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        /* 面包屑 + 返回 */
+        .breadcrumb-bar { display:flex; align-items:center; gap:10px; font-size:13px; color:#94a3b8; margin-bottom:12px; }
+        .breadcrumb-bar .bc-link { color:#64748b; cursor:pointer; }
+        .breadcrumb-bar .bc-link:hover { color:var(--primary-color); }
+        .breadcrumb-bar .bc-cur { color:#1a1f36; font-weight:600; }
+        .back-btn { display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border:1px solid var(--border-color); background:#fff; border-radius:6px; font-size:13px; color:#475569; cursor:pointer; }
+        .back-btn:hover { border-color:var(--primary-color); color:var(--primary-color); }
+        /* 来源 pill / 置信度条（对齐列表页） */
+        .source-pill { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:10px; font-size:11px; }
+        .source-toc { background:#ede9fe; color:#7c3aed; }
+        .source-tob { background:#dbeafe; color:#2563eb; }
+        .conf-wrap { display:flex; align-items:center; gap:8px; }
+        .conf-bar { width:120px; height:8px; background:#e5e7eb; border-radius:4px; overflow:hidden; }
+        .conf-fill { height:100%; border-radius:4px; }
+        /* 键值网格 */
+        .kv { display:grid; grid-template-columns:repeat(2,1fr); gap:10px 24px; }
+        .kv .k { font-size:11px; color:#94a3b8; margin-bottom:2px; }
+        .kv .v { font-size:13px; color:#1a1f36; }
+        /* 对话上下文气泡 */
+        .chat { display:flex; flex-direction:column; gap:10px; }
+        .bubble { max-width:80%; padding:10px 14px; border-radius:12px; font-size:13px; line-height:1.5; }
+        .bubble.user { align-self:flex-end; background:#eef2ff; color:#3730a3; border-bottom-right-radius:4px; }
+        .bubble.ai { align-self:flex-start; background:#f8fafc; border:1px solid #eef2f7; color:#1a1f36; border-bottom-left-radius:4px; }
+        .bubble .who { font-size:11px; color:#94a3b8; margin-bottom:3px; }
+        .attach-thumb { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; background:#fff; border:1px solid var(--border-color); border-radius:6px; font-size:12px; color:#475569; margin-top:6px; }
+        /* AI 建议区（对齐列表页处理弹窗） */
+        .ai-reason { background:#eff6ff; border:1px solid #dbeafe; border-radius:8px; padding:14px 16px; }
+        .ai-reason .label { font-size:12px; color:#2563eb; font-weight:600; margin-bottom:6px; display:flex; align-items:center; gap:6px; }
+        /* 拟执行动作卡 */
+        .action-item { border:1px solid #eef2f7; border-radius:8px; padding:12px 14px; margin-bottom:10px; }
+        .action-item:last-child { margin-bottom:0; }
+        .action-item .a-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; flex-wrap:wrap; }
+        .action-item .a-name { font-size:13px; font-weight:600; color:#1a1f36; }
+        .action-item .a-meta { font-size:11px; color:#94a3b8; }
+        .action-item .a-btns { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+        .risk-low { background:#dcfce7; color:#16a34a; }
+        .risk-mid { background:#fef3c7; color:#d97706; }
+        .risk-high { background:#fee2e2; color:#dc2626; }
+        .risk-tag { display:inline-flex; align-items:center; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:600; }
+        .confirm-tag { display:inline-flex; align-items:center; padding:2px 8px; border-radius:10px; font-size:11px; background:#f3f4f6; color:#6b7280; }
+        /* 知识引用卡 */
+        .kb-item { border:1px solid #eef2f7; border-radius:8px; padding:12px 14px; margin-bottom:10px; }
+        .kb-item:last-child { margin-bottom:0; }
+        .kb-item .kb-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; flex-wrap:wrap; }
+        .kb-item .kb-title { font-size:13px; font-weight:600; color:#1a1f36; }
+        .kb-item .kb-snippet { font-size:12px; color:#475569; line-height:1.5; background:#f8fafc; border-left:3px solid #cbd5e1; padding:8px 10px; border-radius:0 6px 6px 0; margin-top:6px; }
+        .kb-badge { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:10px; font-size:11px; background:#f0fdf4; color:#16a34a; }
+        /* 时间线操作者标记 */
+        .op-ai { color:#7c3aed; font-weight:600; }
+        .op-user { color:#0d9488; font-weight:600; }
+        .op-staff { color:#2563eb; font-weight:600; }
+        .op-system { color:#64748b; font-weight:600; }
+        .tl-time { font-size:11px; color:#94a3b8; margin-top:2px; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+
+        <!-- 面包屑（全局标准一：可点回溯） -->
+        <div class="breadcrumb-bar">
+            <span class="bc-link" onclick="parent.loadPage('ai-request-list.html','AI 请求处理队列')">AI 请求处理队列</span>
+            <i class="bi bi-chevron-right" style="font-size:11px;"></i>
+            <span class="bc-cur">请求详情</span>
+        </div>
+
+        <!-- 页面头部：返回 + 标题 + 主操作 -->
+        <div class="page-header">
+            <div style="display:flex; align-items:center; gap:14px;">
+                <button class="back-btn" onclick="parent.loadPage('ai-request-list.html','AI 请求处理队列')"><i class="bi bi-arrow-left"></i> 返回</button>
+                <div>
+                    <div class="page-title" style="margin-bottom:2px;">AI 请求详情 · AIR2606150018</div>
+                    <div style="font-size:12px; color:#94a3b8; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <span class="source-pill source-toc"><i class="bi bi-person"></i> 学员端 AI（ToC）</span>
+                        <span class="status-tag status-warning" style="padding:2px 8px; font-size:11px;">待处理</span>
+                        <span>请求类型：资料补交</span>
+                        <span>·</span>
+                        <span>发起人：张三（消操中级）</span>
+                        <span>·</span>
+                        <span>创建于 今天 09:12</span>
+                    </div>
+                </div>
+            </div>
+            <div class="page-actions">
+                <button class="btn btn-secondary" onclick="openEscalate()"><i class="bi bi-person-up"></i> 整体转人工</button>
+                <button class="btn btn-primary" onclick="toast('已保存处理结果')"><i class="bi bi-check2-circle"></i> 保存处理结果</button>
+            </div>
+        </div>
+
+        <div class="row g-3">
+            <!-- 左列 -->
+            <div class="col-lg-8">
+
+                <!-- 原始请求 + 对话上下文 -->
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title"><i class="bi bi-chat-left-quote"></i> 原始请求与对话上下文</div>
+                        <span style="font-size:12px; color:#94a3b8;">来源：mp_student · 携带上下文：订单 SO2606**021</span>
+                    </div>
+                    <div class="detail-body">
+                        <div class="kv" style="margin-bottom:16px;">
+                            <div><div class="k">请求编号</div><div class="v">AIR2606150018</div></div>
+                            <div><div class="k">渠道 / 线</div><div class="v">mp_student · ToC</div></div>
+                            <div><div class="k">请求人类型</div><div class="v">学员（student）</div></div>
+                            <div><div class="k">请求人</div><div class="v">张三 · 138****5678（脱敏）</div></div>
+                            <div><div class="k">携带上下文对象</div><div class="v">order · SO2606**021（消操中级冲刺班）</div></div>
+                            <div><div class="k">所属主体 / 校区</div><div class="v">重庆瀚联 · 巴南校区</div></div>
+                        </div>
+                        <div class="chat">
+                            <div class="bubble user">
+                                <div class="who">学员 · 张三 · 09:12</div>
+                                我还差什么材料？这是我的身份证照片。
+                                <div class="attach-thumb"><i class="bi bi-image"></i> 身份证正面.jpg</div>
+                            </div>
+                            <div class="bubble ai">
+                                <div class="who">AI 助理 · 09:12</div>
+                                已收到你的身份证照片并识别成功。正在为你比对《消操中级报名材料清单》，请稍候…
+                            </div>
+                            <div class="bubble ai">
+                                <div class="who">AI 助理 · 09:12</div>
+                                你目前还差 <b>学历证明</b> 和 <b>2寸白底证件照</b> 两项。是否需要我为你发起一张资料补交单？（该操作需教务确认）
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 解析意图与置信度 -->
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title"><i class="bi bi-diagram-3"></i> 解析意图与置信度</div>
+                        <div class="conf-wrap">
+                            <div class="conf-bar"><div class="conf-fill" style="width:88%; background:#16a34a;"></div></div>
+                            <span style="color:#16a34a; font-weight:600;">88%</span>
+                            <span class="status-tag status-success" style="padding:2px 8px; font-size:11px;">高置信</span>
+                        </div>
+                    </div>
+                    <div class="detail-body">
+                        <div class="kv">
+                            <div><div class="k">意图码 intent_code</div><div class="v">toc_query_material</div></div>
+                            <div><div class="k">映射请求类型（7 类）</div><div class="v">资料补交</div></div>
+                            <div><div class="k">置信度 / 分级</div><div class="v">88.00 · high（≥80）</div></div>
+                            <div><div class="k">路由 route</div><div class="v">confirm（写类 → 生成待确认动作）</div></div>
+                        </div>
+                        <div style="margin-top:14px;">
+                            <div class="k" style="font-size:11px; color:#94a3b8; margin-bottom:6px;">抽取槽位 intent_slots</div>
+                            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                                <span class="status-tag status-info" style="padding:3px 10px;">工种 = 消防设施操作员（中级）</span>
+                                <span class="status-tag status-info" style="padding:3px 10px;">场景 = 报名资料补交</span>
+                                <span class="status-tag status-info" style="padding:3px 10px;">已识别附件 = 身份证</span>
+                            </div>
+                        </div>
+                        <div class="ai-reason" style="margin-top:14px;">
+                            <div class="label"><i class="bi bi-robot"></i> AI 理解</div>
+                            <div style="font-size:13px; line-height:1.6;">
+                                识别为<b>报名资料补交</b>请求。比对《消操中级报名材料清单》，该学员已交：身份证、报名表；
+                                仍缺：<b>学历证明</b>、<b>2寸白底证件照</b>。因涉及创建补交单（写动作），已生成待教务确认的动作。
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 拟执行动作 -->
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title"><i class="bi bi-lightning-charge"></i> 拟执行动作</div>
+                        <span style="font-size:12px; color:#94a3b8;">共 1 个待确认动作</span>
+                    </div>
+                    <div class="detail-body">
+                        <div class="action-item">
+                            <div class="a-head">
+                                <div>
+                                    <div class="a-name">创建资料补交单 <span class="a-meta">create_material_supplement · AIA260615003201</span></div>
+                                    <div class="a-meta" style="margin-top:2px;">目标对象：material · 张三 · SO2606**021</div>
+                                </div>
+                                <div style="display:flex; gap:6px; align-items:center;">
+                                    <span class="risk-tag risk-mid">风险：中</span>
+                                    <span class="confirm-tag"><i class="bi bi-shield-check"></i> 需人工确认</span>
+                                    <span class="status-tag status-warning" style="padding:2px 8px; font-size:11px;">draft 待确认</span>
+                                </div>
+                            </div>
+                            <div style="font-size:12px; color:#475569; line-height:1.5;">
+                                动作入参：缺失项 = [学历证明, 2寸白底证件照]；通知渠道 = 学员端 + 短信；重试次数 retry_count = 0。
+                            </div>
+                            <div class="a-btns">
+                                <button class="btn btn-sm btn-primary" onclick="toast('已采纳并执行：资料补交单已创建，学员已收到提醒')"><i class="bi bi-check2-circle"></i> 采纳并执行</button>
+                                <button class="btn btn-sm btn-secondary" onclick="openEscalate()"><i class="bi bi-person-up"></i> 转人工</button>
+                                <button class="btn btn-sm btn-secondary" onclick="toast('已拒绝该建议动作')"><i class="bi bi-x-circle"></i> 拒绝</button>
+                            </div>
+                        </div>
+                        <p style="font-size:11px; color:#94a3b8; margin:8px 0 0;">
+                            <i class="bi bi-info-circle"></i> 写类动作（资料补交/约课/开票/催办）由 AI 生成草稿，须教务/财务确认后才落库；高风险动作（退款/开票落库/改学员关键字段等）一律转人工审批，AI 仅给建议。
+                        </p>
+                    </div>
+                </div>
+
+                <!-- 处理结果 -->
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title"><i class="bi bi-clipboard-check"></i> 处理结果</div>
+                        <span class="status-tag status-warning" style="padding:2px 8px; font-size:11px;">待处理</span>
+                    </div>
+                    <div class="detail-body">
+                        <div class="kv" style="margin-bottom:14px;">
+                            <div><div class="k">结果类型 result_type</div><div class="v">action（待确认动作，未落库）</div></div>
+                            <div><div class="k">负责人 / 目标组</div><div class="v">未分配 · edu（教务组）</div></div>
+                            <div><div class="k">优先级 / SLA</div><div class="v">high · 2 小时（资料类高优）</div></div>
+                            <div><div class="k">是否超时</div><div class="v" style="color:#16a34a;">否（is_timeout = 0）</div></div>
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label class="form-label">处理备注</label>
+                            <textarea class="form-control form-textarea" placeholder="补充说明、与学员沟通要点等（采纳 AI 建议时可留空）"></textarea>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- 右列 -->
+            <div class="col-lg-4">
+
+                <!-- 关联业务对象 -->
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title"><i class="bi bi-link-45deg"></i> 关联业务对象</div>
+                    </div>
+                    <div class="detail-body">
+                        <div class="detail-row" style="margin-bottom:12px;">
+                            <div class="detail-label">学员档案</div>
+                            <div class="detail-value"><span class="link" onclick="parent.loadPage('student-detail.html','学员详情')">张三</span> · 消防设施操作员（中级）</div>
+                        </div>
+                        <div class="detail-row" style="margin-bottom:12px;">
+                            <div class="detail-label">关联订单</div>
+                            <div class="detail-value"><span class="link" onclick="parent.loadPage('student-order-list.html','订单列表')">SO2606**021</span> · 消操中级冲刺班</div>
+                        </div>
+                        <div class="detail-row" style="margin-bottom:12px;">
+                            <div class="detail-label">所属班级</div>
+                            <div class="detail-value"><span class="link" onclick="parent.loadPage('class-list.html','班级管理')">巴南-消操中级 06 班</span></div>
+                        </div>
+                        <div class="detail-row" style="margin-bottom:0;">
+                            <div class="detail-label">生命周期节点</div>
+                            <div class="detail-value">
+                                <span class="status-tag status-info" style="padding:2px 8px; font-size:11px;">资料收集</span>
+                                <div style="font-size:11px; color:#94a3b8; margin-top:4px;">17 态映射后台 6 节点 · 当前「资料待补」</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 附件与材料核对 -->
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title"><i class="bi bi-paperclip"></i> 附件与材料核对</div>
+                    </div>
+                    <div class="detail-body">
+                        <div class="kv" style="grid-template-columns:1fr 1fr; gap:10px 16px;">
+                            <div><div class="k">身份证</div><div class="v" style="color:#16a34a;">已上传·已识别</div></div>
+                            <div><div class="k">报名表</div><div class="v" style="color:#16a34a;">已交</div></div>
+                            <div><div class="k">学历证明</div><div class="v" style="color:#dc2626;">缺失</div></div>
+                            <div><div class="k">2寸白底照</div><div class="v" style="color:#dc2626;">缺失</div></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 知识引用 -->
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title"><i class="bi bi-journal-text"></i> 知识引用</div>
+                        <span style="font-size:12px; color:#94a3b8;">命中 1 篇</span>
+                    </div>
+                    <div class="detail-body">
+                        <div class="kb-item">
+                            <div class="kb-head">
+                                <div class="kb-title">消操中级报名材料清单</div>
+                                <span class="status-tag status-info" style="padding:2px 8px; font-size:11px;">v3</span>
+                            </div>
+                            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:11px; color:#94a3b8;">
+                                <span class="kb-badge"><i class="bi bi-check-circle"></i> 匹配度 92</span>
+                                <span class="kb-badge" style="background:#fff7ed; color:#d97706;"><i class="bi bi-rule"></i> 命中硬规则</span>
+                                <span>主体：重庆瀚联（巴南校区）</span>
+                                <span>状态：已发布</span>
+                            </div>
+                            <div class="kb-snippet">
+                                中级报名须提交：身份证、报名表、<b>学历证明（毕业证或学信网认证）</b>、<b>2寸白底证件照 2 张</b>、工作证明（如适用）、体检表。缺一不予受理。
+                            </div>
+                        </div>
+                        <p style="font-size:11px; color:#94a3b8; margin:6px 0 0;">
+                            <i class="bi bi-shield-lock"></i> 仅引用「已发布·未停用·未过期」且请求人可见主体的知识版本，命中硬业务规则优先于生成。
+                        </p>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- 操作 / 审计日志 时间线（整宽） -->
+        <div class="detail-card">
+            <div class="detail-header">
+                <div class="detail-title"><i class="bi bi-clock-history"></i> 操作 / 审计日志</div>
+                <span style="font-size:12px; color:#94a3b8;">ai_action_log 全量时间线 · 只增不改不删</span>
+            </div>
+            <div class="detail-body">
+                <div class="timeline">
+                    <div class="timeline-item">
+                        <div class="timeline-dot"></div>
+                        <div class="timeline-content">
+                            <div><span class="op-user">学员 张三</span> 通过学员端 AI 发起资料咨询并上传身份证照片</div>
+                            <div style="font-size:11px; color:#94a3b8; margin-top:2px;">event = submit · operator = user · IP 120.**.**.66</div>
+                            <div class="tl-time">今天 09:12:03</div>
+                        </div>
+                    </div>
+                    <div class="timeline-item">
+                        <div class="timeline-dot"></div>
+                        <div class="timeline-content">
+                            <div><span class="op-ai">AI</span> 完成意图解析：intent = toc_query_material，置信度 88（high）</div>
+                            <div style="font-size:11px; color:#94a3b8; margin-top:2px;">event = parse · operator = ai</div>
+                            <div class="tl-time">今天 09:12:04</div>
+                        </div>
+                    </div>
+                    <div class="timeline-item">
+                        <div class="timeline-dot"></div>
+                        <div class="timeline-content">
+                            <div><span class="op-ai">AI</span> 检索知识库并命中《消操中级报名材料清单 v3》（匹配度 92，命中硬规则）</div>
+                            <div style="font-size:11px; color:#94a3b8; margin-top:2px;">event = query_exec · operator = ai</div>
+                            <div class="tl-time">今天 09:12:05</div>
+                        </div>
+                    </div>
+                    <div class="timeline-item">
+                        <div class="timeline-dot"></div>
+                        <div class="timeline-content">
+                            <div><span class="op-system">系统</span> 对学员手机号执行脱敏（中间 4 位掩码）</div>
+                            <div style="font-size:11px; color:#94a3b8; margin-top:2px;">event = mask_applied · operator = system</div>
+                            <div class="tl-time">今天 09:12:05</div>
+                        </div>
+                    </div>
+                    <div class="timeline-item">
+                        <div class="timeline-dot"></div>
+                        <div class="timeline-content">
+                            <div><span class="op-ai">AI</span> 生成待确认动作「创建资料补交单」（draft），进入教务确认队列</div>
+                            <div style="font-size:11px; color:#94a3b8; margin-top:2px;">event = enqueue_confirm · operator = ai · action = AIA260615003201</div>
+                            <div class="tl-time">今天 09:12:06</div>
+                        </div>
+                    </div>
+                    <div class="timeline-item">
+                        <div class="timeline-dot" style="background:#d97706;"></div>
+                        <div class="timeline-content">
+                            <div>请求进入<b>待处理</b>队列，等待教务采纳、转人工或拒绝（SLA 2 小时）</div>
+                            <div style="font-size:11px; color:#94a3b8; margin-top:2px;">当前状态 = pending_confirm</div>
+                            <div class="tl-time">今天 09:12:06</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <p style="font-size:12px; color:#94a3b8; margin-top:4px;">
+            <i class="bi bi-info-circle"></i> 原型说明：本页为单条 AI 请求的深度处理与审计视图，覆盖「原始请求 → 意图解析 → 关联对象 → 拟执行动作 → 知识引用 → 处理结果 → 审计时间线」全链路。写类动作须人工确认后落库，高风险动作转人工审批；审计日志只增不改不删。
+        </p>
+    </div>
+
+    <!-- 转人工弹窗 -->
+    <div class="modal-overlay" id="escalateModal" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title">整体转人工 · AIR2606150018</div>
+                <button class="modal-close" onclick="closeEscalate()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label class="form-label">转人工原因</label>
+                    <select class="form-control">
+                        <option>用户主动要求（user_request）</option>
+                        <option>AI 置信度不足（low_conf）</option>
+                        <option>涉及高风险动作（high_risk）</option>
+                        <option>身份无法识别（identity_unknown）</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">分配目标组</label>
+                    <select class="form-control">
+                        <option>教务组（edu）</option>
+                        <option>财务组（fin）</option>
+                        <option>销售组（sales）</option>
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label">交接备注</label>
+                    <textarea class="form-control form-textarea" placeholder="将当前请求、关联对象与 AI 建议一并交接给人工"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeEscalate()">取消</button>
+                <button class="btn btn-primary" onclick="toast('已转人工，创建工单并按最少负载分配');closeEscalate()">确认转人工</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" style="display:none;position:fixed;bottom:32px;left:50%;transform:translateX(-50%);background:#1a1f36;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;z-index:2000;box-shadow:0 8px 24px rgba(0,0,0,0.2);"></div>
+
+    <script>
+        function openEscalate(){ document.getElementById('escalateModal').style.display='flex'; }
+        function closeEscalate(){ document.getElementById('escalateModal').style.display='none'; }
+        let toastTimer;
+        function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.style.display='none',1800); }
+    </script>
+</body>
+</html>

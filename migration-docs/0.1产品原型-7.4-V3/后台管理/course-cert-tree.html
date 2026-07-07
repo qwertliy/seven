@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>课程体系管理</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+</head>
+<body style="background: #f5f7fa; padding: 16px;">
+    <div class="page-header">
+        <div class="page-title">课程体系管理</div>
+        <div class="page-actions">
+            <button class="btn btn-primary"><i class="bi bi-plus-lg"></i> 新增证书</button>
+        </div>
+    </div>
+
+    <div style="display: flex; gap: 16px; height: calc(100vh - 100px);">
+        <!-- Left: Certificate list -->
+        <div class="detail-card" style="width: 280px; flex-shrink: 0; overflow-y: auto;">
+            <div class="detail-header">
+                <div class="detail-title">证书列表</div>
+            </div>
+            <div class="detail-body" style="padding: 8px;">
+                <!-- Certificate items, clickable, with active state -->
+                <div class="cert-item active" onclick="selectCert(this, '消防设施操作员')" style="padding: 12px; border-radius: 6px; cursor: pointer; margin-bottom: 4px; background: #eef2ff; border-left: 3px solid #4A90E2;">
+                    <div style="font-weight: 600; font-size: 14px;">消防设施操作员</div>
+                    <div style="font-size: 12px; color: #666; margin-top: 2px;">4个科目 · 28个章节 · 12门课程</div>
+                </div>
+                <div class="cert-item" onclick="selectCert(this, '注册安全工程师')" style="padding: 12px; border-radius: 6px; cursor: pointer; margin-bottom: 4px;">
+                    <div style="font-weight: 600; font-size: 14px;">注册安全工程师</div>
+                    <div style="font-size: 12px; color: #666; margin-top: 2px;">4个科目 · 32个章节 · 15门课程</div>
+                </div>
+                <div class="cert-item" onclick="selectCert(this, '注册消防工程师')" style="padding: 12px; border-radius: 6px; cursor: pointer; margin-bottom: 4px;">
+                    <div style="font-weight: 600; font-size: 14px;">注册消防工程师</div>
+                    <div style="font-size: 12px; color: #666; margin-top: 2px;">3个科目 · 24个章节 · 10门课程</div>
+                </div>
+                <div class="cert-item" onclick="selectCert(this, '应急救援员')" style="padding: 12px; border-radius: 6px; cursor: pointer; margin-bottom: 4px;">
+                    <div style="font-weight: 600; font-size: 14px;">应急救援员</div>
+                    <div style="font-size: 12px; color: #666; margin-top: 2px;">2个科目 · 12个章节 · 6门课程</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right: Subject & Chapter tree -->
+        <div class="detail-card" style="flex: 1; overflow-y: auto;">
+            <div class="detail-header">
+                <div class="detail-title" id="certTitle">消防设施操作员 — 科目与章节管理</div>
+                <button class="btn btn-sm btn-primary"><i class="bi bi-plus"></i> 新增科目</button>
+            </div>
+            <div class="detail-body" style="padding: 16px;">
+                <!-- Tree structure with collapsible sections -->
+                <!-- Subject 1 -->
+                <div style="margin-bottom: 20px;">
+                    <div onclick="toggleTree(this)" style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #f0f9ff; border-radius: 6px; cursor: pointer; font-weight: 600;">
+                        <i class="bi bi-chevron-down" style="font-size: 12px; transition: transform 0.2s;"></i>
+                        <i class="bi bi-book" style="color: #4A90E2;"></i>
+                        <span>消防安全技术实务</span>
+                        <span style="font-size: 12px; color: #666; font-weight: 400; margin-left: 8px;">8个章节 · 4门课程</span>
+                        <div style="margin-left: auto; display: flex; gap: 4px;">
+                            <button class="btn btn-sm btn-secondary" onclick="event.stopPropagation()"><i class="bi bi-plus"></i> 章节</button>
+                            <button class="btn btn-sm btn-secondary" onclick="event.stopPropagation()"><i class="bi bi-pencil"></i></button>
+                        </div>
+                    </div>
+                    <div class="tree-children" style="padding-left: 28px; margin-top: 4px;">
+                        <div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #f0f0f0;">
+                            <i class="bi bi-file-text" style="color: #888;"></i>
+                            <span>第一章：消防法规概述</span>
+                            <span style="font-size: 12px; color: #888;">关联课程: 2</span>
+                            <div style="margin-left: auto;"><button class="btn btn-sm btn-secondary"><i class="bi bi-pencil"></i></button></div>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #f0f0f0;">
+                            <i class="bi bi-file-text" style="color: #888;"></i>
+                            <span>第二章：建筑防火</span>
+                            <span style="font-size: 12px; color: #888;">关联课程: 1</span>
+                            <div style="margin-left: auto;"><button class="btn btn-sm btn-secondary"><i class="bi bi-pencil"></i></button></div>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #f0f0f0;">
+                            <i class="bi bi-file-text" style="color: #888;"></i>
+                            <span>第三章：消防设施</span>
+                            <span style="font-size: 12px; color: #888;">关联课程: 1</span>
+                            <div style="margin-left: auto;"><button class="btn btn-sm btn-secondary"><i class="bi bi-pencil"></i></button></div>
+                        </div>
+                        <!-- more chapters... -->
+                        <div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px;">
+                            <i class="bi bi-file-text" style="color: #888;"></i>
+                            <span>第四章：消防安全管理</span>
+                            <span style="font-size: 12px; color: #888;">关联课程: 0</span>
+                            <div style="margin-left: auto;"><button class="btn btn-sm btn-secondary"><i class="bi bi-pencil"></i></button></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Subject 2 -->
+                <div style="margin-bottom: 20px;">
+                    <div onclick="toggleTree(this)" style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #f0f9ff; border-radius: 6px; cursor: pointer; font-weight: 600;">
+                        <i class="bi bi-chevron-down" style="font-size: 12px;"></i>
+                        <i class="bi bi-book" style="color: #4A90E2;"></i>
+                        <span>消防安全技术综合能力</span>
+                        <span style="font-size: 12px; color: #666; font-weight: 400; margin-left: 8px;">6个章节 · 3门课程</span>
+                        <div style="margin-left: auto; display: flex; gap: 4px;">
+                            <button class="btn btn-sm btn-secondary" onclick="event.stopPropagation()"><i class="bi bi-plus"></i> 章节</button>
+                            <button class="btn btn-sm btn-secondary" onclick="event.stopPropagation()"><i class="bi bi-pencil"></i></button>
+                        </div>
+                    </div>
+                    <div class="tree-children" style="padding-left: 28px; margin-top: 4px;">
+                        <div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #f0f0f0;">
+                            <i class="bi bi-file-text" style="color: #888;"></i>
+                            <span>第一章：消防法律法规</span>
+                            <span style="font-size: 12px; color: #888;">关联课程: 2</span>
+                            <div style="margin-left: auto;"><button class="btn btn-sm btn-secondary"><i class="bi bi-pencil"></i></button></div>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #f0f0f0;">
+                            <i class="bi bi-file-text" style="color: #888;"></i>
+                            <span>第二章：建筑消防检查</span>
+                            <span style="font-size: 12px; color: #888;">关联课程: 1</span>
+                            <div style="margin-left: auto;"><button class="btn btn-sm btn-secondary"><i class="bi bi-pencil"></i></button></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Subject 3 (collapsed) -->
+                <div style="margin-bottom: 20px;">
+                    <div onclick="toggleTree(this)" style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #f0f9ff; border-radius: 6px; cursor: pointer; font-weight: 600;">
+                        <i class="bi bi-chevron-right" style="font-size: 12px;"></i>
+                        <i class="bi bi-book" style="color: #4A90E2;"></i>
+                        <span>消防安全案例分析</span>
+                        <span style="font-size: 12px; color: #666; font-weight: 400; margin-left: 8px;">6个章节 · 3门课程</span>
+                        <div style="margin-left: auto; display: flex; gap: 4px;">
+                            <button class="btn btn-sm btn-secondary" onclick="event.stopPropagation()"><i class="bi bi-plus"></i> 章节</button>
+                            <button class="btn btn-sm btn-secondary" onclick="event.stopPropagation()"><i class="bi bi-pencil"></i></button>
+                        </div>
+                    </div>
+                    <div class="tree-children" style="padding-left: 28px; margin-top: 4px; display: none;">
+                        <!-- hidden chapters -->
+                    </div>
+                </div>
+
+                <!-- Subject 4 (collapsed) -->
+                <div style="margin-bottom: 20px;">
+                    <div onclick="toggleTree(this)" style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #f0f9ff; border-radius: 6px; cursor: pointer; font-weight: 600;">
+                        <i class="bi bi-chevron-right" style="font-size: 12px;"></i>
+                        <i class="bi bi-book" style="color: #4A90E2;"></i>
+                        <span>消防设施操作实务</span>
+                        <span style="font-size: 12px; color: #666; font-weight: 400; margin-left: 8px;">8个章节 · 2门课程</span>
+                        <div style="margin-left: auto; display: flex; gap: 4px;">
+                            <button class="btn btn-sm btn-secondary" onclick="event.stopPropagation()"><i class="bi bi-plus"></i> 章节</button>
+                            <button class="btn btn-sm btn-secondary" onclick="event.stopPropagation()"><i class="bi bi-pencil"></i></button>
+                        </div>
+                    </div>
+                    <div class="tree-children" style="padding-left: 28px; margin-top: 4px; display: none;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+    function selectCert(el, name) {
+        document.querySelectorAll('.cert-item').forEach(item => {
+            item.style.background = '';
+            item.style.borderLeft = '';
+        });
+        el.style.background = '#eef2ff';
+        el.style.borderLeft = '3px solid #4A90E2';
+        document.getElementById('certTitle').textContent = name + ' — 科目与章节管理';
+    }
+    function toggleTree(el) {
+        const children = el.nextElementSibling;
+        const icon = el.querySelector('i:first-child');
+        if (children) {
+            if (children.style.display === 'none') {
+                children.style.display = 'block';
+                icon.className = 'bi bi-chevron-down';
+            } else {
+                children.style.display = 'none';
+                icon.className = 'bi bi-chevron-right';
+            }
+        }
+    }
+    </script>
+</body>
+</html>

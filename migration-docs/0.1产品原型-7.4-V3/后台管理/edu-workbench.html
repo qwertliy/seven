@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>教务工作台</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        body { background: #f5f7fa; padding: 16px; }
+        .workbench-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+        .panel-card { background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-bottom: 16px; overflow: hidden; }
+        .panel-header { padding: 14px 16px; border-bottom: 1px solid #f0f0f0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        .panel-title { font-size: 15px; font-weight: 600; color: #1a1f36; display: flex; align-items: center; gap: 8px; }
+        .panel-title i { color: #4A90E2; }
+        .panel-body { padding: 16px; }
+        .quick-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+        .quick-card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 14px; cursor: pointer; transition: all 0.2s; min-height: 92px; }
+        .quick-card:hover { border-color: #bfdbfe; box-shadow: 0 8px 22px rgba(74,144,226,0.12); transform: translateY(-1px); }
+        .quick-icon { width: 34px; height: 34px; border-radius: 8px; display: flex; align-items: center; justify-content: center; margin-bottom: 10px; }
+        .quick-name { font-size: 13px; font-weight: 600; color: #1a1f36; }
+        .quick-meta { font-size: 12px; color: #667085; margin-top: 4px; }
+        .stage-row { display: grid; grid-template-columns: repeat(7, minmax(122px, 1fr)); gap: 10px; overflow-x: auto; }
+        .stage-card { background: #f8fafc; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; min-height: 106px; }
+        .stage-name { font-size: 12px; color: #667085; }
+        .stage-value { font-size: 22px; font-weight: 700; color: #1a1f36; margin-top: 6px; }
+        .stage-note { font-size: 12px; margin-top: 4px; color: #64748b; }
+        .todo-item { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 12px 0; border-bottom: 1px solid #f0f0f0; }
+        .todo-item:last-child { border-bottom: 0; padding-bottom: 0; }
+        .todo-icon { width: 34px; height: 34px; border-radius: 8px; display: flex; align-items: center; justify-content: center; }
+        .todo-title { font-size: 13px; font-weight: 600; color: #1a1f36; }
+        .todo-meta { font-size: 12px; color: #667085; margin-top: 3px; }
+        .mini-list { display: grid; gap: 12px; }
+        .mini-card { border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; background: #fff; }
+        .mini-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+        .mini-title { font-size: 13px; font-weight: 600; color: #1a1f36; }
+        .mini-row { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: #667085; padding-top: 6px; }
+        .text-link { border: 0; padding: 0; background: none; color: #4A90E2; font-size: 12px; cursor: pointer; }
+        .text-link:hover { text-decoration: underline; }
+        .toast-note { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #1a1f36; color: #fff; padding: 10px 14px; border-radius: 8px; font-size: 13px; display: none; z-index: 1200; box-shadow: 0 8px 24px rgba(15,23,42,0.25); }
+        @media (max-width: 1240px) {
+            .workbench-layout { grid-template-columns: 1fr; }
+            .quick-grid { grid-template-columns: repeat(2, 1fr); }
+        }
+        @media (max-width: 720px) {
+            .quick-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="page-header">
+        <div class="page-title">教务工作台</div>
+        <div class="page-actions">
+            <select class="filter-select" style="width:auto;">
+                <option>今日</option>
+                <option selected>本周</option>
+                <option>本月</option>
+            </select>
+            <button class="btn btn-secondary" onclick="go('edu-lifecycle.html','生命周期管理')"><i class="bi bi-arrow-repeat"></i> 生命周期</button>
+        </div>
+    </div>
+
+    <div class="stats-row">
+        <div class="stat-card">
+            <div class="stat-value">486</div>
+            <div class="stat-label">在办学员</div>
+            <div class="stat-change up">本周新增 42 人</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">74</div>
+            <div class="stat-label">今日待办</div>
+            <div class="stat-change down">超时 12 条</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">86.4%</div>
+            <div class="stat-label">本周到课率</div>
+            <div class="stat-change up">较上周 +3.1%</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">71.8%</div>
+            <div class="stat-label">本批通过率</div>
+            <div class="stat-change up">补考后 82.4%</div>
+        </div>
+    </div>
+
+    <div class="quick-grid">
+        <div class="quick-card" onclick="go('edu-material-list.html','资料审核')">
+            <div class="quick-icon" style="background:#fee2e2;color:#dc2626;"><i class="bi bi-file-earmark-excel"></i></div>
+            <div class="quick-name">资料待补</div>
+            <div class="quick-meta">12 条 · 5 条超时</div>
+        </div>
+        <div class="quick-card" onclick="go('class-list.html','班级管理')">
+            <div class="quick-icon" style="background:#dbeafe;color:#2563eb;"><i class="bi bi-people"></i></div>
+            <div class="quick-name">待分班</div>
+            <div class="quick-meta">9 人 · 3 人超过 24 小时</div>
+        </div>
+        <div class="quick-card" onclick="go('schedule-list.html','排课管理')">
+            <div class="quick-icon" style="background:#fef3c7;color:#d97706;"><i class="bi bi-calendar-plus"></i></div>
+            <div class="quick-name">排课冲突</div>
+            <div class="quick-meta">2 节课 · 场地/老师待确认</div>
+        </div>
+        <div class="quick-card" onclick="go('booking-list.html','预约记录')">
+            <div class="quick-icon" style="background:#dcfce7;color:#16a34a;"><i class="bi bi-calendar-check"></i></div>
+            <div class="quick-name">预约待确认</div>
+            <div class="quick-meta">28 条 · 线下实操 18 条</div>
+        </div>
+    </div>
+
+    <div class="workbench-layout">
+        <div>
+            <div class="panel-card">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="bi bi-diagram-3"></i> 生命周期阶段</div>
+                    <button class="btn btn-sm btn-secondary" onclick="go('edu-lifecycle.html','生命周期管理')">查看全部</button>
+                </div>
+                <div class="panel-body">
+                    <div class="stage-row">
+                        <div class="stage-card">
+                            <div class="stage-name">权益开通</div>
+                            <div class="stage-value">274</div>
+                            <div class="stage-note">自动开通失败 3</div>
+                        </div>
+                        <div class="stage-card">
+                            <div class="stage-name">资料收集</div>
+                            <div class="stage-value">218</div>
+                            <div class="stage-note">待补 12</div>
+                        </div>
+                        <div class="stage-card">
+                            <div class="stage-name">分班中</div>
+                            <div class="stage-value">42</div>
+                            <div class="stage-note">超时 9</div>
+                        </div>
+                        <div class="stage-card">
+                            <div class="stage-name">授课中</div>
+                            <div class="stage-value">186</div>
+                            <div class="stage-note">出勤 86.4%</div>
+                        </div>
+                        <div class="stage-card">
+                            <div class="stage-name">报名提交</div>
+                            <div class="stage-value">132</div>
+                            <div class="stage-note">回填率 94%</div>
+                        </div>
+                        <div class="stage-card">
+                            <div class="stage-name">考试安排</div>
+                            <div class="stage-value">95</div>
+                            <div class="stage-note">补考 14</div>
+                        </div>
+                        <div class="stage-card">
+                            <div class="stage-name">证书发放</div>
+                            <div class="stage-value">68</div>
+                            <div class="stage-note">待领 27</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel-card">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="bi bi-list-check"></i> 今日优先处理</div>
+                    <button class="btn btn-sm btn-secondary" onclick="showToast('已按优先级刷新')">刷新</button>
+                </div>
+                <div class="panel-body" style="padding:0;">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>学员/对象</th>
+                                <th>事项</th>
+                                <th>当前状态</th>
+                                <th>依据</th>
+                                <th>负责人</th>
+                                <th style="width: 150px;">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>
+                                    <a class="link" onclick="go('edu-student-progress.html','学员教务详情')">李四</a>
+                                    <div class="todo-meta">139****1234 · 消操初级</div>
+                                </td>
+                                <td>资料补交</td>
+                                <td><span class="status-tag status-danger">超时</span></td>
+                                <td>身份证反面缺失 · 停留 5 天</td>
+                                <td>王老师</td>
+                                <td><button class="action-btn action-btn-warning" onclick="go('edu-material-list.html','资料审核')">处理</button></td>
+                            </tr>
+                            <tr>
+                                <td>
+                                    <a class="link" onclick="go('edu-student-progress.html','学员教务详情')">王五</a>
+                                    <div class="todo-meta">137****9876 · 消操中级</div>
+                                </td>
+                                <td>补考安排</td>
+                                <td><span class="status-tag status-warning">待安排</span></td>
+                                <td>实操未通过 · 9月第1批</td>
+                                <td>李老师</td>
+                                <td><button class="action-btn action-btn-primary" onclick="go('class-list.html','班级管理')">分班</button></td>
+                            </tr>
+                            <tr>
+                                <td>
+                                    <a class="link" onclick="go('edu-student-progress.html','学员教务详情')">张三</a>
+                                    <div class="todo-meta">138****5678 · 消操中级</div>
+                                </td>
+                                <td>缴费确认</td>
+                                <td><span class="status-tag status-info">进行中</span></td>
+                                <td>鉴定费流水待匹配</td>
+                                <td>王老师</td>
+                                <td><button class="action-btn action-btn-primary" onclick="go('edu-lifecycle.html','生命周期管理')">推进</button></td>
+                            </tr>
+                            <tr>
+                                <td>
+                                    <a class="link" onclick="go('schedule-list.html','排课管理')">消操中级补考班</a>
+                                    <div class="todo-meta">BJ-202606-004</div>
+                                </td>
+                                <td>排课冲突</td>
+                                <td><span class="status-tag status-danger">冲突</span></td>
+                                <td>6月24日主讲老师未确认</td>
+                                <td>教务组</td>
+                                <td><button class="action-btn action-btn-warning" onclick="go('schedule-list.html','排课管理')">调整</button></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="panel-card">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="bi bi-calendar-week"></i> 今日课节与到课</div>
+                    <button class="btn btn-sm btn-secondary" onclick="go('schedule-list.html','排课管理')">排课管理</button>
+                </div>
+                <div class="panel-body" style="padding:0;">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>课节</th>
+                                <th>班级</th>
+                                <th>老师/场地</th>
+                                <th>预约</th>
+                                <th>签到</th>
+                                <th>状态</th>
+                                <th style="width: 120px;">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>09:00-12:00</td>
+                                <td>消操中级 6月周末班</td>
+                                <td>李老师 · 九龙坡实操基地</td>
+                                <td>32/40</td>
+                                <td>29/32</td>
+                                <td><span class="status-tag status-success">进行中</span></td>
+                                <td><button class="action-btn action-btn-secondary" onclick="go('checkin-list.html','签到记录')">签到</button></td>
+                            </tr>
+                            <tr>
+                                <td>14:00-17:00</td>
+                                <td>应急救援员企业专班</td>
+                                <td>周老师 · 企业现场</td>
+                                <td>28/30</td>
+                                <td>-</td>
+                                <td><span class="status-tag status-info">待上课</span></td>
+                                <td><button class="action-btn action-btn-secondary" onclick="go('booking-list.html','预约记录')">预约</button></td>
+                            </tr>
+                            <tr>
+                                <td>19:00-21:00</td>
+                                <td>消操初级晚间班</td>
+                                <td>张老师 · 线上直播间 A</td>
+                                <td>46/60</td>
+                                <td>-</td>
+                                <td><span class="status-tag status-info">待开课</span></td>
+                                <td><button class="action-btn action-btn-secondary" onclick="go('schedule-list.html','排课管理')">详情</button></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div>
+            <div class="panel-card">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="bi bi-exclamation-triangle"></i> 异常队列</div>
+                    <span class="status-tag status-warning">37</span>
+                </div>
+                <div class="panel-body">
+                    <div class="mini-list">
+                        <div class="mini-card">
+                            <div class="mini-head">
+                                <div class="mini-title">资料待补超时</div>
+                                <span class="status-tag status-danger">12</span>
+                            </div>
+                            <div class="mini-row"><span>最长停留</span><strong>5 天</strong></div>
+                            <div class="mini-row"><span>集中工种</span><strong>消防设施操作员</strong></div>
+                            <div class="mini-row"><button class="text-link" onclick="go('edu-material-list.html','资料审核')">查看队列</button></div>
+                        </div>
+                        <div class="mini-card">
+                            <div class="mini-head">
+                                <div class="mini-title">待分班超时</div>
+                                <span class="status-tag status-warning">9</span>
+                            </div>
+                            <div class="mini-row"><span>主要原因</span><strong>考试批次未定</strong></div>
+                            <div class="mini-row"><span>可用班级</span><strong>4 个</strong></div>
+                            <div class="mini-row"><button class="text-link" onclick="go('class-list.html','班级管理')">去分班</button></div>
+                        </div>
+                        <div class="mini-card">
+                            <div class="mini-head">
+                                <div class="mini-title">预约未确认</div>
+                                <span class="status-tag status-info">28</span>
+                            </div>
+                            <div class="mini-row"><span>线下实操</span><strong>18 条</strong></div>
+                            <div class="mini-row"><span>直播课</span><strong>10 条</strong></div>
+                            <div class="mini-row"><button class="text-link" onclick="go('booking-list.html','预约记录')">确认预约</button></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel-card">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="bi bi-award"></i> 考试与证书</div>
+                </div>
+                <div class="panel-body">
+                    <div class="todo-item">
+                        <div class="todo-icon" style="background:#dbeafe;color:#2563eb;"><i class="bi bi-journal-check"></i></div>
+                        <div>
+                            <div class="todo-title">报名待审核 156 人</div>
+                            <div class="todo-meta">7月第4批和8月第2批</div>
+                        </div>
+                        <button class="action-btn action-btn-secondary" onclick="go('exam-register-list.html','报名管理')">处理</button>
+                    </div>
+                    <div class="todo-item">
+                        <div class="todo-icon" style="background:#fef3c7;color:#d97706;"><i class="bi bi-clipboard-data"></i></div>
+                        <div>
+                            <div class="todo-title">成绩待回填 18 人</div>
+                            <div class="todo-meta">理论 6 人，实操 12 人</div>
+                        </div>
+                        <button class="action-btn action-btn-secondary" onclick="go('exam-score-list.html','成绩管理')">回填</button>
+                    </div>
+                    <div class="todo-item">
+                        <div class="todo-icon" style="background:#dcfce7;color:#16a34a;"><i class="bi bi-patch-check"></i></div>
+                        <div>
+                            <div class="todo-title">证书待发放 27 本</div>
+                            <div class="todo-meta">6 本信息待核对</div>
+                        </div>
+                        <button class="action-btn action-btn-secondary" onclick="go('certificate-list.html','证书管理')">发放</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="toastNote" class="toast-note"></div>
+
+    <script>
+        function go(page, title) {
+            if (window.parent && window.parent !== window && typeof window.parent.loadPage === 'function') {
+                window.parent.loadPage(page, title);
+            } else {
+                location.href = page;
+            }
+        }
+        function showToast(text) {
+            const toast = document.getElementById('toastNote');
+            toast.textContent = text;
+            toast.style.display = 'block';
+            clearTimeout(window.toastTimer);
+            window.toastTimer = setTimeout(() => toast.style.display = 'none', 1800);
+        }
+    </script>
+</body>
+</html>

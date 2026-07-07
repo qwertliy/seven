@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>瀚联 AI 助理 - 学员端</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background:#eef1f6; max-width:414px; margin:0 auto; }
+        .phone-frame { background:#eef1f6; min-height:100vh; display:flex; flex-direction:column; position:relative; }
+        .header { background:linear-gradient(135deg,#4A90E2,#357abd); color:#fff; padding:40px 16px 14px; display:flex; align-items:center; gap:10px; position:sticky; top:0; z-index:10; }
+        .header .back { font-size:20px; }
+        .header .ai-avatar { width:34px; height:34px; border-radius:50%; background:rgba(255,255,255,0.22); display:flex; align-items:center; justify-content:center; font-size:18px; }
+        .header .h-title { font-size:16px; font-weight:600; }
+        .header .h-sub { font-size:11px; opacity:.85; }
+        .chat { flex:1; overflow-y:auto; padding:16px; padding-bottom:140px; }
+        .day { text-align:center; font-size:11px; color:#9aa4b2; margin:6px 0 14px; }
+        .msg { display:flex; gap:8px; margin-bottom:14px; }
+        .msg.user { justify-content:flex-end; }
+        .msg .av { width:30px; height:30px; border-radius:50%; flex-shrink:0; display:flex; align-items:center; justify-content:center; font-size:15px; color:#fff; }
+        .msg .av.ai { background:#4A90E2; }
+        .bubble { max-width:78%; padding:10px 12px; border-radius:12px; font-size:14px; line-height:1.5; }
+        .msg.ai .bubble { background:#fff; color:#1a1f36; border-top-left-radius:2px; box-shadow:0 1px 3px rgba(0,0,0,.05); }
+        .msg.user .bubble { background:#4A90E2; color:#fff; border-top-right-radius:2px; }
+        /* 场景卡 */
+        .scene-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:8px; }
+        .scene { background:#fff; border-radius:10px; padding:12px 6px; text-align:center; box-shadow:0 1px 3px rgba(0,0,0,.05); }
+        .scene i { font-size:22px; }
+        .scene .s-label { font-size:11px; color:#475569; margin-top:6px; }
+        /* 业务卡（AI 生成的服务请求/进度卡） */
+        .biz-card { background:#fff; border-radius:12px; padding:12px; margin-top:8px; box-shadow:0 1px 3px rgba(0,0,0,.05); max-width:88%; }
+        .biz-card .bc-head { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:600; color:#1a1f36; margin-bottom:8px; }
+        .biz-card .bc-head .ok { color:#16a34a; }
+        .biz-row { display:flex; justify-content:space-between; font-size:12px; color:#475569; padding:4px 0; border-bottom:1px dashed #eef2f7; }
+        .biz-row:last-child { border-bottom:none; }
+        .biz-row .miss { color:#dc2626; }
+        .biz-actions { display:flex; gap:8px; margin-top:10px; }
+        .biz-btn { flex:1; text-align:center; padding:8px; border-radius:8px; font-size:13px; border:none; }
+        .biz-btn.primary { background:#4A90E2; color:#fff; }
+        .biz-btn.ghost { background:#f1f5f9; color:#475569; }
+        .steps { display:flex; align-items:center; margin-top:4px; }
+        .step { flex:1; text-align:center; font-size:10px; color:#9aa4b2; position:relative; }
+        .step .dot { width:14px; height:14px; border-radius:50%; background:#e5e7eb; margin:0 auto 4px; }
+        .step.done .dot { background:#16a34a; }
+        .step.cur .dot { background:#4A90E2; box-shadow:0 0 0 3px rgba(74,144,226,.25); }
+        .step.cur { color:#4A90E2; font-weight:600; }
+        .step::after { content:''; position:absolute; top:7px; left:60%; width:80%; height:2px; background:#e5e7eb; z-index:-1; }
+        .step:last-child::after { display:none; }
+        .step.done::after { background:#16a34a; }
+        .tip { font-size:11px; color:#9aa4b2; text-align:center; margin:4px 0 12px; }
+        /* 底部输入 */
+        .composer { position:fixed; bottom:0; left:50%; transform:translateX(-50%); width:100%; max-width:414px; background:#fff; border-top:1px solid #eee; padding:10px 12px; }
+        .quick-chips { display:flex; gap:8px; overflow-x:auto; padding-bottom:8px; }
+        .chip { white-space:nowrap; background:#eff6ff; color:#2563eb; border:1px solid #dbeafe; border-radius:16px; padding:6px 12px; font-size:12px; }
+        .composer-row { display:flex; align-items:center; gap:8px; }
+        .composer-row .attach { font-size:22px; color:#94a3b8; }
+        .composer-input { flex:1; background:#f1f5f9; border:none; border-radius:20px; padding:10px 14px; font-size:14px; outline:none; }
+        .composer-send { width:40px; height:40px; border:none; border-radius:50%; background:#4A90E2; color:#fff; font-size:18px; }
+        .disclaimer { font-size:10px; color:#b6bdc7; text-align:center; padding:4px 0 0; }
+    </style>
+</head>
+<body>
+    <div class="phone-frame">
+        <div class="header">
+            <i class="bi bi-chevron-left back" onclick="location.href='student-home.html'"></i>
+            <div class="ai-avatar"><i class="bi bi-robot"></i></div>
+            <div>
+                <div class="h-title">瀚联 AI 助理</div>
+                <div class="h-sub">报名 · 资料 · 约课 · 发票 · 进度</div>
+            </div>
+        </div>
+
+        <div class="chat" id="chat">
+            <div class="day">今天 09:10</div>
+
+            <div class="msg ai">
+                <div class="av ai"><i class="bi bi-robot"></i></div>
+                <div>
+                    <div class="bubble">
+                        你好，张三！我是瀚联 AI 助理 😊 你可以直接问我报名进度、缺什么材料、怎么约课、发票/订单问题。下面是常见的事，点一下就行：
+                    </div>
+                    <div class="scene-grid">
+                        <div class="scene" onclick="ask('我现在报名到哪一步了？')"><i class="bi bi-signpost-split" style="color:#2563eb;"></i><div class="s-label">报名进度</div></div>
+                        <div class="scene" onclick="ask('我还差什么材料？')"><i class="bi bi-file-earmark-text" style="color:#d97706;"></i><div class="s-label">资料补交</div></div>
+                        <div class="scene" onclick="ask('我想约本周六的实操课')"><i class="bi bi-calendar-check" style="color:#16a34a;"></i><div class="s-label">约课</div></div>
+                        <div class="scene" onclick="ask('帮我开发票')"><i class="bi bi-receipt" style="color:#7c3aed;"></i><div class="s-label">发票/订单</div></div>
+                        <div class="scene" onclick="ask('我的课程怎么看回放？')"><i class="bi bi-play-btn" style="color:#0891b2;"></i><div class="s-label">课程问题</div></div>
+                        <div class="scene" onclick="ask('考试什么时候？')"><i class="bi bi-mortarboard" style="color:#db2777;"></i><div class="s-label">考试安排</div></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="composer">
+            <div class="quick-chips">
+                <div class="chip" onclick="ask('我还差什么材料？')">还差什么材料</div>
+                <div class="chip" onclick="ask('我想约本周六的实操课')">约实操课</div>
+                <div class="chip" onclick="ask('考试什么时候？')">考试时间</div>
+                <div class="chip" onclick="ask('帮我开发票')">开发票</div>
+                <div class="chip" onclick="ask('我想退款')">退款咨询</div>
+                <div class="chip" onclick="ask('转人工客服')">转人工客服</div>
+            </div>
+            <div class="composer-row">
+                <i class="bi bi-plus-circle attach" onclick="ask('（已上传：身份证.jpg）我还差什么材料？')"></i>
+                <input class="composer-input" id="inp" placeholder="说点什么，或上传材料照片…" onkeydown="if(event.key==='Enter')send()">
+                <button class="composer-send" onclick="send()"><i class="bi bi-send"></i></button>
+            </div>
+            <div class="disclaimer">AI 回复仅供参考，涉及退款/费用等会转人工处理</div>
+        </div>
+    </div>
+
+    <script>
+        const chat = document.getElementById('chat');
+        function scrollBottom(){ chat.scrollTop = chat.scrollHeight; }
+        function addUser(text){
+            const m=document.createElement('div'); m.className='msg user';
+            m.innerHTML='<div class="bubble">'+escapeHtml(text)+'</div>';
+            chat.appendChild(m); scrollBottom();
+        }
+        function addAi(html){
+            const m=document.createElement('div'); m.className='msg ai';
+            m.innerHTML='<div class="av ai"><i class="bi bi-robot"></i></div><div>'+html+'</div>';
+            chat.appendChild(m); scrollBottom();
+        }
+        function escapeHtml(s){ return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+        function reply(text){
+            // 进度查询（8 段生命周期口径：段8「已放弃」为旁支，不入常规进度条；当前=第4段 待安排考试）
+            if(text.includes('哪一步')||text.includes('进度')){
+                addAi('<div class="bubble">你当前在第 4/8 段 <b>待安排考试</b>：鉴定站已排期，请在 07-08 前确认考试时间。整体进度如下：</div>'+
+                '<div class="biz-card"><div class="bc-head"><i class="bi bi-signpost-split" style="color:#2563eb;"></i> 消操中级（监控）· 报名进度</div>'+
+                '<div class="steps"><div class="step done"><div class="dot"></div>报名资料</div><div class="step done"><div class="dot"></div>资料审核</div><div class="step done"><div class="dot"></div>报名审核</div><div class="step cur"><div class="dot"></div>待安排考试</div><div class="step"><div class="dot"></div>准考证</div><div class="step"><div class="dot"></div>成绩</div><div class="step"><div class="dot"></div>取证</div></div>'+
+                '<div class="tip">待确认考试时间：鉴定站已排期，请在 07-08 前确认</div></div>'); return;
+            }
+            // 考试时间
+            if(text.includes('考试')){
+                addAi('<div class="bubble">鉴定站已排期，请在 <b>07-08 前确认考试时间</b>。确认后进入准考证环节，我会推送准考证下载入口给你。</div>'); return;
+            }
+            // 资料补交（口径：共 7 项 · 已通过 5 · 待处理 2，主线资料已过审，与段4自洽）
+            if(text.includes('材料')||text.includes('资料')||text.includes('身份证')){
+                addAi('<div class="bubble">我帮你核对了「消操中级（监控）」报名资料：共 7 项，已通过 5 项，还有 2 项待处理：</div>'+
+                '<div class="biz-card"><div class="bc-head"><i class="bi bi-file-earmark-check ok"></i> 资料核对结果 · 共 7 项 · 已通过 5 · 待处理 2</div>'+
+                '<div class="biz-row"><span>身份证、报名表等 5 项</span><span style="color:#16a34a;">已通过</span></div>'+
+                '<div class="biz-row"><span>工作证明</span><span class="miss">已驳回 · 照片模糊需重传</span></div>'+
+                '<div class="biz-row"><span>白底证件照</span><span class="miss">已过期 · 需更新</span></div>'+
+                '<div class="biz-actions"><button class="biz-btn primary" onclick="toastCard(this,\'已提交补交申请，等教务确认\')">生成补交单</button><button class="biz-btn ghost">上传材料</button></div></div>'); return;
+            }
+            // 约课
+            if(text.includes('约')&&(text.includes('课')||text.includes('实操'))){
+                addAi('<div class="bubble">你还有 <b>4 次</b>约课权益（剩 4/10 次）。本周六（6/20）巴南校区实操课还有名额：</div>'+
+                '<div class="biz-card"><div class="bc-head"><i class="bi bi-calendar-check" style="color:#16a34a;"></i> 可预约课节</div>'+
+                '<div class="biz-row"><span>课程</span><span>消操中级·实操训练</span></div>'+
+                '<div class="biz-row"><span>时间</span><span>6/20 周六 14:00</span></div>'+
+                '<div class="biz-row"><span>校区</span><span>巴南校区</span></div>'+
+                '<div class="biz-actions"><button class="biz-btn primary" onclick="toastCard(this,\'已提交预约，等教务确认\')">提交预约</button><button class="biz-btn ghost">换时间</button></div></div>'); return;
+            }
+            // 发票（口径：订单A 剩余可开 ¥1,200 + 订单B 剩余 ¥1,500 = 剩余可开 ¥2,700）
+            if(text.includes('发票')||text.includes('开票')){
+                addAi('<div class="bubble">你有 2 笔订单可开票，剩余可开票额度共 <b>¥2,700</b>。要开「个人」还是「企业」抬头？</div>'+
+                '<div class="biz-card"><div class="bc-head"><i class="bi bi-receipt" style="color:#7c3aed;"></i> 可开票订单</div>'+
+                '<div class="biz-row"><span>消操中级监控·冲刺班（SO2606**021）</span><span>剩余可开 ¥1,200</span></div>'+
+                '<div class="biz-row"><span>教材资料包</span><span>剩余可开 ¥1,500</span></div>'+
+                '<div class="biz-actions"><button class="biz-btn primary" onclick="toastCard(this,\'已提交开票申请，等财务审核\')">去开票</button><button class="biz-btn ghost">查看订单</button></div></div>'); return;
+            }
+            // 用户主动转人工（reason=user_request）
+            if(text.includes('转人工')||text.includes('人工客服')||text.includes('找人工')){
+                addAi('<div class="bubble">好的，已为你 <b>转接人工客服</b>，并把你的服务信息一起带过去了。客服会在 1 个工作日内联系你。</div>'+
+                '<div class="biz-card"><div class="bc-head"><i class="bi bi-person-up" style="color:#dc2626;"></i> 已为你转接人工</div>'+
+                '<div class="biz-row"><span>转接原因</span><span>用户主动要求</span></div>'+
+                '<div class="biz-row"><span>处理时效</span><span>1 个工作日内联系你</span></div></div>'); return;
+            }
+            // 退款 -> 转人工
+            if(text.includes('退款')||text.includes('退费')){
+                addAi('<div class="bubble">退款涉及费用规则，我已经帮你 <b>转交人工客服</b> 处理，并把你的订单信息一起带过去了。客服会在 1 个工作日内联系你。下面是退款政策要点供你先了解：</div>'+
+                '<div class="biz-card"><div class="bc-head"><i class="bi bi-person-up" style="color:#dc2626;"></i> 已转人工 · 客服将在 1 个工作日内联系你</div>'+
+                '<div class="biz-row"><span>未开课</span><span>可全额退</span></div>'+
+                '<div class="biz-row"><span>已开课</span><span>按课时比例退</span></div>'+
+                '<div class="biz-row"><span>处理时效</span><span>1 个工作日</span></div></div>'); return;
+            }
+            // 课程问题
+            if(text.includes('回放')||text.includes('课程')){
+                addAi('<div class="bubble">直播课回放在「学习」-「我的课程」里，购买后 1 年内可反复观看。需要我直接带你过去吗？</div>'); return;
+            }
+            addAi('<div class="bubble">我可以帮你查报名进度、核对材料、约课、开发票、问课程问题。你也可以直接把材料照片发给我～</div>');
+        }
+
+        function ask(text){ addUser(text); setTimeout(()=>reply(text),300); }
+        function send(){ const i=document.getElementById('inp'); const t=i.value.trim(); if(!t)return; i.value=''; ask(t); }
+        function toastCard(btn, msg){ btn.textContent='✓ '+msg; btn.disabled=true; btn.style.background='#dcfce7'; btn.style.color='#16a34a'; }
+    </script>
+</body>
+</html>

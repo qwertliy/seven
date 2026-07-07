@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>模拟考试成绩</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; max-width: 414px; margin: 0 auto; min-height: 100vh; }
+        .header { background: #fff; padding: 16px; border-bottom: 1px solid #e5e7eb; display: flex; align-items: center; gap: 12px; }
+        .back-btn { font-size: 20px; color: #333; cursor: pointer; }
+        .header-title { flex: 1; font-size: 16px; font-weight: 600; }
+        .content { padding: 16px; padding-bottom: 80px; }
+        .result-card { background: linear-gradient(135deg, #10b981 0%, #059669 100%); border-radius: 16px; padding: 24px; margin-bottom: 16px; color: #fff; text-align: center; }
+        .result-icon { font-size: 64px; margin-bottom: 12px; }
+        .result-title { font-size: 20px; font-weight: 600; margin-bottom: 8px; }
+        .result-score { font-size: 48px; font-weight: 700; margin-bottom: 8px; }
+        .result-pass { font-size: 14px; opacity: 0.9; }
+        .probability-section { background: rgba(255,255,255,0.2); border-radius: 12px; padding: 16px; margin-top: 16px; }
+        .probability-title { font-size: 13px; opacity: 0.9; margin-bottom: 8px; }
+        .probability-value { font-size: 28px; font-weight: 700; }
+        .probability-desc { font-size: 12px; opacity: 0.8; margin-top: 4px; }
+        .score-card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+        .score-title { font-size: 15px; font-weight: 600; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; }
+        .score-title i { color: #4A90E2; }
+        .score-item { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #f0f0f0; }
+        .score-item:last-child { border-bottom: none; }
+        .score-name { font-size: 14px; }
+        .score-detail { text-align: right; }
+        .score-value { font-size: 18px; font-weight: 600; }
+        .score-status { font-size: 11px; margin-top: 2px; }
+        .status-pass { color: #16a34a; }
+        .status-fail { color: #ef4444; }
+        .progress-item { margin-bottom: 16px; }
+        .progress-label { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+        .progress-bar { height: 8px; background: #e5e7eb; border-radius: 4px; overflow: hidden; }
+        .progress-fill { height: 100%; border-radius: 4px; }
+        .advice-card { background: #fef3c7; border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+        .advice-title { font-size: 14px; font-weight: 600; color: #92400e; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+        .advice-list { font-size: 13px; color: #78350f; line-height: 1.8; }
+        .action-card { background: #fff; border-radius: 12px; padding: 16px; }
+        .action-btn { width: 100%; padding: 14px; border-radius: 8px; border: none; font-size: 14px; cursor: pointer; margin-bottom: 8px; }
+        .btn-primary { background: #4A90E2; color: #fff; }
+        .btn-secondary { background: #f3f4f6; color: #333; }
+        /* 全站统一 5-tab 底部导航 */
+        .tab-bar { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 414px; background: #fff; display: flex; justify-content: space-around; padding: 8px 0; border-top: 1px solid #eee; z-index: 100; }
+        .tab-item { text-align: center; flex: 1; cursor: pointer; }
+        .tab-icon { font-size: 22px; color: #999; }
+        .tab-label { font-size: 10px; color: #999; margin-top: 2px; }
+        .tab-item.active .tab-icon, .tab-item.active .tab-label { color: #4A90E2; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <i class="bi bi-arrow-left back-btn" onclick="location.href='mock-exam.html'"></i>
+        <div class="header-title">考试结果</div>
+    </div>
+
+    <div class="content">
+        <div class="result-card">
+            <div class="result-icon">🎉</div>
+            <div class="result-title">恭喜通过模拟考试！</div>
+            <div style="font-size:13px;opacity:.85;margin-bottom:8px;">消操中级监控 · 综合模拟考试</div>
+            <div class="result-score">245分</div>
+            <div class="result-pass">超过 78% 的学员</div>
+            <!-- 按拍板口径：首期不展示拿证概率，改为薄弱项 + 推荐练习 -->
+            <div class="probability-section">
+                <div class="probability-title">本次薄弱项</div>
+                <div style="font-size:16px;font-weight:700;">末端试水 · 报警阀组识别</div>
+                <div class="probability-desc">已为你生成针对练习，见下方「为你推荐的针对练习」</div>
+            </div>
+        </div>
+
+        <div class="score-card">
+            <div class="score-title"><i class="bi bi-bar-chart"></i> 各部分得分</div>
+            <div class="score-item">
+                <div class="score-name">
+                    <i class="bi bi-journal-text text-primary"></i> 理论部分
+                </div>
+                <div class="score-detail">
+                    <div class="score-value" style="color: #16a34a;">82分</div>
+                    <div class="score-status status-pass">✓ 通过（及格线70分）</div>
+                </div>
+            </div>
+            <div class="score-item">
+                <div class="score-name">
+                    <i class="bi bi-tools text-success"></i> 实操部分
+                </div>
+                <div class="score-detail">
+                    <div class="score-value" style="color: #f59e0b;">75分</div>
+                    <div class="score-status status-pass">✓ 通过（及格线70分）</div>
+                </div>
+            </div>
+            <div class="score-item">
+                <div class="score-name">
+                    <i class="bi bi-mic text-warning"></i> 口述部分
+                </div>
+                <div class="score-detail">
+                    <div class="score-value" style="color: #16a34a;">88分</div>
+                    <div class="score-status status-pass">✓ 通过（及格线60分）</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="score-card">
+            <div class="score-title"><i class="bi bi-robot" style="color:#7c3aed;"></i> AI 评分与教师复核</div>
+            <div class="score-item">
+                <div class="score-name"><i class="bi bi-journal-text" style="color:#2563eb;"></i> 理论（客观题）</div>
+                <div class="score-detail"><div class="score-value" style="font-size:14px;color:#16a34a;">AI 自动判分</div><div class="score-status" style="color:#94a3b8;">系统即时出分</div></div>
+            </div>
+            <div class="score-item">
+                <div class="score-name"><i class="bi bi-mic" style="color:#d97706;"></i> 口述 / 实操（主观题）</div>
+                <div class="score-detail"><div class="score-value" style="font-size:14px;color:#16a34a;">已教师复核 ✓</div><div class="score-status" style="color:#94a3b8;">AI 初评 + 老师确认</div></div>
+            </div>
+            <div style="font-size:12px;color:#64748b;background:#f8fafc;border-radius:8px;padding:10px;margin-top:6px;line-height:1.6;">
+                <i class="bi bi-info-circle" style="color:#4A90E2;"></i> 你的口述题已由<b>王老师复核确认</b>后计入成绩，最终成绩以教师确认为准。
+            </div>
+        </div>
+
+        <div class="score-card">
+            <div class="score-title"><i class="bi bi-graph-up"></i> 能力分析</div>
+            <div class="progress-item">
+                <div class="progress-label">
+                    <span>理论知识</span>
+                    <span style="color: #16a34a;">82%</span>
+                </div>
+                <div class="progress-bar">
+                    <div class="progress-fill" style="width: 82%; background: #16a34a;"></div>
+                </div>
+            </div>
+            <div class="progress-item">
+                <div class="progress-label">
+                    <span>实操技能</span>
+                    <span style="color: #f59e0b;">75%</span>
+                </div>
+                <div class="progress-bar">
+                    <div class="progress-fill" style="width: 75%; background: #f59e0b;"></div>
+                </div>
+            </div>
+            <div class="progress-item">
+                <div class="progress-label">
+                    <span>口述表达</span>
+                    <span style="color: #16a34a;">88%</span>
+                </div>
+                <div class="progress-bar">
+                    <div class="progress-fill" style="width: 88%; background: #16a34a;"></div>
+                </div>
+            </div>
+            <div class="progress-item">
+                <div class="progress-label">
+                    <span>综合应用</span>
+                    <span style="color: #4A90E2;">75%</span>
+                </div>
+                <div class="progress-bar">
+                    <div class="progress-fill" style="width: 75%; background: #4A90E2;"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="advice-card">
+            <div class="advice-title"><i class="bi bi-clipboard-x"></i> AI 定位的失分点</div>
+            <div class="advice-list">
+                <p>• <b>末端试水</b>：遗漏「记录压力值、关闭试水阀复位」步骤 <span style="color:#dc2626;">(-2分)</span></p>
+                <p>• <b>报警阀组识别</b>：未提到「信号蝶阀」 <span style="color:#dc2626;">(-1分)</span></p>
+                <p>• <b>日常检查</b>：备用电源检查表述不完整 <span style="color:#d97706;">(扣分项)</span></p>
+            </div>
+        </div>
+
+        <div class="advice-card" style="background:#eff6ff;">
+            <div class="advice-title" style="color:#1d4ed8;"><i class="bi bi-stars"></i> 为你推荐的针对练习</div>
+            <div class="advice-list" style="color:#1e3a8a;">
+                <p>1. 🎯 专项练习：末端试水装置操作顺序（含视频示范）</p>
+                <p>2. 🎯 图片热点题：湿式报警阀组部件指认</p>
+                <p>3. 📅 建议预约 1 次线下实操培训，强化动手顺序</p>
+            </div>
+            <button style="width:100%;margin-top:10px;padding:12px;border:none;border-radius:8px;background:#4A90E2;color:#fff;font-size:14px;">开始针对练习</button>
+        </div>
+
+        <div class="action-card">
+            <button class="action-btn btn-primary" onclick="location.href='mock-exam-practice.html'"><i class="bi bi-arrow-repeat"></i> 再考一次</button>
+            <button class="action-btn btn-secondary"><i class="bi bi-eye"></i> 查看答题详情</button>
+            <button class="action-btn btn-secondary"><i class="bi bi-share"></i> 分享成绩</button>
+        </div>
+    </div>
+
+    <!-- 全站统一 5-tab 底部导航（当前高亮：题库） -->
+    <div class="tab-bar">
+        <div class="tab-item" onclick="location.href='student-home.html'"><i class="bi bi-house tab-icon"></i><div class="tab-label">首页</div></div>
+        <div class="tab-item" onclick="location.href='course-learn.html'"><i class="bi bi-book tab-icon"></i><div class="tab-label">课程</div></div>
+        <div class="tab-item active" onclick="location.href='student-quiz-home.html'"><i class="bi bi-journal-check tab-icon"></i><div class="tab-label">题库</div></div>
+        <div class="tab-item" onclick="location.href='student-service.html'"><i class="bi bi-clipboard-check tab-icon"></i><div class="tab-label">服务</div></div>
+        <div class="tab-item" onclick="location.href='student-profile.html'"><i class="bi bi-person tab-icon"></i><div class="tab-label">我的</div></div>
+    </div>
+</body>
+</html>

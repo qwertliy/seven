@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>推荐有礼</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; max-width: 414px; margin: 0 auto; min-height: 100vh; }
+        .phone-frame { background: #f5f5f5; min-height: 100vh; padding-bottom: 20px; }
+        .nav-bar { background: #fff; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 100; }
+        .nav-back { font-size: 20px; color: #333; cursor: pointer; }
+        .switch-notice { display: flex; align-items: flex-start; gap: 6px; background: #fffbeb; border-bottom: 1px solid #fde68a; color: #92400e; font-size: 12px; line-height: 1.5; padding: 8px 16px; }
+        .switch-notice i { flex-shrink: 0; margin-top: 1px; }
+        .nav-title { font-size: 16px; font-weight: 600; color: #333; }
+        .nav-placeholder { width: 20px; }
+        .banner-section { background: linear-gradient(135deg, #f59e0b, #d97706); padding: 30px 16px; text-align: center; color: #fff; }
+        .banner-title { font-size: 24px; font-weight: 700; margin-bottom: 8px; }
+        .banner-desc { font-size: 14px; opacity: 0.9; }
+        .reward-box { background: #fff; margin: -20px 16px 16px; border-radius: 12px; padding: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); position: relative; z-index: 1; }
+        .reward-title { font-size: 16px; font-weight: 600; color: #333; text-align: center; margin-bottom: 16px; }
+        .reward-items { display: flex; justify-content: space-around; }
+        .reward-item { text-align: center; }
+        .reward-icon { width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px; margin: 0 auto 8px; }
+        .reward-value { font-size: 14px; font-weight: 600; color: #333; }
+        .reward-label { font-size: 11px; color: #666; margin-top: 2px; }
+        .qrcode-section { background: #fff; margin: 16px; border-radius: 12px; padding: 20px; text-align: center; }
+        .qrcode-title { font-size: 16px; font-weight: 600; color: #333; margin-bottom: 16px; }
+        .qrcode-box { width: 200px; height: 200px; margin: 0 auto 16px; background: #f5f5f5; border-radius: 12px; display: flex; align-items: center; justify-content: center; }
+        .qrcode-box i { font-size: 80px; color: #333; }
+        .qrcode-tip { font-size: 12px; color: #666; margin-bottom: 16px; }
+        .share-btn { background: linear-gradient(135deg, #4A90E2, #357abd); color: #fff; border: none; padding: 12px 40px; border-radius: 24px; font-size: 14px; font-weight: 600; }
+        .code-section { background: #fff; margin: 16px; border-radius: 12px; padding: 20px; }
+        .code-title { font-size: 16px; font-weight: 600; color: #333; margin-bottom: 16px; }
+        .code-box { display: flex; align-items: center; gap: 12px; background: #f5f5f5; border-radius: 8px; padding: 12px 16px; }
+        .code-value { flex: 1; font-size: 18px; font-weight: 600; color: #4A90E2; letter-spacing: 2px; }
+        .copy-btn { background: #4A90E2; color: #fff; border: none; padding: 8px 16px; border-radius: 6px; font-size: 12px; }
+        .stats-section { background: #fff; margin: 16px; border-radius: 12px; padding: 20px; }
+        .stats-title { font-size: 16px; font-weight: 600; color: #333; margin-bottom: 16px; }
+        .stats-row { display: flex; justify-content: space-around; }
+        .stat-item { text-align: center; }
+        .stat-value { font-size: 24px; font-weight: 700; color: #f59e0b; }
+        .stat-label { font-size: 12px; color: #666; margin-top: 4px; }
+        .rules-section { background: #fff; margin: 16px; border-radius: 12px; padding: 20px; }
+        .rules-title { font-size: 16px; font-weight: 600; color: #333; margin-bottom: 16px; }
+        .rule-item { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; font-size: 13px; color: #666; }
+        .rule-num { width: 18px; height: 18px; background: #f59e0b; color: #fff; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; flex-shrink: 0; }
+    </style>
+</head>
+<body>
+    <div class="phone-frame">
+        <div class="nav-bar">
+            <i class="bi bi-arrow-left nav-back" onclick="location.href='student-profile.html'"></i>
+            <div class="nav-title">推荐有礼</div>
+            <div class="nav-placeholder"></div>
+        </div>
+
+        <!-- D13 开关提示条：活动默认关闭，奖励规则待商务拍板（Q2） -->
+        <div class="switch-notice">
+            <i class="bi bi-info-circle"></i>
+            <span>本活动受开关控制 · 奖励金额与结算规则待商务确认，页内数值仅为示意</span>
+        </div>
+
+        <div class="banner-section">
+            <div class="banner-title">邀请好友 赢取奖励</div>
+            <div class="banner-desc">每成功推荐1位好友报名，即可获得奖励</div>
+        </div>
+
+        <div class="reward-box">
+            <div class="reward-title">推荐奖励</div>
+            <div class="reward-items">
+                <div class="reward-item">
+                    <div class="reward-icon" style="background: #fef3c7; color: #d97706;"><i class="bi bi-star"></i></div>
+                    <div class="reward-value">200积分</div>
+                    <div class="reward-label">好友报名成功</div>
+                </div>
+                <div class="reward-item">
+                    <div class="reward-icon" style="background: #dcfce7; color: #16a34a;"><i class="bi bi-currency-yen"></i></div>
+                    <div class="reward-value">¥100</div>
+                    <div class="reward-label">好友缴费完成</div>
+                </div>
+                <div class="reward-item">
+                    <div class="reward-icon" style="background: #dbeafe; color: #2563eb;"><i class="bi bi-ticket-perforated"></i></div>
+                    <div class="reward-value">折扣券</div>
+                    <div class="reward-label">课程优惠</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="qrcode-section">
+            <div class="qrcode-title">专属推广二维码</div>
+            <div class="qrcode-box">
+                <i class="bi bi-qr-code"></i>
+            </div>
+            <div class="qrcode-tip">长按保存二维码，分享给好友</div>
+            <button class="share-btn"><i class="bi bi-share"></i> 分享给好友</button>
+        </div>
+
+        <div class="code-section">
+            <div class="code-title">专属推荐码</div>
+            <div class="code-box">
+                <div class="code-value">REF20260329001</div>
+                <button class="copy-btn">复制</button>
+            </div>
+        </div>
+
+        <div class="stats-section">
+            <div class="stats-title">我的推荐</div>
+            <div class="stats-row">
+                <div class="stat-item">
+                    <div class="stat-value">5</div>
+                    <div class="stat-label">已推荐人数</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">3</div>
+                    <div class="stat-label">成功报名</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">¥300</div>
+                    <div class="stat-label">累计奖励</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="rules-section">
+            <div class="rules-title">活动规则</div>
+            <div class="rule-item">
+                <div class="rule-num">1</div>
+                <div>分享专属二维码或推荐码给好友</div>
+            </div>
+            <div class="rule-item">
+                <div class="rule-num">2</div>
+                <div>好友通过您的推荐码注册并报名成功</div>
+            </div>
+            <div class="rule-item">
+                <div class="rule-num">3</div>
+                <div>好友完成缴费后，奖励自动发放到您的账户</div>
+            </div>
+            <div class="rule-item">
+                <div class="rule-num">4</div>
+                <div>积分可用于兑换课程或礼品，现金可直接提现</div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

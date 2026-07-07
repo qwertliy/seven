@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>瀚联教育 - 后台管理系统</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #4A90E2;
+            --sidebar-width: 220px;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; }
+        .sidebar {
+            position: fixed;
+            left: 0;
+            top: 0;
+            width: var(--sidebar-width);
+            height: 100vh;
+            background: linear-gradient(180deg, #1a1f36 0%, #2d3555 100%);
+            color: #fff;
+            overflow-y: auto;
+            z-index: 1000;
+        }
+        .sidebar-header {
+            padding: 16px;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+        .sidebar-header h4 { font-size: 16px; font-weight: 600; margin: 0; }
+        .sidebar-header p { font-size: 11px; color: rgba(255,255,255,0.5); margin: 4px 0 0; }
+        .nav-section { padding: 8px 0; }
+        .nav-section-title {
+            padding: 8px 16px;
+            font-size: 11px;
+            color: rgba(255,255,255,0.4);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .nav-item {
+            display: flex;
+            align-items: center;
+            padding: 10px 16px;
+            color: rgba(255,255,255,0.7);
+            text-decoration: none;
+            font-size: 13px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .nav-item:hover, .nav-item.active {
+            background: rgba(74, 144, 226, 0.2);
+            color: #fff;
+        }
+        .nav-item i { width: 18px; margin-right: 10px; font-size: 15px; }
+        .submenu { display: none; background: rgba(0,0,0,0.15); }
+        .submenu .nav-item { padding-left: 44px; font-size: 12px; }
+        .nav-item.has-submenu::after {
+            content: '\F282';
+            font-family: 'bootstrap-icons';
+            margin-left: auto;
+            font-size: 12px;
+            transition: transform 0.2s;
+        }
+        .nav-item.has-submenu.expanded::after { transform: rotate(180deg); }
+        .badge { background: #e74c3c; color: #fff; font-size: 10px; padding: 2px 6px; border-radius: 10px; margin-left: auto; }
+        .main-content { margin-left: var(--sidebar-width); min-height: 100vh; }
+        .top-header {
+            background: #fff;
+            padding: 12px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.05);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+        .breadcrumb { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #666; }
+        .user-info { display: flex; align-items: center; gap: 12px; }
+        .user-avatar {
+            width: 32px; height: 32px;
+            border-radius: 50%;
+            background: var(--primary-color);
+            color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        .content-area { padding: 20px; }
+        .content-frame { width: 100%; height: calc(100vh - 80px); border: none; }
+        .ai-entry {
+            position: fixed;
+            right: 24px;
+            bottom: 24px;
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            border: none;
+            background: var(--primary-color);
+            color: #fff;
+            box-shadow: 0 10px 30px rgba(74,144,226,0.35);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 2200;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .ai-entry:hover { transform: translateY(-2px); box-shadow: 0 14px 36px rgba(74,144,226,0.45); }
+        .ai-entry i { font-size: 24px; }
+        .ai-entry .ai-unread {
+            position: absolute;
+            top: -3px;
+            right: -2px;
+            min-width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            background: #ef4444;
+            color: #fff;
+            font-size: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 2px solid #fff;
+        }
+        .ai-panel {
+            position: fixed;
+            right: 24px;
+            bottom: 92px;
+            width: 380px;
+            height: min(620px, calc(100vh - 132px));
+            background: #fff;
+            border-radius: 12px;
+            box-shadow: 0 18px 50px rgba(15,23,42,0.22);
+            z-index: 2200;
+            display: none;
+            flex-direction: column;
+            overflow: hidden;
+            border: 1px solid rgba(226,232,240,0.9);
+        }
+        .ai-panel.open { display: flex; }
+        .ai-panel-header {
+            padding: 14px 16px;
+            background: #1a1f36;
+            color: #fff;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .ai-panel-title { font-size: 14px; font-weight: 600; }
+        .ai-panel-meta { font-size: 11px; color: rgba(255,255,255,0.65); margin-top: 2px; }
+        .ai-panel-close {
+            margin-left: auto;
+            width: 30px;
+            height: 30px;
+            border: none;
+            border-radius: 6px;
+            background: rgba(255,255,255,0.12);
+            color: #fff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+        .ai-panel-body { flex: 1; overflow-y: auto; padding: 14px; background: #f8fafc; }
+        .ai-quick-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+        .ai-chip {
+            border: 1px solid #dbeafe;
+            color: #2563eb;
+            background: #fff;
+            border-radius: 16px;
+            padding: 6px 10px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        .ai-chip:hover { background: #eff6ff; }
+        .ai-message { display: flex; margin-bottom: 10px; gap: 8px; }
+        .ai-message.user { justify-content: flex-end; }
+        .ai-bubble {
+            max-width: 82%;
+            border-radius: 10px;
+            padding: 10px 12px;
+            font-size: 13px;
+            line-height: 1.45;
+            background: #fff;
+            color: #1a1f36;
+            border: 1px solid #e5e7eb;
+        }
+        .ai-message.user .ai-bubble { background: #4A90E2; color: #fff; border-color: #4A90E2; }
+        .ai-task-list { display: grid; gap: 8px; margin-top: 10px; }
+        .ai-task {
+            background: #fff;
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            padding: 10px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .ai-task i { color: #4A90E2; }
+        .ai-task-main { flex: 1; min-width: 0; }
+        .ai-task-title { font-size: 12px; font-weight: 600; color: #1a1f36; }
+        .ai-task-meta { font-size: 11px; color: #64748b; margin-top: 2px; }
+        .ai-task-action {
+            border: 1px solid #dbeafe;
+            background: #eff6ff;
+            color: #2563eb;
+            border-radius: 6px;
+            padding: 5px 8px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        .ai-panel-footer {
+            padding: 10px 12px 12px;
+            border-top: 1px solid #e5e7eb;
+            background: #fff;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .ai-context-row { display: flex; }
+        .ai-context-chip {
+            border: 1px solid #d1d5db;
+            background: #f8fafc;
+            color: #64748b;
+            border-radius: 14px;
+            padding: 4px 10px;
+            font-size: 11px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .ai-context-chip.active {
+            border-color: #2563eb;
+            background: #eff6ff;
+            color: #2563eb;
+            font-weight: 600;
+        }
+        .ai-input-row { display: flex; gap: 8px; }
+        .ai-suggest-card {
+            max-width: 92%;
+            background: #fff;
+            border: 1px solid #e5e7eb;
+            border-radius: 10px;
+            padding: 10px 12px;
+            margin-bottom: 10px;
+        }
+        .ai-suggest-head { display: flex; align-items: center; gap: 8px; }
+        .ai-intent-tag {
+            font-size: 11px;
+            background: #eff6ff;
+            color: #2563eb;
+            border-radius: 4px;
+            padding: 2px 6px;
+            font-weight: 600;
+        }
+        .ai-conf-num { margin-left: auto; font-size: 12px; font-weight: 700; }
+        .ai-conf-bar { height: 6px; border-radius: 3px; background: #e5e7eb; margin: 8px 0; overflow: hidden; }
+        .ai-conf-fill { height: 100%; border-radius: 3px; }
+        .ai-suggest-obj { font-size: 11px; color: #64748b; margin-bottom: 6px; }
+        .ai-suggest-text { font-size: 12px; color: #1a1f36; line-height: 1.5; margin-bottom: 8px; }
+        .ai-suggest-actions { display: flex; gap: 6px; }
+        .ai-suggest-actions button { border-radius: 6px; padding: 5px 9px; font-size: 12px; cursor: pointer; }
+        .ai-btn-accept { border: none; background: var(--primary-color); color: #fff; }
+        .ai-btn-human { border: 1px solid #f59e0b; background: #fffbeb; color: #b45309; }
+        .ai-btn-reject { border: 1px solid #e5e7eb; background: #fff; color: #64748b; }
+        .ai-suggest-link { margin-top: 8px; font-size: 11px; color: #2563eb; cursor: pointer; }
+        .ai-suggest-link:hover { text-decoration: underline; }
+        .ai-toast {
+            position: fixed;
+            left: 50%;
+            bottom: 40px;
+            transform: translateX(-50%);
+            background: rgba(26,31,54,0.92);
+            color: #fff;
+            padding: 10px 16px;
+            border-radius: 8px;
+            font-size: 13px;
+            z-index: 2400;
+            box-shadow: 0 10px 30px rgba(15,23,42,0.25);
+        }
+        .ai-input {
+            flex: 1;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            padding: 9px 10px;
+            font-size: 13px;
+            outline: none;
+        }
+        .ai-input:focus { border-color: var(--primary-color); box-shadow: 0 0 0 3px rgba(74,144,226,0.12); }
+        .ai-send {
+            width: 38px;
+            border: none;
+            border-radius: 8px;
+            background: var(--primary-color);
+            color: #fff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <div class="sidebar">
+        <div class="sidebar-header">
+            <h4><i class="bi bi-mortarboard-fill"></i> 瀚联教育</h4>
+            <p>培训学校管理系统 v2.0</p>
+        </div>
+        <nav class="nav-section">
+            <div class="nav-section-title">概览</div>
+            <a class="nav-item active" onclick="loadPage('dashboard.html', '数据看板')"><i class="bi bi-grid-1x2"></i> 数据看板</a>
+            <a class="nav-item" onclick="loadPage('report.html', '业务统计')"><i class="bi bi-bar-chart-line"></i> 业务统计</a>
+        </nav>
+        <nav class="nav-section">
+            <div class="nav-section-title">CRM管理</div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-person-lines-fill"></i> C端线索<span class="badge">12</span></a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('crm-lead-list.html')">线索列表</a>
+                <a class="nav-item" onclick="loadPage('crm-lead-pool.html')">公海池</a>
+                <a class="nav-item" onclick="loadPage('crm-lead-assign.html')">分配管理</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-people"></i> 客户跟进</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('crm-customer-list.html')">客户列表</a>
+                <a class="nav-item" onclick="loadPage('crm-follow-list.html')">跟进记录</a>
+                <a class="nav-item" onclick="loadPage('crm-reminder.html')">跟进提醒</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-currency-yen"></i> 成交管理</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('crm-deal-list.html')">成交列表</a>
+                <a class="nav-item" onclick="loadPage('crm-contract-list.html')">合同管理</a>
+                <a class="nav-item" onclick="loadPage('crm-payment-list.html')">收款记录</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-building"></i> B端企业</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('crm-enterprise-list.html')">企业档案</a>
+                <a class="nav-item" onclick="loadPage('b-project-list.html')">项目管理</a>
+                <a class="nav-item" onclick="loadPage('crm-opportunity-list.html')">商机管理</a>
+                <a class="nav-item" onclick="loadPage('crm-bidding-list.html')">招投标</a>
+                <a class="nav-item" onclick="loadPage('bidding-library.html')">招标库</a>
+                <a class="nav-item" onclick="loadPage('crm-contract-b2b-list.html')">企业合同</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-share-nodes"></i> 合伙人</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('crm-partner-list.html')">合伙人列表</a>
+                <a class="nav-item" onclick="loadPage('crm-partner-rebate.html')">积分明细</a>
+            </div>
+        </nav>
+        <nav class="nav-section">
+            <div class="nav-section-title">课程管理</div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-play-circle"></i> 课程中心</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('course-cert-tree.html')">课程体系</a>
+                <a class="nav-item" onclick="loadPage('course-list.html')">课程列表</a>
+                <a class="nav-item" onclick="loadPage('course-category.html')">课程分类</a>
+                <a class="nav-item" onclick="loadPage('course-product-list.html')">产品套餐</a>
+                <a class="nav-item" onclick="loadPage('course-sku-list.html')">SKU服务项</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-collection"></i> 题库管理</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('question-bank-list.html')">题库资源</a>
+                <a class="nav-item" onclick="loadPage('knowledge-node-list.html', '知识点目录')">知识点目录</a>
+                <a class="nav-item" onclick="loadPage('question-list.html')">题目列表</a>
+                <a class="nav-item" onclick="loadPage('question-import.html')">批量导入</a>
+                <a class="nav-item" onclick="loadPage('exam-paper-list.html')">试卷管理</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-clipboard-check"></i> 模拟考试</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('mock-exam-list.html')">考试列表</a>
+                <a class="nav-item" onclick="loadPage('practice-exam-pad.html')">老师PAD模考<span class="badge">24</span></a>
+                <a class="nav-item" onclick="loadPage('mock-exam-scene.html')">场景管理</a>
+                <a class="nav-item" onclick="loadPage('mock-exam-score.html')">成绩管理</a>
+                <a class="nav-item" onclick="loadPage('mock-exam-review.html')">AI评分复核<span class="badge">34</span></a>
+                <a class="nav-item" onclick="loadPage('ai-grade-config.html', 'AI评分规则')">AI评分规则</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-person-video3"></i> 讲师管理</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('teacher-list.html')">讲师列表</a>
+            </div>
+        </nav>
+        <nav class="nav-section">
+            <div class="nav-section-title">教务管理</div>
+            <a class="nav-item" onclick="loadPage('edu-workbench.html', '教务工作台')"><i class="bi bi-kanban"></i> 教务工作台<span class="badge">74</span></a>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-person-badge"></i> 学员管理</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('student-list.html')">学员列表</a>
+                <a class="nav-item" onclick="loadPage('student-order-list.html')">订单管理</a>
+                <a class="nav-item" onclick="loadPage('course-delivery-list.html')">服务交付</a>
+                <a class="nav-item" onclick="loadPage('edu-material-list.html', '资料审核')">资料审核</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-calendar-check"></i> 约课管理</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('class-list.html', '班级管理')">班级管理</a>
+                <a class="nav-item" onclick="loadPage('schedule-list.html', '排课管理')">排课管理</a>
+                <a class="nav-item" onclick="loadPage('booking-list.html')">预约记录</a>
+                <a class="nav-item" onclick="loadPage('checkin-list.html')">签到记录</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-clipboard-check"></i> 考试管理</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('exam-register-list.html')">报名管理</a>
+                <a class="nav-item" onclick="loadPage('exam-score-list.html')">成绩管理</a>
+                <a class="nav-item" onclick="loadPage('certificate-list.html')">证书管理</a>
+                <!-- 「实操考试」入口已下线：practice-exam-list 已并入「模拟考试→考试列表」（mock-exam-list 老师/PAD tab 承载） -->
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-arrow-repeat"></i> 工种生命周期</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('edu-lifecycle.html')">生命周期管理</a>
+            </div>
+        </nav>
+        <nav class="nav-section">
+            <div class="nav-section-title">AI 助理</div>
+            <a class="nav-item" onclick="loadPage('ai-request-list.html', 'AI 请求队列')"><i class="bi bi-robot"></i> AI 请求队列<span class="badge">18</span></a>
+            <a class="nav-item" onclick="loadPage('ai-action-pending.html', '待确认动作')"><i class="bi bi-check2-square"></i> 待确认动作<span class="badge">14</span></a>
+            <a class="nav-item" onclick="loadPage('ai-config.html', 'AI 意图与知识配置')"><i class="bi bi-sliders2"></i> 意图与知识配置</a>
+        </nav>
+        <nav class="nav-section">
+            <div class="nav-section-title">运营管理</div>
+            <a class="nav-item" onclick="loadPage('activity-list.html')"><i class="bi bi-megaphone"></i> 活动管理</a>
+            <a class="nav-item" onclick="loadPage('coupon-list.html')"><i class="bi bi-ticket-perforated"></i> 优惠券</a>
+            <a class="nav-item" onclick="loadPage('notice-list.html')"><i class="bi bi-bell"></i> 消息通知</a>
+        </nav>
+        <nav class="nav-section">
+            <div class="nav-section-title">财务管理</div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-grid-1x2"></i> 财务工作台</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('fin-dashboard.html')">财务总览</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-wallet2"></i> 资金管理</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('fin-payment-ledger.html')">收款流水</a>
+                <a class="nav-item" onclick="loadPage('fin-receivables.html')">应收账款</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-receipt"></i> 收入与开票</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('fin-revenue-confirmation.html')">收入确认</a>
+                <a class="nav-item" onclick="loadPage('fin-invoice-list.html')">发票管理</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-diagram-3"></i> 专项处理</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('fin-appraisal-payment.html')">鉴定费代付</a>
+                <a class="nav-item" onclick="loadPage('fin-adjustment.html')">财务异常</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-bar-chart-line"></i> 财务分析</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('fin-project-profit-report.html')">项目利润</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-sliders"></i> 财务设置</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('fin-rule-center.html')">财务规则</a>
+                <a class="nav-item" onclick="loadPage('fin-initial-data-import.html')">期初导入</a>
+            </div>
+        </nav>
+        <nav class="nav-section">
+            <div class="nav-section-title">供应链管理</div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-building"></i> 供应商管理</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('supply-supplier-list.html')">供应商档案</a>
+            </div>
+            <a class="nav-item has-submenu" onclick="toggleMenu(this)"><i class="bi bi-receipt-cutoff"></i> 供应商结算</a>
+            <div class="submenu">
+                <a class="nav-item" onclick="loadPage('supply-settlement-list.html')">结算列表</a>
+            </div>
+        </nav>
+        <nav class="nav-section">
+            <div class="nav-section-title">系统管理</div>
+            <a class="nav-item" onclick="loadPage('permission.html')"><i class="bi bi-shield-lock"></i> 权限管理</a>
+            <a class="nav-item" onclick="loadPage('settings.html')"><i class="bi bi-gear"></i> 系统设置</a>
+            <a class="nav-item" onclick="loadPage('log-list.html')"><i class="bi bi-clock-history"></i> 操作日志</a>
+        </nav>
+    </div>
+    <div class="main-content">
+        <div class="top-header">
+            <div class="breadcrumb">
+                <i class="bi bi-house"></i>
+                <span>/</span>
+                <span id="currentPage">数据看板</span>
+            </div>
+            <div class="user-info">
+                <i class="bi bi-bell" style="font-size: 18px; cursor: pointer; position: relative;">
+                    <span style="position: absolute; top: -4px; right: -4px; background: #e74c3c; color: #fff; font-size: 9px; padding: 1px 4px; border-radius: 8px;">3</span>
+                </i>
+                <div class="user-avatar">张</div>
+                <div>
+                    <div style="font-size: 13px; font-weight: 500;">张经理</div>
+                    <div style="font-size: 11px; color: #666;">管理员</div>
+                </div>
+            </div>
+        </div>
+        <div class="content-area">
+            <iframe id="contentFrame" class="content-frame" src="dashboard.html"></iframe>
+        </div>
+    </div>
+    <button class="ai-entry" onclick="toggleAiPanel()" aria-label="打开 AI 助理">
+        <i class="bi bi-headset"></i>
+        <span class="ai-unread" id="aiUnread">4</span>
+    </button>
+    <div class="ai-panel" id="aiPanel">
+        <div class="ai-panel-header">
+            <i class="bi bi-robot" style="font-size: 22px;"></i>
+            <div>
+                <div class="ai-panel-title">瀚联 AI 助理</div>
+                <div class="ai-panel-meta">教务、老师答疑、资料处理、后台流程</div>
+            </div>
+            <button class="ai-panel-close" onclick="toggleAiPanel(false)" aria-label="关闭 AI 助理"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="ai-panel-body" id="aiMessages">
+            <div class="ai-quick-row">
+                <button class="ai-chip" onclick="askAi('帮我查一下今天有哪些待确认预约')">待确认预约</button>
+                <button class="ai-chip" onclick="askAi('老师问消操中级报名材料怎么核对')">老师答疑</button>
+                <button class="ai-chip" onclick="askAi('资料补交请求怎么处理')">资料处理</button>
+                <button class="ai-chip" onclick="askAi('本周交付异常有哪些')">交付异常</button>
+            </div>
+            <div class="ai-message">
+                <div class="ai-bubble">我只处理有限意图的受控请求：提问后会生成「AI 建议卡」（意图 + 置信度 + 关联对象），你可以采纳并执行、转人工或拒绝，全部动作生成 AI 请求进入队列留痕。</div>
+            </div>
+            <div class="ai-task-list">
+                <div class="ai-task">
+                    <i class="bi bi-robot"></i>
+                    <div class="ai-task-main">
+                        <div class="ai-task-title">待处理请求 18 条</div>
+                        <div class="ai-task-meta">超时 4 条，集中在消防设施操作员报名</div>
+                    </div>
+                    <button class="ai-task-action" onclick="loadPage('ai-request-list.html', 'AI 请求队列')">处理</button>
+                </div>
+                <div class="ai-task">
+                    <i class="bi bi-check2-square"></i>
+                    <div class="ai-task-main">
+                        <div class="ai-task-title">待确认动作 14 条</div>
+                        <div class="ai-task-meta">高风险 2 条，需人工确认后执行</div>
+                    </div>
+                    <button class="ai-task-action" onclick="loadPage('ai-action-pending.html', '待确认动作')">确认</button>
+                </div>
+                <div class="ai-task">
+                    <i class="bi bi-calendar2-check"></i>
+                    <div class="ai-task-main">
+                        <div class="ai-task-title">今日预约待确认 28 条</div>
+                        <div class="ai-task-meta">线下实操 18 条，直播课 10 条</div>
+                    </div>
+                    <button class="ai-task-action" onclick="loadPage('booking-list.html', '预约记录')">查看</button>
+                </div>
+            </div>
+        </div>
+        <div class="ai-panel-footer">
+            <div class="ai-context-row">
+                <button class="ai-context-chip" id="aiContextChip" onclick="toggleAiContext()">
+                    <i class="bi bi-paperclip"></i> 引用当前页对象<span id="aiContextObj">：数据看板</span>
+                </button>
+            </div>
+            <div class="ai-input-row">
+                <input id="aiInput" class="ai-input" placeholder="输入问题或处理请求" onkeydown="handleAiKey(event)">
+                <button class="ai-send" onclick="sendAiMessage()" aria-label="发送"><i class="bi bi-send"></i></button>
+            </div>
+        </div>
+    </div>
+    <script>
+        const pageTitles = {
+            'dashboard.html': '数据看板',
+            'report.html': '业务统计',
+            'crm-lead-list.html': '线索列表',
+            'crm-lead-pool.html': '公海池',
+            'crm-lead-assign.html': '分配管理',
+            'crm-customer-list.html': '客户列表',
+            'crm-follow-list.html': '跟进记录',
+            'crm-reminder.html': '跟进提醒',
+            'crm-deal-list.html': '成交列表',
+            'crm-contract-list.html': '合同管理',
+            'crm-payment-list.html': '收款记录',
+            'student-list.html': '学员列表',
+            'student-order-list.html': '订单管理',
+            'course-delivery-list.html': '服务交付',
+            'edu-workbench.html': '教务工作台',
+            'edu-material-list.html': '资料审核',
+            'edu-student-progress.html': '学员教务详情',
+            'class-list.html': '班级管理',
+            'schedule-list.html': '排课管理',
+            'booking-list.html': '预约记录',
+            'checkin-list.html': '签到记录',
+            'exam-register-list.html': '报名管理',
+            'exam-score-list.html': '成绩管理',
+            'certificate-list.html': '证书管理',
+            'practice-exam-list.html': '实操考试',
+            'edu-lifecycle.html': '生命周期管理',
+            'ai-request-list.html': 'AI 请求队列',
+            'ai-request-detail.html': 'AI 请求详情',
+            'ai-action-pending.html': '待确认动作',
+            'ai-config.html': 'AI 意图与知识配置',
+            'mock-exam-list.html': '考试列表',
+            'mock-exam-detail.html': '模考详情',
+            'question-bank-list.html': '题库资源',
+            'knowledge-node-list.html': '知识点目录',
+            'question-list.html': '题目列表',
+            'question-import.html': '批量导入',
+            'question-detail.html': '题目详情',
+            'exam-paper-list.html': '试卷管理',
+            'exam-paper-detail.html': '试卷详情组卷',
+            'practice-exam-pad.html': '老师PAD模考',
+            'mock-exam-scene.html': '场景管理',
+            'mock-exam-score.html': '成绩管理',
+            'mock-exam-review.html': 'AI评分复核',
+            'ai-grade-config.html': 'AI评分规则'
+        };
+
+        function toggleMenu(el) {
+            el.classList.toggle('expanded');
+            const submenu = el.nextElementSibling;
+            if (submenu && submenu.classList.contains('submenu')) {
+                submenu.style.display = submenu.style.display === 'block' ? 'none' : 'block';
+            }
+        }
+        function loadPage(page, title) {
+            document.getElementById('contentFrame').src = page;
+            document.querySelectorAll('.nav-item').forEach(item => item.classList.remove('active'));
+            const activeTarget = window.event && window.event.target ? window.event.target.closest('.nav-item') : null;
+            if (activeTarget) activeTarget.classList.add('active');
+            const pageTitle = title || pageTitles[page] || page.replace('.html', '');
+            document.getElementById('currentPage').textContent = pageTitle;
+            document.getElementById('aiContextObj').textContent = '：' + pageTitle;
+        }
+        function toggleAiPanel(force) {
+            const panel = document.getElementById('aiPanel');
+            const shouldOpen = typeof force === 'boolean' ? force : !panel.classList.contains('open');
+            panel.classList.toggle('open', shouldOpen);
+            if (shouldOpen) {
+                document.getElementById('aiUnread').style.display = 'none';
+                setTimeout(() => document.getElementById('aiInput').focus(), 80);
+            }
+        }
+        function appendAiMessage(text, type) {
+            const list = document.getElementById('aiMessages');
+            const message = document.createElement('div');
+            message.className = 'ai-message' + (type === 'user' ? ' user' : '');
+            const bubble = document.createElement('div');
+            bubble.className = 'ai-bubble';
+            bubble.textContent = text;
+            message.appendChild(bubble);
+            list.appendChild(message);
+            list.scrollTop = list.scrollHeight;
+        }
+        function askAi(text) {
+            toggleAiPanel(true);
+            document.getElementById('aiInput').value = text;
+            sendAiMessage();
+        }
+        function toggleAiContext() {
+            document.getElementById('aiContextChip').classList.toggle('active');
+        }
+        function showToast(text) {
+            const old = document.querySelector('.ai-toast');
+            if (old) old.remove();
+            const toast = document.createElement('div');
+            toast.className = 'ai-toast';
+            toast.textContent = text;
+            document.body.appendChild(toast);
+            setTimeout(() => toast.remove(), 2400);
+        }
+        // 有限意图识别（静态原型：按关键词映射到受控意图，置信度分级 高≥80绿 / 中60-80黄 / 低<60红）
+        function resolveAiIntent(text) {
+            if (text.includes('预约')) {
+                return { intent: '预约查询与确认', conf: 92,
+                    obj: '预约记录 · 今日待确认 28 条（线下实操 18 / 直播课 10）',
+                    advice: '建议批量确认今日线下实操 18 条的场地与讲师，确认后自动通知学员；直播课 10 条可一键确认。' };
+            }
+            if (text.includes('资料') || text.includes('材料')) {
+                return { intent: '资料补交处理', conf: 88,
+                    obj: '学员 张三 · 消防设施操作员（中级·监控）· 资料共 7 项（已通过 5 / 待处理 2）',
+                    advice: '检测到 1 项已驳回（工作证明·照片模糊需重传）、1 项已过期（白底证件照需更新），建议生成补交单并通知学员。' };
+            }
+            if (text.includes('异常')) {
+                return { intent: '交付异常排查', conf: 74,
+                    obj: '服务交付 · 本周异常记录',
+                    advice: '本周交付异常集中在资料退回、报名回填、考试安排三类，建议优先处理超时超过 2 天的记录。' };
+            }
+            return { intent: '未命中受控意图', conf: 55,
+                obj: '未识别到明确业务对象',
+                advice: '置信度较低，建议换个说法（可试“预约 / 资料 / 交付异常”）或直接转人工，由教务接管处理。' };
+        }
+        // AI 请求编号：静态自增序列（禁 Date.now/Math.random）
+        let aiReqSeq = 2077;
+        function appendAiSuggestCard(result, reqNo, contextObj) {
+            const list = document.getElementById('aiMessages');
+            const confColor = result.conf >= 80 ? '#16a34a' : result.conf >= 60 ? '#f59e0b' : '#ef4444';
+            const objText = contextObj ? result.obj + '（引用当前页对象：' + contextObj + '）' : result.obj;
+            const card = document.createElement('div');
+            card.className = 'ai-suggest-card';
+            card.innerHTML =
+                '<div class="ai-suggest-head">' +
+                    '<span class="ai-intent-tag">意图：' + result.intent + '</span>' +
+                    '<span class="ai-conf-num" style="color:' + confColor + '">置信度 ' + result.conf + '%</span>' +
+                '</div>' +
+                '<div class="ai-conf-bar"><div class="ai-conf-fill" style="width:' + result.conf + '%;background:' + confColor + '"></div></div>' +
+                '<div class="ai-suggest-obj"><i class="bi bi-link-45deg"></i> 关联对象：' + objText + '</div>' +
+                '<div class="ai-suggest-text">' + result.advice + '</div>' +
+                '<div class="ai-suggest-actions">' +
+                    '<button class="ai-btn-accept" onclick="aiAct(\'accept\', \'' + reqNo + '\')">采纳并执行</button>' +
+                    '<button class="ai-btn-human" onclick="aiAct(\'human\', \'' + reqNo + '\')">转人工</button>' +
+                    '<button class="ai-btn-reject" onclick="aiAct(\'reject\', \'' + reqNo + '\')">拒绝</button>' +
+                '</div>' +
+                '<div class="ai-suggest-link" onclick="loadPage(\'ai-request-detail.html\', \'AI 请求详情\')">查看 AI 请求 ' + reqNo + ' 详情 <i class="bi bi-arrow-right"></i></div>';
+            list.appendChild(card);
+            list.scrollTop = list.scrollHeight;
+        }
+        function aiAct(type, reqNo) {
+            const label = type === 'accept' ? '已采纳并执行' : type === 'human' ? '已转人工' : '已拒绝建议';
+            showToast(label + '，已生成AI请求 ' + reqNo + ' 进入队列');
+        }
+        function sendAiMessage() {
+            const input = document.getElementById('aiInput');
+            const text = input.value.trim();
+            if (!text) return;
+            const withContext = document.getElementById('aiContextChip').classList.contains('active');
+            const contextObj = withContext ? document.getElementById('currentPage').textContent : '';
+            appendAiMessage(withContext ? text + '（引用：' + contextObj + '）' : text, 'user');
+            input.value = '';
+            aiReqSeq += 1;
+            const reqNo = 'AIR' + aiReqSeq;
+            const result = resolveAiIntent(text);
+            setTimeout(() => appendAiSuggestCard(result, reqNo, contextObj), 220);
+        }
+        function handleAiKey(e) {
+            if (e.key === 'Enter') sendAiMessage();
+        }
+    </script>
+</body>
+</html>

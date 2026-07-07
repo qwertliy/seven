@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>财务总览</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <link href="css/finance.css" rel="stylesheet">
+    <style>
+        .trend-card { background:#fff; border-radius:8px; padding:18px; box-shadow:0 1px 3px rgba(0,0,0,0.05); }
+        .chart-title { font-size:15px; font-weight:600; margin-bottom:14px; }
+        .bar-chart { display:flex; align-items:flex-end; gap:18px; height:190px; padding-top:12px; }
+        .bar-item { flex:1; display:flex; flex-direction:column; align-items:center; gap:8px; }
+        .bar-pair { display:flex; gap:5px; align-items:flex-end; height:150px; }
+        .bar { width:18px; border-radius:4px 4px 0 0; }
+        .bar-label { font-size:11px; color:var(--text-secondary); }
+        .legend { display:flex; justify-content:center; gap:18px; margin-top:12px; }
+        .legend-item { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-secondary); }
+        .legend-dot { width:10px; height:10px; border-radius:2px; }
+        .age-row { display:grid; grid-template-columns:70px 1fr 72px; align-items:center; gap:10px; margin-bottom:13px; font-size:13px; }
+    </style>
+</head>
+<body style="padding: 16px;">
+    <div class="page-header">
+        <div>
+            <div class="page-title">财务总览</div>
+            <div class="page-subtitle">按实收、确收、应收、开票、代付拆开财务口径，串联订单、合同、SKU 和教务节点</div>
+        </div>
+        <div class="page-actions">
+            <select class="filter-select" style="width:auto;">
+                <option>今日</option>
+                <option>本周</option>
+                <option selected>本月</option>
+                <option>本季度</option>
+            </select>
+            <button class="btn btn-secondary"><i class="bi bi-download"></i> 导出看板</button>
+        </div>
+    </div>
+
+    <div class="finance-grid-4" style="margin-bottom:16px;">
+        <div class="stat-card metric-card" onclick="go('fin-payment-ledger.html','收款流水')">
+            <div class="metric-icon" style="background:#dbeafe;color:#2563eb;"><i class="bi bi-wallet2"></i></div>
+            <div class="stat-value">¥126,800</div>
+            <div class="stat-label">今日已确认收款</div>
+            <div class="stat-change up"><i class="bi bi-arrow-up"></i> C端 42 单，B端 2 笔</div>
+        </div>
+        <div class="stat-card metric-card" onclick="go('fin-payment-ledger.html','收款流水')">
+            <div class="metric-icon" style="background:#dcfce7;color:#16a34a;"><i class="bi bi-cash-stack"></i></div>
+            <div class="stat-value">¥1,268,400</div>
+            <div class="stat-label">本月实收</div>
+            <div class="stat-change up"><i class="bi bi-arrow-up"></i> 较上月 +12.4%</div>
+        </div>
+        <div class="stat-card metric-card" onclick="go('fin-revenue-confirmation.html','收入确认')">
+            <div class="metric-icon" style="background:#ede9fe;color:#7c3aed;"><i class="bi bi-check2-circle"></i></div>
+            <div class="stat-value">¥918,200</div>
+            <div class="stat-label">本月确收</div>
+            <div class="stat-change up"><i class="bi bi-arrow-up"></i> 已剔除代收代付</div>
+        </div>
+        <div class="stat-card metric-card" onclick="go('fin-revenue-confirmation.html','收入确认')">
+            <div class="metric-icon" style="background:#fef3c7;color:#d97706;"><i class="bi bi-hourglass"></i></div>
+            <div class="stat-value">¥356,900</div>
+            <div class="stat-label">待确收金额</div>
+            <div class="stat-change down"><i class="bi bi-exclamation-circle"></i> 31 条缺教务节点</div>
+        </div>
+    </div>
+
+    <div class="finance-grid-4" style="margin-bottom:16px;">
+        <div class="stat-card metric-card" onclick="go('fin-appraisal-payment.html','鉴定费代付')">
+            <div class="metric-icon" style="background:#cffafe;color:#0891b2;"><i class="bi bi-bank"></i></div>
+            <div class="stat-value">¥84,600</div>
+            <div class="stat-label">待代付鉴定费</div>
+            <div class="stat-change">可生成 3 个批次</div>
+        </div>
+        <div class="stat-card metric-card" onclick="go('fin-receivables.html','应收账款')">
+            <div class="metric-icon" style="background:#fee2e2;color:#dc2626;"><i class="bi bi-alarm"></i></div>
+            <div class="stat-value">¥486,000</div>
+            <div class="stat-label">应收余额</div>
+            <div class="stat-change down"><i class="bi bi-arrow-up"></i> 逾期 ¥116,000</div>
+        </div>
+        <div class="stat-card metric-card" onclick="go('fin-invoice-list.html','发票管理')">
+            <div class="metric-icon" style="background:#fce7f3;color:#db2777;"><i class="bi bi-receipt"></i></div>
+            <div class="stat-value">¥212,500</div>
+            <div class="stat-label">待开票金额</div>
+            <div class="stat-change">提前开票审批 4 单</div>
+        </div>
+        <div class="stat-card metric-card" onclick="go('fin-payment-ledger.html','收款流水')">
+            <div class="metric-icon" style="background:#f3f4f6;color:#4b5563;"><i class="bi bi-exclamation-triangle"></i></div>
+            <div class="stat-value">17</div>
+            <div class="stat-label">财务异常</div>
+            <div class="stat-change down"><i class="bi bi-dot"></i> 待匹配流水 9 条</div>
+        </div>
+    </div>
+
+    <div class="finance-layout">
+        <div>
+            <div class="trend-card" style="margin-bottom:16px;">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div class="chart-title">本月实收 vs 确收趋势</div>
+                    <div class="pill-group">
+                        <span class="pill"><i class="bi bi-circle-fill" style="color:#4A90E2;"></i> 实收</span>
+                        <span class="pill"><i class="bi bi-circle-fill" style="color:#7c3aed;"></i> 确收</span>
+                    </div>
+                </div>
+                <div class="bar-chart">
+                    <div class="bar-item">
+                        <div class="bar-pair"><div class="bar" style="height:72px;background:#4A90E2;"></div><div class="bar" style="height:52px;background:#7c3aed;"></div></div>
+                        <div class="bar-label">第1周</div>
+                    </div>
+                    <div class="bar-item">
+                        <div class="bar-pair"><div class="bar" style="height:108px;background:#4A90E2;"></div><div class="bar" style="height:90px;background:#7c3aed;"></div></div>
+                        <div class="bar-label">第2周</div>
+                    </div>
+                    <div class="bar-item">
+                        <div class="bar-pair"><div class="bar" style="height:126px;background:#4A90E2;"></div><div class="bar" style="height:104px;background:#7c3aed;"></div></div>
+                        <div class="bar-label">第3周</div>
+                    </div>
+                    <div class="bar-item">
+                        <div class="bar-pair"><div class="bar" style="height:142px;background:#4A90E2;"></div><div class="bar" style="height:120px;background:#7c3aed;"></div></div>
+                        <div class="bar-label">第4周</div>
+                    </div>
+                </div>
+                <div class="legend">
+                    <div class="legend-item"><div class="legend-dot" style="background:#4A90E2;"></div>到账并确认</div>
+                    <div class="legend-item"><div class="legend-dot" style="background:#7c3aed;"></div>收入确认</div>
+                </div>
+            </div>
+
+            <div class="data-card">
+                <div class="detail-header">
+                    <div class="detail-title">今日关键财务待办</div>
+                    <button class="btn btn-sm btn-secondary" onclick="go('fin-payment-ledger.html','收款流水')">查看全部</button>
+                </div>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>待办类型</th>
+                            <th>来源对象</th>
+                            <th>金额/数量</th>
+                            <th>当前状态</th>
+                            <th>负责人</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>银行流水待匹配</td>
+                            <td><a class="object-link" onclick="go('fin-payment-ledger.html','收款流水')">招商银行 202605170031</a></td>
+                            <td class="money-cell amount-warning">¥58,000</td>
+                            <td><span class="status-tag status-warning">付款方待确认</span></td>
+                            <td>B端销售 张伟</td>
+                            <td><button class="btn btn-sm btn-primary" onclick="go('fin-payment-ledger.html','收款流水')">去匹配</button></td>
+                        </tr>
+                        <tr>
+                            <td>鉴定费代付</td>
+                            <td><a class="object-link" onclick="go('fin-appraisal-payment.html','鉴定费代付')">消操中级 5月第2批</a></td>
+                            <td class="money-cell">36人 / ¥21,600</td>
+                            <td><span class="status-tag status-info">可生成批次</span></td>
+                            <td>教务 李老师</td>
+                            <td><button class="btn btn-sm btn-primary" onclick="go('fin-appraisal-payment.html','鉴定费代付')">生成批次</button></td>
+                        </tr>
+                        <tr>
+                            <td>收入确认异常</td>
+                            <td><a class="object-link" onclick="go('fin-revenue-confirmation.html','收入确认')">SKU-OFFLINE-002</a></td>
+                            <td class="money-cell amount-warning">¥34,800</td>
+                            <td><span class="status-tag status-danger">缺课程关闭日期</span></td>
+                            <td>财务 王会计</td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="go('fin-revenue-confirmation.html','收入确认')">查看原因</button></td>
+                        </tr>
+                        <tr>
+                            <td>提前开票审批</td>
+                            <td><a class="object-link" onclick="go('fin-invoice-list.html','发票管理')">HT-2026-001 尾款</a></td>
+                            <td class="money-cell amount-danger">¥145,000</td>
+                            <td><span class="status-tag status-warning">审批中</span></td>
+                            <td>财务主管</td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="go('fin-invoice-list.html','发票管理')">查看审批</button></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div>
+            <div class="workbench-card" style="margin-bottom:16px;">
+                <div class="workbench-title">工作台快捷入口</div>
+                <div class="todo-item">
+                    <div class="todo-icon" style="background:#dbeafe;color:#2563eb;"><i class="bi bi-link-45deg"></i></div>
+                    <div class="todo-main">
+                        <div class="todo-title">待匹配银行流水</div>
+                        <div class="todo-desc">对公到账未绑定合同或应收账单</div>
+                    </div>
+                    <button class="btn btn-sm btn-primary" onclick="go('fin-payment-ledger.html','收款流水')">处理</button>
+                </div>
+                <div class="todo-item">
+                    <div class="todo-icon" style="background:#dcfce7;color:#16a34a;"><i class="bi bi-check2-circle"></i></div>
+                    <div class="todo-main">
+                        <div class="todo-title">可自动确收</div>
+                        <div class="todo-desc">规则和教务节点均已满足</div>
+                    </div>
+                    <button class="btn btn-sm btn-secondary" onclick="go('fin-revenue-confirmation.html','收入确认')">查看</button>
+                </div>
+                <div class="todo-item">
+                    <div class="todo-icon" style="background:#fef3c7;color:#d97706;"><i class="bi bi-bank"></i></div>
+                    <div class="todo-main">
+                        <div class="todo-title">鉴定费待提交审批</div>
+                        <div class="todo-desc">2 个批次已生成未提交</div>
+                    </div>
+                    <button class="btn btn-sm btn-secondary" onclick="go('fin-appraisal-payment.html','鉴定费代付')">查看</button>
+                </div>
+            </div>
+
+            <div class="workbench-card" style="margin-bottom:16px;">
+                <div class="workbench-title">应收账龄分布</div>
+                <div class="age-row">
+                    <span>未到期</span>
+                    <div class="progress-bar"><div class="progress-fill" style="width: 52%;"></div></div>
+                    <strong>¥252k</strong>
+                </div>
+                <div class="age-row">
+                    <span>0-30天</span>
+                    <div class="progress-bar"><div class="progress-fill" style="width: 28%; background:#f59e0b;"></div></div>
+                    <strong>¥136k</strong>
+                </div>
+                <div class="age-row">
+                    <span>31-60天</span>
+                    <div class="progress-bar"><div class="progress-fill" style="width: 14%; background:#ef4444;"></div></div>
+                    <strong>¥68k</strong>
+                </div>
+                <div class="age-row">
+                    <span>60天以上</span>
+                    <div class="progress-bar"><div class="progress-fill" style="width: 6%; background:#991b1b;"></div></div>
+                    <strong>¥30k</strong>
+                </div>
+            </div>
+
+            <div class="workbench-card">
+                <div class="workbench-title">口径提醒</div>
+                <div class="rule-source">
+                    <div><strong>实收：</strong>已到账并确认的收款金额，含代收代付。</div>
+                    <div><strong>确收：</strong>符合 SKU/产品规则并完成收入确认的金额，不含鉴定费等代收代付。</div>
+                    <div><strong>应收：</strong>合同或订单应收未结清余额，B 端合同优先按收款计划生成。</div>
+                    <div><strong>开票：</strong>订单、合同或应收账单维度的发票申请和台账。</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function go(page, name) {
+            location.href = page;
+        }
+    </script>
+    <script src="js/finance-prototype.js"></script>
+</body>
+</html>

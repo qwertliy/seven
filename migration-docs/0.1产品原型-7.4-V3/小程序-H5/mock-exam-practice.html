@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>理论模拟考试</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; max-width: 414px; margin: 0 auto; min-height: 100vh; }
+        .header { background: #fff; padding: 16px; border-bottom: 1px solid #e5e7eb; display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 10; }
+        .back-btn { font-size: 20px; color: #333; cursor: pointer; }
+        .header-title { flex: 1; font-size: 16px; font-weight: 600; }
+        .timer { font-size: 14px; color: #f59e0b; font-weight: 600; }
+        .content { padding: 16px; padding-bottom: 120px; }
+        .progress-bar { height: 4px; background: #e5e7eb; margin-bottom: 16px; border-radius: 2px; overflow: hidden; }
+        .progress-fill { height: 100%; background: #4A90E2; transition: width 0.3s; }
+        .question-card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+        .question-title { font-size: 14px; font-weight: 600; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+        .question-title i { color: #4A90E2; }
+        .q-tag { font-size: 11px; padding: 2px 8px; border-radius: 8px; font-weight: 600; white-space: nowrap; }
+        .q-tag-blue { background: #dbeafe; color: #2563eb; }
+        .q-tag-purple { background: #ede9fe; color: #7c3aed; }
+        .q-tag-green { background: #dcfce7; color: #16a34a; }
+        .q-tag-orange { background: #fef3c7; color: #d97706; }
+        .question-text { font-size: 14px; line-height: 1.6; margin-bottom: 14px; }
+        .option-item { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 10px; font-size: 14px; line-height: 1.5; cursor: pointer; background: #fff; }
+        .option-item:last-child { margin-bottom: 0; }
+        .option-item.selected { border-color: #4A90E2; background: #f0f9ff; color: #1d4ed8; }
+        .option-key { width: 22px; height: 22px; border-radius: 50%; border: 1px solid #cbd5e1; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex-shrink: 0; }
+        .option-item.selected .option-key { background: #4A90E2; border-color: #4A90E2; color: #fff; }
+        .answer-area { background: #f8fafc; border-radius: 8px; padding: 16px; }
+        .voice-record { text-align: center; padding: 16px 12px; }
+        .record-btn { width: 72px; height: 72px; border-radius: 50%; background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%); border: none; color: #fff; font-size: 28px; cursor: pointer; }
+        .record-btn.recording { animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.1); } 100% { transform: scale(1); } }
+        .record-hint { font-size: 12px; color: #888; margin-top: 10px; }
+        .transcript-input { width: 100%; min-height: 110px; padding: 12px; border: 1px solid #e5e7eb; border-radius: 8px; font-size: 13px; line-height: 1.6; resize: none; background: #fff; }
+        .transcript-input:focus { outline: none; border-color: #4A90E2; }
+        .tips-card { background: #fef3c7; border-radius: 8px; padding: 12px; margin-bottom: 16px; }
+        .tips-title { font-size: 13px; font-weight: 500; color: #92400e; margin-bottom: 4px; }
+        .tips-content { font-size: 12px; color: #78350f; line-height: 1.6; }
+        .bottom-bar { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 414px; background: #fff; padding: 12px 16px; display: flex; gap: 12px; border-top: 1px solid #e5e7eb; z-index: 20; }
+        .bottom-btn { flex: 1; padding: 12px; border-radius: 8px; border: none; font-size: 14px; font-weight: 600; cursor: pointer; }
+        .btn-save { background: #f3f4f6; color: #333; }
+        .btn-submit { background: #10b981; color: #fff; }
+        .btn-confirm-mini { border: none; border-radius: 8px; background: #4A90E2; color: #fff; font-size: 13px; font-weight: 600; padding: 10px 14px; width: 100%; margin-top: 10px; cursor: pointer; }
+        /* 交卷确认弹窗 */
+        .mask { position: fixed; inset: 0; background: rgba(0,0,0,0.45); display: none; align-items: center; justify-content: center; z-index: 200; }
+        .mask.show { display: flex; }
+        .modal-box { width: 82%; max-width: 320px; background: #fff; border-radius: 14px; padding: 20px; }
+        .modal-title { font-size: 16px; font-weight: 700; text-align: center; margin-bottom: 10px; }
+        .modal-desc { font-size: 13px; color: #64748b; line-height: 1.7; text-align: center; margin-bottom: 16px; }
+        .modal-btns { display: flex; gap: 10px; }
+        .modal-btn { flex: 1; padding: 11px; border-radius: 8px; border: none; font-size: 14px; font-weight: 600; cursor: pointer; }
+        .modal-cancel { background: #f3f4f6; color: #333; }
+        .modal-ok { background: #10b981; color: #fff; }
+        /* 轻提示 */
+        .toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: rgba(0,0,0,0.75); color: #fff; font-size: 13px; padding: 9px 16px; border-radius: 8px; display: none; z-index: 300; white-space: nowrap; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <i class="bi bi-arrow-left back-btn" onclick="exitExam()"></i>
+        <div class="header-title">理论模拟考试</div>
+        <div class="timer"><i class="bi bi-clock"></i> 剩余 45:12</div>
+    </div>
+
+    <div class="content">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <span style="font-size: 13px; color: #666;">已答 3 / 4 题（示例节选）</span>
+            <span style="font-size: 13px; color: #4A90E2;">消操中级监控 · 理论全真模拟卷一</span>
+        </div>
+        <div class="progress-bar">
+            <div class="progress-fill" style="width: 75%;"></div>
+        </div>
+
+        <div class="tips-card">
+            <div class="tips-title"><i class="bi bi-lightbulb"></i> 作答说明</div>
+            <div class="tips-content">客观题交卷后自动评分；语音/开放题由 AI 初评后提交老师复核，最终成绩以教师确认为准。作答中可随时「暂存」，到截止时间未交卷将自动收卷。</div>
+        </div>
+
+        <!-- 单选题 -->
+        <div class="question-card">
+            <div class="question-title"><i class="bi bi-1-circle"></i> 问题 1 <span class="q-tag q-tag-blue">单选题 · 1 分</span></div>
+            <div class="question-text">湿式自动喷水灭火系统中，直接探测火灾并开始喷水的部件是（　）。</div>
+            <div class="option-item"><span class="option-key">A</span>感烟火灾探测器</div>
+            <div class="option-item selected"><span class="option-key">B</span>闭式喷头</div>
+            <div class="option-item"><span class="option-key">C</span>手动火灾报警按钮</div>
+            <div class="option-item"><span class="option-key">D</span>水流指示器</div>
+        </div>
+
+        <!-- 多选题 -->
+        <div class="question-card">
+            <div class="question-title"><i class="bi bi-2-circle"></i> 问题 2 <span class="q-tag q-tag-purple">多选题 · 2 分</span></div>
+            <div class="question-text">消防控制室值班记录应当包含以下哪些内容？（多选）</div>
+            <div class="option-item selected"><span class="option-key">A</span>值班人员与交接班时间</div>
+            <div class="option-item selected"><span class="option-key">B</span>火警、故障信息及处理情况</div>
+            <div class="option-item selected"><span class="option-key">C</span>消防设施运行状况</div>
+            <div class="option-item"><span class="option-key">D</span>单位员工考勤与休假安排</div>
+        </div>
+
+        <!-- 判断题 -->
+        <div class="question-card">
+            <div class="question-title"><i class="bi bi-3-circle"></i> 问题 3 <span class="q-tag q-tag-green">判断题 · 1 分</span></div>
+            <div class="question-text">火灾报警控制器发出报警信号后，值班人员可以先直接复位主机，再派人到现场核实。</div>
+            <div class="option-item"><span class="option-key">√</span>正确</div>
+            <div class="option-item selected"><span class="option-key">×</span>错误</div>
+        </div>
+
+        <!-- 口述题（语音回答） -->
+        <div class="question-card">
+            <div class="question-title"><i class="bi bi-4-circle"></i> 问题 4 <span class="q-tag q-tag-orange">口述题 · 语音回答</span></div>
+            <div class="question-text">请描述消防控制室的日常检查流程，包括需要检查的设备和记录的内容。</div>
+            <div class="answer-area">
+                <div class="voice-record" id="voiceRecord">
+                    <button class="record-btn" id="recordBtn">
+                        <i class="bi bi-mic-fill"></i>
+                    </button>
+                    <div class="record-hint">点击按钮开始录音，再次点击停止</div>
+                    <div style="font-size: 12px; color: #4A90E2; margin-top: 8px;" id="recordStatus">准备录音...</div>
+                </div>
+                <!-- 录音停止后：可编辑转写文本 + 确认提交（不向学员展示 AI 中间评分信息） -->
+                <div id="transcriptPanel" style="display:none; margin-top:14px;">
+                    <div style="font-size:12px; color:#4A90E2; font-weight:600; margin-bottom:6px;"><i class="bi bi-file-text"></i> 语音转写文本（可编辑）</div>
+                    <textarea class="transcript-input" id="transcriptText">消防控制室每天要检查火灾报警控制器、联动控制设备运行是否正常，查看有无报警和故障信号，检查主备电源自动切换情况，并如实填写值班记录。</textarea>
+                    <div style="font-size:11px; color:#94a3b8; margin-top:6px;">请核对转写内容，可直接修改文字，确认无误后提交。</div>
+                    <button class="btn-confirm-mini" onclick="confirmTranscript()"><i class="bi bi-check2-circle"></i> 确认无误并提交</button>
+                </div>
+                <div id="transcriptDone" style="display:none; margin-top:14px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:12px; font-size:13px; color:#166534;">
+                    <i class="bi bi-check-circle"></i> 已提交，成绩以教师确认后为准。
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="bottom-bar">
+        <button class="bottom-btn btn-save" onclick="saveDraft()"><i class="bi bi-save"></i> 暂存</button>
+        <button class="bottom-btn btn-submit" onclick="openSubmit()"><i class="bi bi-send-check"></i> 交卷</button>
+    </div>
+
+    <!-- 交卷确认弹窗 -->
+    <div class="mask" id="submitMask">
+        <div class="modal-box">
+            <div class="modal-title">确认交卷？</div>
+            <div class="modal-desc">已答 3 / 4 题，还有 1 题未完成。<br>交卷后不可再修改，客观题即时出分，口述题待教师确认后计入成绩。</div>
+            <div class="modal-btns">
+                <button class="modal-btn modal-cancel" onclick="closeSubmit()">继续作答</button>
+                <button class="modal-btn modal-ok" onclick="location.href='mock-exam-result.html'">确认交卷</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script>
+        // 录音：停止后生成可编辑转写文本，由学员确认后提交（不展示 AI 命中/置信度等中间信息）
+        document.getElementById('recordBtn').addEventListener('click', function() {
+            this.classList.toggle('recording');
+            const icon = this.querySelector('i');
+            const status = document.getElementById('recordStatus');
+            if (this.classList.contains('recording')) {
+                icon.className = 'bi bi-stop-fill';
+                status.textContent = '正在录音中...';
+                status.style.color = '#ef4444';
+            } else {
+                icon.className = 'bi bi-mic-fill';
+                status.textContent = '录音完成，正在生成转写文本...';
+                status.style.color = '#10b981';
+                setTimeout(function() {
+                    status.textContent = '转写完成，请核对下方文本';
+                    document.getElementById('transcriptPanel').style.display = 'block';
+                }, 1000);
+            }
+        });
+
+        // 学员确认转写文本后提交（中性反馈，不透出 AI 初评细节）
+        function confirmTranscript() {
+            document.getElementById('transcriptPanel').style.display = 'none';
+            document.getElementById('voiceRecord').style.display = 'none';
+            document.getElementById('transcriptDone').style.display = 'block';
+            showToast('口述题已提交');
+        }
+
+        function saveDraft() { showToast('已暂存当前作答，可稍后继续'); }
+        function openSubmit() { document.getElementById('submitMask').classList.add('show'); }
+        function closeSubmit() { document.getElementById('submitMask').classList.remove('show'); }
+
+        // 确定性返回：退出前提示暂存，回模考列表页
+        function exitExam() {
+            if (confirm('退出将自动暂存当前作答，确定退出考试吗？')) {
+                location.href = 'mock-exam.html';
+            }
+        }
+
+        function showToast(msg) {
+            const t = document.getElementById('toast');
+            t.textContent = msg;
+            t.style.display = 'block';
+            setTimeout(function() { t.style.display = 'none'; }, 1800);
+        }
+    </script>
+</body>
+</html>

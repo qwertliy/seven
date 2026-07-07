@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>成绩管理</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+</head>
+<body style="background: #f5f7fa; padding: 16px;">
+    <div class="page-header">
+        <div class="page-title">成绩管理</div>
+        <div class="page-actions">
+            <button class="btn btn-secondary"><i class="bi bi-download"></i> 导出</button>
+            <button class="btn btn-primary"><i class="bi bi-upload"></i> 批量导入</button>
+        </div>
+    </div>
+
+    <div class="stats-row">
+        <div class="stat-card">
+            <div class="stat-value">680</div>
+            <div class="stat-label">参考人数</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">512</div>
+            <div class="stat-label">通过人数</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">75.3%</div>
+            <div class="stat-label">通过率</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">78.5</div>
+            <div class="stat-label">平均分</div>
+        </div>
+    </div>
+
+    <div class="filter-card">
+        <div class="filter-row">
+            <div class="filter-item">
+                <div class="filter-label">关键词</div>
+                <input type="text" class="filter-input" placeholder="姓名/身份证">
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">考试类型</div>
+                <select class="filter-select">
+                    <option value="">全部类型</option>
+                    <option>消防设施操作员</option>
+                    <option>注册安全工程师</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">考试批次</div>
+                <select class="filter-select">
+                    <option value="">全部批次</option>
+                    <option>2026年3月批次</option>
+                    <option>2026年2月批次</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">考试结果</div>
+                <select class="filter-select">
+                    <option value="">全部结果</option>
+                    <option>通过</option>
+                    <option>未通过</option>
+                </select>
+            </div>
+            <div class="filter-item" style="flex-direction: row; gap: 8px; align-items: flex-end;">
+                <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                <button class="btn btn-secondary">重置</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="data-card">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th style="width: 40px;"><input type="checkbox" class="checkbox"></th>
+                    <th style="width: 80px;">学员姓名</th>
+                    <th style="width: 140px;">身份证号</th>
+                    <th style="width: 120px;">考试类型</th>
+                    <th style="width: 100px;">考试批次</th>
+                    <th style="width: 80px;">理论成绩</th>
+                    <th style="width: 80px;">实操成绩</th>
+                    <th style="width: 80px;">总成绩</th>
+                    <th style="width: 80px;">考试结果</th>
+                    <th style="width: 140px;">考试时间</th>
+                    <th style="width: 100px;">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>张三</td>
+                    <td>5001**********1234</td>
+                    <td>消防设施操作员（初级）</td>
+                    <td>2026年3月批次</td>
+                    <td>85</td>
+                    <td>82</td>
+                    <td style="font-weight: 600;">83.5</td>
+                    <td><span class="status-tag status-success">通过</span></td>
+                    <td>2026-03-20</td>
+                    <td>
+                        <button class="action-btn action-btn-secondary">详情</button>
+                        <button class="action-btn action-btn-secondary">证书</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>李四</td>
+                    <td>5002**********5678</td>
+                    <td>消防设施操作员（中级）</td>
+                    <td>2026年3月批次</td>
+                    <td>72</td>
+                    <td>68</td>
+                    <td style="font-weight: 600;">70</td>
+                    <td><span class="status-tag status-success">通过</span></td>
+                    <td>2026-03-20</td>
+                    <td>
+                        <button class="action-btn action-btn-secondary">详情</button>
+                        <button class="action-btn action-btn-secondary">证书</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>王五</td>
+                    <td>5003**********9012</td>
+                    <td>消防设施操作员（初级）</td>
+                    <td>2026年3月批次</td>
+                    <td>58</td>
+                    <td>55</td>
+                    <td style="font-weight: 600;">56.5</td>
+                    <td><span class="status-tag status-danger">未通过</span></td>
+                    <td>2026-03-20</td>
+                    <td>
+                        <button class="action-btn action-btn-secondary">详情</button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+        <div class="pagination-area">
+            <div class="pagination-info">共 <strong>680</strong> 条记录</div>
+            <div class="pagination-btns">
+                <button class="page-btn" disabled>上一页</button>
+                <button class="page-btn active">1</button>
+                <button class="page-btn">2</button>
+                <button class="page-btn">3</button>
+                <button class="page-btn">下一页</button>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

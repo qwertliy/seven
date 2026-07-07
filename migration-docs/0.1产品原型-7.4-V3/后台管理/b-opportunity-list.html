@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>商机列表</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        body { background: #f5f7fa; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        .page-title { font-size: 20px; font-weight: 600; color: #1a1f36; }
+        .filter-card { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 20px; box-shadow: 0 2px 12px rgba(0,0,0,0.04); }
+        .filter-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-end; }
+        .filter-item { display: flex; flex-direction: column; gap: 6px; }
+        .filter-label { font-size: 12px; color: #666; }
+        .filter-input { padding: 8px 12px; border: 1px solid #e5e7eb; border-radius: 6px; font-size: 13px; min-width: 140px; }
+        .btn-primary-custom { background: #4A90E2; color: #fff; border: none; padding: 8px 20px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+        .btn-secondary-custom { background: #fff; color: #666; border: 1px solid #e5e7eb; padding: 8px 20px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+        .stats-row { display: flex; gap: 16px; margin-bottom: 20px; }
+        .stat-card { background: #fff; border-radius: 8px; padding: 16px 24px; flex: 1; box-shadow: 0 2px 8px rgba(0,0,0,0.04); }
+        .stat-value { font-size: 24px; font-weight: 700; color: #1a1f36; }
+        .stat-label { font-size: 13px; color: #666; }
+        .opportunity-card { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 2px 12px rgba(0,0,0,0.04); }
+        .opportunity-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
+        .opportunity-info { flex: 1; }
+        .opportunity-name { font-size: 16px; font-weight: 600; color: #1a1f36; }
+        .opportunity-enterprise { font-size: 13px; color: #666; margin-top: 4px; }
+        .opportunity-tags { display: flex; gap: 8px; margin-top: 8px; }
+        .tag { padding: 2px 8px; border-radius: 4px; font-size: 11px; }
+        .stage-1 { background: #f3f4f6; color: #6b7280; }
+        .stage-2 { background: #fef3c7; color: #d97706; }
+        .stage-3 { background: #fed7aa; color: #ea580c; }
+        .stage-4 { background: #dbeafe; color: #2563eb; }
+        .stage-5 { background: #e0f2fe; color: #0284c7; }
+        .stage-6 { background: #dcfce7; color: #16a34a; }
+        .stage-7 { background: #d1fae5; color: #059669; }
+        .stage-8 { background: #a7f3d0; color: #047857; }
+        .stage-9 { background: #6ee7b7; color: #065f46; }
+        .opportunity-stats { display: flex; gap: 24px; text-align: right; }
+        .stat-item { }
+        .stat-value { font-size: 16px; font-weight: 600; color: #1a1f36; }
+        .stat-label { font-size: 12px; color: #666; }
+        .stage-progress { margin-bottom: 16px; }
+        .stage-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: #e5e7eb; }
+        .stage-fill { height: 100%; transition: width 0.3s; }
+        .stage-labels { display: flex; justify-content: space-between; margin-top: 8px; }
+        .stage-label { font-size: 10px; color: #666; }
+        .stage-label.active { color: #4A90E2; font-weight: 600; }
+        .opportunity-detail { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; padding-top: 16px; border-top: 1px solid #f0f0f0; }
+        .detail-item { }
+        .detail-label { font-size: 12px; color: #666; }
+        .detail-value { font-size: 13px; color: #1a1f36; margin-top: 4px; }
+        .action-btn { padding: 8px 16px; border: none; border-radius: 6px; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; }
+        .action-btn-primary { background: #4A90E2; color: #fff; }
+        .action-btn-secondary { background: #f3f4f6; color: #666; }
+        .probability-bar { width: 100px; height: 6px; background: #e5e7eb; border-radius: 3px; overflow: hidden; }
+        .probability-fill { height: 100%; background: #10b981; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">商机管理</div>
+            <div>
+                <button class="btn-secondary-custom me-2"><i class="bi bi-grid-3x3-gap"></i> 看板视图</button>
+                <button class="btn-primary-custom"><i class="bi bi-plus-lg"></i> 新增商机</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">28</div>
+                <div class="stat-label">商机总数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">¥1,680,000</div>
+                <div class="stat-label">预计总金额</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">68%</div>
+                <div class="stat-label">平均成功率</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">5</div>
+                <div class="stat-label">本周新增</div>
+            </div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item">
+                    <div class="filter-label">关键词</div>
+                    <input type="text" class="filter-input" placeholder="商机名称/企业名称">
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">商机阶段</div>
+                    <select class="filter-input">
+                        <option>全部阶段</option>
+                        <option>客户建档</option>
+                        <option>找到内线</option>
+                        <option>锁定决策人</option>
+                        <option>需求挖掘</option>
+                        <option>方案呈现</option>
+                        <option>招投标/谈判</option>
+                        <option>内部审批</option>
+                        <option>合同签订</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">证书类型</div>
+                    <select class="filter-input">
+                        <option>全部类型</option>
+                        <option>消操</option>
+                        <option>注安</option>
+                        <option>一消</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">归属销售</div>
+                    <select class="filter-input">
+                        <option>全部销售</option>
+                        <option>陈经理</option>
+                        <option>刘主管</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <button class="btn-primary-custom"><i class="bi bi-search"></i> 查询</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="opportunity-card">
+            <div class="opportunity-header">
+                <div class="opportunity-info">
+                    <div class="opportunity-name">万科物业2026年度消防培训项目</div>
+                    <div class="opportunity-enterprise"><i class="bi bi-building"></i> 万科物业管理有限公司</div>
+                    <div class="opportunity-tags">
+                        <span class="tag stage-6">招投标/谈判</span>
+                    </div>
+                </div>
+                <div class="opportunity-stats">
+                    <div class="stat-item">
+                        <div class="stat-value">¥80,000</div>
+                        <div class="stat-label">预计金额</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value">50人</div>
+                        <div class="stat-label">预计人数</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value">75%</div>
+                        <div class="stat-label">成功概率</div>
+                        <div class="probability-bar" style="margin-top: 4px;">
+                            <div class="probability-fill" style="width: 75%;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="stage-progress">
+                <div class="stage-bar">
+                    <div class="stage-fill" style="width: 66.7%; background: linear-gradient(90deg, #4A90E2, #10b981);"></div>
+                </div>
+                <div class="stage-labels">
+                    <span class="stage-label">建档</span>
+                    <span class="stage-label">内线</span>
+                    <span class="stage-label">决策人</span>
+                    <span class="stage-label">需求</span>
+                    <span class="stage-label">方案</span>
+                    <span class="stage-label active">招投标</span>
+                    <span class="stage-label">审批</span>
+                    <span class="stage-label">签订</span>
+                    <span class="stage-label">交付</span>
+                </div>
+            </div>
+            <div class="opportunity-detail">
+                <div class="detail-item">
+                    <div class="detail-label">证书类型</div>
+                    <div class="detail-value">消操、注安</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">商机来源</div>
+                    <div class="detail-value">老客户续约</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">竞争对手</div>
+                    <div class="detail-value">XX培训机构</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">归属销售</div>
+                    <div class="detail-value">陈经理</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">期望完成</div>
+                    <div class="detail-value">2026-04-30</div>
+                </div>
+            </div>
+            <div style="margin-top: 16px; display: flex; gap: 8px;">
+                <button class="action-btn action-btn-primary"><i class="bi bi-chat-dots"></i> 添加跟进</button>
+                <button class="action-btn action-btn-secondary"><i class="bi bi-arrow-right-circle"></i> 推进阶段</button>
+                <button class="action-btn action-btn-secondary"><i class="bi bi-eye"></i> 详情</button>
+            </div>
+        </div>
+
+        <div class="opportunity-card">
+            <div class="opportunity-header">
+                <div class="opportunity-info">
+                    <div class="opportunity-name">龙湖物业消操培训项目</div>
+                    <div class="opportunity-enterprise"><i class="bi bi-building"></i> 龙湖物业服务集团有限公司</div>
+                    <div class="opportunity-tags">
+                        <span class="tag stage-4">需求挖掘</span>
+                    </div>
+                </div>
+                <div class="opportunity-stats">
+                    <div class="stat-item">
+                        <div class="stat-value">¥50,000</div>
+                        <div class="stat-label">预计金额</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value">30人</div>
+                        <div class="stat-label">预计人数</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value">50%</div>
+                        <div class="stat-label">成功概率</div>
+                        <div class="probability-bar" style="margin-top: 4px;">
+                            <div class="probability-fill" style="width: 50%;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="stage-progress">
+                <div class="stage-bar">
+                    <div class="stage-fill" style="width: 44.4%; background: linear-gradient(90deg, #4A90E2, #10b981);"></div>
+                </div>
+                <div class="stage-labels">
+                    <span class="stage-label">建档</span>
+                    <span class="stage-label">内线</span>
+                    <span class="stage-label">决策人</span>
+                    <span class="stage-label active">需求</span>
+                    <span class="stage-label">方案</span>
+                    <span class="stage-label">招投标</span>
+                    <span class="stage-label">审批</span>
+                    <span class="stage-label">签订</span>
+                    <span class="stage-label">交付</span>
+                </div>
+            </div>
+            <div class="opportunity-detail">
+                <div class="detail-item">
+                    <div class="detail-label">证书类型</div>
+                    <div class="detail-value">消操</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">商机来源</div>
+                    <div class="detail-value">主动开发</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">竞争对手</div>
+                    <div class="detail-value">暂无</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">归属销售</div>
+                    <div class="detail-value">刘主管</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">期望完成</div>
+                    <div class="detail-value">2026-05-15</div>
+                </div>
+            </div>
+            <div style="margin-top: 16px; display: flex; gap: 8px;">
+                <button class="action-btn action-btn-primary"><i class="bi bi-chat-dots"></i> 添加跟进</button>
+                <button class="action-btn action-btn-secondary"><i class="bi bi-arrow-right-circle"></i> 推进阶段</button>
+                <button class="action-btn action-btn-secondary"><i class="bi bi-eye"></i> 详情</button>
+            </div>
+        </div>
+
+        <div class="opportunity-card">
+            <div class="opportunity-header">
+                <div class="opportunity-info">
+                    <div class="opportunity-name">华能消防注安培训项目</div>
+                    <div class="opportunity-enterprise"><i class="bi bi-building"></i> 华能消防工程有限公司</div>
+                    <div class="opportunity-tags">
+                        <span class="tag stage-2">找到内线</span>
+                    </div>
+                </div>
+                <div class="opportunity-stats">
+                    <div class="stat-item">
+                        <div class="stat-value">¥35,000</div>
+                        <div class="stat-label">预计金额</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value">20人</div>
+                        <div class="stat-label">预计人数</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value">30%</div>
+                        <div class="stat-label">成功概率</div>
+                        <div class="probability-bar" style="margin-top: 4px;">
+                            <div class="probability-fill" style="width: 30%;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="stage-progress">
+                <div class="stage-bar">
+                    <div class="stage-fill" style="width: 22.2%; background: linear-gradient(90deg, #4A90E2, #10b981);"></div>
+                </div>
+                <div class="stage-labels">
+                    <span class="stage-label">建档</span>
+                    <span class="stage-label active">内线</span>
+                    <span class="stage-label">决策人</span>
+                    <span class="stage-label">需求</span>
+                    <span class="stage-label">方案</span>
+                    <span class="stage-label">招投标</span>
+                    <span class="stage-label">审批</span>
+                    <span class="stage-label">签订</span>
+                    <span class="stage-label">交付</span>
+                </div>
+            </div>
+            <div class="opportunity-detail">
+                <div class="detail-item">
+                    <div class="detail-label">证书类型</div>
+                    <div class="detail-value">注安</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">商机来源</div>
+                    <div class="detail-value">转介绍</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">竞争对手</div>
+                    <div class="detail-value">XX教育</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">归属销售</div>
+                    <div class="detail-value">陈经理</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">期望完成</div>
+                    <div class="detail-value">2026-06-30</div>
+                </div>
+            </div>
+            <div style="margin-top: 16px; display: flex; gap: 8px;">
+                <button class="action-btn action-btn-primary"><i class="bi bi-chat-dots"></i> 添加跟进</button>
+                <button class="action-btn action-btn-secondary"><i class="bi bi-arrow-right-circle"></i> 推进阶段</button>
+                <button class="action-btn action-btn-secondary"><i class="bi bi-eye"></i> 详情</button>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
