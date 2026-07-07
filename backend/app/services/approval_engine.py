@@ -2227,13 +2227,17 @@ def _sync_c_order_low_price_approval_state(
             order,
             approved_low_price_instance_id=approval_instance_id,
         )
-        ensure_c_order_effective_side_effects(
+        student = ensure_c_order_effective_side_effects(
             db,
             order,
             operator,
             source="LOW_PRICE_APPROVED",
             approved_low_price_instance_id=approval_instance_id,
         )
+        if student is not None:
+            from app.services.hanlian_academy_sync import sync_paid_order_to_hanlian_academy
+
+            sync_paid_order_to_hanlian_academy(db, order, student, operator)
     elif approval_status == "REJECTED":
         operator = db.query(UnifiedUser).filter(UnifiedUser.id == operator_id).first() if operator_id else None
         from app.services.crm_c import LOW_PRICE_REJECTED_EFFECT_REASON
