@@ -9,9 +9,11 @@ import { formatDateTime } from "@/utils/date";
 import { maskPhoneNumber } from "@/utils/phone";
 import {
   getStorageText,
+  replaceTo,
   setStorageText,
   STUDENT_PORTAL_SELECTED_ARCHIVE_KEY,
   STUDENT_PORTAL_SELECTED_ORDER_ID_KEY,
+  ROUTES,
   showToast,
 } from "@/utils/platform";
 import type { StudentLoginArchive } from "@/types/material";
@@ -37,6 +39,46 @@ function formatLessonSchedule(startAt?: string | null, endAt?: string | null) {
   const parsed = new Date(startAt);
   const weekText = Number.isNaN(parsed.getTime()) ? "" : ` ${weekLabels[parsed.getDay()]}`;
   return `${startText.slice(0, 10)}${weekText} ${startText.slice(11, 16)}${endText ? ` - ${endText}` : ""}`;
+}
+
+/** Render an animated loading placeholder for service-like data cards. */
+function ServiceCardSkeleton() {
+  return (
+    <View className="home-service-skeleton">
+      <View className="home-skeleton-head">
+        <View className="home-skeleton-avatar" />
+        <View className="home-skeleton-main">
+          <View className="home-skeleton-bar long" />
+          <View className="home-skeleton-bar medium" />
+        </View>
+        <View className="home-skeleton-pill" />
+      </View>
+      <View className="home-skeleton-bar full" />
+      <View className="home-skeleton-steps">
+        {progressLabels.map((label) => (
+          <View key={label} className="home-skeleton-step">
+            <View className="home-skeleton-dot" />
+            <View className="home-skeleton-bar tiny" />
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** Render an empty state when the student has no active service data. */
+function EmptyServiceCard() {
+  return (
+    <View className="home-service-empty">
+      <View className="home-service-empty-icon">
+        <Text className="iconfont icon-fuwu home-service-empty-glyph" />
+      </View>
+      <View className="home-service-empty-body">
+        <Text className="home-service-empty-title">暂无进行中的服务</Text>
+        <Text className="home-service-empty-desc">报名服务生成后会在这里展示办理进度</Text>
+      </View>
+    </View>
+  );
 }
 
 /** Render the student home dashboard. */
@@ -103,10 +145,12 @@ function HomePage() {
   const todoItems = payload?.todoItems || [];
   const nextLesson = payload?.nextLesson || null;
   const notices = payload?.notices?.items || payload?.noticeItems || [];
-  const serviceTitle = service?.title || activeArchive?.productName || "暂无服务";
+  const hasServiceData = Boolean(service?.title || activeArchive?.productName || activeArchive?.certificateName);
+  const displayName = loading ? "-" : payload?.displayName || currentStudent?.studentName || payload?.student.studentName || "-";
+  const serviceTitle = service?.title || activeArchive?.productName || activeArchive?.certificateName || "";
   const isFireOperatorService = serviceTitle.includes("消防设施操作员");
   const serviceIconClass = isFireOperatorService ? "icon-huo" : "icon-fuwu";
-  const displayPhone = maskPhoneNumber(currentStudent?.phone || payload?.student.phone || "");
+  const displayPhone = loading ? "-" : maskPhoneNumber(currentStudent?.phone || payload?.student.phone || "") || "-";
   const nextLessonTime = formatLessonSchedule(nextLesson?.startAt, nextLesson?.endAt);
   const hasNextLesson = Boolean(nextLesson);
 
@@ -135,7 +179,7 @@ function HomePage() {
             <View className="home-greet" onClick={() => setSwitchVisible(true)}>
               <Text className="home-greet-hi">下午好，欢迎回来</Text>
               <Text className="home-greet-name">
-                <Text className="home-greet-name-text">{payload?.displayName || currentStudent?.studentName || payload?.student.studentName || "学员"}</Text>
+                <Text className="home-greet-name-text">{displayName}</Text>
                 <Text className="iconfont icon-xiangxiaxuanze home-greet-arrow" />
               </Text>
               <Text className="home-greet-phone">{displayPhone}</Text>
@@ -148,7 +192,7 @@ function HomePage() {
 
           <View className="home-identity-switch" onClick={() => setSwitchVisible(true)}>
             <Text className="home-identity-tag">当前身份</Text>
-            <Text className="home-identity-name">{activeArchive?.selectionTitle || activeArchive?.productName || "未选择档案"}</Text>
+            <Text className="home-identity-name">{loading ? "-" : activeArchive?.selectionTitle || activeArchive?.productName || "-"}</Text>
             <Text className="home-identity-more">切换 ›</Text>
           </View>
 
@@ -173,35 +217,41 @@ function HomePage() {
             <Text className="iconfont icon-fuwu home-section-icon" />
             <Text>进行中的服务</Text>
           </View>
-          <View className="home-service-card" onClick={() => openPlaceholder("服务详情待接入")}>
-            <View className="home-service-head">
-              <View className="home-service-cover">
-                <Text className={`iconfont ${serviceIconClass} home-service-cover-icon ${isFireOperatorService ? "fire" : ""}`} />
+          {loading ? (
+            <ServiceCardSkeleton />
+          ) : hasServiceData ? (
+            <View className="home-service-card" onClick={() => openPlaceholder("服务详情待接入")}>
+              <View className="home-service-head">
+                <View className="home-service-cover">
+                  <Text className={`iconfont ${serviceIconClass} home-service-cover-icon ${isFireOperatorService ? "fire" : ""}`} />
+                </View>
+                <View className="home-service-info">
+                  <Text className="home-service-title">{serviceTitle}</Text>
+                  <Text className="home-service-sub">{service?.sub || activeArchive?.selectionSubtitle || "-"}</Text>
+                </View>
+                <Text className="home-service-badge">进行中</Text>
               </View>
-              <View className="home-service-info">
-                <Text className="home-service-title">{serviceTitle}</Text>
-                <Text className="home-service-sub">{service?.sub || activeArchive?.selectionSubtitle || ""}</Text>
+              <View className="home-service-current">
+                <Text className="home-service-current-icon">✓</Text>
+                <Text className="home-service-current-text">{service?.currentProgress || payload?.materialStatus || "-"}</Text>
               </View>
-              <Text className="home-service-badge">进行中</Text>
+              <View className="home-life-steps">
+                {progressLabels.map((label, index) => {
+                  const step = index + 1;
+                  const done = step < (service?.progressStep || 1);
+                  const current = step === (service?.progressStep || 1);
+                  return (
+                    <View key={label} className={`home-life-step ${done ? "done" : ""} ${current ? "current" : ""}`}>
+                      <View className={`home-life-dot ${done ? "done" : ""} ${current ? "current" : ""}`}>{done ? "✓" : ""}</View>
+                      <Text className={`home-life-label ${done ? "done" : ""} ${current ? "current" : ""}`}>{label}</Text>
+                    </View>
+                  );
+                })}
+              </View>
             </View>
-            <View className="home-service-current">
-              <Text className="home-service-current-icon">✓</Text>
-              <Text className="home-service-current-text">{service?.currentProgress || payload?.materialStatus || "未开始"}</Text>
-            </View>
-            <View className="home-life-steps">
-              {progressLabels.map((label, index) => {
-                const step = index + 1;
-                const done = step < (service?.progressStep || 1);
-                const current = step === (service?.progressStep || 1);
-                return (
-                  <View key={label} className={`home-life-step ${done ? "done" : ""} ${current ? "current" : ""}`}>
-                    <View className={`home-life-dot ${done ? "done" : ""} ${current ? "current" : ""}`}>{done ? "✓" : ""}</View>
-                    <Text className={`home-life-label ${done ? "done" : ""} ${current ? "current" : ""}`}>{label}</Text>
-                  </View>
-                );
-              })}
-            </View>
-          </View>
+          ) : (
+            <EmptyServiceCard />
+          )}
 
           <View className="home-section-row">
             <View className="home-section-title inline">
@@ -316,7 +366,7 @@ function HomePage() {
             <Text className="iconfont icon-daiban home-tab-icon" />
             <Text className="home-tab-label">服务</Text>
           </View>
-          <View className="home-tab" onClick={() => openPlaceholder("我的页待接入")}>
+          <View className="home-tab" onClick={() => void replaceTo(ROUTES.mine)}>
             <Text className="iconfont icon-yonghu home-tab-icon" />
             <Text className="home-tab-label">我的</Text>
           </View>
@@ -333,7 +383,7 @@ function HomePage() {
                   return (
                     <View key={identity.id} className={`home-switch-item ${active ? "active" : ""}`} onClick={() => changeIdentity(identity)}>
                       <View className="home-switch-main">
-                        <Text className="home-switch-name">{payload?.displayName || currentStudent?.studentName || payload?.student.studentName || "学员"} · {identity.certificateName || identity.productName}</Text>
+                        <Text className="home-switch-name">{displayName} · {identity.certificateName || identity.productName}</Text>
                         <Text className="home-switch-sub">有效期至 {identity.selectionSubtitle || identity.expireAt || "待更新"}</Text>
                       </View>
                       <View className={`home-switch-check ${active ? "active" : ""}`}>{active ? <Text className="home-switch-check-icon">✓</Text> : null}</View>

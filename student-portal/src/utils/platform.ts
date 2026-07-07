@@ -3,6 +3,7 @@ import Taro from "@tarojs/taro";
 export const ROUTES = {
   login: "/pages/Login/index",
   home: "/pages/Home/index",
+  mine: "/pages/Mine/index",
   materialProfile: "/pages/MaterialProfile/index",
   materialSuccess: "/pages/MaterialSuccess/index",
 };
@@ -93,6 +94,13 @@ export function previewImage(url: string, urls: string[] = [url]) {
 /** Resolve API base URL from Taro env. Empty string keeps H5 relative requests. */
 export function getApiBaseUrl() {
   return (process.env.TARO_APP_API_BASE_URL || "").trim().replace(/\/$/, "");
+}
+
+/** Join API base URL and request path without duplicate or missing slashes. */
+export function joinApiUrl(baseUrl: string, path: string) {
+  const normalizedBaseUrl = baseUrl.trim().replace(/\/$/, "");
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  return `${normalizedBaseUrl}${normalizedPath}`;
 }
 
 /** Resolve request timeout from Taro env. */

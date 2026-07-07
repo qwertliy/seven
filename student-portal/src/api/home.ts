@@ -29,7 +29,7 @@ export type StudentHomePayload = {
     sub: string;
     progressStep: number;
     currentProgress: string;
-  };
+  } | null;
   todoItems: StudentHomeTodoItem[];
   todoCount: number;
   nextLesson: {

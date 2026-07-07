@@ -1,6 +1,6 @@
 import Taro from "@tarojs/taro";
 import { clearAuthSession, readAccessToken, readRefreshToken, saveAuthSession } from "@/stores/authStore";
-import { getApiBaseUrl, getRequestTimeout, redirectToLogin } from "@/utils/platform";
+import { getApiBaseUrl, getRequestTimeout, joinApiUrl, redirectToLogin } from "@/utils/platform";
 
 type ApiEnvelope<T> = {
   code: string;
@@ -82,7 +82,7 @@ async function request<T>({ url, method = "GET", data, headers = {}, skipAuthRef
 
   try {
     const response = await Taro.request<T>({
-      url: `${baseURL}${url}`,
+      url: joinApiUrl(baseURL, url),
       method,
       data,
       header: requestHeaders,
