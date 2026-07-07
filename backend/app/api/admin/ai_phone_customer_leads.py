@@ -8,13 +8,13 @@ from app.core.operation_audit import audit_log, set_audit_content, set_audit_dif
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
-from app.services.ai_phone import list_local_enterprise_users
 from app.services.ai_phone_customer_leads import (
     assign_ai_phone_customer_leads,
     claim_ai_phone_customer_leads,
     create_ai_phone_pending_customer,
     delete_ai_phone_customer_leads,
     get_ai_phone_customer_lead_detail_by_phone,
+    list_ai_phone_customer_lead_owner_options,
     list_ai_phone_customer_leads,
     list_ai_phone_pending_customer_form_options,
     list_ai_phone_pending_customer_import_histories,
@@ -73,7 +73,7 @@ def list_customer_lead_owner_options_route(
     current_user: UnifiedUser = Depends(require_permission("crm:ai-customer-lead:list")),
 ):
     """Return locally cached AI phone employees for customer lead owner filters."""
-    data = list_local_enterprise_users(db, page=page, page_size=page_size, keyword=keyword)
+    data = list_ai_phone_customer_lead_owner_options(db, page=page, page_size=page_size, keyword=keyword)
     return success_response(data, get_request_id())
 
 

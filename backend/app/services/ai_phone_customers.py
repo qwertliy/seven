@@ -36,17 +36,45 @@ AI_PHONE_CUSTOMER_SCOPE_FALLBACK_MODULE = "crm:ai-customer-lead:view"
 def list_ai_phone_customer_departments(db: Session) -> list[dict[str, Any]]:
     """Return cached AI phone departments for customer filters."""
     rows = db.query(AiPhoneDepartment).order_by(AiPhoneDepartment.sort.asc(), AiPhoneDepartment.id.asc()).all()
+    if rows:
+        return [
+            {
+                "id": row.id,
+                "externalId": row.external_id,
+                "parentExternalId": row.parent_external_id,
+                "departmentName": row.department_name,
+                "departmentPath": row.department_path,
+                "sort": row.sort,
+                "status": row.status,
+            }
+            for row in rows
+        ]
+
+    fallback_rows = (
+        db.query(
+            AiPhoneCustomer.department_external_id.label("external_id"),
+            func.max(AiPhoneCustomer.department_name).label("department_name"),
+        )
+        .filter(
+            AiPhoneCustomer.is_deleted.is_(False),
+            AiPhoneCustomer.department_external_id.isnot(None),
+            AiPhoneCustomer.department_external_id != "",
+        )
+        .group_by(AiPhoneCustomer.department_external_id)
+        .order_by(func.max(AiPhoneCustomer.department_name).asc(), AiPhoneCustomer.department_external_id.asc())
+        .all()
+    )
     return [
         {
-            "id": row.id,
+            "id": None,
             "externalId": row.external_id,
-            "parentExternalId": row.parent_external_id,
-            "departmentName": row.department_name,
-            "departmentPath": row.department_path,
-            "sort": row.sort,
-            "status": row.status,
+            "parentExternalId": None,
+            "departmentName": row.department_name or row.external_id,
+            "departmentPath": row.department_name or row.external_id,
+            "sort": index + 1,
+            "status": "ACTIVE",
         }
-        for row in rows
+        for index, row in enumerate(fallback_rows)
     ]
 
 
