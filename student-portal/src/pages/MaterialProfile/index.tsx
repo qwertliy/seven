@@ -80,7 +80,7 @@ function MaterialProfilePage() {
   }
 
   return (
-    <AppPage className="material-page" title="报名资料">
+    <AppPage className="material-page" title="报名资料" backFallbackUrl={ROUTES.home}>
       <Toast message={toast} />
       <HeadTeacherWechatModal
         open={wechatModalOpen}

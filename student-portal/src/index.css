@@ -90,6 +90,11 @@ page {
   backdrop-filter: blur(12px);
 }
 
+.mobile-nav-spacer {
+  width: 44px;
+  height: 44px;
+}
+
 .mobile-nav-title {
   min-width: 0;
   text-align: center;
@@ -2195,7 +2200,7 @@ page {
 
 .home-shell {
   min-height: 100dvh;
-  padding-bottom: calc(92px + var(--safe-bottom));
+  padding-bottom: calc(132px + var(--safe-bottom));
   background: var(--color-bg);
 }
 
@@ -2366,7 +2371,7 @@ page {
 }
 
 .home-content {
-  padding: 16px;
+  padding: 16px 16px 48px;
 }
 
 .home-section-title,
@@ -3302,7 +3307,7 @@ page {
 }
 
 .home-tab.active {
-  color: var(--color-primary);
+  color: #4b7ef5;
 }
 
 .home-tab-icon {
@@ -3314,6 +3319,13 @@ page {
   color: inherit;
   font-size: 10px;
   line-height: 1.2;
+}
+
+.home-tab.active .home-tab-icon,
+.home-tab.active .home-tab-label,
+.home-tab-icon.active,
+.home-tab-label.active {
+  color: #4b7ef5;
 }
 
 .mine-page {

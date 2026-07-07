@@ -253,8 +253,8 @@ function MinePage() {
             <Text className="home-tab-label">服务</Text>
           </View>
           <View className="home-tab active">
-            <Text className="iconfont icon-yonghu home-tab-icon" />
-            <Text className="home-tab-label">我的</Text>
+            <Text className="iconfont icon-yonghu home-tab-icon active" />
+            <Text className="home-tab-label active">我的</Text>
           </View>
         </View>
 

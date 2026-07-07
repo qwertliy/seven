@@ -4,11 +4,12 @@ import { useDidShow } from "@tarojs/taro";
 import AppPage from "@/components/AppPage";
 import Toast from "@/components/Toast";
 import { fetchStudentHome, type StudentHomePayload } from "@/api/home";
-import { readStudent } from "@/stores/authStore";
+import { isLoggedIn, readStudent } from "@/stores/authStore";
 import { formatDateTime } from "@/utils/date";
 import { maskPhoneNumber } from "@/utils/phone";
 import {
   getStorageText,
+  redirectToLogin,
   replaceTo,
   setStorageText,
   STUDENT_PORTAL_SELECTED_ARCHIVE_KEY,
@@ -95,6 +96,10 @@ function HomePage() {
   });
 
   useEffect(() => {
+    if (!isLoggedIn()) {
+      redirectToLogin();
+      return;
+    }
     let mounted = true;
     setLoading(true);
     fetchStudentHome()
@@ -351,8 +356,8 @@ function HomePage() {
 
         <View className="home-tab-bar">
           <View className="home-tab active">
-            <Text className="iconfont icon-home home-tab-icon" />
-            <Text className="home-tab-label">首页</Text>
+            <Text className="iconfont icon-home home-tab-icon active" />
+            <Text className="home-tab-label active">首页</Text>
           </View>
           <View className="home-tab" onClick={() => openPlaceholder("课程页待接入")}>
             <Text className="iconfont icon-kecheng- home-tab-icon" />

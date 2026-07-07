@@ -1,7 +1,7 @@
 export default defineAppConfig({
   pages: [
-    "pages/Login/index",
     "pages/Home/index",
+    "pages/Login/index",
     "pages/Mine/index",
     "pages/MaterialProfile/index",
     "pages/MaterialSuccess/index",
