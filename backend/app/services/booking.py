@@ -313,11 +313,7 @@ def serialize_public_schedule_signing(item: EducationSchedule) -> dict[str, Any]
     }
 
 
-def serialize_schedule_student(
-    item: EducationScheduleStudent,
-    order: COrder | None = None,
-    class_name: str | None = None,
-) -> dict[str, Any]:
+def serialize_schedule_student(item: EducationScheduleStudent) -> dict[str, Any]:
     """Serialize one schedule student row."""
     return {
         "id": item.id,
@@ -326,8 +322,6 @@ def serialize_schedule_student(
         "studentName": item.student_name,
         "phone": item.phone,
         "studentNo": item.student_no,
-        "purchaseProduct": order.product_name if order else None,
-        "className": class_name,
         "attendanceStatus": item.attendance_status,
         "morningSignTime": _serialize_time(item.morning_sign_time),
         "afternoonSignTime": _serialize_time(item.afternoon_sign_time),
@@ -3242,7 +3236,6 @@ def get_teaching_plan_detail(db: Session, schedule_id: int) -> dict[str, Any]:
     rows = _schedule_student_map(db, [schedule_id]).get(schedule_id, [])
     student_ids = [item.student_id for item in rows]
     order_map = _latest_student_order_map(db, student_ids)
-    class_name_map = _student_order_class_name_map(db, [order.teaching_class_id for order in order_map.values() if order.teaching_class_id])
     lesson_count_map = _schedule_student_lesson_counts(db, student_ids, schedule.start_time)
     latest_practice_exam_map = _latest_practice_exam_map(db, student_ids)
     user_ids = [order.teacher_id for order in order_map.values() if order.teacher_id]
@@ -3263,14 +3256,7 @@ def get_teaching_plan_detail(db: Session, schedule_id: int) -> dict[str, Any]:
         print_rows.append(row)
     return {
         **serialize_teaching_plan(schedule, rows),
-        "students": [
-            serialize_schedule_student(
-                item,
-                order_map.get(item.student_id),
-                class_name_map.get(order_map[item.student_id].teaching_class_id) if order_map.get(item.student_id) and order_map[item.student_id].teaching_class_id else None,
-            )
-            for item in rows
-        ],
+        "students": [serialize_schedule_student(item) for item in rows],
         "printStudents": print_rows,
     }
 

@@ -93,8 +93,6 @@ export type TeachingPlanStudent = {
   studentName: string;
   phone?: string;
   studentNo?: string;
-  academicTeacherId?: number;
-  academicTeacherName?: string;
   attendanceStatus: TeachingPlanStudentAttendanceStatus;
   morningSignTime?: string;
   afternoonSignTime?: string;

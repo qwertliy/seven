@@ -34,13 +34,11 @@ import {
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
 import DataTable from "@/components/DataTable";
-import AcademicTeacherSelect from "@/components/AcademicTeacherSelect";
 import FileUploader from "@/components/FileUploader";
 import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
 import Select from "@/components/Select";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
-import UserProfilePopover from "@/components/UserProfilePopover";
 import StudentImportPanel from "./components/StudentImportModal";
 import {
   fetchEducationSiteOptions,
@@ -257,12 +255,6 @@ function TeachingPlanPage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [activePlan, setActivePlan] = useState<TeachingPlanDetail | null>(null);
   const [detailLoadingPlanId, setDetailLoadingPlanId] = useState<number | null>(null);
-  const [viewerOpen, setViewerOpen] = useState(false);
-  const [viewerPlan, setViewerPlan] = useState<TeachingPlanDetail | null>(null);
-  const [viewerKeyword, setViewerKeyword] = useState("");
-  const [viewerAttendance, setViewerAttendance] = useState<"ALL" | "Y" | "N">("ALL");
-  const [viewerProduct, setViewerProduct] = useState("");
-  const [viewerClassName, setViewerClassName] = useState("");
   const [studentModalOpen, setStudentModalOpen] = useState(false);
   const [studentItems, setStudentItems] = useState<StudentListItem[]>([]);
   const [studentLoading, setStudentLoading] = useState(false);
@@ -430,19 +422,6 @@ function TeachingPlanPage() {
   async function openDetail(record: TeachingPlanItem) {
     setDetailOpen(true);
     await loadPlanDetail(record.id);
-  }
-
-  async function openViewer(record: TeachingPlanItem) {
-    const detail = activePlan?.id === record.id ? activePlan : await loadPlanDetail(record.id);
-    if (!detail) {
-      return;
-    }
-    setViewerPlan(detail);
-    setViewerKeyword("");
-    setViewerAttendance("ALL");
-    setViewerProduct("");
-    setViewerClassName("");
-    setViewerOpen(true);
   }
 
   async function openPullStudentModal(record: TeachingPlanItem | TeachingPlanDetail) {
@@ -649,9 +628,6 @@ function TeachingPlanPage() {
           <Button size="small" color="default" variant="filled" icon={<EyeOutlined />} onClick={() => openDetail(record)}>
             详情
           </Button>
-          <Button size="small" color="default" variant="filled" icon={<EyeOutlined />} onClick={() => openViewer(record)}>
-            查看学员
-          </Button>
           <PermissionControl anyOf={["education:teaching-plan:pull-students", "education:teaching-service-plan:pull-students"]}>
             <Button size="small" color="default" variant="filled" icon={<UserAddOutlined />} onClick={() => openPullStudentModal(record)}>
               拉取学员
@@ -703,67 +679,6 @@ function TeachingPlanPage() {
           </PermissionControl>
         </div>
       ),
-    },
-  ];
-
-  const viewerStudents = useMemo(() => {
-    const students = viewerPlan?.students || [];
-    const keyword = viewerKeyword.trim();
-    const productKeyword = viewerProduct.trim();
-    const classKeyword = viewerClassName.trim();
-    return students.filter((item) => {
-      if (keyword && !`${item.studentName || ""}`.includes(keyword)) {
-        return false;
-      }
-      if (productKeyword && !`${item.purchaseProduct || ""}`.includes(productKeyword)) {
-        return false;
-      }
-      if (classKeyword && !`${item.className || ""}`.includes(classKeyword)) {
-        return false;
-      }
-      const hasAttendance = Boolean(item.morningSignTime || item.afternoonSignTime);
-      if (viewerAttendance === "Y" && !hasAttendance) {
-        return false;
-      }
-      if (viewerAttendance === "N" && hasAttendance) {
-        return false;
-      }
-      return true;
-    });
-  }, [viewerAttendance, viewerClassName, viewerKeyword, viewerPlan?.students, viewerProduct]);
-
-  const viewerColumns: TableColumnsType<TeachingPlanStudent> = [
-    { title: "序号", key: "index", width: 70, render: (_, __, index) => index + 1 },
-    {
-      title: "姓名",
-      dataIndex: "studentName",
-      width: 140,
-      render: (_, record) => <StudentProfilePopover studentId={record.studentId} name={record.studentName} phone={record.phone} />,
-    },
-    { title: "学号", dataIndex: "studentNo", width: 140, render: (value) => value || "-" },
-    { title: "电话号码", dataIndex: "phone", width: 140, render: (value) => value || "-" },
-    { title: "主讲老师", key: "teacher", width: 120, render: () => viewerPlan?.teacherName || "-" },
-    {
-      title: "教务老师",
-      dataIndex: "academicTeacherName",
-      width: 120,
-      render: (_, record) => (
-        record.academicTeacherId || record.academicTeacherName
-          ? <UserProfilePopover userId={record.academicTeacherId} name={record.academicTeacherName} />
-          : "-"
-      ),
-    },
-    { title: "购买产品", dataIndex: "purchaseProduct", width: 220, render: (value) => value || "-" },
-    { title: "所属班级", dataIndex: "className", width: 220, render: (value) => value || "-" },
-    { title: "最新实操考试", key: "latestPracticeExam", width: 120, render: () => "-" },
-    { title: "最新理论考试", key: "latestTheoryExam", width: 120, render: () => "-" },
-    { title: "上午签到时间", dataIndex: "morningSignTime", width: 150, render: (value) => formatDateTimeSecond(value, "-") },
-    { title: "下午签到时间", dataIndex: "afternoonSignTime", width: 150, render: (value) => formatDateTimeSecond(value, "-") },
-    {
-      title: "是否出勤",
-      key: "attendance",
-      width: 110,
-      render: (_, record) => (record.morningSignTime || record.afternoonSignTime ? <Tag color="green">已出勤</Tag> : <Tag>未出勤</Tag>),
     },
   ];
 
@@ -935,38 +850,6 @@ function TeachingPlanPage() {
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无课程详情" />
         )}
       </Drawer>
-
-      <Modal
-        title="查看学员"
-        open={viewerOpen}
-        width={1360}
-        footer={null}
-        destroyOnHidden
-        onCancel={() => setViewerOpen(false)}
-      >
-        {viewerPlan ? (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-3 xl:grid-cols-4">
-              <Input allowClear placeholder="学员姓名" value={viewerKeyword} onChange={(event) => setViewerKeyword(event.target.value)} />
-              <Select allowClear value={viewerAttendance === "ALL" ? undefined : viewerAttendance} onChange={(value) => setViewerAttendance((value as "ALL" | "Y" | "N") || "ALL")} placeholder="是否出勤" options={[{ label: "全部", value: "ALL" }, { label: "已出勤", value: "Y" }, { label: "未出勤", value: "N" }]} />
-              <Input allowClear placeholder="购买产品" value={viewerProduct} onChange={(event) => setViewerProduct(event.target.value)} />
-              <Input allowClear placeholder="所属班级" value={viewerClassName} onChange={(event) => setViewerClassName(event.target.value)} />
-            </div>
-            <div className="grid grid-cols-2 gap-3 text-sm text-blue-500 md:grid-cols-4 xl:grid-cols-5">
-              <div>总人数：{viewerPlan.students.length}</div>
-              <div>出勤人数：{viewerPlan.students.filter((item) => item.morningSignTime || item.afternoonSignTime).length}</div>
-              <div>未出勤人数：{viewerPlan.students.filter((item) => !(item.morningSignTime || item.afternoonSignTime)).length}</div>
-            </div>
-            <DataTable<TeachingPlanStudent>
-              rowKey="id"
-              columns={viewerColumns}
-              dataSource={viewerStudents}
-              loading={false}
-              pagination={{ pageSize: 10 }}
-            />
-          </div>
-        ) : null}
-      </Modal>
 
       <Modal
         title="拉取上课学员"
