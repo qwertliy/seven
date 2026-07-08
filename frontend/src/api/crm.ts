@@ -1426,6 +1426,7 @@ export type CConfirmDealPayload = {
   businessSubjectId?: number;
   receiptAccountId?: number;
   fundLedgerId?: number;
+  skipFundLedgerLink?: boolean;
   fundLedgerAllocatedAmount?: number;
   serviceFirst?: boolean;
   serviceFirstReason?: string;

@@ -37,6 +37,7 @@ import AppraisalFeeAdvancePaymentModal from "@/pages/crm/components/AppraisalFee
 import ProductChangePaymentModal from "@/pages/crm/components/ProductChangePaymentModal";
 import RefundHistoryDrawer from "@/pages/crm/components/RefundHistoryDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
+import COrderFundLedgerApprovalModal from "@/pages/crm/components/COrderFundLedgerApprovalModal";
 import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import { dateTimeOrDash, enumLabel, fixedEnumLabels, textOrDash } from "../../cCrmShared";
 import { canCancelCOrder, canShowCOrderOnlinePay, canStartCOrderContractSign } from "../../cOrderActions";
@@ -124,6 +125,7 @@ function COrderDetailDrawer({
   const [tailLedgerKeyword, setTailLedgerKeyword] = useState("");
   const [selectedTailLedger, setSelectedTailLedger] = useState<FinanceFundLedgerItem | null>(null);
   const [tailConfirming, setTailConfirming] = useState(false);
+  const [fundLedgerApprovalOpen, setFundLedgerApprovalOpen] = useState(false);
   const [tailForm] = Form.useForm<{ settledAmount?: number; remark?: string }>();
   const product = detailOrder?.productDetail;
   const visibleProductChangeApplications = productChangeApplications.filter((item) => !HIDDEN_PRODUCT_CHANGE_STATUSES.has(item.changeStatus));
@@ -386,6 +388,13 @@ function COrderDetailDrawer({
             <PermissionControl permission="finance:receivable:confirm-income">
               <Button type="primary" loading={tailLoading} onClick={openTailPaymentModal}>
                 关联尾款
+              </Button>
+            </PermissionControl>
+          ) : null}
+          {detailOrder?.dealPayMethod === "BANK_TRANSFER" && detailOrder?.paymentStatus === "UNPAID" ? (
+            <PermissionControl permission="crm:c-deal:fund-ledger-apply">
+              <Button type="primary" onClick={() => setFundLedgerApprovalOpen(true)}>
+                流水确认审批
               </Button>
             </PermissionControl>
           ) : null}
@@ -834,6 +843,16 @@ function COrderDetailDrawer({
         open={Boolean(approvalInstanceId)}
         instanceId={approvalInstanceId}
         onClose={() => setApprovalInstanceId(undefined)}
+      />
+      <COrderFundLedgerApprovalModal
+        open={fundLedgerApprovalOpen}
+        orders={detailOrder ? [detailOrder] : []}
+        onClose={() => setFundLedgerApprovalOpen(false)}
+        onSubmitted={async () => {
+          if (detailOrder?.id) {
+            await refreshDetailOrder(detailOrder.id);
+          }
+        }}
       />
       <Modal
         destroyOnHidden

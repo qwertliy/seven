@@ -133,6 +133,12 @@ export function canApplyCOrderStudentReplacement(order: COrderItem) {
  * Return the available invoice amount for a C-end order.
  */
 export function availableCOrderInvoiceAmount(order: COrderItem) {
+  if (order.paymentStatus === "UNPAID") {
+    return Math.max(
+      0,
+      Number(order.amount || 0) - Number(order.issuedInvoiceAmount || 0) - Number(order.approvingInvoiceAmount || 0),
+    );
+  }
   return Math.max(0, Number(order.availableInvoiceAmount ?? order.paidAmount ?? 0));
 }
 
@@ -158,7 +164,7 @@ export function canApplyCOrderAdvanceInvoice(order: COrderItem) {
     order.status !== "CANCELLED" &&
     order.status !== "CANCELED" &&
     hasEffectiveOrderStatus(order) &&
-    Number(order.amount || 0) > 0
+    availableCOrderInvoiceAmount(order) > 0
   );
 }
 

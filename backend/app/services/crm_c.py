@@ -7201,7 +7201,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             raise AppError("CRM-C-DEAL-SERVICE-FIRST-001", "免费服务不能同时申请先服务后收费", 400)
         if not service_first_reason:
             raise AppError("CRM-C-DEAL-SERVICE-FIRST-002", "先服务后收费必须填写申请原因", 400)
-    if deal_pay_method == "BANK_TRANSFER" and not service_first and payload.fund_ledger_id is None:
+    if deal_pay_method == "BANK_TRANSFER" and not service_first and payload.fund_ledger_id is None and not payload.skip_fund_ledger_link:
         raise AppError("CRM-C-DEAL-FUND-LEDGER-007", "对公转账成交必须选择关联收款流水", 400)
     if payload.fund_ledger_id is not None:
         if deal_pay_method != "BANK_TRANSFER":

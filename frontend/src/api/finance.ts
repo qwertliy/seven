@@ -702,6 +702,7 @@ export type FinanceInvoiceOrderApprovalPayload = {
   invoiceType?: string;
   buyerMobile?: string;
   advanceReason?: string;
+  advanceInvoice?: boolean;
   remark?: string;
   items: Array<{
     orderId: number;
@@ -757,6 +758,27 @@ export async function submitFinanceInvoiceChannelApprovalRequest(
 ) {
   const response = await apiClient.post<ApiResponse<Record<string, unknown>>>(
     `/api/admin/system/order-channels/${channelId}/invoice-approval-requests`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function submitCOrderFundLedgerApprovalRequest(
+  orderId: number,
+  payload: { fundLedgerId?: number; remark?: string },
+) {
+  const response = await apiClient.post<ApiResponse<Record<string, unknown>>>(
+    `/api/admin/crm/c-deals/${orderId}/fund-ledger-approval-requests`,
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function batchSubmitCOrderFundLedgerApprovalRequest(
+  payload: { orderIds: number[]; fundLedgerId: number; remark?: string },
+) {
+  const response = await apiClient.post<ApiResponse<Record<string, unknown>>>(
+    "/api/admin/crm/c-deals/fund-ledger-approval-requests/batch",
     payload,
   );
   return response.data.data;
