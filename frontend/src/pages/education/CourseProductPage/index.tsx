@@ -155,13 +155,16 @@ function ProductCreateModal({
   certificates,
   onClose,
   onSaved,
+  onSavedAndOnShelf,
 }: {
   certificates: CertificateOptionItem[];
   onClose: () => void;
   onSaved: (id: number) => void;
+  onSavedAndOnShelf: () => void;
 }) {
   const [form] = Form.useForm<ProductFormValues>();
   const [saving, setSaving] = useState(false);
+  const [savingAndOnShelf, setSavingAndOnShelf] = useState(false);
   const [skuOptions, setSkuOptions] = useState<ProductSkuOption[]>([]);
   const [trainingFeeAmount, setTrainingFeeAmount] = useState<number>();
   const [extraFeeRows, setExtraFeeRows] = useState<ProductCreateFeeRow[]>([
@@ -200,74 +203,79 @@ function ProductCreateModal({
     ]);
   }
 
-  async function handleSubmit() {
+  async function createProductFromForm() {
     const values = await form.validateFields();
     if (trainingFeeAmount === undefined || trainingFeeAmount <= 0) {
       message.warning("请填写大于0的培训费");
-      return;
+      return undefined;
     }
     if (values.basePrice === undefined || values.basePrice < 0) {
       message.warning("请填写培训费底价");
-      return;
+      return undefined;
     }
     if (values.basePrice > trainingFeeAmount) {
       message.warning("培训费底价不能大于培训费");
-      return;
+      return undefined;
     }
     if (extraFeeRows.some((item) => !item.componentName.trim())) {
       message.warning("请填写费用项名称");
-      return;
+      return undefined;
     }
+    return createCourseProduct({
+      productName: values.productName.trim(),
+      certificateId: values.certificateId,
+      productType: values.productType,
+      salesChannel: values.salesChannel,
+      salePrice: productPriceAmount,
+      basePrice: values.basePrice,
+      isAgreementPrice: values.isAgreementPrice ?? false,
+      saleScope: ["ADMIN"],
+      status: "DRAFT",
+      skuItems: (values.skuIds ?? []).map((skuId, index) => ({
+        skuId,
+        sort: index,
+        quantity: 1,
+        skuItemType: "STANDARD",
+        isRequired: true,
+      })),
+      feeComponents: [
+        {
+          componentName: "培训费",
+          componentType: "COURSE_FEE",
+          amount: String(trainingFeeAmount),
+          pricingMode: "FIXED",
+          revenueIncluded: true,
+          commissionIncluded: true,
+          refundable: true,
+          payableRequired: false,
+          payableType: "NONE",
+          payoutLimit: 1,
+          sort: 0,
+          status: "ACTIVE",
+        },
+        ...extraFeeRows.map<CourseProductFeeComponent>((item, index) => ({
+          componentName: item.componentName.trim(),
+          componentType: item.componentType,
+          amount: String(item.amount ?? 0),
+          pricingMode: item.pricingMode,
+          revenueIncluded: item.revenueIncluded,
+          commissionIncluded: item.commissionIncluded,
+          refundable: item.refundable,
+          payableRequired: item.payableRequired,
+          payableType: resolvePayableType(item.componentType, item.payableRequired),
+          payoutLimit: item.componentType === "APPRAISAL_FEE" ? item.payoutLimit ?? 1 : 1,
+          sort: index + 1,
+          status: "ACTIVE",
+        })),
+      ],
+    });
+  }
+
+  async function handleSubmit() {
     setSaving(true);
     try {
-      const saved = await createCourseProduct({
-        productName: values.productName.trim(),
-        certificateId: values.certificateId,
-        productType: values.productType,
-        salesChannel: values.salesChannel,
-        salePrice: productPriceAmount,
-        basePrice: values.basePrice,
-        isAgreementPrice: values.isAgreementPrice ?? false,
-        saleScope: ["ADMIN"],
-        status: "DRAFT",
-        skuItems: (values.skuIds ?? []).map((skuId, index) => ({
-          skuId,
-          sort: index,
-          quantity: 1,
-          skuItemType: "STANDARD",
-          isRequired: true,
-        })),
-        feeComponents: [
-          {
-            componentName: "培训费",
-            componentType: "COURSE_FEE",
-            amount: String(trainingFeeAmount),
-            pricingMode: "FIXED",
-            revenueIncluded: true,
-            commissionIncluded: true,
-            refundable: true,
-            payableRequired: false,
-            payableType: "NONE",
-            payoutLimit: 1,
-            sort: 0,
-            status: "ACTIVE",
-          },
-          ...extraFeeRows.map<CourseProductFeeComponent>((item, index) => ({
-            componentName: item.componentName.trim(),
-            componentType: item.componentType,
-            amount: String(item.amount ?? 0),
-            pricingMode: item.pricingMode,
-            revenueIncluded: item.revenueIncluded,
-            commissionIncluded: item.commissionIncluded,
-            refundable: item.refundable,
-            payableRequired: item.payableRequired,
-            payableType: resolvePayableType(item.componentType, item.payableRequired),
-            payoutLimit: item.componentType === "APPRAISAL_FEE" ? item.payoutLimit ?? 1 : 1,
-            sort: index + 1,
-            status: "ACTIVE",
-          })),
-        ],
-      });
+      const saved = await createProductFromForm();
+      if (!saved) return;
       message.success("产品创建成功");
       onSaved(saved.id);
     } catch (error) {
@@ -275,6 +283,22 @@ function ProductCreateModal({
       message.error(error instanceof Error ? error.message : "产品创建失败");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleSaveAndOnShelf() {
+    setSavingAndOnShelf(true);
+    try {
+      const saved = await createProductFromForm();
+      if (!saved) return;
+      await onShelfCourseProduct(saved.id);
+      message.success("产品已保存并上架");
+      onSavedAndOnShelf();
+    } catch (error) {
+      if (error && typeof error === "object" && "errorFields" in error) return;
+      message.error(error instanceof Error ? error.message : "保存并上架失败");
+    } finally {
+      setSavingAndOnShelf(false);
     }
   }
 
@@ -288,9 +312,21 @@ function ProductCreateModal({
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>取消</Button>
           <PermissionControl permission="product:package:create">
-            <Button type="primary" loading={saving} onClick={handleSubmit}>
+            <Button type="primary" loading={saving} disabled={savingAndOnShelf} onClick={handleSubmit}>
               继续配置
             </Button>
+          </PermissionControl>
+          <PermissionControl permission="product:package:create">
+            <PermissionControl permission="product:package:on-shelf">
+              <Button
+                type="primary"
+                loading={savingAndOnShelf}
+                disabled={saving}
+                onClick={handleSaveAndOnShelf}
+              >
+                保存并上架
+              </Button>
+            </PermissionControl>
           </PermissionControl>
         </div>
       }
@@ -741,14 +777,18 @@ function CourseProductPage() {
     {
       title: "SKU组合",
       dataIndex: "skuItems",
-      render: (items: CourseProductItem["skuItems"]) => (
-        <Space size={[4, 4]} wrap>
-          {items.slice(0, 6).map((item) => (
-            <Tag key={item.skuId}>{item.skuName ?? item.skuId}</Tag>
-          ))}
-          {items.length > 6 ? <Tag>+{items.length - 6}</Tag> : null}
-        </Space>
-      ),
+      width: 240,
+      render: (items: CourseProductItem["skuItems"] = []) =>
+        items.length > 0 ? (
+          <Space size={[4, 4]} wrap>
+            {items.slice(0, 6).map((item) => (
+              <Tag key={item.skuId}>{item.skuName ?? item.skuId}</Tag>
+            ))}
+            {items.length > 6 ? <Tag>+{items.length - 6}</Tag> : null}
+          </Space>
+        ) : (
+          "-"
+        ),
     },
     {
       title: "售价",
@@ -895,6 +935,12 @@ function CourseProductPage() {
         "-",
     },
     { title: "状态", dataIndex: "status", width: 100, render: statusTag },
+    {
+      title: "创建时间",
+      dataIndex: "createdAt",
+      width: 160,
+      render: formatDateTime,
+    },
     {
       title: "更新时间",
       dataIndex: "updatedAt",
@@ -1053,7 +1099,7 @@ function CourseProductPage() {
           loading={loading}
           columns={columns}
           dataSource={records}
-          scroll={{ x: 1700 }}
+          scroll={{ x: 1900 }}
           onChange={handleTableChange}
           pagination={{
             current: page,
@@ -1073,6 +1119,10 @@ function CourseProductPage() {
           onSaved={(id) => {
             setCreateOpen(false);
             navigate(`/education/course-products/${id}`);
+          }}
+          onSavedAndOnShelf={() => {
+            setCreateOpen(false);
+            loadData(1, pageSize, filters);
           }}
         />
       ) : null}

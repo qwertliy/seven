@@ -578,7 +578,7 @@ def list_products(
         primary_order = CourseProduct.sort_order.asc() if is_ascending else CourseProduct.sort_order.desc()
         order_by = [primary_order, CourseProduct.created_at.desc(), CourseProduct.id.desc()]
     else:
-        order_by = [CourseProduct.sort_order.desc(), CourseProduct.created_at.desc(), CourseProduct.id.desc()]
+        order_by = [CourseProduct.created_at.desc(), CourseProduct.id.desc()]
     rows = (
         query.order_by(*order_by)
         .offset((page - 1) * page_size)
@@ -1395,8 +1395,6 @@ def validate_on_shelf(db: Session, item: CourseProduct) -> None:
         .filter(CourseProductSku.product_id == item.id)
         .all()
     )
-    if not rows:
-        raise AppError("COURSE-PRODUCT-ON-SHELF-004", "上架产品必须至少包含一个启用SKU", 400)
     for _, sku in rows:
         if sku.status != "ACTIVE":
             raise AppError("COURSE-PRODUCT-ON-SHELF-005", f"SKU「{sku.sku_name}」未启用，不能上架", 400)
