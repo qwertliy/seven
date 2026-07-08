@@ -787,9 +787,41 @@ export async function fetchFinanceInvoiceApplications(params?: {
   return response.data.data;
 }
 
+export async function fetchMyFinanceInvoices(params?: {
+  keyword?: string;
+  sourceType?: string;
+  status?: string;
+  statuses?: string[];
+  createdFrom?: string;
+  createdTo?: string;
+  createdAtStart?: string;
+  createdAtEnd?: string;
+  issuedAtStart?: string;
+  issuedAtEnd?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const searchParams = buildRepeatedParams(params);
+  const response = await apiClient.get<ApiResponse<{
+    items: FinanceInvoiceApplication[];
+    page: number;
+    pageSize: number;
+    total: number;
+    stats: FinanceInvoiceApplicationStats;
+  }>>("/api/admin/finance/my-invoices", { params: searchParams });
+  return response.data.data;
+}
+
 export async function fetchFinanceInvoiceApplicationDetail(id: number) {
   const response = await apiClient.get<ApiResponse<FinanceInvoiceApplication>>(
     `/api/admin/finance/invoice-applications/${id}`,
+  );
+  return response.data.data;
+}
+
+export async function fetchMyFinanceInvoiceDetail(id: number) {
+  const response = await apiClient.get<ApiResponse<FinanceInvoiceApplication>>(
+    `/api/admin/finance/my-invoices/${id}`,
   );
   return response.data.data;
 }

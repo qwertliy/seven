@@ -9,6 +9,16 @@
 - 业务编码、单号、编号等字段如无特殊说明，均由系统自动生成；编码必须具备业务含义或来源含义，便于人工识别和排查，不要使用任何连接符，示例: `QDPEL000297`。
 - 新增或修改数据库表、字段时，必须同步补充中文 comment：SQLAlchemy 模型 metadata、Alembic 迁移和现有库落地结果都要保持一致；优先维护 `backend/app/db/comments.py` 中的集中注释映射，确保新建表和新增字段默认具备可读中文注释，并通过 `backend/tests/test_model_comments.py` 校验。对于重命名表、旧表迁移表、别名表等高风险场景，必须在模型和迁移里显式写入中文 table comment，不能只依赖 `default_table_comment` 的兜底回退，避免表注释落回表名或英文名。
 - Alembic 尽量只处理表结构、索引、约束、注释、权限种子等结构性或基础配置变更；涉及业务数据修正、历史数据补齐、编码重算、迁移数据清洗等数据相关更新时，优先使用明确的 SQL 脚本或一次性 SQL 直接执行，并记录执行 SQL、影响范围和校验结果。
+- 新增 Alembic 迁移必须使用 `cd backend && .venv/bin/alembic revision -m "说明"` 生成唯一 revision，禁止手写日期流水号或复制旧迁移文件后只改文件名，避免多人并行开发产生重复 `revision`。
+- 功能分支允许因为并行开发产生多个 Alembic head，但不允许存在重复 revision id；合并或发布前必须执行 `cd backend && .venv/bin/alembic heads` 和迁移 revision 唯一性检查，发现重复 revision、缺失 down_revision 或迁移图异常时必须先修复再继续开发/发布。
+- 多个功能分支合入同一发布分支后，必须由发布负责人创建 Alembic merge revision 收敛迁移图，例如 `cd backend && .venv/bin/alembic merge -m "merge release migrations" head1 head2`；发布分支原则上只能保留一个主线 head，生产发布只执行 `alembic upgrade head`。
+- 生产环境禁止现场通过修改 `alembic_version`、跳过冲突迁移或直接执行 `upgrade heads` 来“碰运气”解决迁移冲突；如发布前发现冲突，必须先在代码分支整理迁移链，或编写经过预发布验证的幂等修复 SQL/脚本，并记录备份、执行 SQL、影响范围和校验结果。
+- 权限种子、菜单种子、审批定义、固定枚举等基础配置迁移必须保持幂等：重复执行不得报错，不得覆盖业务侧已调整的非必要字段；涉及角色补权时应使用 `ON CONFLICT DO NOTHING` 或等价逻辑，确保预发布和生产可安全重复执行。
+- 当前协同开发默认只认 `backend/alembic/clean_versions/` 这条清洁迁移链，旧的 `backend/alembic/versions/` 仅作历史归档，不再参与 Alembic 解析；以后新增迁移、merge revision、baseline 维护都只能落到 `clean_versions`。
+- 新迁移文件必须从当前 clean head 往后接，禁止把旧迁移文件复制到 `clean_versions` 里重命名复用，更禁止在 `versions/` 下继续新增可执行迁移文件。
+- 合并到协同开发主线前，必须确认 `cd backend && .venv/bin/alembic heads` 只有一个 head；如果出现多个 head，只能先补 merge revision，再继续发布或合并。
+- 共享开发库和生产库都只执行 `alembic upgrade head`，禁止对旧链做 `upgrade heads`、手工 `stamp` 或跳过迁移步骤的临时处理。
+- 如果 clean baseline 需要重建，必须由负责人单独规划一次性切换，先更新文档和测试库，再统一改链，不允许多人在各自分支上同时改基线定义。
 - 所有业务模块的数据权限默认语义统一为“相关数据”而不是“创建数据”：
   `SELF` 表示与本人相关的数据，默认按 `created_by` 或 `owner_id` 判断；`DEPT` / `DEPT_AND_CHILD` / `CUSTOM` 同理，表示对应用户范围内“创建或负责”的相关数据。
 - 无特殊说明列表数据按照创建时间倒序排序，最新数据在最前面。

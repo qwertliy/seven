@@ -57,10 +57,10 @@ jh-edu/
 
 ## 数据库配置
 
-当前项目数据库使用：
+当前协同开发数据库使用：
 
 - 连接用户：`mazhaolin`
-- 数据库名：`jh_edu`
+- 数据库名：`jh_edu_test`
 - 连接方式：`psql -U mazhaolin -d postgres`
 
 如需手动创建数据库：
@@ -72,7 +72,7 @@ psql -U mazhaolin -d postgres -c "CREATE DATABASE jh_edu;"
 项目默认连接串：
 
 ```text
-postgresql+psycopg://mazhaolin:postgres123456@47.109.153.40:5432/jh_edu
+postgresql+psycopg://mazhaolin:postgres123456@47.109.153.40:5432/jh_edu_test
 ```
 
 ## 环境变量

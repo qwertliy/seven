@@ -55,6 +55,7 @@ from app.services.approval_engine import (
     _get_start_node,
     _next_runtime_steps,
     _notify_pending_approval_tasks,
+    _resolve_user_role_codes,
     validate_approval_dsl,
 )
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map
@@ -3203,6 +3204,7 @@ def _submit_invoice_approval(db: Session, request: FinanceInvoiceApprovalRequest
             "sourceType": request.source_type,
             "applicationMode": request.application_mode,
             "applicantDepartmentId": applicant.department_id,
+            "applicantRoleCodes": _resolve_user_role_codes(db, applicant.id),
         },
         latest_action="SUBMIT",
         latest_action_at=_now_iso().isoformat(),
@@ -4142,12 +4144,22 @@ def list_finance_invoice_applications(
     created_to: str | None = None,
     issued_from: str | None = None,
     issued_to: str | None = None,
+    mine: bool = False,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
     """List finance invoice applications."""
     query = db.query(FinanceInvoiceApplication).filter(FinanceInvoiceApplication.is_deleted.is_(False))
-    query = _apply_related_scope(query, FinanceInvoiceApplication.owner_id, FinanceInvoiceApplication.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:view")[1])
+    if mine:
+        query = query.join(
+            FinanceInvoiceApprovalRequest,
+            FinanceInvoiceApprovalRequest.id == FinanceInvoiceApplication.request_id,
+        ).filter(
+            FinanceInvoiceApprovalRequest.created_by == current_user.id,
+            FinanceInvoiceApprovalRequest.is_deleted.is_(False),
+        )
+    else:
+        query = _apply_related_scope(query, FinanceInvoiceApplication.owner_id, FinanceInvoiceApplication.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:view")[1])
     if keyword:
         pattern = f"%{keyword.strip()}%"
         query = query.filter(or_(FinanceInvoiceApplication.application_no.ilike(pattern), FinanceInvoiceApplication.source_no.ilike(pattern), FinanceInvoiceApplication.invoice_title.ilike(pattern), FinanceInvoiceApplication.tax_no.ilike(pattern), FinanceInvoiceApplication.invoice_no.ilike(pattern)))
@@ -4222,6 +4234,24 @@ def get_finance_invoice_application_detail(db: Session, application_id: int, cur
     """Get finance invoice application detail."""
     row = _get_invoice_application_or_404(db, application_id)
     _assert_related_visible(row.owner_id, row.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:detail")[1])
+    result = _serialize_invoice_application(row, _get_invoice_application_items(db, row.id))
+    result["relatedInvoices"] = _invoice_application_related_records(db, row)
+    return result
+
+
+def get_my_finance_invoice_application_detail(db: Session, application_id: int, current_user: UnifiedUser) -> dict[str, Any]:
+    """Get detail for one invoice application submitted by the current user."""
+    row = _get_invoice_application_or_404(db, application_id)
+    request_owner_id = (
+        db.query(FinanceInvoiceApprovalRequest.created_by)
+        .filter(
+            FinanceInvoiceApprovalRequest.id == row.request_id,
+            FinanceInvoiceApprovalRequest.is_deleted.is_(False),
+        )
+        .scalar()
+    )
+    if request_owner_id != current_user.id:
+        raise AppError("INVOICE-APPLICATION-FORBIDDEN-001", "只能查看本人提交的发票申请", 403)
     result = _serialize_invoice_application(row, _get_invoice_application_items(db, row.id))
     result["relatedInvoices"] = _invoice_application_related_records(db, row)
     return result
@@ -6301,6 +6331,7 @@ def _submit_supplier_expense_approval(
             "orderCount": item.order_count,
             "totalAmount": _money(item.total_amount),
             "applicantDepartmentId": applicant.department_id,
+            "applicantRoleCodes": _resolve_user_role_codes(db, applicant.id),
         },
         latest_action="SUBMIT",
         latest_action_at=_now_iso().isoformat(),
@@ -6402,6 +6433,7 @@ def _submit_rebate_approval(
             "orderCount": order_count,
             "periodMonth": period_month,
             "applicantDepartmentId": applicant.department_id,
+            "applicantRoleCodes": _resolve_user_role_codes(db, applicant.id),
         },
         latest_action="SUBMIT",
         latest_action_at=_now_iso().isoformat(),
@@ -7024,6 +7056,7 @@ def _submit_appraisal_fee_approval(
             "businessSubjectName": item.business_subject_name,
             "businessSubject": item.business_subject_name,
             "applicantDepartmentId": applicant.department_id,
+            "applicantRoleCodes": _resolve_user_role_codes(db, applicant.id),
         },
         latest_action="SUBMIT",
         latest_action_at=_now_iso().isoformat(),
