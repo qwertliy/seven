@@ -74,8 +74,8 @@ import {
 import {
   canApplyCOrderInvoice,
   canApplyCOrderAdvanceInvoice,
-  canApplyCOrderAnyInvoice,
   canApplyCOrderRefund,
+  canSelectCOrderForFundLedgerLink,
   canSelectCOrderForBatch,
   canStartCOrderContractSign,
   orderForAutoOnlinePayment,
@@ -799,7 +799,7 @@ function CDealListPage() {
         title: "开票状态",
         dataIndex: "invoiceStatus",
         width: 170,
-        render: (value: string | undefined, record) => {
+        render: (_value: string | undefined, record) => {
           const approvingAmount = Number(record.approvingInvoiceAmount || 0);
           const issuedAmount = Number(record.issuedInvoiceAmount || 0);
           const paidAmount = Number(record.paidAmount || 0);
@@ -1367,10 +1367,7 @@ function CDealListPage() {
                 <Button
                   size="small"
                   type="primary"
-                  disabled={
-                    !selectedOrdersCanInvoice ||
-                    selectedOrders.some((order) => !canApplyCOrderAnyInvoice(order))
-                  }
+                  disabled={!selectedOrdersCanInvoice}
                   onClick={() => {
                     setInvoiceOrders(selectedOrders);
                     setInvoiceOpen(true);
@@ -1384,10 +1381,10 @@ function CDealListPage() {
                   size="small"
                   color="default"
                   variant="filled"
-                  disabled={!selectedOrders.some((order) => order.dealPayMethod === "BANK_TRANSFER")}
+                  disabled={!selectedOrders.some((order) => order.dealPayMethod === "BANK_TRANSFER" && order.paymentStatus === "UNPAID")}
                   onClick={() => setFundLedgerApprovalOpen(true)}
                 >
-                  流水确认审批
+                  流水确认
                 </Button>
               </PermissionControl>
               {submittedFilters.status === "PARTIAL_PAID" ? (
@@ -1434,7 +1431,7 @@ function CDealListPage() {
             getCheckboxProps: (record) => ({
               disabled: submittedFilters.status === "PARTIAL_PAID"
                 ? !canBatchLinkOrderTail(record)
-                : !(canSelectCOrderForBatch(record) || canApplyCOrderAdvanceInvoice(record) || canApplyCOrderInvoice(record)),
+                : !(canSelectCOrderForBatch(record) || canSelectCOrderForFundLedgerLink(record) || canApplyCOrderAdvanceInvoice(record) || canApplyCOrderInvoice(record)),
             }),
           }}
           scroll={{ x: 2180 }}

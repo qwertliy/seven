@@ -1090,12 +1090,18 @@ def submit_c_order_fund_ledger_approval(
     current_user: UnifiedUser,
     remark: str | None = None,
 ) -> dict[str, Any]:
-    """Submit the C-end order fund-ledger approval from CRM pages."""
-    order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
+    """Directly associate one income ledger with one C-end order."""
+    order = (
+        _filter_operation_scoped_orders(db, current_user, "crm:c-deal:fund-ledger-apply")
+        .filter(COrder.id == order_id)
+        .first()
+    )
     if order is None:
         raise AppError("FINANCE-C-ORDER-FUND-LEDGER-404", "订单不存在", 404)
     if order.deal_pay_method != "BANK_TRANSFER":
-        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-001", "只有对公转账订单可以提交流水确认审批", 400)
+        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-001", "只有对公转账订单可以关联流水", 400)
+    if order.payment_status != "UNPAID":
+        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-009", "只有未支付订单可以关联流水", 400)
     if fund_ledger_id is None:
         raise AppError("FINANCE-C-ORDER-FUND-LEDGER-002", "请选择收款流水", 400)
     ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
@@ -1126,22 +1132,36 @@ def submit_c_order_fund_ledger_approval(
         "transactionNo": ledger.transaction_no,
         "occurredAt": ledger.occurred_at.isoformat() if ledger.occurred_at else None,
     }
-    order.fund_ledger_approval_status = "PENDING_APPROVAL"
+    order.fund_ledger_approval_status = "APPROVED"
     db.add(order)
-    from app.services.approval_engine import submit_c_order_fund_ledger_for_approval
-
-    approval_instance = submit_c_order_fund_ledger_for_approval(
+    allocation = allocate_order_bank_transfer_ledger(
         db,
-        order_id=order.id,
-        operator=current_user,
-        submit_source="MANUAL",
-        comment=_normalize_text(remark),
-        trigger_type="MANUAL",
+        order,
+        channel,
+        fund_ledger_id=ledger.id,
+        allocated_amount=_to_decimal(order.amount),
+        current_user=current_user,
+        remark=_normalize_text(remark),
+        commit=False,
     )
-    order = db.query(COrder).filter(COrder.id == order.id, COrder.is_deleted.is_(False)).first()
+    set_audit_target("c_order", order.id, order.order_no)
+    set_audit_content(f"关联订单【{order.order_no}】收款流水【{ledger.ledger_no}】，金额 {_money(order.amount):.2f} 元")
+    set_audit_diff(
+        {
+            "orderNo": order.order_no,
+            "fundLedgerId": ledger.id,
+            "fundLedgerNo": ledger.ledger_no,
+            "allocatedAmount": _money(order.amount),
+            "remark": _normalize_text(remark),
+        }
+    )
+    _sync_order_invoice_status(db, order.id, current_user.id)
+    db.commit()
+    db.refresh(order)
     return {
         "order": order,
-        "approvalInstanceId": approval_instance.id,
+        "fundLedgerId": ledger.id,
+        "allocationId": allocation.id,
     }
 
 
@@ -1153,12 +1173,12 @@ def batch_submit_c_order_fund_ledger_approval(
     current_user: UnifiedUser,
     remark: str | None = None,
 ) -> dict[str, Any]:
-    """Submit batch C-end order fund-ledger confirmation approvals."""
+    """Directly associate one income ledger with multiple C-end orders."""
     normalized_order_ids = list(dict.fromkeys(int(order_id) for order_id in order_ids))
     if not normalized_order_ids:
-        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-001", "请选择要提交审批的订单", 400)
+        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-001", "请选择要关联流水的订单", 400)
     orders = (
-        _filter_operation_scoped_orders(db, current_user, C_ORDER_INVOICE_APPLY_PERMISSION)
+        _filter_operation_scoped_orders(db, current_user, "crm:c-deal:fund-ledger-apply")
         .filter(COrder.id.in_(normalized_order_ids))
         .all()
     )
@@ -1174,13 +1194,15 @@ def batch_submit_c_order_fund_ledger_approval(
         order = order_map[order_id]
         if order.deal_pay_method != "BANK_TRANSFER":
             raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-004", f"订单【{order.order_no}】不是对公转账订单", 400)
+        if order.payment_status != "UNPAID":
+            raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-009", f"订单【{order.order_no}】不是未支付订单", 400)
+        channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.id == order.channel_id, SystemOrderChannel.is_deleted.is_(False)).first() if order.channel_id else None
         if order.receipt_account_id:
             account = _receipt_account_or_404(db, order.receipt_account_id)
             if account.account_name and ledger.account_name != account.account_name:
                 raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-005", f"订单【{order.order_no}】请选择当前到账账户下的收款流水", 400)
             if account.account_no_masked and ledger.account_no_masked != account.account_no_masked:
                 raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-006", f"订单【{order.order_no}】请选择当前到账账户下的收款流水", 400)
-        channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.id == order.channel_id, SystemOrderChannel.is_deleted.is_(False)).first() if order.channel_id else None
         if channel is not None and ledger.channel_id is not None and ledger.channel_id != channel.id:
             raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-007", f"订单【{order.order_no}】请选择当前成交渠道下的收款流水", 400)
         total_amount += _to_decimal(order.amount)
@@ -1200,20 +1222,40 @@ def batch_submit_c_order_fund_ledger_approval(
             "transactionNo": ledger.transaction_no,
             "occurredAt": ledger.occurred_at.isoformat() if ledger.occurred_at else None,
         }
-        order.fund_ledger_approval_status = "PENDING_APPROVAL"
+        order.fund_ledger_approval_status = "APPROVED"
         db.add(order)
-        from app.services.approval_engine import submit_c_order_fund_ledger_for_approval
-
-        approval_instance = submit_c_order_fund_ledger_for_approval(
+        allocation = allocate_order_bank_transfer_ledger(
             db,
-            order_id=order.id,
-            operator=current_user,
-            submit_source="MANUAL",
-            comment=_normalize_text(remark),
-            trigger_type="MANUAL",
+            order,
+            channel,
+            fund_ledger_id=ledger.id,
+            allocated_amount=_to_decimal(order.amount),
+            current_user=current_user,
+            remark=_normalize_text(remark),
+            commit=False,
         )
-        results.append({"orderId": order.id, "orderNo": order.order_no, "approvalInstanceId": approval_instance.id})
-    return {"items": results, "fundLedgerId": fund_ledger_id}
+        results.append({
+            "orderId": order.id,
+            "orderNo": order.order_no,
+            "fundLedgerId": ledger.id,
+            "allocationId": allocation.id,
+            "allocatedAmount": _money(order.amount),
+        })
+    set_audit_target("c_order", None, f"批量关联订单流水{len(results)}单")
+    set_audit_content(f"批量关联订单流水【{ledger.ledger_no}】，订单 {len(results)} 单，金额 {float(total_amount):.2f} 元")
+    set_audit_diff(
+        {
+            "fundLedgerId": ledger.id,
+            "ledgerNo": ledger.ledger_no,
+            "orderNos": [item["orderNo"] for item in results],
+            "totalAmount": float(total_amount),
+            "remark": _normalize_text(remark),
+        }
+    )
+    for order_id in normalized_order_ids:
+        _sync_order_invoice_status(db, order_id, current_user.id)
+    db.commit()
+    return {"items": results, "fundLedgerId": fund_ledger_id, "ledgerNo": ledger.ledger_no, "totalAmount": float(total_amount)}
 
 
 def list_fund_ledger_allocations(db: Session, ledger_id: int, current_user: UnifiedUser) -> list[dict]:

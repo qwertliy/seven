@@ -310,7 +310,7 @@ def submit_finance_invoice_order_approval_request_route(
 
 
 @router.post("/crm/c-deals/{order_id}/fund-ledger-approval-requests")
-@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="crm:c-deal:fund-ledger-apply", default_content="提交订单流水确认审批", is_sensitive=True)
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="crm:c-deal:fund-ledger-apply", default_content="关联订单流水", is_sensitive=True)
 def submit_c_order_fund_ledger_approval_route(
     order_id: int,
     payload: COrderFundLedgerApprovalSubmitRequest,
@@ -332,7 +332,7 @@ def submit_c_order_fund_ledger_approval_route(
 
 
 @router.post("/crm/c-deals/fund-ledger-approval-requests/batch")
-@audit_log(module="finance", module_name="财务管理", operation_type="CREATE", action="crm:c-deal:fund-ledger-apply", default_content="批量提交订单流水确认审批", is_sensitive=True)
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="crm:c-deal:fund-ledger-apply", default_content="批量关联订单流水", is_sensitive=True)
 def batch_submit_c_order_fund_ledger_approval_route(
     payload: COrderFundLedgerBatchApprovalSubmitRequest,
     db: Session = Depends(db_dependency),

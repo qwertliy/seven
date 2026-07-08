@@ -176,8 +176,18 @@ export function canApplyCOrderAnyInvoice(order: COrderItem) {
 }
 
 /**
+ * Return whether a C-end order can be selected for fund-ledger link actions.
+ */
+export function canSelectCOrderForFundLedgerLink(order: COrderItem) {
+  return order.dealPayMethod === "BANK_TRANSFER" && order.paymentStatus === "UNPAID" && !CANCELLED_ORDER_STATUSES.has(order.status || "");
+}
+
+/**
  * Return whether a C-end order can be selected for batch deal-list actions.
  */
 export function canSelectCOrderForBatch(order: COrderItem) {
-  return order.paymentStatus !== "UNPAID" && !CANCELLED_ORDER_STATUSES.has(order.status || "") && (canApplyCOrderRefund(order) || canApplyCOrderInvoice(order));
+  return (
+    !CANCELLED_ORDER_STATUSES.has(order.status || "") &&
+    (canApplyCOrderRefund(order) || canApplyCOrderInvoice(order) || canApplyCOrderAdvanceInvoice(order))
+  );
 }
