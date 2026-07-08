@@ -6,6 +6,8 @@ export const ROUTES = {
   courseLearn: "/pages/CourseLearn/index",
   quizHome: "/pages/QuizHome/index",
   studentService: "/pages/StudentService/index",
+  myBooking: "/pages/Booking/index",
+  myInvoice: "/pages/Invoice/index",
   mine: "/pages/Mine/index",
   materialProfile: "/pages/MaterialProfile/index",
   materialSuccess: "/pages/MaterialSuccess/index",
@@ -75,6 +77,11 @@ export function navigateBack(fallbackUrl = ROUTES.materialProfile) {
 /** Navigate to a page while replacing the current page. */
 export function replaceTo(url: string) {
   return Taro.redirectTo({ url });
+}
+
+/** Navigate to a page while preserving the current page stack. */
+export function navigateTo(url: string) {
+  return Taro.navigateTo({ url });
 }
 
 /** Build a page URL with query parameters when needed. */

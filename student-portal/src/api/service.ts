@@ -54,6 +54,10 @@ export type StudentBookingRecord = {
 export type StudentInvoiceRecord = {
   id: number;
   applicationNo: string;
+  orderId?: number;
+  orderNo?: string;
+  productName?: string;
+  certificateName?: string;
   sourceNo?: string;
   invoiceTitle?: string;
   invoiceType?: string;
@@ -68,17 +72,22 @@ export type StudentInvoiceRecord = {
   createdAt?: string;
 };
 
+export type StudentInvoiceOrderSummary = {
+  orderId: number;
+  orderNo: string;
+  productName?: string | null;
+  certificateName?: string | null;
+  paidAmount: number;
+  issuedInvoiceAmount: number;
+  approvingInvoiceAmount: number;
+  availableInvoiceAmount: number;
+  canApply: boolean;
+  applyMessage: string;
+};
+
 export type StudentInvoiceOverview = {
-  summary: {
-    orderId: number;
-    orderNo: string;
-    paidAmount: number;
-    issuedInvoiceAmount: number;
-    approvingInvoiceAmount: number;
-    availableInvoiceAmount: number;
-    canApply: boolean;
-    applyMessage: string;
-  };
+  summary: StudentInvoiceOrderSummary;
+  summaries?: StudentInvoiceOrderSummary[];
   items: StudentInvoiceRecord[];
   total: number;
 };
@@ -132,10 +141,10 @@ export async function cancelStudentBooking(orderId: number, bookingId: number, h
   return response.data;
 }
 
-/** Fetch invoice summary and records for one student service. */
-export async function fetchStudentInvoiceOverview(orderId: number) {
+/** Fetch invoice summaries and records for current student's services. */
+export async function fetchStudentInvoiceOverview(orderId?: number) {
   const response = await apiRequest<ApiEnvelope<StudentInvoiceOverview>>({
-    url: `/api/student/services/${orderId}/invoices`,
+    url: orderId ? `/api/student/services/${orderId}/invoices` : "/api/student/services/invoices/overview",
   });
   return response.data;
 }

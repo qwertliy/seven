@@ -94,5 +94,14 @@ def get_invoice_overview_route(
     db: Session = Depends(db_dependency),
     current_student: Student = Depends(get_current_student),
 ):
-    """Return invoice summary and records for one student service."""
+    """Return invoice summaries and records for current student's orders."""
     return success_response(get_student_invoice_overview(db, current_student, order_id), get_request_id())
+
+
+@router.get("/invoices/overview")
+def get_invoice_overview_current_student_route(
+    db: Session = Depends(db_dependency),
+    current_student: Student = Depends(get_current_student),
+):
+    """Return invoice summaries and records for the current student."""
+    return success_response(get_student_invoice_overview(db, current_student), get_request_id())

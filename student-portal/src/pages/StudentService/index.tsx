@@ -28,6 +28,23 @@ const filters: Array<{ key: ServiceFilter; label: string }> = [
   { key: "INACTIVE", label: "取消/过期" },
 ];
 
+const rightIconMap: Record<string, string> = {
+  COURSE: "icon-yueke",
+  QUIZ: "icon-tiku",
+  MATERIAL: "icon-bianji",
+};
+
+function getStatusTone(statusCode: StudentServiceItem["statusCode"]) {
+  if (statusCode === "ACTIVE") return "active";
+  if (statusCode === "COMPLETED") return "completed";
+  return "muted";
+}
+
+function formatServiceExpireText(expireAt?: string | null) {
+  const expireText = formatDate(expireAt);
+  return expireText ? `有效期 ${expireText}` : "有效期待更新";
+}
+
 /** Render current student's service list and detail modal. */
 function StudentServicePage() {
   const [payload, setPayload] = useState<StudentServiceOverview | null>(null);
@@ -203,24 +220,38 @@ function StudentServicePage() {
           ) : null}
 
           {services.map((service) => (
-            <View key={service.id} className={`service-card ${service.statusCode === "ACTIVE" ? "" : "muted"}`} onClick={() => setSelected(service)}>
-              <View className="service-card-head">
-                <View className="service-card-icon">
-                  <Text className="iconfont icon-fuwu" />
-                </View>
-                <View className="service-card-main">
-                  <Text className="service-card-title">{service.serviceName}</Text>
-                  <Text className="service-card-meta">{service.certificateName || "证书待更新"} · 有效期至 {formatDate(service.expireAt) || "待更新"}</Text>
-                </View>
-                <Text className={`service-status ${service.statusCode.toLowerCase()}`}>{service.statusText}</Text>
+            <View key={service.id} className={`service-card ${getStatusTone(service.statusCode)}`} onClick={() => setSelected(service)}>
+              <View className="service-card-top">
+                <Text className="service-card-title">{service.serviceName}</Text>
+                <Text className={`service-status ${getStatusTone(service.statusCode)}`}>{service.statusText}</Text>
               </View>
+
+              <View className="service-card-tags">
+                {service.classTag ? <Text className="service-card-tag">{service.classTag}</Text> : null}
+              </View>
+
+              <View className="service-card-meta-row">
+                <Text className="iconfont icon-shijian service-card-meta-icon" />
+                <Text className="service-card-meta">{formatServiceExpireText(service.expireAt)}</Text>
+              </View>
+
               <View className="service-rights">
                 {service.rights.map((right) => (
                   <View key={right.code} className={`service-right ${right.enabled ? "enabled" : ""}`}>
-                    <Text className="service-right-title">{right.title}</Text>
+                    <View className="service-right-head">
+                      <Text className={`iconfont ${rightIconMap[right.code] || "icon-fuwu"} service-right-icon`} />
+                      <Text className="service-right-title">{right.title}</Text>
+                    </View>
                     <Text className="service-right-summary">{right.summary}</Text>
                   </View>
                 ))}
+              </View>
+
+              <View className="service-card-footer">
+                <View className="service-card-link">
+                  <Text className="service-card-link-text">查看服务详情</Text>
+                  <Text className="service-card-link-arrow">›</Text>
+                </View>
               </View>
             </View>
           ))}

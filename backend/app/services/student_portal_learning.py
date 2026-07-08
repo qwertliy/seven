@@ -722,12 +722,16 @@ def _invoice_amounts(db: Session, order_id: int) -> dict[str, float]:
     return {"issued": float(issued), "approving": float(approving)}
 
 
-def _serialize_student_invoice(row: FinanceInvoiceApplication) -> dict[str, Any]:
+def _serialize_student_invoice(row: FinanceInvoiceApplication, order: COrder | None = None) -> dict[str, Any]:
     """Serialize one invoice application for student portal display."""
     return {
         "id": row.id,
         "applicationNo": row.application_no,
         "sourceNo": row.source_no,
+        "orderId": order.id if order else row.order_id,
+        "orderNo": order.order_no if order else row.source_no,
+        "productName": order.product_name if order else None,
+        "certificateName": order.certificate_name if order else None,
         "invoiceTitle": row.invoice_title,
         "invoiceType": row.invoice_type,
         "invoiceAmount": float(row.invoice_amount or 0),
@@ -743,29 +747,109 @@ def _serialize_student_invoice(row: FinanceInvoiceApplication) -> dict[str, Any]
     }
 
 
-def get_student_invoice_overview(db: Session, student: Student, order_id: int) -> dict[str, Any]:
-    """Return invoice summary and records for one current-student order."""
-    order = _assert_student_order(db, student, order_id)
+def _student_invoice_order_summary(db: Session, order: COrder) -> dict[str, Any]:
+    """Return student-facing invoice summary for one order."""
     amount_summary = _invoice_amounts(db, order.id)
     paid_amount = float(order.paid_amount or 0)
     available = max(0, paid_amount - amount_summary["issued"] - amount_summary["approving"])
+    return {
+        "orderId": order.id,
+        "orderNo": order.order_no,
+        "productName": order.product_name,
+        "certificateName": order.certificate_name,
+        "paidAmount": paid_amount,
+        "issuedInvoiceAmount": round(amount_summary["issued"], 2),
+        "approvingInvoiceAmount": round(amount_summary["approving"], 2),
+        "availableInvoiceAmount": round(available, 2),
+        "canApply": available > 0,
+        "applyMessage": "学员端开票申请需走财务审批，本阶段先开放查看与下载" if available > 0 else "当前订单暂无可开票金额",
+    }
+
+
+def _merge_invoice_summaries(summaries: list[dict[str, Any]], fallback: dict[str, Any]) -> dict[str, Any]:
+    """Return aggregate invoice summary while preserving the legacy summary shape."""
+    if not summaries:
+        return fallback
+    paid = sum(float(item.get("paidAmount") or 0) for item in summaries)
+    issued = sum(float(item.get("issuedInvoiceAmount") or 0) for item in summaries)
+    approving = sum(float(item.get("approvingInvoiceAmount") or 0) for item in summaries)
+    available = sum(float(item.get("availableInvoiceAmount") or 0) for item in summaries)
+    return {
+        "orderId": fallback.get("orderId"),
+        "orderNo": fallback.get("orderNo"),
+        "productName": fallback.get("productName"),
+        "certificateName": fallback.get("certificateName"),
+        "paidAmount": round(paid, 2),
+        "issuedInvoiceAmount": round(issued, 2),
+        "approvingInvoiceAmount": round(approving, 2),
+        "availableInvoiceAmount": round(available, 2),
+        "canApply": available > 0,
+        "applyMessage": "可按具体产品分别申请开票" if available > 0 else "当前学员暂无可开票金额",
+    }
+
+
+def get_student_invoice_overview(db: Session, student: Student, order_id: int | None = None) -> dict[str, Any]:
+    """Return invoice summaries and records for the current student."""
+    order_previews = _student_login_order_previews(db, student)
+    order_ids = [int(item["id"]) for item in order_previews if item.get("id")]
+    current_order = _assert_student_order(db, student, order_id) if order_id else None
+    if current_order and current_order.id not in order_ids:
+        order_ids.append(current_order.id)
+    orders = (
+        db.query(COrder)
+        .filter(COrder.id.in_(order_ids), COrder.student_id == student.id, COrder.is_deleted.is_(False))
+        .order_by(COrder.created_at.desc().nullslast(), COrder.id.desc())
+        .all()
+        if order_ids
+        else ([current_order] if current_order else [])
+    )
+    order_map = {item.id: item for item in orders}
+    summaries = [_student_invoice_order_summary(db, item) for item in orders]
+    current_summary = (
+        next((item for item in summaries if item["orderId"] == current_order.id), _student_invoice_order_summary(db, current_order))
+        if current_order
+        else (summaries[0] if summaries else {
+            "orderId": 0,
+            "orderNo": "",
+            "productName": None,
+            "certificateName": None,
+            "paidAmount": 0,
+            "issuedInvoiceAmount": 0,
+            "approvingInvoiceAmount": 0,
+            "availableInvoiceAmount": 0,
+            "canApply": False,
+            "applyMessage": "当前学员暂无可开票金额",
+        })
+    )
+
+    scoped_order_ids = list(order_map.keys())
     item_application_ids = [
-        row[0]
+        int(row[0])
         for row in db.query(FinanceInvoiceApplicationItem.application_id)
         .filter(
-            FinanceInvoiceApplicationItem.order_id == order.id,
+            FinanceInvoiceApplicationItem.order_id.in_(scoped_order_ids),
             FinanceInvoiceApplicationItem.is_deleted.is_(False),
         )
         .all()
     ]
+    item_order_rows = (
+        db.query(FinanceInvoiceApplicationItem.application_id, FinanceInvoiceApplicationItem.order_id)
+        .filter(
+            FinanceInvoiceApplicationItem.order_id.in_(scoped_order_ids),
+            FinanceInvoiceApplicationItem.is_deleted.is_(False),
+        )
+        .order_by(FinanceInvoiceApplicationItem.id.asc())
+        .all()
+    )
+    application_order_map = {int(application_id): int(item_order_id) for application_id, item_order_id in item_order_rows if item_order_id}
     rows = (
         db.query(FinanceInvoiceApplication)
         .filter(
             FinanceInvoiceApplication.is_deleted.is_(False),
             or_(
                 FinanceInvoiceApplication.id.in_(item_application_ids) if item_application_ids else False,
-                FinanceInvoiceApplication.order_id == order.id,
-                (FinanceInvoiceApplication.source_table == "c_orders") & (FinanceInvoiceApplication.source_id == order.id),
+                FinanceInvoiceApplication.order_id.in_(scoped_order_ids),
+                (FinanceInvoiceApplication.source_table == "c_orders") & (FinanceInvoiceApplication.source_id.in_(scoped_order_ids)),
             ),
         )
         .order_by(FinanceInvoiceApplication.created_at.desc().nullslast(), FinanceInvoiceApplication.id.desc())
@@ -773,16 +857,14 @@ def get_student_invoice_overview(db: Session, student: Student, order_id: int) -
         .all()
     )
     return {
-        "summary": {
-            "orderId": order.id,
-            "orderNo": order.order_no,
-            "paidAmount": paid_amount,
-            "issuedInvoiceAmount": round(amount_summary["issued"], 2),
-            "approvingInvoiceAmount": round(amount_summary["approving"], 2),
-            "availableInvoiceAmount": round(available, 2),
-            "canApply": available > 0,
-            "applyMessage": "学员端开票申请需走财务审批，本阶段先开放查看与下载" if available > 0 else "当前订单暂无可开票金额",
-        },
-        "items": [_serialize_student_invoice(item) for item in rows],
+        "summary": _merge_invoice_summaries(summaries, current_summary),
+        "summaries": summaries,
+        "items": [
+            _serialize_student_invoice(
+                item,
+                order_map.get(item.order_id or 0) or order_map.get(application_order_map.get(item.id, 0)) or order_map.get(item.source_id or 0),
+            )
+            for item in rows
+        ],
         "total": len(rows),
     }
