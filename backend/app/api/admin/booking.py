@@ -85,6 +85,7 @@ from app.services.booking import (
     pull_class_students,
     preview_class_student_import,
     remove_class_student,
+    remove_teaching_plan_student,
     transfer_class_student,
     reset_auto_generated_pending_schedules,
     retry_class_assignment_record,
@@ -898,6 +899,20 @@ def import_teaching_plan_students_route(
 ):
     """Import students into one teaching plan from parsed Excel rows."""
     return success_response(import_teaching_plan_students(db, schedule_id, payload, current_user.id), get_request_id())
+
+
+@router.delete("/education/teaching-plans/{schedule_id}/students/{schedule_student_id}")
+@audit_log(module="education", module_name="教务管理", operation_type="DELETE", action="education:teaching-plan:delete-student", default_content="移除上课学员")
+def remove_teaching_plan_student_route(
+    schedule_id: int,
+    schedule_student_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(
+        require_any_permission("education:teaching-plan:delete-student", "education:teaching-service-plan:delete-student")
+    ),
+):
+    """Remove one pulled student from a teaching plan."""
+    return success_response(remove_teaching_plan_student(db, schedule_id, schedule_student_id, current_user.id), get_request_id())
 
 
 @router.put("/education/teaching-plans/{schedule_id}/students/{schedule_student_id}/attendance")
