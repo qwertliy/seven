@@ -74,6 +74,7 @@ import {
 import {
   canApplyCOrderInvoice,
   canApplyCOrderAdvanceInvoice,
+  canApplyCOrderAnyInvoice,
   canApplyCOrderRefund,
   canSelectCOrderForBatch,
   canStartCOrderContractSign,
