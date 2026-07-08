@@ -506,7 +506,7 @@ function COrderDetailDrawer({
               </>
             ) : null}
             <Descriptions.Item label="成交渠道">{textOrDash(detailOrder?.channelName)}</Descriptions.Item>
-            <Descriptions.Item label="成交站点">{textOrDash(detailOrder?.siteName)}</Descriptions.Item>
+            <Descriptions.Item label="支付主体">{textOrDash(detailOrder?.paymentBusinessSubjectName)}</Descriptions.Item>
             <Descriptions.Item label="归属公司">{textOrDash(detailOrder?.companyName)}</Descriptions.Item>
             <Descriptions.Item label="备注" span={2}>{textOrDash(detailOrder?.remark)}</Descriptions.Item>
           </Descriptions>

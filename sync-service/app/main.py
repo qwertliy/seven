@@ -30,6 +30,7 @@ from app.reconciliation.runner import (
     run_channel_sync,
     run_legacy_exam_sync,
     run_legacy_cost_sync,
+    run_legacy_order_correction_sql,
     run_legacy_teaching_sync,
     run_legacy_teaching_class_sync,
     run_legacy_course_learning_sync,
@@ -99,6 +100,21 @@ if __name__ == "__main__":
             include_course_study=args.include_course_study,
             min_legacy_student_id=args.min_legacy_student_id,
             reset_sequence=args.reset_sequence,
+        )
+    elif command == "correct-legacy-order-sql":
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--order-no", required=True)
+        parser.add_argument("--order-type", required=True)
+        parser.add_argument("--operator-id", type=int, default=1)
+        parser.add_argument("--reason", type=str, default=None)
+        parser.add_argument("--output", type=str, default=None)
+        args = parser.parse_args(sys.argv[2:])
+        run_legacy_order_correction_sql(
+            order_no=args.order_no,
+            order_type=args.order_type,
+            operator_id=args.operator_id,
+            reason=args.reason,
+            output_path=args.output,
         )
     elif command == "summary-legacy-exams":
         print_legacy_exam_summary()

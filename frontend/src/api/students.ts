@@ -227,6 +227,7 @@ export type StudentOrderPreview = {
   orderNo: string;
   productId?: number;
   productName?: string;
+  productType?: string;
   certificateId?: number;
   certificateName?: string;
   amount: number;

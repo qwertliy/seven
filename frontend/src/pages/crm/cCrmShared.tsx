@@ -1214,8 +1214,8 @@ export function ConfirmDealModal({
   const [matchedStudentDetailLoading, setMatchedStudentDetailLoading] = useState(false);
   const matchedStudentDetailRequestRef = useRef(0);
   const productOptionsRequestRef = useRef(0);
-  const productOptionsRequestKeyRef = useRef<string>();
-  const productOptionsReloadTimerRef = useRef<number>();
+  const productOptionsRequestKeyRef = useRef<string | undefined>(undefined);
+  const productOptionsReloadTimerRef = useRef<number | undefined>(undefined);
   const productIdentityParamsRef = useRef<{ phone?: string; idCardNo?: string }>({});
   const [boundStudentName, setBoundStudentName] = useState<string>();
   const [boundStudentPhone, setBoundStudentPhone] = useState<string>();
@@ -1225,17 +1225,21 @@ export function ConfirmDealModal({
   const [studentDealModeLocked, setStudentDealModeLocked] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
   const initializedKeyRef = useRef<string | null>(null);
+  const existingStandardClassCertificateIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const order of matchedStudentDetail?.orders || []) {
+      if (order.productType !== "STANDARD_CLASS") continue;
+      if (order.certificateId) {
+        ids.add(order.certificateId);
+      }
+    }
+    return ids;
+  }, [matchedStudentDetail?.orders]);
 
   const strictPhoneRules = [
     { pattern: /^1[3-9]\d{9}$/, message: "手机号不合法" },
   ];
 
-  const strictIdCardRules = [
-    {
-      pattern: /^(?:[1-9]\d{5})(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]$/,
-      message: "身份证号不合法",
-    },
-  ];
   const loadProductOptions = useCallback((params?: Parameters<typeof fetchCDealProductOptions>[0]) => {
     const fallbackIdentity = productIdentityParamsRef.current;
     const requestParams = { ...params };
@@ -1347,9 +1351,19 @@ export function ConfirmDealModal({
     }
   }, [form, open, selectedStudentDealMode, watchedIdCardNo]);
   const dealAmount = Form.useWatch("amount", form);
+  const filteredProductOptions = useMemo(
+    () =>
+      productOptions.filter(
+        (item) =>
+          item.productType !== "STANDARD_CLASS" ||
+          !item.certificateId ||
+          !existingStandardClassCertificateIds.has(item.certificateId),
+      ),
+    [existingStandardClassCertificateIds, productOptions],
+  );
   const selectedProduct = useMemo(
-    () => productOptions.find((item) => item.id === selectedProductId),
-    [productOptions, selectedProductId],
+    () => filteredProductOptions.find((item) => item.id === selectedProductId),
+    [filteredProductOptions, selectedProductId],
   );
   const activeFeeComponents = useMemo(
     () => (selectedProduct?.feeComponents || []).filter((item) => item.status === "ACTIVE"),
@@ -1743,14 +1757,14 @@ export function ConfirmDealModal({
         productOptionsReloadTimerRef.current = undefined;
       }
     };
-  }, [hasProductIdentityParams, loadProductOptions, open, productIdentityParams]);
+  }, [existingStandardClassCertificateIds, hasProductIdentityParams, loadProductOptions, open, productIdentityParams]);
 
   useEffect(() => {
     if (!open || !selectedProductId) return;
-    if (!productOptions.some((item) => item.id === selectedProductId)) {
+    if (!filteredProductOptions.some((item) => item.id === selectedProductId)) {
       form.setFieldValue("productId", undefined);
     }
-  }, [form, open, productOptions, selectedProductId]);
+  }, [filteredProductOptions, form, open, selectedProductId]);
 
   useEffect(() => {
     if (!open) return;
@@ -2155,7 +2169,7 @@ export function ConfirmDealModal({
                     .catch(() => setSupplierPriceOptions([]));
                   form.validateFields(["channelId"]).catch(() => undefined);
                 }}
-                options={productOptions.map((item) => ({
+                options={filteredProductOptions.map((item) => ({
                   value: item.id,
                   label: `${item.productName}（${item.productCode}）`,
                 }))}

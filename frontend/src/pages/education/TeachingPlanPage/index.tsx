@@ -8,6 +8,7 @@ import {
   Form,
   Input,
   Modal,
+  Popconfirm,
   Progress,
   QRCode,
   Segmented,
@@ -38,7 +39,9 @@ import FileUploader from "@/components/FileUploader";
 import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
 import Select from "@/components/Select";
+import AcademicTeacherSelect from "@/components/AcademicTeacherSelect";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import StudentImportPanel from "./components/StudentImportModal";
 import {
   fetchEducationSiteOptions,
@@ -48,6 +51,7 @@ import {
   fetchTeachingPlanPrintPreview,
   fetchTeachingPlans,
   pullTeachingPlanStudents,
+  removeTeachingPlanStudent,
   saveTeachingPlanPaperSheet,
   updateTeachingPlanStudentAttendance,
   type EducationSiteOption,
@@ -248,6 +252,8 @@ function TeachingPlanPage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [activePlan, setActivePlan] = useState<TeachingPlanDetail | null>(null);
   const [detailLoadingPlanId, setDetailLoadingPlanId] = useState<number | null>(null);
+  const [detailTeacherId, setDetailTeacherId] = useState<number | undefined>();
+  const [removingStudentId, setRemovingStudentId] = useState<number | null>(null);
   const [studentModalOpen, setStudentModalOpen] = useState(false);
   const [studentItems, setStudentItems] = useState<StudentListItem[]>([]);
   const [studentLoading, setStudentLoading] = useState(false);
@@ -412,6 +418,7 @@ function TeachingPlanPage() {
   }
 
   async function openDetail(record: TeachingPlanItem) {
+    setDetailTeacherId(undefined);
     setDetailOpen(true);
     await loadPlanDetail(record.id);
   }
@@ -454,6 +461,23 @@ function TeachingPlanPage() {
       messageApi.error(error instanceof Error ? error.message : "拉取学员失败");
     } finally {
       setPulling(false);
+    }
+  }
+
+  async function removeStudent(record: TeachingPlanStudent) {
+    if (!activePlan) {
+      return;
+    }
+    setRemovingStudentId(record.id);
+    try {
+      const detail = await removeTeachingPlanStudent(activePlan.id, record.id);
+      setActivePlan(detail);
+      messageApi.success("学员已移除，可重新拉取");
+      void loadPlans(page, pageSize);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "移除学员失败");
+    } finally {
+      setRemovingStudentId(null);
     }
   }
 
@@ -572,6 +596,14 @@ function TeachingPlanPage() {
     return publicScheduleSignUrl(record.id);
   }
 
+  const filteredDetailStudents = useMemo(() => {
+    const students = activePlan?.students || [];
+    if (!detailTeacherId) {
+      return students;
+    }
+    return students.filter((item) => item.academicTeacherId === detailTeacherId);
+  }, [activePlan?.students, detailTeacherId]);
+
   const columns: TableColumnsType<TeachingPlanItem> = [
     {
       title: "课程名称",
@@ -660,6 +692,16 @@ function TeachingPlanPage() {
       ),
     },
     { title: "学员编号", dataIndex: "studentNo", width: 130, render: (value) => value || "-" },
+    {
+      title: "班主任",
+      dataIndex: "academicTeacherName",
+      width: 140,
+      render: (_, record) => (
+        record.academicTeacherId || record.academicTeacherName
+          ? <UserProfilePopover userId={record.academicTeacherId} name={record.academicTeacherName} />
+          : "-"
+      ),
+    },
     { title: "上午签到", dataIndex: "morningSignTime", width: 190, render: (value) => formatDateTimeSecond(value) },
     { title: "下午签到", dataIndex: "afternoonSignTime", width: 190, render: (value) => formatDateTimeSecond(value) },
     { title: "出勤状态", dataIndex: "attendanceStatus", width: 110, render: (value: TeachingPlanStudentAttendanceStatus) => attendanceStatusTag(value) },
@@ -674,6 +716,13 @@ function TeachingPlanPage() {
             <Button size="small" color="default" variant="filled" onClick={() => openAttendanceModal(record)}>
               登记
             </Button>
+          </PermissionControl>
+          <PermissionControl anyOf={["education:teaching-plan:delete-student", "education:teaching-service-plan:delete-student"]}>
+            <Popconfirm title="确认移除该学员？" okText="移除" cancelText="取消" onConfirm={() => removeStudent(record)}>
+              <Button size="small" color="danger" variant="filled" loading={removingStudentId === record.id}>
+                删除
+              </Button>
+            </Popconfirm>
           </PermissionControl>
         </div>
       ),
@@ -829,14 +878,26 @@ function TeachingPlanPage() {
             </Descriptions>
 
             <div>
-              <div className="mb-3 flex items-center justify-between">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="text-base font-semibold text-slate-900">上课学员</div>
-                <div className="text-sm text-slate-500">上午、下午签到时间分别登记</div>
+                <Space wrap>
+                  <AcademicTeacherSelect
+                    allowClear
+                    showSearch
+                    className="min-w-[220px]"
+                    placeholder="按班主任筛选"
+                    value={detailTeacherId}
+                    onChange={(value) => setDetailTeacherId(value as number | undefined)}
+                  />
+                  <div className="text-sm text-slate-500">
+                    共{activePlan.students.length}人，当前显示{filteredDetailStudents.length}人
+                  </div>
+                </Space>
               </div>
               <DataTable<TeachingPlanStudent>
                 rowKey="id"
                 columns={detailStudentColumns}
-                dataSource={activePlan.students}
+                dataSource={filteredDetailStudents}
                 loading={detailLoading}
                 pagination={{ pageSize: 10 }}
               />
