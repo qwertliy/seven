@@ -2989,6 +2989,7 @@ def list_c_order_refund_history(db: Session, current_user: UnifiedUser, order_id
                 "refundStatus": item.refund_status,
                 "paymentRefundStatus": payment_refunds[item.payment_refund_id].refund_status if item.payment_refund_id and item.payment_refund_id in payment_refunds else None,
                 "refundReason": item.refund_reason,
+                "attachmentFiles": getattr(item, "attachment_files", None) or [],
                 "financeProcessedAt": item.finance_processed_at,
                 "convertToRefundStudent": item.convert_to_refund_student,
                 "paymentOrderStatus": payment_orders[item.payment_order_id].status if item.payment_order_id and item.payment_order_id in payment_orders else None,

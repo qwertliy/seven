@@ -19,7 +19,7 @@ from app.models.approval import (
     ApprovalTrigger,
 )
 from app.models.auth import UnifiedDepartment, UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import CContract, COrder, COrderProductChangeApplication, Contract, ContractEntity, ContractProduct, Customer, EnterpriseCustomer, FinanceAppraisalFeeApplicationItem, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
+from app.models.business import CContract, COrder, COrderProductChangeApplication, COrderRefundApplication, Contract, ContractEntity, ContractProduct, Customer, EnterpriseCustomer, FinanceAppraisalFeeApplicationItem, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
 from app.services.feishu_approval import (
     find_feishu_user_id,
     find_local_user_by_feishu_identity,
@@ -1079,6 +1079,8 @@ def _serialize_instance_snapshot_json(item: ApprovalInstance, db: Session | None
     snapshot = deepcopy(item.snapshot_json) if isinstance(item.snapshot_json, dict) else {}
     if item.biz_type == "crm_c_order_product_change":
         return _serialize_product_change_snapshot_json(item, snapshot, db)
+    if item.biz_type == "finance_refund":
+        return _serialize_refund_snapshot_json(item, snapshot, db)
     if item.biz_type != "finance_appraisal_fee":
         return snapshot
     items = snapshot.get("appraisalFeeItems") or snapshot.get("appraisal_fee_items")
@@ -1120,6 +1122,30 @@ def _serialize_instance_snapshot_json(item: ApprovalInstance, db: Session | None
     snapshot.pop("appraisal_fee_items", None)
     snapshot.pop("businessSubjectId", None)
     snapshot.pop("business_subject_id", None)
+    return snapshot
+
+
+def _serialize_refund_snapshot_json(
+    item: ApprovalInstance,
+    snapshot: dict[str, Any],
+    db: Session | None = None,
+) -> dict[str, Any]:
+    """Return a refund approval snapshot with current refund attachments."""
+    if db is None or snapshot.get("attachmentFiles") or snapshot.get("attachment_files"):
+        return snapshot
+    application = (
+        db.query(COrderRefundApplication)
+        .filter(
+            COrderRefundApplication.id == item.biz_id,
+            COrderRefundApplication.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if application is None:
+        return snapshot
+    attachment_files = getattr(application, "attachment_files", None) or []
+    if attachment_files:
+        snapshot["attachmentFiles"] = attachment_files
     return snapshot
 
 

@@ -1529,6 +1529,7 @@ class FinanceRefundApplication(AuditMixin, Base):
     refund_sku_items: Mapped[list[dict] | None] = mapped_column(JSON)
     refund_reason: Mapped[str] = mapped_column(Text, nullable=False)
     original_invoice_no: Mapped[str | None] = mapped_column(String(128), comment="原始发票号码")
+    attachment_files: Mapped[list[dict] | None] = mapped_column(JSON, comment="退款申请附件")
     convert_to_refund_student: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     approval_status: Mapped[str] = mapped_column(String(32), default="PENDING_APPROVAL", index=True, nullable=False)
     refund_status: Mapped[str] = mapped_column(String(32), default="PENDING_APPROVAL", index=True, nullable=False)

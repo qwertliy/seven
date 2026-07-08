@@ -1494,6 +1494,7 @@ def batch_create_c_order_refund_application_route(
             db,
             [item.model_dump(by_alias=False) for item in payload.items],
             payload.refund_reason,
+            payload.attachment_files,
             payload.convert_to_refund_student,
             payload.remark,
             current_user,
