@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import type { AiPhoneEmployeeItem } from "./aiPhone";
 import type { FileAsset, UploadCredential } from "./storage";
+import type { CourseProductFeeComponent } from "./courseProduct";
 import { notifyBadgeCountsRefresh } from "./badgeCounts";
 
 export const FINANCE_REFUND_BADGE_REFRESH_EVENT = "finance-refund-badge-refresh";
@@ -819,6 +820,7 @@ export type COrderRefundApplicationPayload = {
   refundSkuItemIds?: number[];
   refundReason: string;
   originalInvoiceNo?: string;
+  attachmentFiles?: FileAsset[];
   convertToRefundStudent: boolean;
   unableRecoverRebate?: boolean;
   unableRecoverRebateFiles?: FileAsset[];
@@ -844,6 +846,7 @@ export type FinanceRefundApplicationItem = {
   refundSkuItems: COrderRefundSkuItem[];
   refundReason: string;
   originalInvoiceNo?: string;
+  attachmentFiles?: FileAsset[];
   convertToRefundStudent: boolean;
   unableRecoverRebate?: boolean;
   unableRecoverRebateFiles?: FileAsset[];
@@ -1210,6 +1213,7 @@ export type COrderRefundHistoryItem = {
   paymentRefundStatus?: string;
   paymentOrderStatus?: string;
   refundReason?: string;
+  attachmentFiles?: FileAsset[];
   financeProcessedAt?: string;
   convertToRefundStudent?: boolean;
   approvalInstanceId?: number;
@@ -1425,6 +1429,8 @@ export type CConfirmDealPayload = {
   fundLedgerAllocatedAmount?: number;
   serviceFirst?: boolean;
   serviceFirstReason?: string;
+  selectedFeeComponentIds?: number[];
+  trainingFeeAmount?: number;
   contractTemplateId?: number;
   amount: number;
   specialTerms?: string;
@@ -1464,6 +1470,7 @@ export type CDealProductOption = {
   basePrice?: number;
   isAgreementPrice: boolean;
   status: string;
+  feeComponents?: CourseProductFeeComponent[];
 };
 
 export type ReceiptAccountSnapshot = {
@@ -3374,6 +3381,7 @@ export async function createCOrderRefundApplication(
 export async function batchCreateCOrderRefundApplications(payload: {
   items: Array<{ orderId: number; originalInvoiceNo?: string }>;
   refundReason: string;
+  attachmentFiles?: FileAsset[];
   convertToRefundStudent: boolean;
   remark?: string;
 }) {
