@@ -383,10 +383,10 @@ function HomePage() {
               <Text className="home-switch-title">切换身份</Text>
               <Text className="home-switch-desc">同一手机号下的多个报名档案，切换后仅展示对应身份数据</Text>
               <View className="home-switch-list">
-                {(payload?.archives || []).map((identity) => {
+                {(payload?.archives || []).map((identity, index) => {
                   const active = identity.id === activeArchive?.id;
                   return (
-                    <View key={identity.id} className={`home-switch-item ${active ? "active" : ""}`} onClick={() => changeIdentity(identity)}>
+                    <View key={identity.id} className={`home-switch-item ${index > 0 ? "spaced" : ""} ${active ? "active" : ""}`} onClick={() => changeIdentity(identity)}>
                       <View className="home-switch-main">
                         <Text className="home-switch-name">{displayName} · {identity.certificateName || identity.productName}</Text>
                         <Text className="home-switch-sub">有效期至 {identity.selectionSubtitle || identity.expireAt || "待更新"}</Text>

@@ -62,6 +62,7 @@
 - 谨慎使用复杂选择器、伪类、伪元素和深层子选择器；小程序端需要稳定命中的样式，应使用明确类名。
 - iconfont 在小程序端可能受字体资源、颜色继承和加载时机影响；重要状态图标、进度点、对勾、红点等优先使用文本、View/CSS 绘制或稳定图片资源，不要让业务状态完全依赖 iconfont 渲染。
 - 避免在关键布局中使用 `100dvh`、`min()`、`max()`、`clamp()`、复杂 `calc(var(...))` 等浏览器侧能力；需要安全区时可保留 `env(safe-area-inset-*)`，但必须在小程序端实机或开发者工具验证。
+- 弹窗、底部面板、卡片、按钮、TabBar 等关键盒模型不要把 `var()` / `calc()` / `env()` 混在同一条 `padding`、`margin`、`width`、`height` 简写声明里；小程序端一旦无法解析其中一段，可能丢弃整条声明，导致内边距、外边距或宽高全部失效。必须先写纯数值兜底，必要时再用分项属性追加增强值，例如先写 `padding-left/right/top/bottom: 16px`，再单独写安全区相关的 `padding-bottom`。
 - Flex 子项包含长标题、课程名、状态文字时，必须设置 `min-width: 0`、换行或省略策略，避免小程序端撑破卡片。
 - 文本节点不要混用不必要的嵌套结构；需要点击、布局或固定尺寸时优先用 `View` 承载，用 `Text` 承载纯文本。
 - H5 构建通过不代表微信小程序样式可用；新增或改造跨端页面后，至少执行 `npm run build:weapp`，重要页面还需要用微信开发者工具检查首屏、滚动、底部安全区和核心状态展示。
@@ -77,14 +78,16 @@
 
 .page {
   width: 100%;
-  max-width: var(--page-max-width);
-  min-height: 100dvh;
+  max-width: 480px;
+  min-height: 100vh;
   margin: 0 auto;
   background: var(--color-bg);
 }
 
 .page-content {
-  padding-inline: var(--page-padding);
+  padding-left: 16px;
+  padding-right: 16px;
+  padding-bottom: 72px;
   padding-bottom: calc(var(--tabbar-height, 0px) + var(--safe-bottom));
 }
 
@@ -93,9 +96,13 @@
   left: 50%;
   bottom: 0;
   width: 100%;
-  max-width: var(--page-max-width);
+  max-width: 480px;
   transform: translateX(-50%);
-  padding: 8px var(--page-padding) calc(8px + var(--safe-bottom));
+  padding-top: 8px;
+  padding-right: 16px;
+  padding-bottom: 8px;
+  padding-left: 16px;
+  padding-bottom: calc(8px + var(--safe-bottom));
   background: var(--color-surface);
 }
 
