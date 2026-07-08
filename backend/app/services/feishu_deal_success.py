@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.models.auth import UnifiedUser
 from app.models.business import COrder, FeishuDealSuccessNotification
+from app.models.product import CourseProduct
 from app.services.feishu_approval import ensure_feishu_response_success, get_feishu_client, is_feishu_approval_enabled
 from lark_oapi.api.im.v1.model.create_message_request import CreateMessageRequest
 from lark_oapi.api.im.v1.model.create_message_request_body import CreateMessageRequestBody
@@ -137,7 +138,7 @@ def _build_deal_success_template_payload(db: Session, order: COrder, settings: A
             "template_version_name": settings.feishu_deal_success_template_version,
             "template_variable": {
                 "username": _resolve_deal_owner_name(db, order),
-                "amount": _format_money(order.amount),
+                "amount": _format_money(_resolve_product_sale_price(db, order)),
                 "product": order.product_name or order.course_name or order.certificate_name or order.order_no,
             },
         },
@@ -152,6 +153,19 @@ def _resolve_deal_owner_name(db: Session, order: COrder) -> str:
         if user is not None:
             return user.real_name or user.username or order.customer_name
     return order.customer_name
+
+
+def _resolve_product_sale_price(db: Session, order: COrder) -> object | None:
+    """Resolve the product sale price for the Feishu deal success card."""
+    if order.product_id:
+        product = (
+            db.query(CourseProduct.sale_price)
+            .filter(CourseProduct.id == order.product_id, CourseProduct.is_deleted.is_(False))
+            .first()
+        )
+        if product is not None and product.sale_price is not None:
+            return product.sale_price
+    return order.amount
 
 
 def _format_money(value: object | None) -> str:

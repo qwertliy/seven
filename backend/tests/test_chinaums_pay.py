@@ -1466,11 +1466,28 @@ def test_partial_payment_then_full_payment_keeps_deposit_ledger_and_adds_tail_le
 
 
 def test_paid_order_sends_feishu_deal_success_card(monkeypatch) -> None:
-    """Verify full online payment sends one Feishu deal success group card."""
+    """Verify full online payment sends product price in the deal success card."""
     db = _make_db()
     calls: list[dict[str, object]] = []
     try:
         user = _seed_user(db)
+        db.add(
+            CourseProduct(
+                id=1,
+                product_code="PROD202605190001",
+                product_name="消防设施操作员精品班",
+                certificate_id=1,
+                product_type="STANDARD_CLASS",
+                sales_channel="TO_C",
+                sale_price=1680,
+                original_price=1980,
+                status="ON_SHELF",
+                is_deleted=False,
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        db.flush()
         order, _payment_order = _seed_payment_order(db)
         monkeypatch.setattr("app.services.feishu_deal_success.is_feishu_approval_enabled", lambda: True)
         monkeypatch.setattr(
@@ -1495,7 +1512,7 @@ def test_paid_order_sends_feishu_deal_success_card(monkeypatch) -> None:
         assert log.trigger_scene == "ONLINE_PAYMENT_PAID"
         assert log.payload["data"]["template_variable"] == {
             "username": "管理员",
-            "amount": "1280.00",
+            "amount": "1680.00",
             "product": "消防设施操作员精品班",
         }
     finally:
@@ -1530,11 +1547,28 @@ def test_feishu_deal_success_card_is_idempotent(monkeypatch) -> None:
 
 
 def test_bank_transfer_payment_sends_feishu_deal_success_card(monkeypatch) -> None:
-    """Verify bank-transfer payment confirmation sends the deal success card."""
+    """Verify bank-transfer payment confirmation sends product price in the deal success card."""
     db = _make_db()
     calls: list[dict[str, object]] = []
     try:
         user = _seed_user(db)
+        db.add(
+            CourseProduct(
+                id=1,
+                product_code="PROD202606250001",
+                product_name="消防设施操作员精品班",
+                certificate_id=1,
+                product_type="STANDARD_CLASS",
+                sales_channel="TO_C",
+                sale_price=1680,
+                original_price=1980,
+                status="ON_SHELF",
+                is_deleted=False,
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        db.flush()
         order, _payment_order = _seed_payment_order(db)
         order.deal_pay_method = "BANK_TRANSFER"
         db.add(order)
@@ -1562,6 +1596,7 @@ def test_bank_transfer_payment_sends_feishu_deal_success_card(monkeypatch) -> No
         assert len(calls) == 1
         assert log.send_status == "SUCCESS"
         assert log.trigger_scene == "BANK_TRANSFER_PAID"
+        assert log.payload["data"]["template_variable"]["amount"] == "1680.00"
     finally:
         db.close()
 
