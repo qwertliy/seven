@@ -478,6 +478,9 @@ def list_products(
     db: Session,
     keyword: str | None = None,
     certificate_id: int | None = None,
+    work_type_id: int | None = None,
+    work_level_id: int | None = None,
+    work_direction_id: int | None = None,
     product_type: str | None = None,
     sales_channel: str | None = None,
     status: str | None = None,
@@ -488,6 +491,14 @@ def list_products(
 ) -> tuple[list[CourseProduct], int]:
     """List course products with backend filters and pagination."""
     query = db.query(CourseProduct).filter(CourseProduct.is_deleted.is_(False))
+    needs_certificate_filter = any(
+        value is not None
+        for value in (work_type_id, work_level_id, work_direction_id)
+    )
+    if needs_certificate_filter:
+        query = query.join(Certificate, CourseProduct.certificate_id == Certificate.id).filter(
+            Certificate.is_deleted.is_(False),
+        )
     if keyword:
         normalized = keyword.strip()
         sku_product_ids = (
@@ -505,6 +516,12 @@ def list_products(
         )
     if certificate_id is not None:
         query = query.filter(CourseProduct.certificate_id == certificate_id)
+    if work_type_id is not None:
+        query = query.filter(Certificate.work_type_id == work_type_id)
+    if work_level_id is not None:
+        query = query.filter(Certificate.work_level_id == work_level_id)
+    if work_direction_id is not None:
+        query = query.filter(Certificate.work_direction_id == work_direction_id)
     if product_type:
         query = query.filter(CourseProduct.product_type == product_type)
     if sales_channel:

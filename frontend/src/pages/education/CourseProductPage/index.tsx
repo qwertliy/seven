@@ -35,6 +35,9 @@ import {
   fetchProductSkuOptions,
   type ProductSkuOption,
 } from "@/api/productSku";
+import CertificateDimensionCascader, {
+  type CertificateDimensionPath,
+} from "@/components/CertificateDimensionCascader";
 import PermissionControl from "@/components/auth/PermissionControl";
 import { hasPermission } from "@/components/auth/permission";
 import useAuth from "@/components/auth/useAuth";
@@ -56,7 +59,7 @@ import "./index.css";
 
 type FilterValues = {
   keyword?: string;
-  certificateId?: number;
+  certificateDimension?: CertificateDimensionPath;
   productType?: string;
   salesChannel?: string;
   status?: ProductStatus;
@@ -95,6 +98,23 @@ const defaultStats: CourseProductStats = {
   availableSku: 0,
   incompleteDeliveryRule: 0,
 };
+
+function certificateDimensionParams(value?: CertificateDimensionPath) {
+  const params: {
+    workTypeId?: number;
+    workLevelId?: number;
+    workDirectionId?: number;
+  } = {};
+  value?.forEach((item) => {
+    const [type, id] = item.split(":");
+    const numericId = Number(id);
+    if (!Number.isFinite(numericId)) return;
+    if (type === "type") params.workTypeId = numericId;
+    if (type === "level") params.workLevelId = numericId;
+    if (type === "direction") params.workDirectionId = numericId;
+  });
+  return params;
+}
 
 function statusTag(status: ProductStatus) {
   if (status === "ON_SHELF")
@@ -536,6 +556,13 @@ function CourseProductPage() {
   const [editingBasePriceSavingId, setEditingBasePriceSavingId] = useState<number | null>(null);
   const canSortProduct = hasPermission(user, "product:package:sort");
   const canUpdateProduct = hasPermission(user, "product:package:update");
+  const buildProductQueryFilters = (values: FilterValues) => {
+    const { certificateDimension, ...rest } = values;
+    return {
+      ...rest,
+      ...certificateDimensionParams(certificateDimension),
+    };
+  };
 
   async function loadData(
     nextPage = page,
@@ -548,7 +575,7 @@ function CourseProductPage() {
     try {
       const [list, stat] = await Promise.all([
         fetchCourseProducts({
-          ...nextFilters,
+          ...buildProductQueryFilters(nextFilters),
           sortBy: nextSortField,
           sortOrder: nextSortOrder,
           page: nextPage,
@@ -692,9 +719,9 @@ function CourseProductPage() {
       ),
     },
     {
-      title: "证书/方向",
+      title: "证书",
       dataIndex: "certificateName",
-      width: 150,
+      width: 220,
       fixed: "left",
     },
     {
@@ -882,9 +909,9 @@ function CourseProductPage() {
               size="small"
               color="default"
               variant="filled"
-              onClick={() =>
-                navigate(`/education/course-products/${record.id}`)
-              }
+              onClick={() => {
+                window.open(`/education/course-products/${record.id}`, "_blank", "noopener,noreferrer");
+              }}
             >
               配置
             </Button>
@@ -988,14 +1015,8 @@ function CourseProductPage() {
             <Form.Item name="keyword" label="关键词">
               <Input allowClear placeholder="产品名称/SKU" />
             </Form.Item>
-            <Form.Item name="certificateId" label="证书">
-              <Select
-                allowClear
-                options={certificates.map((item) => ({
-                  value: item.id,
-                  label: item.certificateName,
-                }))}
-              />
+            <Form.Item name="certificateDimension" label="工种/等级/方向">
+              <CertificateDimensionCascader placeholder="全部工种/等级/方向" />
             </Form.Item>
             <Form.Item name="productType" label="产品类型">
               <Select allowClear options={PRODUCT_TYPE_OPTIONS} />
