@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, Text, View } from "@tarojs/components";
 import AppPage from "@/components/AppPage";
+import StudentTabBar from "@/components/StudentTabBar";
 import Toast from "@/components/Toast";
 import { logoutStudent } from "@/api/auth";
 import { fetchStudentHome, type StudentHomePayload } from "@/api/home";
@@ -124,7 +125,7 @@ function MinePage() {
   }
 
   const serviceMenus: MineMenuItem[] = [
-    { title: "我的服务", desc: serviceMeta, icon: "icon-fuwu", tone: "blue", action: () => emitToast("我的服务页待接入") },
+    { title: "我的服务", desc: serviceMeta, icon: "icon-fuwu", tone: "blue", action: () => void replaceTo(ROUTES.studentService) },
     {
       title: "资料收集",
       desc: materialTodoCount ? `待处理 ${materialTodoCount} 项` : payload?.materialStatus || "资料状态待更新",
@@ -235,28 +236,7 @@ function MinePage() {
         <Button className="mine-logout-btn" onClick={() => void handleLogout()}>退出登录</Button>
         <Text className="mine-footer-hint">重庆瀚联教育 · 消防考证服务平台</Text>
 
-        <View className="home-tab-bar">
-          <View className="home-tab" onClick={() => void replaceTo(ROUTES.home)}>
-            <Text className="iconfont icon-home home-tab-icon" />
-            <Text className="home-tab-label">首页</Text>
-          </View>
-          <View className="home-tab" onClick={() => emitToast("课程页待接入")}>
-            <Text className="iconfont icon-kecheng- home-tab-icon" />
-            <Text className="home-tab-label">课程</Text>
-          </View>
-          <View className="home-tab" onClick={() => emitToast("题库页待接入")}>
-            <Text className="iconfont icon-tiku home-tab-icon" />
-            <Text className="home-tab-label">题库</Text>
-          </View>
-          <View className="home-tab" onClick={() => emitToast("服务页待接入")}>
-            <Text className="iconfont icon-daiban home-tab-icon" />
-            <Text className="home-tab-label">服务</Text>
-          </View>
-          <View className="home-tab active">
-            <Text className="iconfont icon-yonghu home-tab-icon active" />
-            <Text className="home-tab-label active">我的</Text>
-          </View>
-        </View>
+        <StudentTabBar active="mine" />
 
         {switchVisible ? (
           <View className="mine-switch-mask" onClick={() => setSwitchVisible(false)}>

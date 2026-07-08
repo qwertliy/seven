@@ -1,0 +1,98 @@
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
+
+from app.api.deps import db_dependency, get_current_student
+from app.core.operation_audit import audit_log
+from app.core.request_context import get_request_id
+from app.core.response import success_response
+from app.models.business import Student
+from app.schemas.student_portal import StudentBookingCancelRequest, StudentBookingCreateRequest
+from app.services.student_portal_learning import (
+    cancel_student_booking,
+    create_student_booking,
+    get_student_invoice_overview,
+    get_student_service_overview,
+    list_student_booking_schedules,
+    list_student_bookings,
+)
+
+router = APIRouter(prefix="/services")
+
+
+@router.get("/overview")
+def get_services_overview_route(
+    db: Session = Depends(db_dependency),
+    current_student: Student = Depends(get_current_student),
+):
+    """Return current student's service list overview."""
+    return success_response(get_student_service_overview(db, current_student), get_request_id())
+
+
+@router.get("/{order_id}/booking-schedules")
+def list_booking_schedules_route(
+    order_id: int,
+    page_size: int = Query(default=10, alias="pageSize", ge=1, le=50),
+    db: Session = Depends(db_dependency),
+    current_student: Student = Depends(get_current_student),
+):
+    """Return available booking schedules for one student service."""
+    return success_response(list_student_booking_schedules(db, current_student, order_id, page_size), get_request_id())
+
+
+@router.get("/{order_id}/bookings")
+def list_bookings_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_student: Student = Depends(get_current_student),
+):
+    """Return current student's bookings for one service."""
+    return success_response(list_student_bookings(db, current_student, order_id), get_request_id())
+
+
+@router.post("/{order_id}/bookings")
+@audit_log(
+    module="student",
+    module_name="学员端",
+    operation_type="CREATE",
+    action="student:service:booking:create",
+    default_content="学员提交自主约课",
+    source="WEB_STUDENT",
+)
+def create_booking_route(
+    order_id: int,
+    payload: StudentBookingCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_student: Student = Depends(get_current_student),
+):
+    """Create a student-side booking for one service."""
+    return success_response(create_student_booking(db, current_student, order_id, payload.schedule_id, payload.remark), get_request_id(), status_code=201)
+
+
+@router.post("/{order_id}/bookings/{booking_id}/cancel")
+@audit_log(
+    module="student",
+    module_name="学员端",
+    operation_type="UPDATE",
+    action="student:service:booking:cancel",
+    default_content="学员取消自主约课",
+    source="WEB_STUDENT",
+)
+def cancel_booking_route(
+    order_id: int,
+    booking_id: int,
+    payload: StudentBookingCancelRequest,
+    db: Session = Depends(db_dependency),
+    current_student: Student = Depends(get_current_student),
+):
+    """Cancel current student's own booking."""
+    return success_response(cancel_student_booking(db, current_student, order_id, booking_id, payload.handle_remark), get_request_id())
+
+
+@router.get("/{order_id}/invoices")
+def get_invoice_overview_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_student: Student = Depends(get_current_student),
+):
+    """Return invoice summary and records for one student service."""
+    return success_response(get_student_invoice_overview(db, current_student, order_id), get_request_id())

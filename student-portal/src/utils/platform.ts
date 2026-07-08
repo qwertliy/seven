@@ -3,6 +3,9 @@ import Taro from "@tarojs/taro";
 export const ROUTES = {
   login: "/pages/Login/index",
   home: "/pages/Home/index",
+  courseLearn: "/pages/CourseLearn/index",
+  quizHome: "/pages/QuizHome/index",
+  studentService: "/pages/StudentService/index",
   mine: "/pages/Mine/index",
   materialProfile: "/pages/MaterialProfile/index",
   materialSuccess: "/pages/MaterialSuccess/index",

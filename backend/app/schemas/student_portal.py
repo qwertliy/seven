@@ -72,6 +72,28 @@ class StudentFileAccessUrlRequest(BaseModel):
     expires_seconds: int = Field(default=600, alias="expiresSeconds", ge=60, le=3600)
 
 
+class StudentLessonProgressRequest(BaseModel):
+    """Validate one student lesson progress save request."""
+
+    progress_seconds: int = Field(default=0, alias="progressSeconds", ge=0)
+    max_progress_seconds: int = Field(default=0, alias="maxProgressSeconds", ge=0)
+    study_time_seconds: int = Field(default=0, alias="studyTimeSeconds", ge=0)
+    is_complete_watch: bool = Field(default=False, alias="isCompleteWatch")
+
+
+class StudentBookingCreateRequest(BaseModel):
+    """Validate one student-side booking request."""
+
+    schedule_id: int = Field(alias="scheduleId", gt=0)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class StudentBookingCancelRequest(BaseModel):
+    """Validate one student-side booking cancel request."""
+
+    handle_remark: str | None = Field(default=None, alias="handleRemark", max_length=1000)
+
+
 class StudentOptionRequest(BaseModel):
     """Describe a student option item."""
 

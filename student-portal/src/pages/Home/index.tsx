@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, Text, View } from "@tarojs/components";
 import { useDidShow } from "@tarojs/taro";
 import AppPage from "@/components/AppPage";
+import StudentTabBar from "@/components/StudentTabBar";
 import Toast from "@/components/Toast";
 import { fetchStudentHome, type StudentHomePayload } from "@/api/home";
 import { isLoggedIn, readStudent } from "@/stores/authStore";
@@ -225,7 +226,7 @@ function HomePage() {
           {loading ? (
             <ServiceCardSkeleton />
           ) : hasServiceData ? (
-            <View className="home-service-card" onClick={() => openPlaceholder("服务详情待接入")}>
+          <View className="home-service-card" onClick={() => void replaceTo(ROUTES.studentService)}>
               <View className="home-service-head">
                 <View className="home-service-cover">
                   <Text className={`iconfont ${serviceIconClass} home-service-cover-icon ${isFireOperatorService ? "fire" : ""}`} />
@@ -314,7 +315,7 @@ function HomePage() {
             <Text className="iconfont icon-tiku home-section-icon" />
             <Text>题库练习</Text>
           </View>
-          <View className="home-practice-card" onClick={() => openPlaceholder("题库首页待接入")}>
+          <View className="home-practice-card" onClick={() => void replaceTo(ROUTES.quizHome)}>
             <View className="home-practice-ic">
               <Text className="iconfont icon-tiku home-practice-ic-icon" />
             </View>
@@ -354,28 +355,7 @@ function HomePage() {
           </View>
         </View>
 
-        <View className="home-tab-bar">
-          <View className="home-tab active">
-            <Text className="iconfont icon-home home-tab-icon active" />
-            <Text className="home-tab-label active">首页</Text>
-          </View>
-          <View className="home-tab" onClick={() => openPlaceholder("课程页待接入")}>
-            <Text className="iconfont icon-kecheng- home-tab-icon" />
-            <Text className="home-tab-label">课程</Text>
-          </View>
-          <View className="home-tab" onClick={() => openPlaceholder("题库页待接入")}>
-            <Text className="iconfont icon-tiku home-tab-icon" />
-            <Text className="home-tab-label">题库</Text>
-          </View>
-          <View className="home-tab" onClick={() => openPlaceholder("服务页待接入")}>
-            <Text className="iconfont icon-daiban home-tab-icon" />
-            <Text className="home-tab-label">服务</Text>
-          </View>
-          <View className="home-tab" onClick={() => void replaceTo(ROUTES.mine)}>
-            <Text className="iconfont icon-yonghu home-tab-icon" />
-            <Text className="home-tab-label">我的</Text>
-          </View>
-        </View>
+        <StudentTabBar active="home" />
 
         {switchVisible ? (
           <View className="home-switch-mask" onClick={() => setSwitchVisible(false)}>

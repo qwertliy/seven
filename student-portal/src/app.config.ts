@@ -2,6 +2,9 @@ export default defineAppConfig({
   pages: [
     "pages/Home/index",
     "pages/Login/index",
+    "pages/CourseLearn/index",
+    "pages/QuizHome/index",
+    "pages/StudentService/index",
     "pages/Mine/index",
     "pages/MaterialProfile/index",
     "pages/MaterialSuccess/index",

@@ -1,0 +1,788 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session
+
+from app.core.exceptions import AppError
+from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
+from app.models.booking import EducationBookingRecord, EducationSchedule
+from app.models.business import COrder, FinanceInvoiceApplication, FinanceInvoiceApplicationItem, Student
+from app.models.product import (
+    CourseProduct,
+    CourseProductSku,
+    CourseSku,
+    EducationCourse,
+    EducationCourseChapter,
+    EducationCourseLesson,
+    EducationCourseStudyRecord,
+)
+from app.models.question_bank import PracticeAnswer, Question, QuestionBank, StudentWrongQuestion
+from app.schemas.booking import EducationBookingCreateRequest, EducationBookingHandleRequest
+from app.services.booking import cancel_booking_record, create_booking_record, serialize_booking_record, serialize_schedule
+from app.services.student_portal import _student_display_name, _student_login_order_previews, _student_material_status, serialize_student
+from app.services.students import EFFECTIVE_ORDER_STATUSES
+
+
+ACTIVE_STATUSES = {"ACTIVE", "PUBLISHED", "ENABLED", "ON_SALE"}
+ONLINE_COURSE_CATEGORY = "ONLINE_COURSE"
+QUESTION_BANK_CATEGORY = "QUESTION_BANK"
+OFFLINE_BOOKING_CATEGORY = "OFFLINE_BOOKING"
+
+
+def _iso(value: Any) -> str | None:
+    """Return one datetime-like value as ISO text."""
+    if value is None:
+        return None
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    return str(value)
+
+
+def _money(value: Any) -> str:
+    """Return a money-like value as plain decimal text."""
+    if value is None:
+        return "0.00"
+    return f"{float(value):.2f}"
+
+
+def _selected_order(db: Session, student: Student, order_id: int | None = None) -> COrder | None:
+    """Return a readable order that belongs to the current student."""
+    query = db.query(COrder).filter(COrder.student_id == student.id, COrder.is_deleted.is_(False))
+    if order_id is not None:
+        order = query.filter(COrder.id == order_id).first()
+        if order is None:
+            raise AppError("STUDENT-PORTAL-ORDER-FORBIDDEN", "未找到当前学员的报名服务", 404)
+        return order
+    if student.latest_order_id:
+        order = query.filter(COrder.id == student.latest_order_id).first()
+        if order is not None:
+            return order
+    return (
+        query.filter(
+            COrder.product_id.isnot(None),
+            or_(COrder.order_effect_status == "VALID", COrder.status.in_(sorted(EFFECTIVE_ORDER_STATUSES))),
+        )
+        .order_by(COrder.created_at.desc().nullslast(), COrder.id.desc())
+        .first()
+    )
+
+
+def _enabled_skus(db: Session, product_id: int | None) -> list[CourseSku]:
+    """Return enabled SKU rows for one product."""
+    if product_id is None:
+        return []
+    rows = (
+        db.query(CourseSku)
+        .join(CourseProductSku, CourseProductSku.sku_id == CourseSku.id)
+        .filter(
+            CourseProductSku.product_id == product_id,
+            CourseProductSku.status == "ACTIVE",
+            CourseSku.is_deleted.is_(False),
+            CourseSku.status.in_(sorted(ACTIVE_STATUSES)),
+        )
+        .order_by(CourseProductSku.sort.asc(), CourseProductSku.id.asc())
+        .all()
+    )
+    return rows
+
+
+def _resource_id_from_ref(ref: Any, resource_type: str) -> int | None:
+    """Extract one resource id from a SKU resource reference."""
+    if not isinstance(ref, dict):
+        return None
+    ref_type = str(ref.get("resourceType") or ref.get("resource_type") or ref.get("type") or "").strip()
+    if ref_type and ref_type.upper() != resource_type:
+        return None
+    raw_id = ref.get("resourceId") or ref.get("resource_id") or ref.get("id")
+    try:
+        value = int(raw_id)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+def _resource_ids(skus: list[CourseSku], category: str, resource_type: str) -> list[int]:
+    """Return ordered resource ids from enabled SKU resource refs."""
+    seen: set[int] = set()
+    ids: list[int] = []
+    for sku in skus:
+        if sku.category != category:
+            continue
+        refs = sku.resource_refs if isinstance(sku.resource_refs, list) else []
+        for ref in refs:
+            resource_id = _resource_id_from_ref(ref, resource_type)
+            if resource_id is not None and resource_id not in seen:
+                seen.add(resource_id)
+                ids.append(resource_id)
+    return ids
+
+
+def _course_resource_ids(skus: list[CourseSku]) -> list[int]:
+    """Return authorized online-course resource ids from SKU refs."""
+    return _resource_ids(skus, ONLINE_COURSE_CATEGORY, ONLINE_COURSE_CATEGORY)
+
+
+def _question_bank_resource_ids(skus: list[CourseSku]) -> list[int]:
+    """Return authorized question-bank resource ids from SKU refs."""
+    return _resource_ids(skus, QUESTION_BANK_CATEGORY, QUESTION_BANK_CATEGORY)
+
+
+def _has_sku_category(skus: list[CourseSku], category: str) -> bool:
+    """Return whether enabled SKUs contain one category."""
+    return any(item.category == category for item in skus)
+
+
+def _course_lesson_count(db: Session, course_id: int) -> int:
+    """Return active lesson count for one course."""
+    return int(
+        db.query(func.count(EducationCourseLesson.id))
+        .filter(
+            EducationCourseLesson.course_id == course_id,
+            EducationCourseLesson.is_deleted.is_(False),
+            EducationCourseLesson.status == "ACTIVE",
+        )
+        .scalar()
+        or 0
+    )
+
+
+def _course_progress(db: Session, student_id: int, course_id: int) -> dict[str, Any]:
+    """Return progress statistics for one student and course."""
+    lesson_count = _course_lesson_count(db, course_id)
+    records = (
+        db.query(EducationCourseStudyRecord)
+        .filter(
+            EducationCourseStudyRecord.student_id == student_id,
+            EducationCourseStudyRecord.course_id == course_id,
+            EducationCourseStudyRecord.is_deleted.is_(False),
+        )
+        .all()
+    )
+    studied_lessons = len({item.lesson_id for item in records if item.progress_seconds > 0 or item.is_complete_watch})
+    complete_lessons = len({item.lesson_id for item in records if item.is_complete_watch})
+    study_seconds = sum(int(item.study_time_seconds or 0) for item in records)
+    progress_percent = round((complete_lessons / lesson_count) * 100) if lesson_count else 0
+    return {
+        "totalLessons": lesson_count,
+        "studiedLessons": studied_lessons,
+        "completeLessons": complete_lessons,
+        "studySeconds": study_seconds,
+        "studyHours": round(study_seconds / 3600, 1),
+        "progressPercent": progress_percent,
+    }
+
+
+def _serialize_course(db: Session, student_id: int, course: EducationCourse) -> dict[str, Any]:
+    """Serialize one authorized course for the student portal."""
+    progress = _course_progress(db, student_id, course.id)
+    return {
+        "id": course.id,
+        "courseName": course.course_name,
+        "categoryName": course.category_name,
+        "courseType": course.course_type,
+        "coverUrl": course.cover_url,
+        "teacherName": course.teacher_name or "教务老师",
+        "lessonCount": course.lesson_count or progress["totalLessons"],
+        "studentCount": course.student_count,
+        "intro": course.course_intro,
+        "status": course.status,
+        "progress": progress,
+    }
+
+
+def _serialize_lesson(db: Session, student_id: int, lesson: EducationCourseLesson) -> dict[str, Any]:
+    """Serialize one course lesson with current student progress."""
+    record = (
+        db.query(EducationCourseStudyRecord)
+        .filter(
+            EducationCourseStudyRecord.student_id == student_id,
+            EducationCourseStudyRecord.lesson_id == lesson.id,
+            EducationCourseStudyRecord.is_deleted.is_(False),
+        )
+        .first()
+    )
+    return {
+        "id": lesson.id,
+        "courseId": lesson.course_id,
+        "chapterId": lesson.chapter_id,
+        "lessonTitle": lesson.lesson_title,
+        "coverUrl": lesson.cover_url,
+        "content": lesson.content,
+        "durationSeconds": lesson.duration_seconds or (lesson.duration_minutes or 0) * 60,
+        "durationMinutes": lesson.duration_minutes,
+        "videoUrl": lesson.video_url,
+        "videoInfo": lesson.video_info,
+        "attachments": lesson.attachments,
+        "isFree": lesson.is_free,
+        "progressSeconds": record.progress_seconds if record else 0,
+        "maxProgressSeconds": record.max_progress_seconds if record else 0,
+        "studyTimeSeconds": record.study_time_seconds if record else 0,
+        "isCompleteWatch": bool(record.is_complete_watch) if record else False,
+        "lastStudiedAt": _iso(record.last_studied_at) if record else None,
+    }
+
+
+def get_student_course_overview(db: Session, student: Student, order_id: int | None = None) -> dict[str, Any]:
+    """Return course overview for the current student's selected order."""
+    order = _selected_order(db, student, order_id)
+    skus = _enabled_skus(db, order.product_id if order else None)
+    course_ids = _course_resource_ids(skus)
+    courses = (
+        db.query(EducationCourse)
+        .filter(
+            EducationCourse.id.in_(course_ids),
+            EducationCourse.is_deleted.is_(False),
+            EducationCourse.status.in_(sorted(ACTIVE_STATUSES)),
+        )
+        .order_by(EducationCourse.id.asc())
+        .all()
+        if course_ids
+        else []
+    )
+    serialized_courses = [_serialize_course(db, student.id, item) for item in courses]
+    current_course = serialized_courses[0] if serialized_courses else None
+    total_lessons = sum(item["progress"]["totalLessons"] for item in serialized_courses)
+    studied_lessons = sum(item["progress"]["studiedLessons"] for item in serialized_courses)
+    study_seconds = sum(item["progress"]["studySeconds"] for item in serialized_courses)
+    has_online_sku = any(item.category == ONLINE_COURSE_CATEGORY for item in skus)
+    return {
+        "student": serialize_student(student),
+        "displayName": _student_display_name(student),
+        "selectedArchive": _order_archive(order) if order else None,
+        "rights": {
+            "hasOnlineCourseSku": has_online_sku,
+            "hasBoundCourseResources": bool(course_ids),
+            "emptyReason": None if serialized_courses else ("当前服务暂未配置线上课程资源，请联系教务" if has_online_sku else "当前服务不包含线上课程"),
+        },
+        "courses": serialized_courses,
+        "currentCourse": current_course,
+        "currentLesson": _first_course_lesson(db, student.id, current_course["id"]) if current_course else None,
+        "stats": {
+            "totalCourses": len(serialized_courses),
+            "totalLessons": total_lessons,
+            "studiedLessons": studied_lessons,
+            "studyHours": round(study_seconds / 3600, 1),
+            "progressPercent": round((studied_lessons / total_lessons) * 100) if total_lessons else 0,
+        },
+    }
+
+
+def _first_course_lesson(db: Session, student_id: int, course_id: int) -> dict[str, Any] | None:
+    """Return the first active lesson for one course."""
+    lesson = (
+        db.query(EducationCourseLesson)
+        .filter(
+            EducationCourseLesson.course_id == course_id,
+            EducationCourseLesson.is_deleted.is_(False),
+            EducationCourseLesson.status == "ACTIVE",
+        )
+        .order_by(EducationCourseLesson.sort.asc(), EducationCourseLesson.id.asc())
+        .first()
+    )
+    return _serialize_lesson(db, student_id, lesson) if lesson else None
+
+
+def _assert_course_access(db: Session, student: Student, course_id: int, order_id: int | None = None) -> COrder:
+    """Ensure the selected order grants access to one course."""
+    order = _selected_order(db, student, order_id)
+    if order is None:
+        raise AppError("STUDENT-PORTAL-ORDER-NOT-FOUND", "未找到当前学员的报名服务", 404)
+    course_ids = _course_resource_ids(_enabled_skus(db, order.product_id))
+    if course_id not in course_ids:
+        raise AppError("STUDENT-PORTAL-COURSE-FORBIDDEN", "当前服务未授权该课程", 403)
+    return order
+
+
+def get_student_course_detail(db: Session, student: Student, course_id: int, order_id: int | None = None) -> dict[str, Any]:
+    """Return authorized course detail with chapters and lessons."""
+    _assert_course_access(db, student, course_id, order_id)
+    course = (
+        db.query(EducationCourse)
+        .filter(EducationCourse.id == course_id, EducationCourse.is_deleted.is_(False), EducationCourse.status.in_(sorted(ACTIVE_STATUSES)))
+        .first()
+    )
+    if course is None:
+        raise AppError("STUDENT-PORTAL-COURSE-NOT-FOUND", "课程不存在或已下架", 404)
+    chapters = (
+        db.query(EducationCourseChapter)
+        .filter(
+            EducationCourseChapter.course_id == course_id,
+            EducationCourseChapter.is_deleted.is_(False),
+            EducationCourseChapter.status == "ACTIVE",
+        )
+        .order_by(EducationCourseChapter.sort.asc(), EducationCourseChapter.id.asc())
+        .all()
+    )
+    lessons = (
+        db.query(EducationCourseLesson)
+        .filter(
+            EducationCourseLesson.course_id == course_id,
+            EducationCourseLesson.is_deleted.is_(False),
+            EducationCourseLesson.status == "ACTIVE",
+        )
+        .order_by(EducationCourseLesson.sort.asc(), EducationCourseLesson.id.asc())
+        .all()
+    )
+    lessons_by_chapter: dict[int, list[EducationCourseLesson]] = {}
+    for lesson in lessons:
+        lessons_by_chapter.setdefault(lesson.chapter_id, []).append(lesson)
+    return {
+        "course": _serialize_course(db, student.id, course),
+        "chapters": [
+            {
+                "chapterId": chapter.id,
+                "chapterName": chapter.chapter_name,
+                "description": chapter.description,
+                "lessons": [_serialize_lesson(db, student.id, item) for item in lessons_by_chapter.get(chapter.id, [])],
+            }
+            for chapter in chapters
+        ],
+        "progress": _course_progress(db, student.id, course.id),
+    }
+
+
+def save_student_lesson_progress(
+    db: Session,
+    student: Student,
+    lesson_id: int,
+    payload: Any,
+    order_id: int | None = None,
+) -> dict[str, Any]:
+    """Persist current student's learning progress for one authorized lesson."""
+    lesson = (
+        db.query(EducationCourseLesson)
+        .filter(EducationCourseLesson.id == lesson_id, EducationCourseLesson.is_deleted.is_(False))
+        .first()
+    )
+    if lesson is None:
+        raise AppError("STUDENT-PORTAL-LESSON-NOT-FOUND", "课时不存在", 404)
+    _assert_course_access(db, student, lesson.course_id, order_id)
+    record = (
+        db.query(EducationCourseStudyRecord)
+        .filter(
+            EducationCourseStudyRecord.student_id == student.id,
+            EducationCourseStudyRecord.lesson_id == lesson.id,
+            EducationCourseStudyRecord.is_deleted.is_(False),
+        )
+        .first()
+    )
+    now = datetime.now(UTC)
+    if record is None:
+        record = EducationCourseStudyRecord(
+            student_id=student.id,
+            course_id=lesson.course_id,
+            chapter_id=lesson.chapter_id,
+            lesson_id=lesson.id,
+            source_type="STUDENT_PORTAL",
+        )
+    record.progress_seconds = max(0, int(payload.progress_seconds or 0))
+    record.max_progress_seconds = max(int(record.max_progress_seconds or 0), int(payload.max_progress_seconds or 0), record.progress_seconds)
+    record.study_time_seconds = max(0, int(record.study_time_seconds or 0) + int(payload.study_time_seconds or 0))
+    record.is_complete_watch = bool(payload.is_complete_watch) or bool(record.is_complete_watch)
+    record.last_studied_at = now
+    record.updated_by = student.id
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+    set_audit_target("education_course_study_record", record.id, lesson.lesson_title)
+    set_audit_content(f"学员【{student.student_name}】保存课程学习进度")
+    set_audit_diff(
+        {
+            "studentId": student.id,
+            "courseId": lesson.course_id,
+            "lessonId": lesson.id,
+            "progressSeconds": record.progress_seconds,
+            "maxProgressSeconds": record.max_progress_seconds,
+            "studyTimeSeconds": record.study_time_seconds,
+            "isCompleteWatch": record.is_complete_watch,
+        }
+    )
+    return _serialize_lesson(db, student.id, lesson)
+
+
+def get_student_quiz_home(db: Session, student: Student, order_id: int | None = None) -> dict[str, Any]:
+    """Return first-stage quiz home data for the current student."""
+    order = _selected_order(db, student, order_id)
+    skus = _enabled_skus(db, order.product_id if order else None)
+    bank_ids = _question_bank_resource_ids(skus)
+    banks_query = db.query(QuestionBank).filter(QuestionBank.is_deleted.is_(False), QuestionBank.status == "ACTIVE")
+    if bank_ids:
+        banks_query = banks_query.filter(QuestionBank.id.in_(bank_ids))
+    elif order and order.certificate_id:
+        banks_query = banks_query.filter(QuestionBank.certificate_id == order.certificate_id)
+    else:
+        banks_query = banks_query.filter(False)
+    banks = banks_query.order_by(QuestionBank.id.asc()).all()
+    bank = banks[0] if banks else None
+    question_count = (
+        int(db.query(func.count(Question.id)).filter(Question.bank_id == bank.id, Question.is_deleted.is_(False), Question.status == "ACTIVE").scalar() or 0)
+        if bank
+        else 0
+    )
+    answered_count = int(db.query(func.count(PracticeAnswer.id)).filter(PracticeAnswer.student_id == student.id, PracticeAnswer.is_deleted.is_(False)).scalar() or 0)
+    correct_count = int(
+        db.query(func.count(PracticeAnswer.id))
+        .filter(PracticeAnswer.student_id == student.id, PracticeAnswer.is_deleted.is_(False), PracticeAnswer.is_correct.is_(True))
+        .scalar()
+        or 0
+    )
+    wrong_todo_count = int(
+        db.query(func.count(StudentWrongQuestion.id))
+        .filter(
+            StudentWrongQuestion.student_id == student.id,
+            StudentWrongQuestion.is_deleted.is_(False),
+            StudentWrongQuestion.status == "ACTIVE",
+        )
+        .scalar()
+        or 0
+    )
+    accuracy = round((correct_count / answered_count) * 100) if answered_count else 0
+    has_quiz_sku = any(item.category == QUESTION_BANK_CATEGORY for item in skus)
+    return {
+        "student": serialize_student(student),
+        "displayName": _student_display_name(student),
+        "selectedArchive": _order_archive(order) if order else None,
+        "bank": {
+            "id": bank.id,
+            "bankName": bank.bank_name,
+            "bankType": bank.bank_type,
+            "questionCount": question_count,
+        }
+        if bank
+        else None,
+        "rights": {
+            "hasQuizRight": bool(bank),
+            "basicEnabled": bool(bank),
+            "sprintEnabled": False,
+            "sprintOpenAt": None,
+            "emptyReason": None if bank else ("当前服务暂未配置题库资源，请联系教务" if has_quiz_sku else "当前服务暂未开通题库权益"),
+        },
+        "todayPractice": {
+            "title": "今日练习建议",
+            "summary": "章节练习闭环暂未开放，请先查看题库权益和错题统计",
+            "enabled": False,
+        },
+        "entries": [
+            {"code": "CHAPTER", "title": "章节练习", "desc": "按章节刷题", "enabled": False, "message": "章节练习暂未开放"},
+            {"code": "WRONG", "title": "错题本", "desc": f"{wrong_todo_count} 道待重练", "enabled": False, "message": "错题本二阶段开放"},
+            {"code": "FAVORITE", "title": "收藏题", "desc": "收藏表待补齐", "enabled": False, "message": "收藏题二阶段开放"},
+        ],
+        "stats": {
+            "questionCount": question_count,
+            "answeredCount": answered_count,
+            "continuousDays": 0,
+            "averageAccuracy": accuracy,
+            "wrongTodoCount": wrong_todo_count,
+            "favoriteCount": 0,
+        },
+    }
+
+
+def get_student_service_overview(db: Session, student: Student) -> dict[str, Any]:
+    """Return student services built from existing orders and product rights."""
+    order_previews = _student_login_order_previews(db, student)
+    order_ids = [int(item["id"]) for item in order_previews if item.get("id")]
+    orders = (
+        db.query(COrder)
+        .filter(COrder.id.in_(order_ids), COrder.student_id == student.id, COrder.is_deleted.is_(False))
+        .order_by(COrder.created_at.desc().nullslast(), COrder.id.desc())
+        .all()
+        if order_ids
+        else []
+    )
+    services = [_serialize_service(db, student, order) for order in orders]
+    return {
+        "student": serialize_student(student),
+        "displayName": _student_display_name(student),
+        "services": services,
+        "stats": {
+            "total": len(services),
+            "active": len([item for item in services if item["statusCode"] == "ACTIVE"]),
+            "completed": len([item for item in services if item["statusCode"] == "COMPLETED"]),
+            "inactive": len([item for item in services if item["statusCode"] in {"CANCELED", "EXPIRED"}]),
+        },
+    }
+
+
+def _serialize_service(db: Session, student: Student, order: COrder) -> dict[str, Any]:
+    """Serialize one order as a student-facing service."""
+    skus = _enabled_skus(db, order.product_id)
+    course_ids = _course_resource_ids(skus)
+    bank_ids = _question_bank_resource_ids(skus)
+    product = db.query(CourseProduct).filter(CourseProduct.id == order.product_id, CourseProduct.is_deleted.is_(False)).first() if order.product_id else None
+    status_code, status_text = _service_status(order)
+    material_status = _student_material_status(db, student, order.id)
+    return {
+        "id": order.id,
+        "orderNo": order.order_no,
+        "serviceName": order.product_name,
+        "certificateName": order.certificate_name,
+        "classTag": product.class_tag if product else None,
+        "statusCode": status_code,
+        "statusText": status_text,
+        "createdAt": _iso(order.created_at),
+        "expireAt": _iso(order.expire_at),
+        "amount": _money(order.amount),
+        "paidAmount": _money(order.paid_amount),
+        "materialStatus": material_status,
+        "rights": [
+            {"code": "COURSE", "title": "线上课程", "enabled": bool(course_ids), "summary": f"{len(course_ids)} 门课程" if course_ids else "暂未配置课程"},
+            {"code": "QUIZ", "title": "题库练习", "enabled": bool(bank_ids or order.certificate_id), "summary": "已匹配题库" if (bank_ids or order.certificate_id) else "暂未开通"},
+            {"code": "BOOKING", "title": "自主约课", "enabled": _has_sku_category(skus, OFFLINE_BOOKING_CATEGORY), "summary": "可查看可约课节"},
+            {"code": "INVOICE", "title": "发票自助", "enabled": True, "summary": "查看订单发票"},
+        ],
+        "actions": [
+            {"code": "MATERIAL", "title": "资料填写", "enabled": True},
+            {"code": "COURSE", "title": "去学习", "enabled": bool(course_ids)},
+            {"code": "QUIZ", "title": "去题库", "enabled": bool(bank_ids or order.certificate_id)},
+        ],
+    }
+
+
+def _service_status(order: COrder) -> tuple[str, str]:
+    """Map order state to student-facing service state."""
+    now = datetime.now(UTC)
+    if order.order_effect_status == "CANCELED" or order.status in {"CANCELED", "REFUNDED"}:
+        return "CANCELED", "已取消"
+    if order.expire_at and order.expire_at < now:
+        return "EXPIRED", "已过期"
+    if order.certificate_status in {"RECEIVED", "ISSUED"}:
+        return "COMPLETED", "已完成"
+    return "ACTIVE", "进行中"
+
+
+def _order_archive(order: COrder | None) -> dict[str, Any] | None:
+    """Serialize selected order as archive-like payload."""
+    if order is None:
+        return None
+    return {
+        "id": order.id,
+        "orderNo": order.order_no,
+        "productName": order.product_name,
+        "certificateName": order.certificate_name,
+        "expireAt": _iso(order.expire_at),
+        "selectionTitle": order.certificate_name or order.product_name,
+        "selectionSubtitle": _iso(order.expire_at) or _iso(order.created_at),
+    }
+
+
+def _assert_student_order(db: Session, student: Student, order_id: int) -> COrder:
+    """Return one current-student order or raise."""
+    order = _selected_order(db, student, order_id)
+    if order is None:
+        raise AppError("STUDENT-PORTAL-ORDER-NOT-FOUND", "未找到当前学员的报名服务", 404)
+    return order
+
+
+def _assert_order_active_for_service(order: COrder) -> None:
+    """Ensure a service order can still perform student-side writes."""
+    status_code, _status_text = _service_status(order)
+    if status_code != "ACTIVE":
+        raise AppError("STUDENT-PORTAL-SERVICE-INACTIVE", "当前服务已取消、过期或完成，不能继续操作", 400)
+
+
+def _schedule_matches_order(order: COrder, schedule: EducationSchedule) -> bool:
+    """Return whether one schedule can be shown for an order."""
+    certificate = (order.certificate_name or "").strip()
+    if not certificate:
+        return True
+    short_name = (schedule.certificate_short_name or "").strip()
+    course_name = (schedule.course_name or "").strip()
+    return certificate == short_name or certificate in course_name or short_name in certificate
+
+
+def _booking_query_for_order(db: Session, student: Student, order: COrder):
+    """Build a booking query scoped by student and current service certificate."""
+    query = db.query(EducationBookingRecord).filter(
+        EducationBookingRecord.student_id == student.id,
+        EducationBookingRecord.is_deleted.is_(False),
+    )
+    if order.certificate_name:
+        query = query.filter(
+            or_(
+                EducationBookingRecord.certificate_short_name == order.certificate_name,
+                EducationBookingRecord.course_name.ilike(f"%{order.certificate_name}%"),
+            )
+        )
+    return query
+
+
+def list_student_booking_schedules(db: Session, student: Student, order_id: int, page_size: int = 10) -> dict[str, Any]:
+    """Return available booking schedules for the current student's service."""
+    order = _assert_student_order(db, student, order_id)
+    _assert_order_active_for_service(order)
+    skus = _enabled_skus(db, order.product_id)
+    has_booking_right = _has_sku_category(skus, OFFLINE_BOOKING_CATEGORY)
+    if not has_booking_right:
+        return {"items": [], "total": 0, "rights": {"hasBookingRight": False, "emptyReason": "当前服务暂未开通自主约课权益"}}
+    now = datetime.now()
+    rows = (
+        db.query(EducationSchedule)
+        .filter(
+            EducationSchedule.is_deleted.is_(False),
+            EducationSchedule.status.in_(["PENDING", "CONFIRMED"]),
+            EducationSchedule.start_time >= now,
+        )
+        .order_by(EducationSchedule.start_time.asc(), EducationSchedule.id.asc())
+        .limit(max(1, min(page_size, 50)) * 3)
+        .all()
+    )
+    matched = [item for item in rows if _schedule_matches_order(order, item)][: max(1, min(page_size, 50))]
+    return {
+        "items": [serialize_schedule(item) for item in matched],
+        "total": len(matched),
+        "rights": {"hasBookingRight": True, "emptyReason": None if matched else "暂无可预约课节，请等待教务排课"},
+    }
+
+
+def list_student_bookings(db: Session, student: Student, order_id: int) -> dict[str, Any]:
+    """Return current student's booking records for one service."""
+    order = _assert_student_order(db, student, order_id)
+    rows = _booking_query_for_order(db, student, order).order_by(EducationBookingRecord.start_time.desc(), EducationBookingRecord.id.desc()).limit(50).all()
+    schedule_ids = [item.schedule_id for item in rows]
+    schedule_map = {
+        item.id: item
+        for item in db.query(EducationSchedule).filter(EducationSchedule.id.in_(schedule_ids), EducationSchedule.is_deleted.is_(False)).all()
+    } if schedule_ids else {}
+    return {
+        "items": [serialize_booking_record(item, schedule_map.get(item.schedule_id)) for item in rows],
+        "total": len(rows),
+    }
+
+
+def create_student_booking(db: Session, student: Student, order_id: int, schedule_id: int, remark: str | None = None) -> dict[str, Any]:
+    """Create a student-side booking for one service schedule."""
+    order = _assert_student_order(db, student, order_id)
+    _assert_order_active_for_service(order)
+    skus = _enabled_skus(db, order.product_id)
+    if not _has_sku_category(skus, OFFLINE_BOOKING_CATEGORY):
+        raise AppError("STUDENT-PORTAL-BOOKING-RIGHT-MISSING", "当前服务暂未开通自主约课权益", 403)
+    schedule = db.query(EducationSchedule).filter(EducationSchedule.id == schedule_id, EducationSchedule.is_deleted.is_(False)).first()
+    if schedule is None:
+        raise AppError("STUDENT-PORTAL-SCHEDULE-NOT-FOUND", "课节不存在", 404)
+    if not _schedule_matches_order(order, schedule):
+        raise AppError("STUDENT-PORTAL-SCHEDULE-FORBIDDEN", "该课节不属于当前服务可约范围", 403)
+    result = create_booking_record(db, EducationBookingCreateRequest(studentId=student.id, scheduleId=schedule_id, remark=remark), student.id)
+    set_audit_target("education_booking_record", result.get("id"), student.student_name)
+    set_audit_content(f"学员【{student.student_name}】提交自主约课【{result.get('courseName')}】")
+    set_audit_diff({"orderId": order.id, "scheduleId": schedule_id, "bookingId": result.get("id")})
+    return result
+
+
+def cancel_student_booking(db: Session, student: Student, order_id: int, booking_id: int, handle_remark: str | None = None) -> dict[str, Any]:
+    """Cancel a current student's own booking."""
+    order = _assert_student_order(db, student, order_id)
+    _assert_order_active_for_service(order)
+    booking = (
+        db.query(EducationBookingRecord)
+        .filter(EducationBookingRecord.id == booking_id, EducationBookingRecord.student_id == student.id, EducationBookingRecord.is_deleted.is_(False))
+        .first()
+    )
+    if booking is None:
+        raise AppError("STUDENT-PORTAL-BOOKING-NOT-FOUND", "预约记录不存在", 404)
+    if order.certificate_name and not (
+        booking.certificate_short_name == order.certificate_name or order.certificate_name in (booking.course_name or "")
+    ):
+        raise AppError("STUDENT-PORTAL-BOOKING-FORBIDDEN", "该预约不属于当前服务", 403)
+    result = cancel_booking_record(db, booking_id, EducationBookingHandleRequest(handleRemark=handle_remark or "学员端自主取消"), student.id)
+    set_audit_target("education_booking_record", booking_id, student.student_name)
+    set_audit_content(f"学员【{student.student_name}】取消自主约课【{booking.course_name}】")
+    set_audit_diff({"orderId": order.id, "bookingId": booking_id})
+    return result
+
+
+def _invoice_amounts(db: Session, order_id: int) -> dict[str, float]:
+    """Return invoice amount summary for one order."""
+    active_statuses = ["PENDING_ISSUE", "ISSUED", "PENDING_RED_FLUSH", "PARTIAL_RED_FLUSHED", "EXCEPTION"]
+    issued = (
+        db.query(func.coalesce(func.sum(FinanceInvoiceApplicationItem.invoice_amount - FinanceInvoiceApplicationItem.red_flushed_amount), 0))
+        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
+        .filter(
+            FinanceInvoiceApplicationItem.order_id == order_id,
+            FinanceInvoiceApplicationItem.is_deleted.is_(False),
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.status.in_(active_statuses),
+        )
+        .scalar()
+        or 0
+    )
+    approving = (
+        db.query(func.coalesce(func.sum(FinanceInvoiceApplication.invoice_amount), 0))
+        .filter(
+            FinanceInvoiceApplication.order_id == order_id,
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.status.in_(["APPROVING", "PENDING_APPROVAL"]),
+        )
+        .scalar()
+        or 0
+    )
+    return {"issued": float(issued), "approving": float(approving)}
+
+
+def _serialize_student_invoice(row: FinanceInvoiceApplication) -> dict[str, Any]:
+    """Serialize one invoice application for student portal display."""
+    return {
+        "id": row.id,
+        "applicationNo": row.application_no,
+        "sourceNo": row.source_no,
+        "invoiceTitle": row.invoice_title,
+        "invoiceType": row.invoice_type,
+        "invoiceAmount": float(row.invoice_amount or 0),
+        "issuedAmount": float(row.issued_amount or 0),
+        "status": row.status,
+        "invoiceNo": row.invoice_no,
+        "invoiceCode": row.invoice_code,
+        "issuedAt": _iso(row.issued_at),
+        "eInvoiceUrl": row.e_invoice_url,
+        "invoiceFiles": row.invoice_files or [],
+        "createdAt": _iso(row.created_at),
+        "updatedAt": _iso(row.updated_at),
+    }
+
+
+def get_student_invoice_overview(db: Session, student: Student, order_id: int) -> dict[str, Any]:
+    """Return invoice summary and records for one current-student order."""
+    order = _assert_student_order(db, student, order_id)
+    amount_summary = _invoice_amounts(db, order.id)
+    paid_amount = float(order.paid_amount or 0)
+    available = max(0, paid_amount - amount_summary["issued"] - amount_summary["approving"])
+    item_application_ids = [
+        row[0]
+        for row in db.query(FinanceInvoiceApplicationItem.application_id)
+        .filter(
+            FinanceInvoiceApplicationItem.order_id == order.id,
+            FinanceInvoiceApplicationItem.is_deleted.is_(False),
+        )
+        .all()
+    ]
+    rows = (
+        db.query(FinanceInvoiceApplication)
+        .filter(
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            or_(
+                FinanceInvoiceApplication.id.in_(item_application_ids) if item_application_ids else False,
+                FinanceInvoiceApplication.order_id == order.id,
+                (FinanceInvoiceApplication.source_table == "c_orders") & (FinanceInvoiceApplication.source_id == order.id),
+            ),
+        )
+        .order_by(FinanceInvoiceApplication.created_at.desc().nullslast(), FinanceInvoiceApplication.id.desc())
+        .limit(50)
+        .all()
+    )
+    return {
+        "summary": {
+            "orderId": order.id,
+            "orderNo": order.order_no,
+            "paidAmount": paid_amount,
+            "issuedInvoiceAmount": round(amount_summary["issued"], 2),
+            "approvingInvoiceAmount": round(amount_summary["approving"], 2),
+            "availableInvoiceAmount": round(available, 2),
+            "canApply": available > 0,
+            "applyMessage": "学员端开票申请需走财务审批，本阶段先开放查看与下载" if available > 0 else "当前订单暂无可开票金额",
+        },
+        "items": [_serialize_student_invoice(item) for item in rows],
+        "total": len(rows),
+    }
