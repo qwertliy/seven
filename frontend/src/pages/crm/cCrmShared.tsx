@@ -434,6 +434,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     C_ORDER: "订单退费",
     B_CONTRACT: "B端合同退费",
     PRODUCT_CHANGE: "变更产品退差额",
+    LOW_PRICE_REJECTED: "低价审批驳回退款",
     SUPPLIER_REBATE: "供应商退款",
     OTHER: "其他退费",
   },
