@@ -35,6 +35,9 @@ import {
   fetchProductSkuOptions,
   type ProductSkuOption,
 } from "@/api/productSku";
+import CertificateDimensionCascader, {
+  type CertificateDimensionPath,
+} from "@/components/CertificateDimensionCascader";
 import PermissionControl from "@/components/auth/PermissionControl";
 import { hasPermission } from "@/components/auth/permission";
 import useAuth from "@/components/auth/useAuth";
@@ -56,7 +59,7 @@ import "./index.css";
 
 type FilterValues = {
   keyword?: string;
-  certificateId?: number;
+  certificateDimension?: CertificateDimensionPath;
   productType?: string;
   salesChannel?: string;
   status?: ProductStatus;
@@ -96,6 +99,23 @@ const defaultStats: CourseProductStats = {
   incompleteDeliveryRule: 0,
 };
 
+function certificateDimensionParams(value?: CertificateDimensionPath) {
+  const params: {
+    workTypeId?: number;
+    workLevelId?: number;
+    workDirectionId?: number;
+  } = {};
+  value?.forEach((item) => {
+    const [type, id] = item.split(":");
+    const numericId = Number(id);
+    if (!Number.isFinite(numericId)) return;
+    if (type === "type") params.workTypeId = numericId;
+    if (type === "level") params.workLevelId = numericId;
+    if (type === "direction") params.workDirectionId = numericId;
+  });
+  return params;
+}
+
 function statusTag(status: ProductStatus) {
   if (status === "ON_SHELF")
     return <StatusTag variant="success" label="已上架" />;
@@ -125,6 +145,12 @@ function resolvePayableType(componentType: string, payableRequired: boolean) {
   return componentType === "APPRAISAL_FEE" ? "APPRAISAL_FEE" : "SUPPLIER_EXPENSE";
 }
 
+function getTrainingFeeAmount(product: CourseProductItem) {
+  return (product.feeComponents ?? [])
+    .filter((item) => item.componentType === "COURSE_FEE" && item.status === "ACTIVE")
+    .reduce((total, item) => total + Number(item.amount ?? 0), 0);
+}
+
 function ProductCreateModal({
   certificates,
   onClose,
@@ -137,13 +163,13 @@ function ProductCreateModal({
   const [form] = Form.useForm<ProductFormValues>();
   const [saving, setSaving] = useState(false);
   const [skuOptions, setSkuOptions] = useState<ProductSkuOption[]>([]);
-  const [productPriceAmount, setProductPriceAmount] = useState<number>();
+  const [trainingFeeAmount, setTrainingFeeAmount] = useState<number>();
   const [extraFeeRows, setExtraFeeRows] = useState<ProductCreateFeeRow[]>([
     createFeeRow({ amount: 295 }),
   ]);
   const certificateId = Form.useWatch("certificateId", form);
   const extraFeeTotal = extraFeeRows.reduce((total, item) => total + Number(item.amount ?? 0), 0);
-  const trainingFeeAmount = Number(productPriceAmount ?? 0) - extraFeeTotal;
+  const productPriceAmount = Number(trainingFeeAmount ?? 0) + extraFeeTotal;
 
   useEffect(() => {
     if (!certificateId) {
@@ -176,16 +202,16 @@ function ProductCreateModal({
 
   async function handleSubmit() {
     const values = await form.validateFields();
-    if (productPriceAmount === undefined || productPriceAmount <= 0) {
-      message.warning("请填写大于0的产品价格");
+    if (trainingFeeAmount === undefined || trainingFeeAmount <= 0) {
+      message.warning("请填写大于0的培训费");
       return;
     }
     if (values.basePrice === undefined || values.basePrice < 0) {
-      message.warning("请填写底价");
+      message.warning("请填写培训费底价");
       return;
     }
-    if (trainingFeeAmount <= 0) {
-      message.warning("产品价格必须大于其他费用合计，才能自动计算培训费");
+    if (values.basePrice > trainingFeeAmount) {
+      message.warning("培训费底价不能大于培训费");
       return;
     }
     if (extraFeeRows.some((item) => !item.componentName.trim())) {
@@ -317,10 +343,10 @@ function ProductCreateModal({
           </Form.Item>
           <Form.Item
             name="basePrice"
-            label="底价"
-            rules={[{ required: true, message: "请输入底价" }]}
+            label="培训费底价"
+            rules={[{ required: true, message: "请输入培训费底价" }]}
           >
-            <InputNumber min={0} precision={2} className="w-full" addonBefore="¥" placeholder="请输入底价" />
+            <InputNumber min={0} precision={2} className="w-full" addonBefore="¥" placeholder="请输入培训费底价" />
           </Form.Item>
           <Form.Item
             className="md:col-span-2"
@@ -346,12 +372,12 @@ function ProductCreateModal({
             <div className="mb-3 flex flex-col gap-2 rounded-md border border-emerald-100 bg-emerald-50 px-4 py-3 md:flex-row md:items-center md:justify-between">
               <div>
                 <div className="text-sm font-semibold text-slate-900">费用组成</div>
-                <div className="mt-1 text-xs text-slate-600">填写产品价格后，系统自动计算培训费 = 产品价格 - 其他费用。</div>
+                <div className="mt-1 text-xs text-slate-600">填写培训费和其他费用后，系统自动合计产品价格。</div>
               </div>
               <div className="text-left md:text-right">
-                <div className="text-xs text-emerald-700">自动计算培训费</div>
-                <div className={`text-2xl font-semibold ${productPriceAmount === undefined ? "text-slate-400" : trainingFeeAmount > 0 ? "text-emerald-700" : "text-red-600"}`}>
-                  {productPriceAmount === undefined ? "待填写价格" : `¥${trainingFeeAmount.toFixed(2)}`}
+                <div className="text-xs text-emerald-700">产品价格</div>
+                <div className={`text-2xl font-semibold ${productPriceAmount > 0 ? "text-emerald-700" : "text-red-600"}`}>
+                  ¥{productPriceAmount.toFixed(2)}
                 </div>
               </div>
             </div>
@@ -359,8 +385,8 @@ function ProductCreateModal({
             <div className="rounded-md border border-slate-200 bg-white p-4">
               <div className="mb-2 flex items-center justify-between gap-3">
                 <div>
-                  <div className="text-sm font-semibold text-slate-900">产品价格</div>
-                  <div className="mt-1 text-xs text-slate-500">最终对外销售价格，培训费会从产品价格中自动拆分。</div>
+                  <div className="text-sm font-semibold text-slate-900">培训费</div>
+                  <div className="mt-1 text-xs text-slate-500">产品价格由培训费和其他有效费用合计生成。</div>
                 </div>
                 <Tag color="green">必填</Tag>
               </div>
@@ -369,24 +395,24 @@ function ProductCreateModal({
                 min={0.01}
                 precision={2}
                 addonBefore="¥"
-                placeholder="请输入产品价格"
-                value={productPriceAmount}
-                onChange={(value) => setProductPriceAmount(value === null ? undefined : Number(value))}
+                placeholder="请输入培训费"
+                value={trainingFeeAmount}
+                onChange={(value) => setTrainingFeeAmount(value === null ? undefined : Number(value))}
               />
               <div className="mt-3 grid grid-cols-1 gap-2 text-sm md:grid-cols-3">
                 <div className="rounded-md bg-slate-50 px-3 py-2">
-                  <div className="text-xs text-slate-500">其他费用</div>
-                  <div className="mt-1 font-semibold text-slate-900">¥{extraFeeTotal.toFixed(2)}</div>
+                  <div className="text-xs text-slate-500">产品价格</div>
+                  <div className="mt-1 font-semibold text-emerald-700">¥{productPriceAmount.toFixed(2)}</div>
                 </div>
                 <div className="rounded-md bg-slate-50 px-3 py-2">
                   <div className="text-xs text-slate-500">培训费</div>
-                  <div className={`mt-1 font-semibold ${productPriceAmount === undefined ? "text-slate-400" : trainingFeeAmount > 0 ? "text-emerald-700" : "text-red-600"}`}>
-                    {productPriceAmount === undefined ? "待填写价格" : `¥${trainingFeeAmount.toFixed(2)}`}
+                  <div className={`mt-1 font-semibold ${Number(trainingFeeAmount ?? 0) > 0 ? "text-slate-900" : "text-red-600"}`}>
+                    ¥{Number(trainingFeeAmount ?? 0).toFixed(2)}
                   </div>
                 </div>
                 <div className="rounded-md bg-slate-50 px-3 py-2">
-                  <div className="text-xs text-slate-500">计算公式</div>
-                  <div className="mt-1 font-semibold text-slate-900">价格 - 其他费用</div>
+                  <div className="text-xs text-slate-500">其他费用</div>
+                  <div className="mt-1 font-semibold text-slate-900">¥{extraFeeTotal.toFixed(2)}</div>
                 </div>
               </div>
             </div>
@@ -471,7 +497,7 @@ function ProductCreateModal({
                         <div className="mb-1 text-xs text-slate-500">应付设置</div>
                         {row.componentType === "APPRAISAL_FEE" ? (
                           <div className="product-create-fee-payout">
-                            <span>支</span>
+                            <span>可支出</span>
                             <InputNumber
                               min={1}
                               max={100}
@@ -536,6 +562,13 @@ function CourseProductPage() {
   const [editingBasePriceSavingId, setEditingBasePriceSavingId] = useState<number | null>(null);
   const canSortProduct = hasPermission(user, "product:package:sort");
   const canUpdateProduct = hasPermission(user, "product:package:update");
+  const buildProductQueryFilters = (values: FilterValues) => {
+    const { certificateDimension, ...rest } = values;
+    return {
+      ...rest,
+      ...certificateDimensionParams(certificateDimension),
+    };
+  };
 
   async function loadData(
     nextPage = page,
@@ -548,7 +581,7 @@ function CourseProductPage() {
     try {
       const [list, stat] = await Promise.all([
         fetchCourseProducts({
-          ...nextFilters,
+          ...buildProductQueryFilters(nextFilters),
           sortBy: nextSortField,
           sortOrder: nextSortOrder,
           page: nextPage,
@@ -627,15 +660,12 @@ function CourseProductPage() {
   async function handleSaveInlineBasePrice(record: CourseProductItem) {
     const normalizedBasePrice = Number(editingBasePriceValue ?? 0);
     if (Number.isNaN(normalizedBasePrice) || normalizedBasePrice < 0) {
-      message.warning("请输入不小于0的底价");
+      message.warning("请输入不小于0的培训费底价");
       return;
     }
-    if (
-      !record.isAgreementPrice &&
-      record.salePrice !== undefined &&
-      normalizedBasePrice > Number(record.salePrice)
-    ) {
-      message.warning("底价不能大于售价");
+    const trainingFeeAmount = getTrainingFeeAmount(record);
+    if (trainingFeeAmount > 0 && normalizedBasePrice > trainingFeeAmount) {
+      message.warning("培训费底价不能大于培训费");
       return;
     }
     setEditingBasePriceSavingId(record.id);
@@ -658,11 +688,11 @@ function CourseProductPage() {
         sortOrder: record.sortOrder,
         remark: record.remark,
       });
-      message.success("底价已更新");
+      message.success("培训费底价已更新");
       setEditingBasePriceId(null);
       loadData();
     } catch (error) {
-      message.error(error instanceof Error ? error.message : "底价更新失败");
+      message.error(error instanceof Error ? error.message : "培训费底价更新失败");
     } finally {
       setEditingBasePriceSavingId(null);
     }
@@ -692,9 +722,9 @@ function CourseProductPage() {
       ),
     },
     {
-      title: "证书/方向",
+      title: "证书",
       dataIndex: "certificateName",
-      width: 150,
+      width: 220,
       fixed: "left",
     },
     {
@@ -795,15 +825,15 @@ function CourseProductPage() {
       },
     },
     {
-      title: "底价",
-      width: 110,
+      title: "培训费底价",
+      width: 130,
       render: (_, record) => {
         const displayValue = record.basePrice === undefined ? 0 : Number(record.basePrice);
         if (editingBasePriceId === record.id) {
           return (
             <InputNumber
               autoFocus
-              className="w-24"
+              className="w-28"
               min={0}
               precision={2}
               controls={false}
@@ -840,7 +870,7 @@ function CourseProductPage() {
         return (
           <button
             className="font-semibold text-blue-600 hover:text-blue-700"
-            title="点击编辑底价"
+            title="点击编辑培训费底价"
             onClick={() => {
               setEditingBasePriceId(record.id);
               setEditingBasePriceValue(displayValue);
@@ -882,9 +912,9 @@ function CourseProductPage() {
               size="small"
               color="default"
               variant="filled"
-              onClick={() =>
-                navigate(`/education/course-products/${record.id}`)
-              }
+              onClick={() => {
+                window.open(`/education/course-products/${record.id}`, "_blank", "noopener,noreferrer");
+              }}
             >
               配置
             </Button>
@@ -988,14 +1018,8 @@ function CourseProductPage() {
             <Form.Item name="keyword" label="关键词">
               <Input allowClear placeholder="产品名称/SKU" />
             </Form.Item>
-            <Form.Item name="certificateId" label="证书">
-              <Select
-                allowClear
-                options={certificates.map((item) => ({
-                  value: item.id,
-                  label: item.certificateName,
-                }))}
-              />
+            <Form.Item name="certificateDimension" label="工种/等级/方向">
+              <CertificateDimensionCascader placeholder="全部工种/等级/方向" />
             </Form.Item>
             <Form.Item name="productType" label="产品类型">
               <Select allowClear options={PRODUCT_TYPE_OPTIONS} />
