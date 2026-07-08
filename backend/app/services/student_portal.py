@@ -111,14 +111,13 @@ def _debug_sms_enabled() -> bool:
 
 
 def _find_student_by_phone(db: Session, phone: str) -> Student:
-    """Find an active student by normalized phone."""
+    """Find a non-deleted student by normalized phone."""
     normalized_phone = normalize_phone(phone)
     student = (
         db.query(Student)
         .filter(
             Student.phone == normalized_phone,
             Student.is_deleted.is_(False),
-            Student.student_status == "ACTIVE",
         )
         .first()
     )
@@ -266,7 +265,7 @@ def refresh_student_login(db: Session, refresh_token: str) -> dict[str, Any]:
     if decoded.get("type") != "student_refresh" or int(decoded.get("tokenVersion", -1)) != STUDENT_TOKEN_VERSION:
         raise AppError("STUDENT-PORTAL-UNAUTHORIZED", "登录已失效，请重新登录", 401)
     student = db.query(Student).filter(Student.id == int(decoded["sub"]), Student.is_deleted.is_(False)).first()
-    if student is None or student.student_status != "ACTIVE":
+    if student is None:
         raise AppError("STUDENT-PORTAL-UNAUTHORIZED", "登录已失效，请重新登录", 401)
     return {
         "token": _build_student_token_payload(student),
