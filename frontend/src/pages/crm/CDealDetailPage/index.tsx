@@ -206,7 +206,7 @@ function CDealDetailPage() {
                       { label: "已收金额", value: formatCurrency(order.paidAmount) },
                       { label: "已退金额", value: formatCurrency(order.refundedAmount) },
                       { label: "成交渠道", value: textOrDash(order.channelName) },
-                      { label: "成交站点", value: textOrDash(order.siteName) },
+                      { label: "支付主体", value: textOrDash(order.paymentBusinessSubjectName) },
                       { label: "支付方式", value: enumLabel({}, "DEAL_PAY_METHOD", order.dealPayMethod) },
                       { label: "支付时间", value: dateTimeOrDash(order.paidAt) },
                       {
