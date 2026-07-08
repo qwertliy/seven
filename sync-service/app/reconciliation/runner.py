@@ -20,6 +20,10 @@ from app.reconciliation.c_crm_migrator import (
 )
 from app.reconciliation.exam_migrator import export_legacy_exam_sql, get_legacy_exam_source_counts, sync_legacy_exams
 from app.reconciliation.legacy_cost_migrator import get_legacy_cost_source_counts, sync_legacy_costs
+from app.reconciliation.legacy_order_correction_sql import (
+    LegacyOrderCorrectionSqlOptions,
+    generate_legacy_order_correction_sql,
+)
 from app.reconciliation.legacy_teaching_sql_exporter import export_legacy_teaching_sql, get_legacy_teaching_source_counts
 from app.reconciliation.legacy_teaching_class_sql_exporter import (
     export_legacy_teaching_class_sql,
@@ -655,3 +659,33 @@ def run_student_order_clear(
         print(f"  - {table_name}: {row_count}")
     if result.dry_run:
         print("- no data changed; rerun with --confirm to execute cleanup")
+
+
+def run_legacy_order_correction_sql(
+    *,
+    order_no: str,
+    order_type: str,
+    operator_id: int = 1,
+    reason: str | None = None,
+    output_path: str | None = None,
+) -> None:
+    """Generate SQL that corrects one migrated legacy order's payment type."""
+    sql = generate_legacy_order_correction_sql(
+        LegacyOrderCorrectionSqlOptions(
+            order_no=order_no,
+            order_type=order_type,
+            operator_id=operator_id,
+            reason=reason,
+        )
+    )
+    if output_path:
+        from pathlib import Path
+
+        output = Path(output_path)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(sql, encoding="utf-8")
+        print("Legacy order correction SQL exported.")
+        print(f"- output: {output}")
+        print("- import: psql -v ON_ERROR_STOP=1 -f <output.sql>")
+    else:
+        print(sql)

@@ -12,7 +12,7 @@ class Settings(BaseSettings):
         alias="SOURCE_MYSQL_URL",
     )
     target_postgres_url: str = Field(
-        default="postgresql+psycopg://mazhaolin:postgres123456@47.109.153.40:5432/jh_edu_dev",
+        default="postgresql+psycopg://mazhaolin:postgres123456@47.109.153.40:5432/jh_edu_pro",
         alias="TARGET_POSTGRES_URL",
     )
 
