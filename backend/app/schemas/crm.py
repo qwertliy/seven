@@ -346,6 +346,7 @@ class COrderRefundApplicationCreateRequest(BaseModel):
     refund_sku_item_ids: list[int] = Field(default_factory=list, alias="refundSkuItemIds")
     refund_reason: str = Field(alias="refundReason", min_length=1, max_length=500)
     original_invoice_no: str | None = Field(default=None, alias="originalInvoiceNo", max_length=128)
+    attachment_files: list[dict] = Field(default_factory=list, alias="attachmentFiles")
     convert_to_refund_student: bool = Field(default=True, alias="convertToRefundStudent")
     unable_recover_rebate: bool = Field(default=False, alias="unableRecoverRebate")
     unable_recover_rebate_files: list[dict] = Field(default_factory=list, alias="unableRecoverRebateFiles")
@@ -360,6 +361,7 @@ class COrderRefundApplicationBatchCreateItem(BaseModel):
 class COrderRefundApplicationBatchCreateRequest(BaseModel):
     items: list[COrderRefundApplicationBatchCreateItem] = Field(min_length=1)
     refund_reason: str = Field(alias="refundReason", min_length=1, max_length=500)
+    attachment_files: list[dict] = Field(default_factory=list, alias="attachmentFiles")
     convert_to_refund_student: bool = Field(default=True, alias="convertToRefundStudent")
     remark: str | None = None
 

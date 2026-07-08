@@ -1331,6 +1331,55 @@ def test_paid_order_syncs_to_hanlian_academy_after_payment(monkeypatch) -> None:
         get_settings.cache_clear()
 
 
+def test_low_price_approval_syncs_to_hanlian_academy(monkeypatch) -> None:
+    """Verify low-price approval creates the student and pushes the paid order to Hanlian Academy."""
+    monkeypatch.setenv("HANLIAN_ACADEMY_SYNC_ENABLED", "true")
+    monkeypatch.setenv("HANLIAN_ACADEMY_BASE_URL", "http://localhost:8082")
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        order.legacy_class_id = 101
+        order.payment_status = "PAID"
+        order.status = "PAID"
+        order.paid_amount = order.amount
+        order.unpaid_amount = 0
+        order.order_effect_status = "PENDING_APPROVAL"
+        order.order_effect_reason = "LOW_PRICE_APPROVAL"
+        db.commit()
+        calls: list[tuple[str, dict]] = []
+
+        def fake_post_json(url: str, payload: dict) -> dict:
+            calls.append((url, payload))
+            return {"code": 200, "msg": "成功", "data": True, "success": True}
+
+        monkeypatch.setattr("app.services.hanlian_academy_sync._post_json", fake_post_json)
+
+        from app.services.approval_engine import _sync_c_order_low_price_approval_state
+
+        _sync_c_order_low_price_approval_state(
+            db,
+            order,
+            approval_status="APPROVED",
+            operator_id=user.id,
+            approval_instance_id=1,
+        )
+        db.commit()
+
+        db.refresh(order)
+        record = db.query(HanlianAcademyStudentSyncRecord).filter(HanlianAcademyStudentSyncRecord.order_id == order.id).one()
+        assert order.order_effect_status == "VALID"
+        assert order.student_id is not None
+        assert record.status == "SUCCESS"
+        assert calls[0][0] == "http://localhost:8082/api/suffix/new-system/synchronous/acceptStudentPaidSync"
+        assert calls[0][1]["name"] == "张三"
+        assert calls[0][1]["courses"][0]["class_class_id"] == 101
+    finally:
+        db.close()
+        get_settings.cache_clear()
+
+
 def test_hanlian_academy_post_json_sends_new_system_sync_token(monkeypatch) -> None:
     """Verify Hanlian Academy pushes include the dedicated fixed sync-token header."""
     monkeypatch.setenv("HANLIAN_ACADEMY_PUSH_TOKEN", "fixed-push-token")

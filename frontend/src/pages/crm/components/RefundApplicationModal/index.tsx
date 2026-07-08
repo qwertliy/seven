@@ -41,6 +41,7 @@ type RefundFormValues = {
   refundSkuItemIds?: number[];
   refundReason: string;
   originalInvoiceNo?: string;
+  attachmentFiles?: FileAsset[];
   convertToRefundStudent: boolean;
   unableRecoverRebate?: boolean;
   unableRecoverRebateFiles?: FileAsset[];
@@ -126,6 +127,7 @@ function RefundApplicationModal({
       convertToRefundStudent: true,
       unableRecoverRebate: false,
       refundSkuItemIds: [],
+      attachmentFiles: [],
     });
     if (isBatch) {
       setRefundable(null);
@@ -268,6 +270,7 @@ function RefundApplicationModal({
         const result = await batchCreateCOrderRefundApplications({
           items: batchItems,
           refundReason: values.refundReason,
+          attachmentFiles: values.attachmentFiles || [],
           convertToRefundStudent: values.convertToRefundStudent,
         });
         messageApi.success(`已提交 ${result.successCount} 条退费申请`);
@@ -281,6 +284,7 @@ function RefundApplicationModal({
           refundSkuItemIds: values.refundSkuItemIds,
           refundReason: values.refundReason,
           originalInvoiceNo: values.originalInvoiceNo,
+          attachmentFiles: values.attachmentFiles || [],
           convertToRefundStudent: values.convertToRefundStudent,
           unableRecoverRebate: values.unableRecoverRebate,
           unableRecoverRebateFiles: values.unableRecoverRebateFiles,
@@ -385,6 +389,14 @@ function RefundApplicationModal({
                 ]}
               >
                 <Input.TextArea rows={4} placeholder="请填写退费原因" />
+              </Form.Item>
+              <Form.Item name="attachmentFiles" label="退款附件">
+                <FileUploader
+                  bizType="crm/refund-application"
+                  buttonText="上传附件"
+                  maxCount={10}
+                  visibility="PRIVATE"
+                />
               </Form.Item>
               <Form.Item name="convertToRefundStudent" valuePropName="checked">
                 <Checkbox>转为退费学员并将订单标记为订单失效</Checkbox>
@@ -513,6 +525,14 @@ function RefundApplicationModal({
                 ]}
               >
                 <Input.TextArea rows={4} placeholder="请填写退费原因" />
+              </Form.Item>
+              <Form.Item name="attachmentFiles" label="退款附件">
+                <FileUploader
+                  bizType="crm/refund-application"
+                  buttonText="上传附件"
+                  maxCount={10}
+                  visibility="PRIVATE"
+                />
               </Form.Item>
               {refundable.hasRebate ? (
                 <>

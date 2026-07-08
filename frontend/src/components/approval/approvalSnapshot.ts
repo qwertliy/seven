@@ -19,6 +19,7 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "refundMethod",
     "refundAmount",
     "originalInvoiceNo",
+    "attachmentFiles",
     "rebateApplicationNo",
     "rebateAmount",
     "rebateApprovalStatus",
@@ -536,6 +537,8 @@ const FINANCE_REFUND_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   refund_reason: "退费原因",
   originalInvoiceNo: "原始发票号码",
   original_invoice_no: "原始发票号码",
+  attachmentFiles: "退款附件",
+  attachment_files: "退款附件",
   unableRecoverRebate: "是否无法追回反费",
   unable_recover_rebate: "是否无法追回反费",
   unableRecoverRebateFiles: "特殊说明文件",
@@ -1204,6 +1207,8 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
         }
         if (
           fieldKey === "attachments" ||
+          fieldKey === "attachmentFiles" ||
+          fieldKey === "attachment_files" ||
           fieldKey === "invoiceFiles" ||
           fieldKey === "invoice_files" ||
           fieldKey === "unableRecoverRebateFiles" ||

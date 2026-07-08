@@ -97,6 +97,7 @@ type RebateSnapshotOrderItem = {
 };
 
 type RebateSnapshotInvoiceItem = FileAsset;
+type ApprovalSnapshotFileItem = FileAsset;
 
 type SupplierExpenseSnapshotItem = {
   orderNo?: string;
@@ -250,6 +251,10 @@ function isChannelProductPriceSnapshotList(
 
 function isFinanceRebateApproval(instance?: ApprovalInstanceItem | null) {
   return instance?.bizType === "finance_rebate";
+}
+
+function isFinanceRefundApproval(instance?: ApprovalInstanceItem | null) {
+  return instance?.bizType === "finance_refund";
 }
 
 function isFinanceSupplierExpenseApproval(
@@ -1372,6 +1377,12 @@ function ApprovalDetailDrawer({
     const value = instance?.snapshotJson?.attachments;
     return isFileAssetList(value) ? value : [];
   }, [instance]);
+  const refundAttachmentFiles = useMemo(() => {
+    const value =
+      instance?.snapshotJson?.attachmentFiles ||
+      instance?.snapshotJson?.attachment_files;
+    return isFileAssetList(value) ? value : [];
+  }, [instance]);
   const contractProducts = useMemo(() => {
     const value = instance?.snapshotJson?.products;
     return isContractProductList(value) ? value : [];
@@ -1917,7 +1928,7 @@ function ApprovalDetailDrawer({
     ],
     [],
   );
-  const contractFileColumns = useMemo<TableColumnsType<FileAsset>>(
+  const approvalFileColumns = useMemo<TableColumnsType<ApprovalSnapshotFileItem>>(
     () => [
       {
         title: "文件名称",
@@ -1930,9 +1941,9 @@ function ApprovalDetailDrawer({
             type="link"
             icon={<EyeOutlined />}
             className="h-auto px-0"
-            onClick={() => setPreviewFile(record)}
+            onClick={() => openFilePreview(record)}
           >
-            {value || record.key || "合同文件"}
+            {value || record.key || "附件"}
           </Button>
         ),
       },
@@ -2619,8 +2630,33 @@ function ApprovalDetailDrawer({
                           `${record.name || "contract-file"}-${index}`
                         }
                         size="small"
-                        columns={contractFileColumns}
+                        columns={approvalFileColumns}
                         dataSource={contractFiles}
+                        pagination={false}
+                        scroll={{ x: 900 }}
+                      />
+                    </div>
+                  ) : null}
+                  {isFinanceRefundApproval(instance) &&
+                  refundAttachmentFiles.length > 0 ? (
+                    <div className="rounded-[8px] border border-[#e7edf5] bg-white">
+                      <div className="flex items-center justify-between border-b border-[#e7edf5] px-4 py-3">
+                        <span className="text-sm font-semibold text-slate-900">
+                          退款附件
+                        </span>
+                        <span className="text-xs text-slate-400">
+                          {refundAttachmentFiles.length} 项
+                        </span>
+                      </div>
+                      <DataTable<ApprovalSnapshotFileItem>
+                        rowKey={(record, index) =>
+                          record.key ||
+                          record.url ||
+                          `${record.name || "refund-file"}-${index}`
+                        }
+                        size="small"
+                        columns={approvalFileColumns}
+                        dataSource={refundAttachmentFiles}
                         pagination={false}
                         scroll={{ x: 900 }}
                       />

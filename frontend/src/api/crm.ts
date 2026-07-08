@@ -820,6 +820,7 @@ export type COrderRefundApplicationPayload = {
   refundSkuItemIds?: number[];
   refundReason: string;
   originalInvoiceNo?: string;
+  attachmentFiles?: FileAsset[];
   convertToRefundStudent: boolean;
   unableRecoverRebate?: boolean;
   unableRecoverRebateFiles?: FileAsset[];
@@ -845,6 +846,7 @@ export type FinanceRefundApplicationItem = {
   refundSkuItems: COrderRefundSkuItem[];
   refundReason: string;
   originalInvoiceNo?: string;
+  attachmentFiles?: FileAsset[];
   convertToRefundStudent: boolean;
   unableRecoverRebate?: boolean;
   unableRecoverRebateFiles?: FileAsset[];
@@ -1211,6 +1213,7 @@ export type COrderRefundHistoryItem = {
   paymentRefundStatus?: string;
   paymentOrderStatus?: string;
   refundReason?: string;
+  attachmentFiles?: FileAsset[];
   financeProcessedAt?: string;
   convertToRefundStudent?: boolean;
   approvalInstanceId?: number;
@@ -3377,6 +3380,7 @@ export async function createCOrderRefundApplication(
 export async function batchCreateCOrderRefundApplications(payload: {
   items: Array<{ orderId: number; originalInvoiceNo?: string }>;
   refundReason: string;
+  attachmentFiles?: FileAsset[];
   convertToRefundStudent: boolean;
   remark?: string;
 }) {

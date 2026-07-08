@@ -4,6 +4,7 @@ import type { ColumnsType } from "antd/es/table";
 import DataTable from "@/components/DataTable";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import ApprovalTimeline from "@/components/approval/ApprovalTimeline";
+import FileAssetList from "@/components/FileAssetList";
 import StatusTag from "@/components/StatusTag";
 import type { ApprovalTimelineItem } from "@/api/approval";
 import {
@@ -120,6 +121,21 @@ function RefundHistoryDrawer({ open, order, onClose }: RefundHistoryDrawerProps)
       },
       { title: "提交人", dataIndex: "applicantName", width: 120, render: (value?: string) => value || "-" },
       { title: "转为退费学员", dataIndex: "convertToRefundStudent", width: 120, render: (value?: boolean) => (value ? "是" : "否") },
+      {
+        title: "附件",
+        dataIndex: "attachmentFiles",
+        width: 240,
+        render: (_: unknown, record) => (
+          <FileAssetList
+            files={record.attachmentFiles || []}
+            bizType="finance_refund"
+            bizId={record.id}
+            size="small"
+            showThumb={false}
+            emptyText="-"
+          />
+        ),
+      },
       { title: "退费原因", dataIndex: "refundReason", width: 220 },
       { title: "创建时间", dataIndex: "createdAt", width: 180, render: dateTimeOrDash },
     ],
@@ -159,7 +175,7 @@ function RefundHistoryDrawer({ open, order, onClose }: RefundHistoryDrawerProps)
             columns={columns}
             dataSource={items}
             pagination={false}
-            scroll={{ x: 1400 }}
+            scroll={{ x: 1640 }}
           />
           <section className="rounded-[8px] border border-slate-100 bg-white p-4">
             <div className="mb-3 text-sm font-semibold text-slate-900">退款时间线</div>
