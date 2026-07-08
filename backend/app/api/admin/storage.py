@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
-from app.api.deps import db_dependency, require_permission
+from app.api.deps import db_dependency, get_current_user
 from app.core.exceptions import AppError
 from app.core.request_context import get_request_id
 from app.core.response import success_response
@@ -20,7 +20,7 @@ router = APIRouter()
 def create_upload_credential_route(
     payload: UploadCredentialRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("storage:upload")),
+    current_user: UnifiedUser = Depends(get_current_user),
 ):
     """Create one Qiniu direct-upload credential."""
     _ = db
@@ -39,7 +39,7 @@ def create_upload_credential_route(
 def create_file_access_url_route(
     payload: FileAccessUrlRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("storage:upload")),
+    current_user: UnifiedUser = Depends(get_current_user),
 ):
     """Create one short-lived URL for reading a Qiniu file."""
     visibility = payload.visibility.strip().upper()
@@ -69,7 +69,7 @@ def create_file_access_url_route(
 def create_file_preview_html_route(
     payload: FilePreviewHtmlRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("storage:upload")),
+    current_user: UnifiedUser = Depends(get_current_user),
 ):
     """Create one HTML preview page for private Word files."""
     visibility = payload.visibility.strip().upper()

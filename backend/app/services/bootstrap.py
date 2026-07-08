@@ -1893,7 +1893,6 @@ def seed_initial_data(db: Session) -> None:
         ("crm:contract:withdraw-approval", "撤回审批", "BUTTON", None, None, "crm:contract", 6),
         ("crm:contract:invoice-apply", "渠道合同统一开票", "BUTTON", None, None, "crm:contract", 20),
         ("crm:follow:create", "新增跟进", "BUTTON", None, None, "crm:b-enterprise", 10),
-        ("storage:upload", "文件上传", "BUTTON", None, None, "crm:b-enterprise", 11),
         ("approval:definition:create", "新增审批定义", "BUTTON", None, None, "approval:definition", 1),
         ("approval:definition:update", "编辑审批定义", "BUTTON", None, None, "approval:definition", 2),
         ("approval:definition:publish", "发布审批定义", "BUTTON", None, None, "approval:definition", 3),
