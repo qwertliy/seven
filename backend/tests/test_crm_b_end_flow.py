@@ -1440,6 +1440,7 @@ def test_service_first_approval_sends_feishu_deal_success_card(db_session, monke
     assert order.service_first_approval_status == "APPROVED"
     assert log.send_status == "SUCCESS"
     assert log.trigger_scene == "SERVICE_FIRST_APPROVED"
+    assert log.payload["data"]["template_variable"]["amount"] == "1280.00"
 
 
 def test_confirm_c_deal_bank_transfer_with_fund_ledger_sends_feishu_deal_success_card(db_session, monkeypatch) -> None:

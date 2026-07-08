@@ -260,7 +260,7 @@ def _build_fpy_invoice_detail(db: Session, application: FinanceInvoiceApplicatio
     unit_price = (price / quantity).quantize(Decimal("0.00000001"))
     return [
         {
-            "lineProperty": "2",
+            "lineProperty": "0",
             "billSourceId": "1",
             "goodsName": TRAINING_GOODS_NAME,
             "revenueCode": snapshot.get("goodsCode"),
@@ -294,7 +294,7 @@ def _build_fpy_red_invoice_detail(db: Session, application: FinanceInvoiceApplic
         row_no_num = 1
     return [
         {
-            "lineProperty": "2",
+            "lineProperty": "0",
             "originalSeq": max(row_no_num - 1, 0),
             "originaldetailRowNo": row_no,
             "billSourceId": str(original_detail.get("billSourceId") or ""),
@@ -343,7 +343,7 @@ def _build_fpy_issue_payload(db: Session, application: FinanceInvoiceApplication
         "buyerRecipientMail": buyer_email,
         "invoiceDetail": _build_fpy_invoice_detail(db, application),
         "autoInvoice": "1",
-        "lineProperty": "2",
+        "lineProperty": "0",
     }
     if application.title_type == "PERSONAL":
         payload["buyerCredentialsType"] = "201"
@@ -380,7 +380,7 @@ def _build_fpy_red_flush_payload(db: Session, application: FinanceInvoiceApplica
         "redInfoBillNo": application.red_info_no or None,
         "invoiceDetail": _build_fpy_red_invoice_detail(db, application, adjustment),
         "autoInvoice": "1",
-        "lineProperty": "2",
+        "lineProperty": "0",
     }
     if application.remark:
         payload["remark"] = application.remark

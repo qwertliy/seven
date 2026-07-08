@@ -31,6 +31,7 @@ from app.services.chinaums_pay import (
     get_chinaums_payment_status,
     handle_chinaums_payment_notify,
     refund_chinaums_payment,
+    refresh_chinaums_payment_qrcode,
     sync_chinaums_payment_status,
 )
 from app.services.crm_c import create_c_payment_record, list_c_order_ledger_records, simulate_c_order_payment
@@ -1330,6 +1331,55 @@ def test_paid_order_syncs_to_hanlian_academy_after_payment(monkeypatch) -> None:
         get_settings.cache_clear()
 
 
+def test_low_price_approval_syncs_to_hanlian_academy(monkeypatch) -> None:
+    """Verify low-price approval creates the student and pushes the paid order to Hanlian Academy."""
+    monkeypatch.setenv("HANLIAN_ACADEMY_SYNC_ENABLED", "true")
+    monkeypatch.setenv("HANLIAN_ACADEMY_BASE_URL", "http://localhost:8082")
+    get_settings.cache_clear()
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        order.legacy_class_id = 101
+        order.payment_status = "PAID"
+        order.status = "PAID"
+        order.paid_amount = order.amount
+        order.unpaid_amount = 0
+        order.order_effect_status = "PENDING_APPROVAL"
+        order.order_effect_reason = "LOW_PRICE_APPROVAL"
+        db.commit()
+        calls: list[tuple[str, dict]] = []
+
+        def fake_post_json(url: str, payload: dict) -> dict:
+            calls.append((url, payload))
+            return {"code": 200, "msg": "成功", "data": True, "success": True}
+
+        monkeypatch.setattr("app.services.hanlian_academy_sync._post_json", fake_post_json)
+
+        from app.services.approval_engine import _sync_c_order_low_price_approval_state
+
+        _sync_c_order_low_price_approval_state(
+            db,
+            order,
+            approval_status="APPROVED",
+            operator_id=user.id,
+            approval_instance_id=1,
+        )
+        db.commit()
+
+        db.refresh(order)
+        record = db.query(HanlianAcademyStudentSyncRecord).filter(HanlianAcademyStudentSyncRecord.order_id == order.id).one()
+        assert order.order_effect_status == "VALID"
+        assert order.student_id is not None
+        assert record.status == "SUCCESS"
+        assert calls[0][0] == "http://localhost:8082/api/suffix/new-system/synchronous/acceptStudentPaidSync"
+        assert calls[0][1]["name"] == "张三"
+        assert calls[0][1]["courses"][0]["class_class_id"] == 101
+    finally:
+        db.close()
+        get_settings.cache_clear()
+
+
 def test_hanlian_academy_post_json_sends_new_system_sync_token(monkeypatch) -> None:
     """Verify Hanlian Academy pushes include the dedicated fixed sync-token header."""
     monkeypatch.setenv("HANLIAN_ACADEMY_PUSH_TOKEN", "fixed-push-token")
@@ -1465,11 +1515,28 @@ def test_partial_payment_then_full_payment_keeps_deposit_ledger_and_adds_tail_le
 
 
 def test_paid_order_sends_feishu_deal_success_card(monkeypatch) -> None:
-    """Verify full online payment sends one Feishu deal success group card."""
+    """Verify full online payment sends product price in the deal success card."""
     db = _make_db()
     calls: list[dict[str, object]] = []
     try:
         user = _seed_user(db)
+        db.add(
+            CourseProduct(
+                id=1,
+                product_code="PROD202605190001",
+                product_name="消防设施操作员精品班",
+                certificate_id=1,
+                product_type="STANDARD_CLASS",
+                sales_channel="TO_C",
+                sale_price=1680,
+                original_price=1980,
+                status="ON_SHELF",
+                is_deleted=False,
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        db.flush()
         order, _payment_order = _seed_payment_order(db)
         monkeypatch.setattr("app.services.feishu_deal_success.is_feishu_approval_enabled", lambda: True)
         monkeypatch.setattr(
@@ -1494,7 +1561,7 @@ def test_paid_order_sends_feishu_deal_success_card(monkeypatch) -> None:
         assert log.trigger_scene == "ONLINE_PAYMENT_PAID"
         assert log.payload["data"]["template_variable"] == {
             "username": "管理员",
-            "amount": "1280.00",
+            "amount": "1680.00",
             "product": "消防设施操作员精品班",
         }
     finally:
@@ -1529,11 +1596,28 @@ def test_feishu_deal_success_card_is_idempotent(monkeypatch) -> None:
 
 
 def test_bank_transfer_payment_sends_feishu_deal_success_card(monkeypatch) -> None:
-    """Verify bank-transfer payment confirmation sends the deal success card."""
+    """Verify bank-transfer payment confirmation sends product price in the deal success card."""
     db = _make_db()
     calls: list[dict[str, object]] = []
     try:
         user = _seed_user(db)
+        db.add(
+            CourseProduct(
+                id=1,
+                product_code="PROD202606250001",
+                product_name="消防设施操作员精品班",
+                certificate_id=1,
+                product_type="STANDARD_CLASS",
+                sales_channel="TO_C",
+                sale_price=1680,
+                original_price=1980,
+                status="ON_SHELF",
+                is_deleted=False,
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        db.flush()
         order, _payment_order = _seed_payment_order(db)
         order.deal_pay_method = "BANK_TRANSFER"
         db.add(order)
@@ -1561,6 +1645,7 @@ def test_bank_transfer_payment_sends_feishu_deal_success_card(monkeypatch) -> No
         assert len(calls) == 1
         assert log.send_status == "SUCCESS"
         assert log.trigger_scene == "BANK_TRANSFER_PAID"
+        assert log.payload["data"]["template_variable"]["amount"] == "1680.00"
     finally:
         db.close()
 
@@ -1593,6 +1678,65 @@ def test_create_c_deal_payment_qrcode_keeps_selected_business_subject(monkeypatc
     finally:
         db.close()
         get_settings.cache_clear()
+
+
+def test_refresh_c_deal_payment_qrcode_closes_old_payment_and_creates_new_one(monkeypatch) -> None:
+    """Verify refreshing a C-end deal payment QR code closes the old payment order and creates a new one."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, old_payment_order = _seed_payment_order(db)
+        _grant_permissions(db, user, "crm:c-deal:pay", "crm:c-deal:pay-refresh")
+        _seed_payment_config(db)
+        old_payment_order.status = "QR_CREATED"
+        old_payment_order.request_payload = {"returnUrl": "https://fns.hlxfjy.cn/"}
+        old_payment_order.expire_at = datetime.now(UTC) + timedelta(minutes=5)
+        db.commit()
+        _FakeChinaumsClient.response = {"success": True, "billQRCode": "https://example.test/refreshed"}
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        result = refresh_chinaums_payment_qrcode(
+            db,
+            ChinaumsBillQrCodeCreateRequest.model_validate({"orderId": order.id, "expireMinutes": 30}),
+            user,
+        )
+
+        db.refresh(old_payment_order)
+        assert old_payment_order.status == "CLOSED"
+        assert old_payment_order.closed_at is not None
+        assert result["paymentOrderId"] != old_payment_order.id
+        assert result["billQRCode"] == "https://example.test/refreshed"
+        assert db.query(CPaymentOrder).filter(CPaymentOrder.order_id == order.id).count() == 2
+        assert db.query(CPaymentOrder).filter(CPaymentOrder.order_id == order.id, CPaymentOrder.status == "QR_CREATED").count() == 1
+    finally:
+        db.close()
+
+
+def test_refresh_c_deal_payment_qrcode_route_creates_new_payment_order(monkeypatch) -> None:
+    """Verify the refresh route returns a new QR payment order for a C-end deal order."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        _grant_permissions(db, user, "crm:c-deal:pay-refresh")
+        _seed_payment_config(db)
+        app = create_app()
+        _override_app_dependencies(app, db, user)
+        client = TestClient(app)
+        _FakeChinaumsClient.response = {"success": True, "billQRCode": "https://example.test/refreshed"}
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        response = client.post(
+            f"/api/admin/crm/c-deals/{order.id}/payment/qrcode/refresh",
+            json={"expireMinutes": 30},
+        )
+
+        assert response.status_code == 200
+        payload = response.json()["data"]
+        assert payload["billQRCode"] == "https://example.test/refreshed"
+        assert payload["paymentOrderId"] is not None
+    finally:
+        db.close()
 
 
 def test_hanlian_academy_sync_failure_does_not_rollback_paid_order(monkeypatch) -> None:
