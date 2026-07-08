@@ -3,6 +3,7 @@ from decimal import Decimal
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from app.core.exceptions import AppError
 from app.db.base import Base
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.product import CourseProductFeeComponent
@@ -196,3 +197,71 @@ def test_replace_fee_components_updates_existing_rows_without_losing_items() -> 
     assert Decimal(str(product.sale_price)) == Decimal("2700.00")
     rows = db.query(CourseProductFeeComponent).filter(CourseProductFeeComponent.is_deleted.is_(False)).all()
     assert len(rows) == 2
+
+
+def test_create_product_rejects_base_price_above_training_fee() -> None:
+    """Verify training base price cannot exceed the training fee amount."""
+    db = _db_session()
+    work_type = WorkType(id=1, name="消防设施操作员", status="ACTIVE", is_deleted=False)
+    work_level = WorkLevel(id=2, work_type_id=1, name="中级", status="ACTIVE", is_deleted=False)
+    work_direction = WorkDirection(id=3, work_type_id=1, work_level_id=2, name="监控", status="ACTIVE", is_deleted=False)
+    certificate = Certificate(
+        id=4,
+        certificate_name="消防设施操作员中级监控",
+        certificate_code="CERT000001",
+        work_type_id=1,
+        work_level_id=2,
+        work_direction_id=3,
+        status="ACTIVE",
+        is_deleted=False,
+    )
+    db.add_all([work_type, work_level, work_direction, certificate])
+    db.commit()
+
+    payload = CourseProductCreateRequest(
+        productName="消防设施操作员中级监控-基础班",
+        certificateId=4,
+        productType="STANDARD_CLASS",
+        salesChannel="TO_C",
+        salePrice=2300,
+        basePrice=2100,
+        originalPrice=2600,
+        validityType="FIXED",
+        validityDays=365,
+        status="DRAFT",
+        feeComponents=[
+            {
+                "componentName": "培训费",
+                "componentType": "COURSE_FEE",
+                "amount": 2000,
+                "pricingMode": "FIXED",
+                "revenueIncluded": True,
+                "commissionIncluded": True,
+                "refundable": True,
+                "payableRequired": False,
+                "payableType": "NONE",
+                "payoutLimit": 1,
+                "status": "ACTIVE",
+            },
+            {
+                "componentName": "鉴定费",
+                "componentType": "APPRAISAL_FEE",
+                "amount": 300,
+                "pricingMode": "FIXED",
+                "revenueIncluded": False,
+                "commissionIncluded": False,
+                "refundable": True,
+                "payableRequired": True,
+                "payableType": "APPRAISAL_FEE",
+                "payoutLimit": 1,
+                "status": "ACTIVE",
+            },
+        ],
+    )
+
+    try:
+        create_product(db, payload, operator_id=6)
+    except AppError as error:
+        assert error.code == "COURSE-PRODUCT-BASE-PRICE-002"
+    else:
+        raise AssertionError("expected base price above training fee to be rejected")
