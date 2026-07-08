@@ -11,6 +11,7 @@ from app.db.base import Base
 from app.core.app import create_app
 from app.core.exceptions import AppError
 from app.models.business import FinanceInvoiceAdjustmentRecord, FinanceInvoiceApplication, FinanceInvoiceExternalRecord
+from app.models.business import FinanceInvoiceApplicationItem
 from app.models.auth import SystemLog
 from app.api.deps import db_dependency
 from app.core.config import get_settings
@@ -90,6 +91,65 @@ def test_fapiaoyun_issue_payload_uses_recipient_contact_fields(monkeypatch) -> N
         assert "buyerMobile" not in payload
         assert record.status in {"PROCESSING", "SUCCEEDED"}
         assert isinstance(record, FinanceInvoiceExternalRecord)
+    finally:
+        db.close()
+
+
+def test_fapiaoyun_issue_payload_uses_normal_line_property(monkeypatch) -> None:
+    """Verify Fapiaoyun blue invoice details are sent as normal lines."""
+    db = _make_db()
+    try:
+        application = FinanceInvoiceApplication(
+            application_no="KP202607080001",
+            request_id=1,
+            application_mode="SINGLE",
+            source_type="C_ORDER",
+            invoice_title="李广",
+            title_type="PERSONAL",
+            invoice_type="NORMAL",
+            invoice_amount=300,
+            issued_amount=0,
+            buyer_mobile="18225242366",
+            student_mobile_snapshot="18225242366",
+            invoice_subject_snapshot={
+                "subjectName": "重庆瀚联教育科技有限公司",
+                "sellerTaxNo": "915001000000000000",
+                "drawer": "张三",
+                "goodsCode": "3070201020000000000",
+                "defaultTaxRate": "0.06",
+            },
+            is_deleted=False,
+        )
+        db.add(application)
+        db.flush()
+
+        db.add(
+            FinanceInvoiceApplicationItem(
+                application_id=application.id,
+                item_type="ORDER",
+                order_id=1,
+                product_id=1,
+                invoice_amount=300,
+                issued_amount=0,
+                source_snapshot={"orderQuantity": 1},
+                is_deleted=False,
+            )
+        )
+        db.flush()
+
+        captured: dict[str, object] = {}
+
+        def fake_issue(self, payload, request_id=None):
+            captured["payload"] = payload
+            return {"decodedData": {"invoiceList": [{"serialNo": "KP202607080001"}]}}
+
+        monkeypatch.setattr("app.services.fapiaoyun_invoice_client.FapiaoyunInvoiceClient.issue_invoice", fake_issue)
+
+        execute_auto_issue(db, application, operator_id=1)
+
+        payload = captured["payload"]
+        assert payload["lineProperty"] == "0"
+        assert payload["invoiceDetail"][0]["lineProperty"] == "0"
     finally:
         db.close()
 
