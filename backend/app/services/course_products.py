@@ -318,6 +318,33 @@ def _set_fee_component_code(db: Session, item: CourseProductFeeComponent) -> Non
     item.component_code = ensure_unique_code(db, CourseProductFeeComponent, "component_code", candidate, item.id)
 
 
+def _apply_fee_component_payload(
+    row: CourseProductFeeComponent,
+    item: CourseProductFeeComponentRequest,
+    operator_id: int | None,
+) -> None:
+    """Apply submitted fee component fields to a persisted row."""
+    row.component_name = item.component_name.strip()
+    row.component_type = item.component_type
+    row.amount = item.amount
+    row.pricing_mode = item.pricing_mode
+    row.revenue_included = item.revenue_included
+    row.commission_included = item.commission_included
+    row.refundable = item.refundable
+    row.payable_required = item.payable_required
+    row.payable_type = item.payable_type
+    row.payout_limit = item.payout_limit if item.component_type == "APPRAISAL_FEE" else 1
+    row.payee_type = normalize_text(item.payee_type)
+    row.payee_id = item.payee_id
+    row.payee_name = normalize_text(item.payee_name)
+    row.payee_snapshot = item.payee_snapshot or {}
+    row.sort = item.sort
+    row.status = item.status
+    row.is_deleted = False
+    row.updated_by = operator_id
+    row.remark = normalize_text(item.remark)
+
+
 def sync_product_sale_price_from_fee_components(
     product: CourseProduct,
     fee_components: list[CourseProductFeeComponent],
@@ -779,34 +806,17 @@ def _replace_fee_components_without_commit(
             row = CourseProductFeeComponent(
                 product_id=product.id,
                 component_code=pending_code(),
-                component_name=item.component_name.strip(),
-                component_type=item.component_type,
-                amount=item.amount,
-                pricing_mode=item.pricing_mode,
-                revenue_included=item.revenue_included,
-                commission_included=item.commission_included,
-                refundable=item.refundable,
-                payable_required=item.payable_required,
-                payable_type=item.payable_type,
-                payout_limit=item.payout_limit if item.component_type == "APPRAISAL_FEE" else 1,
-                payee_type=normalize_text(item.payee_type),
-                payee_id=item.payee_id,
-                payee_name=normalize_text(item.payee_name),
-                payee_snapshot=item.payee_snapshot or {},
-                sort=item.sort,
-                status=item.status,
-                is_deleted=False,
                 created_by=operator_id,
-                updated_by=operator_id,
-                remark=normalize_text(item.remark),
             )
+            _apply_fee_component_payload(row, item, operator_id)
             db.add(row)
             db.flush()
             if input_code:
                 row.component_code = ensure_unique_code(db, CourseProductFeeComponent, "component_code", input_code, row.id)
             else:
                 _set_fee_component_code(db, row)
-        row.updated_by = operator_id
+        else:
+            _apply_fee_component_payload(row, item, operator_id)
         db.add(row)
         created.append(row)
     sync_product_sale_price_from_fee_components(product, created)
@@ -903,7 +913,13 @@ def create_product(db: Session, payload: CourseProductCreateRequest, operator_id
     return item
 
 
-def ensure_product_fee_snapshot(db: Session, order: COrder, operator_id: int | None = None) -> list[COrderFeeItem]:
+def ensure_product_fee_snapshot(
+    db: Session,
+    order: COrder,
+    operator_id: int | None = None,
+    selected_component_ids: set[int] | None = None,
+    training_fee_amount: float | None = None,
+) -> list[COrderFeeItem]:
     """Create or refresh order fee snapshot rows from product fee components."""
     existing = (
         db.query(COrderFeeItem)
@@ -918,6 +934,13 @@ def ensure_product_fee_snapshot(db: Session, order: COrder, operator_id: int | N
         db.add(order)
         return existing
     components = list_fee_components(db, order.product_id) if order.product_id else []
+    components = [component for component in components if component.status == "ACTIVE"]
+    if selected_component_ids is not None:
+        components = [
+            component
+            for component in components
+            if component.component_type == "COURSE_FEE" or component.id in selected_component_ids
+        ]
     created: list[COrderFeeItem] = []
     if not components:
         component = COrderFeeItem(
@@ -955,6 +978,8 @@ def ensure_product_fee_snapshot(db: Session, order: COrder, operator_id: int | N
     else:
         for component_row in components:
             amount = component_row.amount if component_row.amount is not None else order.amount
+            if component_row.component_type == "COURSE_FEE" and training_fee_amount is not None:
+                amount = training_fee_amount
             fee_item = COrderFeeItem(
                 order_id=order.id,
                 product_id=order.product_id,

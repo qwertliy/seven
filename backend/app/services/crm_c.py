@@ -68,7 +68,7 @@ from app.models.business import (
     HanlianAcademyStudentSyncRecord,
 )
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
-from app.models.product import CourseProduct
+from app.models.product import CourseProduct, CourseProductFeeComponent
 from app.services.ai_phone_openapi import AiPhoneOpenApiClient
 from app.services.course_products import (
     ensure_product_fee_snapshot,
@@ -6340,12 +6340,17 @@ def _build_public_contract_payload(contract: CContract, order: COrder | None, cu
     }
 
 
+def _deal_price_review_amount(payload: CConfirmDealRequest) -> float:
+    """Return the amount used for low-price approval checks."""
+    return payload.training_fee_amount if payload.training_fee_amount is not None else payload.amount
+
+
 def _contract_requires_approval(db: Session, payload: CConfirmDealRequest, product: CourseProduct) -> bool:
     """Return whether one C-end contract must enter approval."""
     requires_approval = bool(_normalize_text(payload.special_terms))
     threshold_base_price = _deal_approval_base_price(db, product, payload.channel_id)
     if threshold_base_price is not None:
-        requires_approval = requires_approval or _money(payload.amount) < _money(threshold_base_price)
+        requires_approval = requires_approval or _money(_deal_price_review_amount(payload)) < _money(threshold_base_price)
     return requires_approval
 
 
@@ -6376,9 +6381,9 @@ def _deal_approval_base_price(db: Session, product: CourseProduct, channel_id: i
 
 
 def _deal_requires_low_price_approval(db: Session, payload: CConfirmDealRequest, product: CourseProduct) -> bool:
-    """Return whether the deal amount is lower than the effective base price."""
+    """Return whether the training fee amount is lower than the effective base price."""
     threshold_base_price = _deal_approval_base_price(db, product, payload.channel_id)
-    return threshold_base_price is not None and _money(payload.amount) < _money(threshold_base_price)
+    return threshold_base_price is not None and _money(_deal_price_review_amount(payload)) < _money(threshold_base_price)
 
 
 def _get_on_shelf_course_product_or_404(db: Session, product_id: int) -> tuple[CourseProduct, str | None]:
@@ -6400,6 +6405,57 @@ def _get_on_shelf_course_product_or_404(db: Session, product_id: int) -> tuple[C
         .scalar()
     )
     return product, certificate_name
+
+
+def _deal_fee_amounts(
+    db: Session,
+    product_id: int,
+    selected_ids: list[int] | None,
+    training_fee_amount: float | None,
+) -> tuple[set[int] | None, float | None, float | None]:
+    """Validate deal fee components and return selected ids, training fee and total."""
+    components = (
+        db.query(CourseProductFeeComponent)
+        .filter(
+            CourseProductFeeComponent.product_id == product_id,
+            CourseProductFeeComponent.status == "ACTIVE",
+            CourseProductFeeComponent.is_deleted.is_(False),
+        )
+        .order_by(CourseProductFeeComponent.sort.asc(), CourseProductFeeComponent.id.asc())
+        .all()
+    )
+    if not components:
+        if training_fee_amount is None:
+            return None, None, None
+        resolved_training_amount = Decimal(str(training_fee_amount))
+        if resolved_training_amount <= 0:
+            raise AppError("CRM-C-DEAL-TRAINING-FEE-001", "培训费金额必须大于0", 400)
+        return None, float(resolved_training_amount), float(resolved_training_amount)
+    default_optional_ids = {item.id for item in components if item.component_type != "COURSE_FEE"}
+    if selected_ids is None:
+        selected_optional_ids = default_optional_ids
+        selected_component_ids: set[int] | None = None
+    else:
+        normalized_ids = {int(item) for item in selected_ids if item is not None}
+        rows = [item for item in components if item.id in normalized_ids]
+        found_ids = {item.id for item in rows}
+        invalid_ids = normalized_ids - found_ids
+        if invalid_ids:
+            raise AppError("CRM-C-DEAL-FEE-COMPONENT-001", "请选择当前产品启用中的其他费用", 400)
+        selected_optional_ids = {item.id for item in rows if item.component_type != "COURSE_FEE"}
+        selected_component_ids = selected_optional_ids
+    default_training_amount = sum(
+        (Decimal(str(item.amount or 0)) for item in components if item.component_type == "COURSE_FEE"),
+        Decimal("0"),
+    )
+    resolved_training_amount = Decimal(str(training_fee_amount)) if training_fee_amount is not None else default_training_amount
+    if resolved_training_amount <= 0:
+        raise AppError("CRM-C-DEAL-TRAINING-FEE-001", "培训费金额必须大于0", 400)
+    optional_amount = sum(
+        (Decimal(str(item.amount or 0)) for item in components if item.component_type != "COURSE_FEE" and item.id in selected_optional_ids),
+        Decimal("0"),
+    )
+    return selected_component_ids, float(resolved_training_amount), float(resolved_training_amount + optional_amount)
 
 
 def _order_channel_base_price(db: Session, product_id: int, channel_id: int | None) -> float | None:
@@ -6454,12 +6510,14 @@ def list_c_deal_product_options(
         .limit(limit)
         .all()
     )
+    product_ids = [item.id for item in rows]
     certificate_names = {
         row.id: row.name
         for row in db.query(Certificate.id, Certificate.certificate_name.label("name"))
         .filter(Certificate.id.in_([item.certificate_id for item in rows] or [-1]))
         .all()
     }
+    fee_components = fee_component_map(db, product_ids)
     return [
         {
             "id": item.id,
@@ -6471,6 +6529,7 @@ def list_c_deal_product_options(
             "basePrice": _as_float(item.base_price),
             "isAgreementPrice": item.is_agreement_price,
             "status": item.status,
+            "feeComponents": fee_components.get(item.id, []),
         }
         for item in rows
     ]
@@ -7062,6 +7121,12 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     payload.student_region_type = student_region_type
     payload.is_employed = is_employed
     product, certificate_name = _get_on_shelf_course_product_or_404(db, payload.product_id)
+    selected_fee_component_ids, training_fee_amount, calculated_order_amount = _deal_fee_amounts(
+        db,
+        product.id,
+        payload.selected_fee_component_ids,
+        payload.training_fee_amount,
+    )
     if existing_student:
         _check_existing_student_product_conflict(db, existing_student, product)
     channel = None
@@ -7147,7 +7212,8 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             raise AppError("CRM-C-DEAL-FUND-LEDGER-004", "选择的收款流水不存在", 404)
         if channel is not None and ledger.channel_id is not None and ledger.channel_id != channel.id:
             raise AppError("CRM-C-DEAL-FUND-LEDGER-006", "请选择未关联渠道或当前成交渠道下的收款流水", 400)
-        if _money(ledger.unsettled_amount) < _money(payload.amount):
+        expected_amount = calculated_order_amount if calculated_order_amount is not None else payload.amount
+        if _money(ledger.unsettled_amount) < _money(expected_amount):
             raise AppError("CRM-C-DEAL-FUND-LEDGER-005", "流水剩余可匹配金额不足以覆盖本次成交金额", 400)
     if receipt_account is not None:
         if receipt_account.business_subject_id is None:
@@ -7156,7 +7222,9 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     payment_business_subject = None
     if payload.business_subject_id is not None and deal_pay_method == "ONLINE":
         payment_business_subject = _active_business_subject_or_404(db, payload.business_subject_id)
-    order_amount = 0 if is_free_service else payload.amount
+    order_amount = 0 if is_free_service else (calculated_order_amount if calculated_order_amount is not None else payload.amount)
+    payload.amount = order_amount
+    payload.training_fee_amount = training_fee_amount
     if not is_free_service and order_amount <= 0:
         raise AppError("CRM-C-DEAL-AMOUNT-001", "成交金额必须大于0", 400)
     if deposit_enabled:
@@ -7306,7 +7374,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
     )
     db.add(order)
     db.flush()
-    ensure_product_fee_snapshot(db, order, current_user.id)
+    ensure_product_fee_snapshot(db, order, current_user.id, selected_fee_component_ids, training_fee_amount)
 
     contract: CContract | None = None
     requires_approval = False
@@ -7510,6 +7578,8 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             "freeServiceApprovalInstanceId": free_service_approval_instance.id if free_service_approval_instance else None,
             "serviceFirst": service_first,
             "serviceFirstApprovalInstanceId": service_first_approval_instance.id if service_first_approval_instance else None,
+            "selectedFeeComponentIds": sorted(selected_fee_component_ids) if selected_fee_component_ids is not None else None,
+            "trainingFeeAmount": str(training_fee_amount) if training_fee_amount is not None else None,
         },
     )
     channel_map = _c_order_channel_map(db, [order])
