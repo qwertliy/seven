@@ -1058,9 +1058,9 @@ def _c_order_display_status_expr():
     )
 
 
-def _check_student_certificate_conflict(db: Session, phone: str, certificate_id: int | None) -> None:
-    """Raise when the same student or phone already has an active order for the selected certificate."""
-    if certificate_id is None:
+def _check_student_certificate_conflict(db: Session, phone: str, certificate_id: int | None, product_type: str | None) -> None:
+    """Raise when the same student or phone already has an active standard-class order for the selected certificate."""
+    if certificate_id is None or product_type != "STANDARD_CLASS":
         return
     certificate_name = (
         db.query(Certificate.certificate_name)
@@ -1075,20 +1075,23 @@ def _check_student_certificate_conflict(db: Session, phone: str, certificate_id:
     if not conditions:
         return
     orders = (
-        db.query(COrder)
+        db.query(COrder, CourseProduct.product_type)
+        .join(CourseProduct, COrder.product_id == CourseProduct.id)
         .filter(
             COrder.is_deleted.is_(False),
             COrder.certificate_id == certificate_id,
+            CourseProduct.is_deleted.is_(False),
+            CourseProduct.product_type == "STANDARD_CLASS",
             or_(*conditions),
         )
         .order_by(COrder.created_at.desc(), COrder.id.desc())
         .all()
     )
-    for order in orders:
+    for order, _product_type in orders:
         if _order_blocks_certificate_redeal(order):
             raise AppError(
                 "CRM-C-DEAL-STUDENT-CONFLICT-001",
-                f"该手机号已经存在有效的{conflict_name}订单",
+                f"该手机号已经存在有效的{conflict_name}标准班型订单",
                 409,
                 details={
                     "studentId": student.id if student else order.student_id,
@@ -1125,11 +1128,14 @@ def _blocking_certificate_order_filter():
 
 
 def _student_related_certificate_ids(db: Session, student_id: int) -> set[int]:
-    """Return certificate ids from existing related orders for one student."""
+    """Return certificate ids from existing standard-class related orders for one student."""
     rows = (
         db.query(COrder.certificate_id)
+        .join(CourseProduct, COrder.product_id == CourseProduct.id)
         .filter(
             COrder.student_id == student_id,
+            CourseProduct.is_deleted.is_(False),
+            CourseProduct.product_type == "STANDARD_CLASS",
             *_blocking_certificate_order_filter(),
         )
         .all()
@@ -1176,8 +1182,11 @@ def _deal_identity_related_certificate_ids(
         return set()
     rows = (
         db.query(COrder.certificate_id)
+        .join(CourseProduct, COrder.product_id == CourseProduct.id)
         .filter(
             or_(*order_conditions),
+            CourseProduct.is_deleted.is_(False),
+            CourseProduct.product_type == "STANDARD_CLASS",
             *_blocking_certificate_order_filter(),
         )
         .all()
@@ -1186,8 +1195,8 @@ def _deal_identity_related_certificate_ids(
 
 
 def _check_existing_student_product_conflict(db: Session, student: Student, product: CourseProduct) -> None:
-    """Raise when an existing student already has an order for the product certificate."""
-    if product.certificate_id is None:
+    """Raise when an existing student already has a standard-class order for the product certificate."""
+    if product.certificate_id is None or product.product_type != "STANDARD_CLASS":
         return
     if int(product.certificate_id) not in _student_related_certificate_ids(db, student.id):
         return
@@ -1198,7 +1207,7 @@ def _check_existing_student_product_conflict(db: Session, student: Student, prod
     )
     raise AppError(
         "CRM-C-DEAL-STUDENT-CERTIFICATE-EXISTS",
-        f"该学员已有{certificate_name or '该证书'}相关订单，不能再次成交对应产品",
+        f"该学员已有{certificate_name or '该证书'}标准班型订单，不能再次成交对应产品",
         409,
         details={"studentId": student.id, "certificateId": product.certificate_id},
     )
@@ -6442,6 +6451,7 @@ def list_c_deal_product_options(
     if excluded_certificate_ids:
         query = query.filter(
             or_(
+                CourseProduct.product_type != "STANDARD_CLASS",
                 CourseProduct.certificate_id.is_(None),
                 CourseProduct.certificate_id.notin_(sorted(excluded_certificate_ids)),
             )
@@ -6467,6 +6477,7 @@ def list_c_deal_product_options(
             "productName": item.product_name,
             "certificateId": item.certificate_id,
             "certificateName": certificate_names.get(item.certificate_id),
+            "productType": item.product_type,
             "salePrice": _as_float(item.sale_price),
             "basePrice": _as_float(item.base_price),
             "isAgreementPrice": item.is_agreement_price,
@@ -7166,7 +7177,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             raise AppError("CRM-C-DEAL-DEPOSIT-002", "请填写定金金额", 400)
         if _money(deposit_amount) >= _money(order_amount):
             raise AppError("CRM-C-DEAL-DEPOSIT-003", "定金金额必须小于成交金额", 400)
-    _check_student_certificate_conflict(db, phone, product.certificate_id)
+    _check_student_certificate_conflict(db, phone, product.certificate_id, product.product_type)
     low_price_requires_approval = (not is_free_service) and _deal_requires_low_price_approval(db, payload, product)
     low_price_order_requires_approval = low_price_requires_approval and (
         payload.channel_id is not None or payload.contract_template_id is None or service_first

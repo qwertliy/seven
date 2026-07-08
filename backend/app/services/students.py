@@ -23,7 +23,7 @@ from app.models.business import (
     SystemSupplierProductPrice,
 )
 from app.models.certificate import Certificate
-from app.models.product import EducationCourse, EducationCourseChapter, EducationCourseLesson, EducationCourseStudyRecord
+from app.models.product import CourseProduct, EducationCourse, EducationCourseChapter, EducationCourseLesson, EducationCourseStudyRecord
 from app.schemas.students import StudentOrderSupplierAssignRequest, StudentSaveRequest, StudentUpdateRequest
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map
 
@@ -556,6 +556,7 @@ def serialize_student_order_preview(item: COrder, teacher_name_map: dict[int, st
         "orderNo": item.order_no,
         "productId": item.product_id,
         "productName": item.product_name,
+        "productType": getattr(item, "product_type", None),
         "certificateId": item.certificate_id,
         "certificateName": item.certificate_name,
         "amount": _money(item.amount),
@@ -1719,22 +1720,28 @@ def get_student_detail(db: Session, current_user: UnifiedUser, student_id: int) 
     set_audit_target("student", item.id, item.student_name)
     set_audit_content(f"查看学员【{item.student_name}】详情和学习记录")
     orders = (
-        db.query(COrder)
+        db.query(COrder, CourseProduct.product_type)
+        .join(CourseProduct, COrder.product_id == CourseProduct.id)
         .filter(
             or_(*_student_related_order_conditions(item)),
             COrder.is_deleted.is_(False),
+            CourseProduct.is_deleted.is_(False),
             *_detail_enrolled_order_condition(),
         )
         .order_by(COrder.created_at.desc(), COrder.id.desc())
         .all()
     )
-    certificate_summaries = _certificate_summary_from_orders(orders)
-    user_ids = {item.owner_id, item.source_owner_id, item.recruiter_id} | {order.teacher_id for order in orders if order.teacher_id}
+    order_items = [row[0] for row in orders]
+    product_types = {row[0].id: row[1] for row in orders}
+    for order in order_items:
+        setattr(order, "product_type", product_types.get(order.id))
+    certificate_summaries = _certificate_summary_from_orders(order_items)
+    user_ids = {item.owner_id, item.source_owner_id, item.recruiter_id} | {order.teacher_id for order in order_items if order.teacher_id}
     owner_map = _get_user_profile_map(db, {user_id for user_id in user_ids if user_id})
     user_name_map = {user_id: profile.get("name") for user_id, profile in owner_map.items()}
     return serialize_student_detail(
         item,
-        orders,
+        order_items,
         owner_map.get(item.owner_id or -1, {}).get("name"),
         owner_map.get(item.source_owner_id or -1, {}).get("name"),
         owner_map.get(item.recruiter_id or -1, {}).get("name"),
