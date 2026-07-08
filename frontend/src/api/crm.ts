@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import type { AiPhoneEmployeeItem } from "./aiPhone";
 import type { FileAsset, UploadCredential } from "./storage";
+import type { CourseProductFeeComponent } from "./courseProduct";
 import { notifyBadgeCountsRefresh } from "./badgeCounts";
 
 export const FINANCE_REFUND_BADGE_REFRESH_EVENT = "finance-refund-badge-refresh";
@@ -1425,6 +1426,8 @@ export type CConfirmDealPayload = {
   fundLedgerAllocatedAmount?: number;
   serviceFirst?: boolean;
   serviceFirstReason?: string;
+  selectedFeeComponentIds?: number[];
+  trainingFeeAmount?: number;
   contractTemplateId?: number;
   amount: number;
   specialTerms?: string;
@@ -1463,6 +1466,7 @@ export type CDealProductOption = {
   basePrice?: number;
   isAgreementPrice: boolean;
   status: string;
+  feeComponents?: CourseProductFeeComponent[];
 };
 
 export type ReceiptAccountSnapshot = {

@@ -240,6 +240,8 @@ class CConfirmDealRequest(BaseModel):
     fund_ledger_allocated_amount: float | None = Field(default=None, alias="fundLedgerAllocatedAmount", gt=0)
     service_first: bool = Field(default=False, alias="serviceFirst")
     service_first_reason: str | None = Field(default=None, alias="serviceFirstReason", max_length=1000)
+    selected_fee_component_ids: list[int] | None = Field(default=None, alias="selectedFeeComponentIds", max_length=100)
+    training_fee_amount: float | None = Field(default=None, alias="trainingFeeAmount", ge=0)
     contract_template_id: int | None = Field(default=None, alias="contractTemplateId")
     amount: float = Field(ge=0)
     special_terms: str | None = Field(default=None, alias="specialTerms")
