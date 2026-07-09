@@ -3124,6 +3124,7 @@ export type CDealQueryParams = {
   workLevelId?: number;
   workDirectionId?: number;
   ownerId?: number;
+  teacherId?: number;
   hasInvoice?: boolean;
   createdAtStart?: string;
   createdAtEnd?: string;

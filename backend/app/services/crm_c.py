@@ -3156,6 +3156,21 @@ def list_c_order_ledger_records(
             continue
         _suppress_order_ledger_id(suppression, "fund_ledger_ids", application.fund_ledger_id)
         _suppress_order_ledger_ref(suppression, "fund_ledger_sources", "finance_appraisal_fee_applications", application.id)
+        items.append(
+            {
+                "id": f"appraisal_fee_application_{application.id}",
+                "recordType": "APPRAISAL_FEE_APPLICATION",
+                "recordTypeLabel": "鉴定费支出",
+                "recordNo": application.application_no,
+                "direction": "EXPENSE",
+                "amount": _money(application.paid_amount if application.paid_amount is not None else application.fee_amount),
+                "status": application.payment_status,
+                "counterpartyName": application.payee_name or application.appraisal_org_name,
+                "occurredAt": application.paid_at.isoformat() if application.paid_at else _serialize_timestamp(application.created_at),
+                "sourceNo": application.order_no,
+                "remark": application.apply_reason or "关联鉴定费支出申请",
+            }
+        )
     direct_ledgers = (
         db.query(FinanceFundLedger.id)
         .filter(
@@ -6788,6 +6803,21 @@ def _c_order_keyword_condition(db: Session, keyword: str):
     )
 
 
+def _c_order_teacher_filter_condition(teacher_id: int):
+    """Build the C-end order assigned academic-teacher filter condition."""
+    return or_(
+        COrder.teacher_id == teacher_id,
+        and_(
+            COrder.teacher_id.is_(None),
+            COrder.teaching_class_id.is_not(None),
+            exists()
+            .where(EducationClass.id == COrder.teaching_class_id)
+            .where(EducationClass.is_deleted.is_(False))
+            .where(EducationClass.head_teacher_id == teacher_id),
+        ),
+    )
+
+
 def _normalize_c_order_sort(sort_field: str | None, sort_order: str | None) -> tuple[str | None, str | None]:
     """Return one allowed C-end order sort pair."""
     normalized_field = (sort_field or "").strip()
@@ -7725,6 +7755,7 @@ def list_c_orders(
     work_level_id: int | None = None,
     work_direction_id: int | None = None,
     owner_id: int | None = None,
+    teacher_id: int | None = None,
     has_invoice: bool | None = None,
     created_at_start: str | None = None,
     created_at_end: str | None = None,
@@ -7788,6 +7819,10 @@ def list_c_orders(
     if owner_id:
         query = query.filter(COrder.owner_id == owner_id)
         summary_query = summary_query.filter(COrder.owner_id == owner_id)
+    if teacher_id:
+        teacher_condition = _c_order_teacher_filter_condition(teacher_id)
+        query = query.filter(teacher_condition)
+        summary_query = summary_query.filter(teacher_condition)
     if has_invoice is True:
         invoice_condition = _c_order_has_invoice_condition(db, True)
         query = query.filter(invoice_condition)
@@ -7921,6 +7956,7 @@ def export_c_orders(
     work_level_id: int | None = None,
     work_direction_id: int | None = None,
     owner_id: int | None = None,
+    teacher_id: int | None = None,
     has_invoice: bool | None = None,
     created_at_start: str | None = None,
     created_at_end: str | None = None,
@@ -7946,6 +7982,7 @@ def export_c_orders(
         work_level_id=work_level_id,
         work_direction_id=work_direction_id,
         owner_id=owner_id,
+        teacher_id=teacher_id,
         has_invoice=has_invoice,
         created_at_start=created_at_start,
         created_at_end=created_at_end,

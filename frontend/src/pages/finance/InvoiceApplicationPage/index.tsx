@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import dayjs, { type Dayjs } from "dayjs";
 import { Button, DatePicker, Drawer, Dropdown, Form, Input, InputNumber, Modal, message, type MenuProps, type TableColumnsType } from "antd";
+import { Download } from "lucide-react";
 import DataTable from "@/components/DataTable";
 import FileUploader from "@/components/FileUploader";
 import PageHeader from "@/components/PageHeader";
@@ -28,7 +29,7 @@ import {
   type FinanceInvoiceApplicationStats,
   type FinanceInvoiceExternalRecord,
 } from "@/api/finance";
-import type { FileAsset } from "@/api/storage";
+import { fetchFileAccessUrl, type FileAsset } from "@/api/storage";
 import "@/styles/common.css";
 
 const SOURCE_TYPE_LABELS: Record<string, string> = {
@@ -207,6 +208,16 @@ function isLedgerUnifiedInvoiceApplication(record?: FinanceInvoiceApplication | 
   return record.sourceType === "CHANNEL_UNIFIED" || (record.items || []).some((item) => item.itemType === "CHANNEL_LEDGER");
 }
 
+/** Return the first downloadable invoice file stored on one invoice application. */
+function firstInvoiceDownloadFile(record: FinanceInvoiceApplication) {
+  return (record.invoiceFiles || []).find((file) => file.url || file.key);
+}
+
+/** Check whether one issued invoice application has a downloadable invoice file. */
+function hasInvoiceDownloadSource(record: FinanceInvoiceApplication) {
+  return Boolean(record.eInvoiceUrl || firstInvoiceDownloadFile(record));
+}
+
 /**
  * Render finance invoice application list and processing actions.
  */
@@ -356,6 +367,34 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
       setExternalRecordsOpen(true);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "加载开票调用记录失败");
+    }
+  };
+
+  const downloadInvoice = async (record: FinanceInvoiceApplication) => {
+    if (record.eInvoiceUrl) {
+      window.open(record.eInvoiceUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
+    const file = firstInvoiceDownloadFile(record);
+    if (!file) {
+      messageApi.warning("当前记录暂无可下载的发票文件");
+      return;
+    }
+    if (file.url) {
+      window.open(file.url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    try {
+      const response = await fetchFileAccessUrl({
+        key: file.key,
+        visibility: file.visibility || "PRIVATE",
+        expiresSeconds: 600,
+        bizType: "finance_invoice",
+        bizId: record.id,
+      });
+      window.open(response.url, "_blank", "noopener,noreferrer");
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "获取发票下载地址失败");
     }
   };
 
@@ -531,6 +570,11 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
             <Button size="small" color="default" variant="filled" onClick={() => void openDetail(record)}>
               详情
             </Button>
+            {isMineMode && displayStatusLabel(record) === "已开票" && hasInvoiceDownloadSource(record) ? (
+              <Button size="small" color="default" variant="filled" icon={<Download size={14} />} onClick={() => void downloadInvoice(record)}>
+                下载发票
+              </Button>
+            ) : null}
             {!isMineMode && canRetryAutoIssue(record) ? (
               <PermissionControl permission="finance:invoice-application:retry-auto-issue">
                 <Button size="small" color="default" variant="filled" onClick={() => void retryAutoIssue(record)}>
@@ -563,7 +607,7 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
         ),
       },
     ],
-    [voidForm, displayExternalStatus, displayStatusLabel, invoiceColorLabel, invoiceColorType, statusVariant],
+    [voidForm, displayExternalStatus, displayStatusLabel, downloadInvoice, invoiceColorLabel, invoiceColorType, statusVariant],
   );
 
   const orderDetailItemColumns: TableColumnsType<FinanceInvoiceApplicationItem> = [
