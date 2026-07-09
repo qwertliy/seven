@@ -1214,8 +1214,8 @@ export function ConfirmDealModal({
   const [matchedStudentDetailLoading, setMatchedStudentDetailLoading] = useState(false);
   const matchedStudentDetailRequestRef = useRef(0);
   const productOptionsRequestRef = useRef(0);
-  const productOptionsRequestKeyRef = useRef<string>();
-  const productOptionsReloadTimerRef = useRef<number>();
+  const productOptionsRequestKeyRef = useRef<string | undefined>(undefined);
+  const productOptionsReloadTimerRef = useRef<number | undefined>(undefined);
   const productIdentityParamsRef = useRef<{ phone?: string; idCardNo?: string }>({});
   const [boundStudentName, setBoundStudentName] = useState<string>();
   const [boundStudentPhone, setBoundStudentPhone] = useState<string>();
@@ -1225,17 +1225,21 @@ export function ConfirmDealModal({
   const [studentDealModeLocked, setStudentDealModeLocked] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
   const initializedKeyRef = useRef<string | null>(null);
+  const existingStandardClassCertificateIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const order of matchedStudentDetail?.orders || []) {
+      if (order.productType !== "STANDARD_CLASS") continue;
+      if (order.certificateId) {
+        ids.add(order.certificateId);
+      }
+    }
+    return ids;
+  }, [matchedStudentDetail?.orders]);
 
   const strictPhoneRules = [
     { pattern: /^1[3-9]\d{9}$/, message: "手机号不合法" },
   ];
 
-  const strictIdCardRules = [
-    {
-      pattern: /^(?:[1-9]\d{5})(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]$/,
-      message: "身份证号不合法",
-    },
-  ];
   const loadProductOptions = useCallback((params?: Parameters<typeof fetchCDealProductOptions>[0]) => {
     const fallbackIdentity = productIdentityParamsRef.current;
     const requestParams = { ...params };
@@ -1292,6 +1296,7 @@ export function ConfirmDealModal({
       supplierProductPriceId: values.supplierProductPriceId,
       receiptAccountId: normalizedDealPayMethod === "BANK_TRANSFER" ? values.receiptAccountId : undefined,
       fundLedgerId: normalizedDealPayMethod === "BANK_TRANSFER" ? values.fundLedgerId : undefined,
+      skipFundLedgerLink: normalizedDealPayMethod === "BANK_TRANSFER" ? !values.fundLedgerId : false,
       fundLedgerAllocatedAmount: undefined,
       serviceFirst: Boolean(values.serviceFirst),
       serviceFirstReason: values.serviceFirst ? values.serviceFirstReason : undefined,
@@ -1346,9 +1351,19 @@ export function ConfirmDealModal({
     }
   }, [form, open, selectedStudentDealMode, watchedIdCardNo]);
   const dealAmount = Form.useWatch("amount", form);
+  const filteredProductOptions = useMemo(
+    () =>
+      productOptions.filter(
+        (item) =>
+          item.productType !== "STANDARD_CLASS" ||
+          !item.certificateId ||
+          !existingStandardClassCertificateIds.has(item.certificateId),
+      ),
+    [existingStandardClassCertificateIds, productOptions],
+  );
   const selectedProduct = useMemo(
-    () => productOptions.find((item) => item.id === selectedProductId),
-    [productOptions, selectedProductId],
+    () => filteredProductOptions.find((item) => item.id === selectedProductId),
+    [filteredProductOptions, selectedProductId],
   );
   const activeFeeComponents = useMemo(
     () => (selectedProduct?.feeComponents || []).filter((item) => item.status === "ACTIVE"),
@@ -1659,7 +1674,7 @@ export function ConfirmDealModal({
       }
       if (selectedDealPayMethod === "BANK_TRANSFER") {
         names.push("receiptAccountId");
-        if (selectedReceiptAccountId && !selectedServiceFirst) {
+        if (selectedReceiptAccountId && !selectedServiceFirst && selectedFundLedgerId) {
           names.push("fundLedgerId");
         }
       }
@@ -1742,14 +1757,14 @@ export function ConfirmDealModal({
         productOptionsReloadTimerRef.current = undefined;
       }
     };
-  }, [hasProductIdentityParams, loadProductOptions, open, productIdentityParams]);
+  }, [existingStandardClassCertificateIds, hasProductIdentityParams, loadProductOptions, open, productIdentityParams]);
 
   useEffect(() => {
     if (!open || !selectedProductId) return;
-    if (!productOptions.some((item) => item.id === selectedProductId)) {
+    if (!filteredProductOptions.some((item) => item.id === selectedProductId)) {
       form.setFieldValue("productId", undefined);
     }
-  }, [form, open, productOptions, selectedProductId]);
+  }, [filteredProductOptions, form, open, selectedProductId]);
 
   useEffect(() => {
     if (!open) return;
@@ -2154,7 +2169,7 @@ export function ConfirmDealModal({
                     .catch(() => setSupplierPriceOptions([]));
                   form.validateFields(["channelId"]).catch(() => undefined);
                 }}
-                options={productOptions.map((item) => ({
+                options={filteredProductOptions.map((item) => ({
                   value: item.id,
                   label: `${item.productName}（${item.productCode}）`,
                 }))}
@@ -2389,11 +2404,19 @@ export function ConfirmDealModal({
               </Form.Item>
             ) : null}
             {selectedDealPayMethod === "BANK_TRANSFER" ? (
+              <Alert
+                className="md:col-span-2"
+                type="info"
+                showIcon
+                message="对公转账可先不关联流水，成交后可在订单详情或列表中补提交流水确认审批。"
+              />
+            ) : null}
+            {selectedDealPayMethod === "BANK_TRANSFER" ? (
               <Form.Item
                 className="md:col-span-2"
                 label="到账账户"
                 name="receiptAccountId"
-                rules={[{ required: true, message: "请选择到账账户" }]}
+                rules={selectedDealPayMethod === "BANK_TRANSFER" ? [{ required: true, message: "请选择到账账户" }] : []}
               >
                 <Select
                   showSearch
@@ -2412,14 +2435,14 @@ export function ConfirmDealModal({
               <>
                 <Form.Item
                   className="md:col-span-2"
-                  label="关联收款流水"
+                  label="关联收款流水（可选）"
                   name="fundLedgerId"
-                  rules={[{ required: true, message: "请选择关联收款流水" }]}
                 >
                   <Select
                     showSearch
                     loading={fundLedgerLoading}
-                    placeholder="请选择未匹配或部分匹配的收款流水"
+                    allowClear
+                    placeholder="如需同步关联，可选择未匹配或部分匹配的收款流水"
                     filterOption={false}
                     onSearch={(keyword) => {
                       fetchMatchableFundLedgers({
@@ -2435,6 +2458,8 @@ export function ConfirmDealModal({
                     onChange={(ledgerId) => {
                       if (ledgerId) {
                         form.setFieldsValue({ serviceFirst: false, serviceFirstReason: undefined });
+                      } else {
+                        form.setFieldValue("fundLedgerId", undefined);
                       }
                     }}
                     options={fundLedgerOptions.map((item) => ({
@@ -2449,7 +2474,7 @@ export function ConfirmDealModal({
                       <span>流水金额：{formatCurrency(selectedFundLedger.amount)}</span>
                       <span>已匹配：{formatCurrency(selectedFundLedger.settledAmount)}</span>
                       <span className="font-semibold text-emerald-700">剩余可匹配：{formatCurrency(selectedFundLedger.unsettledAmount)}</span>
-                      <span>{selectedFundLedger.channelId ? "当前渠道流水" : "未关联渠道流水"}</span>
+                      <span>{selectedFundLedger.channelName || (selectedFundLedger.channelId ? `渠道 #${selectedFundLedger.channelId}` : "未关联渠道")}</span>
                       <span className="text-slate-500">关联流水提交之后将有财务审核后生效</span>
                       {selectedChannel?.channelType === "B_CONTRACT" ? (
                         <span className="text-blue-700">该流水会同步展示到对应企业合同收款记录</span>

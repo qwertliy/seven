@@ -1426,6 +1426,7 @@ export type CConfirmDealPayload = {
   businessSubjectId?: number;
   receiptAccountId?: number;
   fundLedgerId?: number;
+  skipFundLedgerLink?: boolean;
   fundLedgerAllocatedAmount?: number;
   serviceFirst?: boolean;
   serviceFirstReason?: string;
@@ -1465,6 +1466,7 @@ export type CDealProductOption = {
   productName: string;
   certificateId: number;
   certificateName?: string;
+  productType?: string;
   salePrice?: number;
   basePrice?: number;
   isAgreementPrice: boolean;

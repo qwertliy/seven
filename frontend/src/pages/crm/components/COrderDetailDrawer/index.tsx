@@ -37,6 +37,7 @@ import AppraisalFeeAdvancePaymentModal from "@/pages/crm/components/AppraisalFee
 import ProductChangePaymentModal from "@/pages/crm/components/ProductChangePaymentModal";
 import RefundHistoryDrawer from "@/pages/crm/components/RefundHistoryDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
+import COrderFundLedgerApprovalModal from "@/pages/crm/components/COrderFundLedgerApprovalModal";
 import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import { dateTimeOrDash, enumLabel, fixedEnumLabels, textOrDash } from "../../cCrmShared";
 import { canCancelCOrder, canShowCOrderOnlinePay, canStartCOrderContractSign } from "../../cOrderActions";
@@ -124,6 +125,7 @@ function COrderDetailDrawer({
   const [tailLedgerKeyword, setTailLedgerKeyword] = useState("");
   const [selectedTailLedger, setSelectedTailLedger] = useState<FinanceFundLedgerItem | null>(null);
   const [tailConfirming, setTailConfirming] = useState(false);
+  const [fundLedgerApprovalOpen, setFundLedgerApprovalOpen] = useState(false);
   const [tailForm] = Form.useForm<{ settledAmount?: number; remark?: string }>();
   const product = detailOrder?.productDetail;
   const visibleProductChangeApplications = productChangeApplications.filter((item) => !HIDDEN_PRODUCT_CHANGE_STATUSES.has(item.changeStatus));
@@ -389,6 +391,13 @@ function COrderDetailDrawer({
               </Button>
             </PermissionControl>
           ) : null}
+          {detailOrder?.dealPayMethod === "BANK_TRANSFER" && detailOrder?.paymentStatus === "UNPAID" ? (
+            <PermissionControl permission="crm:c-deal:fund-ledger-apply">
+              <Button type="primary" onClick={() => setFundLedgerApprovalOpen(true)}>
+                流水确认
+              </Button>
+            </PermissionControl>
+          ) : null}
           {canPay ? (
             <PermissionControl permission="crm:c-deal:pay">
               <Button type="primary" loading={payLoading || paying} onClick={handlePay}>
@@ -497,7 +506,7 @@ function COrderDetailDrawer({
               </>
             ) : null}
             <Descriptions.Item label="成交渠道">{textOrDash(detailOrder?.channelName)}</Descriptions.Item>
-            <Descriptions.Item label="成交站点">{textOrDash(detailOrder?.siteName)}</Descriptions.Item>
+            <Descriptions.Item label="支付主体">{textOrDash(detailOrder?.paymentBusinessSubjectName)}</Descriptions.Item>
             <Descriptions.Item label="归属公司">{textOrDash(detailOrder?.companyName)}</Descriptions.Item>
             <Descriptions.Item label="备注" span={2}>{textOrDash(detailOrder?.remark)}</Descriptions.Item>
           </Descriptions>
@@ -834,6 +843,16 @@ function COrderDetailDrawer({
         open={Boolean(approvalInstanceId)}
         instanceId={approvalInstanceId}
         onClose={() => setApprovalInstanceId(undefined)}
+      />
+      <COrderFundLedgerApprovalModal
+        open={fundLedgerApprovalOpen}
+        orders={detailOrder ? [detailOrder] : []}
+        onClose={() => setFundLedgerApprovalOpen(false)}
+        onSubmitted={async () => {
+          if (detailOrder?.id) {
+            await refreshDetailOrder(detailOrder.id);
+          }
+        }}
       />
       <Modal
         destroyOnHidden

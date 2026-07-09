@@ -473,7 +473,7 @@ def _seed_extra_course_product(db_session, product_id: int, name: str) -> Course
         product_code=f"PROD-{product_id:03d}",
         product_name=name,
         certificate_id=1,
-        product_type="STANDARD_CLASS",
+        product_type="SINGLE_SERVICE",
         sales_channel="TO_C",
         sale_price=2280.0,
         original_price=2680.0,
@@ -1204,7 +1204,181 @@ def test_confirm_c_deal_rejects_existing_effective_certificate_order(db_session)
         )
 
     assert exc_info.value.code == "CRM-C-DEAL-STUDENT-CERTIFICATE-EXISTS"
-    assert exc_info.value.message == f"该学员已有{certificate.certificate_name}相关订单，不能再次成交对应产品"
+    assert exc_info.value.message == f"该学员已有{certificate.certificate_name}标准班型订单，不能再次成交对应产品"
+
+
+def test_confirm_c_deal_allows_same_certificate_non_standard_product(db_session) -> None:
+    """Verify non-standard products can still be sold when the student already has the certificate."""
+    user = _seed_user(db_session)
+    certificate, standard_product = _seed_certificate_product(db_session)
+    non_standard_product = _seed_extra_course_product(db_session, 2, "消防设施操作员随报班")
+    customer = Customer(
+        customer_name="李四",
+        phone="13800138001",
+        sex="1",
+        education="本科",
+        owner_id=user.id,
+        status="DEAL",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db_session.add(customer)
+    db_session.flush()
+    student = Student(
+        student_no="STU202605190100",
+        student_name="李四",
+        phone=customer.phone,
+        id_card_no="110101199101011234",
+        gender="1",
+        education_level="本科",
+        student_status="ACTIVE",
+        order_count=1,
+        owner_id=user.id,
+        source_owner_id=user.id,
+        recruiter_id=user.id,
+        source_type="CRM_C_DEAL",
+        source_detail="existing",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db_session.add(student)
+    db_session.flush()
+    existing_order = COrder(
+        order_no="CO202605190100",
+        customer_id=customer.id,
+        student_id=student.id,
+        owner_id=user.id,
+        customer_name=customer.customer_name,
+        phone=customer.phone,
+        product_name=standard_product.product_name,
+        product_id=standard_product.id,
+        certificate_id=certificate.id,
+        certificate_name=certificate.certificate_name,
+        amount=1280.0,
+        paid_amount=1280.0,
+        payment_status="PAID",
+        status="PAID",
+        refund_status=None,
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db_session.add(existing_order)
+    db_session.commit()
+
+    result = confirm_c_deal(
+        db_session,
+        CConfirmDealRequest.model_validate(
+            {
+                "sourceType": "customer",
+                "sourceId": customer.id,
+                "studentDealMode": "EXISTING",
+                "studentId": student.id,
+                "customerName": "李四",
+                "phone": customer.phone,
+                "idCardNo": "110101199101011234",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "education": "本科",
+                "productId": non_standard_product.id,
+                "amount": 2280.0,
+                "remark": "非标准班型重复证书测试",
+            }
+        ),
+        user,
+    )
+
+    assert result["order"]["productId"] == non_standard_product.id
+
+
+def test_confirm_c_deal_ignores_existing_single_service_order_for_standard_block(db_session) -> None:
+    """Verify an existing single-service order does not block a later standard-class deal check."""
+    user = _seed_user(db_session)
+    certificate, standard_product = _seed_certificate_product(db_session)
+    single_service_product = _seed_extra_course_product(db_session, 2, "消防设施操作员单项服务")
+    customer = Customer(
+        customer_name="赵六",
+        phone="13800138002",
+        sex="1",
+        education="本科",
+        owner_id=user.id,
+        status="DEAL",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db_session.add(customer)
+    db_session.flush()
+    student = Student(
+        student_no="STU202605190101",
+        student_name="赵六",
+        phone=customer.phone,
+        id_card_no="110101199201011234",
+        gender="1",
+        education_level="本科",
+        student_status="ACTIVE",
+        order_count=1,
+        owner_id=user.id,
+        source_owner_id=user.id,
+        recruiter_id=user.id,
+        source_type="CRM_C_DEAL",
+        source_detail="existing",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db_session.add(student)
+    db_session.flush()
+    existing_order = COrder(
+        order_no="CO202605190101",
+        customer_id=customer.id,
+        student_id=student.id,
+        owner_id=user.id,
+        customer_name=customer.customer_name,
+        phone=customer.phone,
+        product_name=single_service_product.product_name,
+        product_id=single_service_product.id,
+        certificate_id=certificate.id,
+        certificate_name=certificate.certificate_name,
+        amount=2280.0,
+        paid_amount=2280.0,
+        payment_status="PAID",
+        status="PAID",
+        refund_status=None,
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    db_session.add(existing_order)
+    db_session.commit()
+
+    result = confirm_c_deal(
+        db_session,
+        CConfirmDealRequest.model_validate(
+            {
+                "sourceType": "customer",
+                "sourceId": customer.id,
+                "studentDealMode": "EXISTING",
+                "studentId": student.id,
+                "customerName": "赵六",
+                "phone": customer.phone,
+                "idCardNo": "110101199201011234",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "education": "本科",
+                "productId": standard_product.id,
+                "amount": 1280.0,
+                "remark": "标准班型成交校验",
+            }
+        ),
+        user,
+    )
+
+    assert result["order"]["productId"] == standard_product.id
 
 
 def test_confirm_c_deal_accepts_existing_student_without_identity_payload(db_session) -> None:
