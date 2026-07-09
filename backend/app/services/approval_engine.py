@@ -23,7 +23,7 @@ from app.models.business import CContract, COrder, COrderProductChangeApplicatio
 from app.services.feishu_approval import (
     find_feishu_user_id,
     find_local_user_by_feishu_identity,
-    is_feishu_approval_enabled,
+    is_feishu_approval_sync_enabled as is_feishu_approval_enabled,
     sync_feishu_approval_definition,
     sync_feishu_approval_instance,
     sync_feishu_approval_task_action,
