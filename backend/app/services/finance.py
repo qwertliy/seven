@@ -1082,6 +1082,182 @@ def allocate_order_bank_transfer_ledger(
     return allocation
 
 
+def submit_c_order_fund_ledger_approval(
+    db: Session,
+    order_id: int,
+    *,
+    fund_ledger_id: int | None,
+    current_user: UnifiedUser,
+    remark: str | None = None,
+) -> dict[str, Any]:
+    """Directly associate one income ledger with one C-end order."""
+    order = (
+        _filter_operation_scoped_orders(db, current_user, "crm:c-deal:fund-ledger-apply")
+        .filter(COrder.id == order_id)
+        .first()
+    )
+    if order is None:
+        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-404", "订单不存在", 404)
+    if order.deal_pay_method != "BANK_TRANSFER":
+        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-001", "只有对公转账订单可以关联流水", 400)
+    if order.payment_status != "UNPAID":
+        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-009", "只有未支付订单可以关联流水", 400)
+    if fund_ledger_id is None:
+        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-002", "请选择收款流水", 400)
+    ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
+    if ledger is None:
+        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-003", "选择的收款流水不存在", 404)
+    if order.receipt_account_id:
+        account = _receipt_account_or_404(db, order.receipt_account_id)
+        if account.account_name and ledger.account_name != account.account_name:
+            raise AppError("FINANCE-C-ORDER-FUND-LEDGER-004", "请选择当前到账账户下的收款流水", 400)
+        if account.account_no_masked and ledger.account_no_masked != account.account_no_masked:
+            raise AppError("FINANCE-C-ORDER-FUND-LEDGER-005", "请选择当前到账账户下的收款流水", 400)
+    channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.id == order.channel_id, SystemOrderChannel.is_deleted.is_(False)).first() if order.channel_id else None
+    if channel is not None and ledger.channel_id is not None and ledger.channel_id != channel.id:
+        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-006", "请选择未关联渠道或当前成交渠道下的收款流水", 400)
+    if _to_decimal(ledger.unsettled_amount) <= Decimal("0"):
+        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-007", "流水剩余可匹配金额不足", 400)
+    if _to_decimal(ledger.unsettled_amount) < _to_decimal(order.amount):
+        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-008", "流水剩余可匹配金额不足以覆盖订单金额", 400)
+    order.fund_ledger_id = ledger.id
+    order.fund_ledger_snapshot = {
+        "id": ledger.id,
+        "ledgerNo": ledger.ledger_no,
+        "amount": _money(ledger.amount),
+        "unsettledAmount": _money(ledger.unsettled_amount),
+        "counterpartyName": ledger.counterparty_name,
+        "accountName": ledger.account_name,
+        "accountNoMasked": ledger.account_no_masked,
+        "transactionNo": ledger.transaction_no,
+        "occurredAt": ledger.occurred_at.isoformat() if ledger.occurred_at else None,
+    }
+    order.fund_ledger_approval_status = "APPROVED"
+    db.add(order)
+    allocation = allocate_order_bank_transfer_ledger(
+        db,
+        order,
+        channel,
+        fund_ledger_id=ledger.id,
+        allocated_amount=_to_decimal(order.amount),
+        current_user=current_user,
+        remark=_normalize_text(remark),
+        commit=False,
+    )
+    set_audit_target("c_order", order.id, order.order_no)
+    set_audit_content(f"关联订单【{order.order_no}】收款流水【{ledger.ledger_no}】，金额 {_money(order.amount):.2f} 元")
+    set_audit_diff(
+        {
+            "orderNo": order.order_no,
+            "fundLedgerId": ledger.id,
+            "fundLedgerNo": ledger.ledger_no,
+            "allocatedAmount": _money(order.amount),
+            "remark": _normalize_text(remark),
+        }
+    )
+    _sync_order_invoice_status(db, order.id, current_user.id)
+    db.commit()
+    db.refresh(order)
+    return {
+        "order": order,
+        "fundLedgerId": ledger.id,
+        "allocationId": allocation.id,
+    }
+
+
+def batch_submit_c_order_fund_ledger_approval(
+    db: Session,
+    order_ids: list[int],
+    *,
+    fund_ledger_id: int,
+    current_user: UnifiedUser,
+    remark: str | None = None,
+) -> dict[str, Any]:
+    """Directly associate one income ledger with multiple C-end orders."""
+    normalized_order_ids = list(dict.fromkeys(int(order_id) for order_id in order_ids))
+    if not normalized_order_ids:
+        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-001", "请选择要关联流水的订单", 400)
+    orders = (
+        _filter_operation_scoped_orders(db, current_user, "crm:c-deal:fund-ledger-apply")
+        .filter(COrder.id.in_(normalized_order_ids))
+        .all()
+    )
+    order_map = {order.id: order for order in orders}
+    if len(order_map) != len(normalized_order_ids):
+        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-002", "存在不可访问或不存在的订单", 404)
+    ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
+    if ledger is None:
+        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-003", "选择的收款流水不存在", 404)
+    total_amount = Decimal("0")
+    results = []
+    for order_id in normalized_order_ids:
+        order = order_map[order_id]
+        if order.deal_pay_method != "BANK_TRANSFER":
+            raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-004", f"订单【{order.order_no}】不是对公转账订单", 400)
+        if order.payment_status != "UNPAID":
+            raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-009", f"订单【{order.order_no}】不是未支付订单", 400)
+        channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.id == order.channel_id, SystemOrderChannel.is_deleted.is_(False)).first() if order.channel_id else None
+        if order.receipt_account_id:
+            account = _receipt_account_or_404(db, order.receipt_account_id)
+            if account.account_name and ledger.account_name != account.account_name:
+                raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-005", f"订单【{order.order_no}】请选择当前到账账户下的收款流水", 400)
+            if account.account_no_masked and ledger.account_no_masked != account.account_no_masked:
+                raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-006", f"订单【{order.order_no}】请选择当前到账账户下的收款流水", 400)
+        if channel is not None and ledger.channel_id is not None and ledger.channel_id != channel.id:
+            raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-007", f"订单【{order.order_no}】请选择当前成交渠道下的收款流水", 400)
+        total_amount += _to_decimal(order.amount)
+    if _to_decimal(ledger.unsettled_amount) < total_amount:
+        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-008", "流水剩余可匹配金额不足以覆盖所选订单金额", 400)
+    for order_id in normalized_order_ids:
+        order = order_map[order_id]
+        order.fund_ledger_id = ledger.id
+        order.fund_ledger_snapshot = {
+            "id": ledger.id,
+            "ledgerNo": ledger.ledger_no,
+            "amount": _money(ledger.amount),
+            "unsettledAmount": _money(ledger.unsettled_amount),
+            "counterpartyName": ledger.counterparty_name,
+            "accountName": ledger.account_name,
+            "accountNoMasked": ledger.account_no_masked,
+            "transactionNo": ledger.transaction_no,
+            "occurredAt": ledger.occurred_at.isoformat() if ledger.occurred_at else None,
+        }
+        order.fund_ledger_approval_status = "APPROVED"
+        db.add(order)
+        allocation = allocate_order_bank_transfer_ledger(
+            db,
+            order,
+            channel,
+            fund_ledger_id=ledger.id,
+            allocated_amount=_to_decimal(order.amount),
+            current_user=current_user,
+            remark=_normalize_text(remark),
+            commit=False,
+        )
+        results.append({
+            "orderId": order.id,
+            "orderNo": order.order_no,
+            "fundLedgerId": ledger.id,
+            "allocationId": allocation.id,
+            "allocatedAmount": _money(order.amount),
+        })
+    set_audit_target("c_order", None, f"批量关联订单流水{len(results)}单")
+    set_audit_content(f"批量关联订单流水【{ledger.ledger_no}】，订单 {len(results)} 单，金额 {float(total_amount):.2f} 元")
+    set_audit_diff(
+        {
+            "fundLedgerId": ledger.id,
+            "ledgerNo": ledger.ledger_no,
+            "orderNos": [item["orderNo"] for item in results],
+            "totalAmount": float(total_amount),
+            "remark": _normalize_text(remark),
+        }
+    )
+    for order_id in normalized_order_ids:
+        _sync_order_invoice_status(db, order_id, current_user.id)
+    db.commit()
+    return {"items": results, "fundLedgerId": fund_ledger_id, "ledgerNo": ledger.ledger_no, "totalAmount": float(total_amount)}
+
+
 def list_fund_ledger_allocations(db: Session, ledger_id: int, current_user: UnifiedUser) -> list[dict]:
     """List allocation records for one fund ledger."""
     ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
@@ -1465,7 +1641,7 @@ def _sync_order_invoice_status(db: Session, order_id: int | None, operator_id: i
         return
     issued = _sum_invoice_item_amount(db, order_id=order.id)
     approving = _sum_invoice_request_amount(db, order_id=order.id)
-    base_amount = _to_decimal(order.paid_amount)
+    base_amount = _to_decimal(order.amount if order.payment_status == "UNPAID" else order.paid_amount)
     if approving > Decimal("0"):
         status = "INVOICE_APPROVING"
     elif issued <= Decimal("0") and _order_has_red_flushed_invoice(db, order.id):
@@ -2281,6 +2457,29 @@ def _invoice_subject_snapshot_from_payment_orders(db: Session, order: COrder) ->
 
 def _invoice_subject_snapshot_from_order_source(db: Session, order: COrder) -> dict[str, Any]:
     """Build seller invoice snapshot from ledger receipt account or online payment."""
+    receipt_account_candidates = []
+    if order.receipt_account_id:
+        receipt_account_candidates.append(_receipt_account_or_404(db, order.receipt_account_id))
+    if isinstance(order.receipt_account_snapshot, dict):
+        snapshot_account_id = order.receipt_account_snapshot.get("id")
+        if snapshot_account_id and (not receipt_account_candidates or receipt_account_candidates[0].id != int(snapshot_account_id)):
+            snapshot_account = (
+                db.query(SystemReceiptAccount)
+                .filter(
+                    SystemReceiptAccount.id == int(snapshot_account_id),
+                    SystemReceiptAccount.is_deleted.is_(False),
+                    SystemReceiptAccount.status == "ACTIVE",
+                )
+                .first()
+            )
+            if snapshot_account is not None:
+                receipt_account_candidates.append(snapshot_account)
+    if receipt_account_candidates:
+        if len(receipt_account_candidates) > 1:
+            subject_ids = {account.business_subject_id for account in receipt_account_candidates if account.business_subject_id}
+            if len(subject_ids) > 1:
+                raise AppError("FINANCE-INVOICE-SUBJECT-011", "订单到账账户主体不一致，请先修正到账账户配置后再开票", 400)
+        return _invoice_subject_snapshot_from_receipt_account(db, receipt_account_candidates[0], source_label=f"订单【{order.order_no}】")
     ledgers = (
         db.query(FinanceFundLedger)
         .outerjoin(FinanceFundLedgerAllocation, FinanceFundLedgerAllocation.fund_ledger_id == FinanceFundLedger.id)
@@ -3436,9 +3635,9 @@ def submit_finance_invoice_order_approval_request(db: Session, payload, current_
         raise AppError("FINANCE-INVOICE-MODE-001", "成交订单开票模式不支持", 400)
     if application_mode == "BATCH" and batch_invoice_mode not in {"INDEPENDENT", "UNIFIED"}:
         raise AppError("FINANCE-INVOICE-MODE-002", "批量开票请选择独立开票或统一开票", 400)
-    payload.advance_invoice = application_mode == "SINGLE" and len(payload.items) == 1
-    if payload.advance_invoice and application_mode != "SINGLE":
-        raise AppError("FINANCE-INVOICE-ADVANCE-002", "批量开票不支持提前开票", 400)
+    payload.advance_invoice = bool(payload.advance_invoice) or any(
+        _to_decimal(item.requested_amount) > _to_decimal(item.available_amount) for item in payload.items
+    )
     order_ids = [int(item.order_id) for item in payload.items]
     unique_order_ids = sorted(set(order_ids))
     orders = _filter_operation_scoped_orders(db, current_user, C_ORDER_INVOICE_APPLY_PERMISSION).filter(COrder.id.in_(unique_order_ids)).all()
@@ -3470,14 +3669,9 @@ def submit_finance_invoice_order_approval_request(db: Session, payload, current_
     else:
         _validate_invoice_tax_fields(payload, seller_snapshot)
     _validate_invoice_subject_for_current_platform(seller_snapshot)
-    if application_mode == "BATCH" and any(order.payment_status == "UNPAID" for order in order_map.values()):
-        raise AppError("FINANCE-INVOICE-BATCH-UNPAID-001", "未支付订单不可参与批量开票", 400)
     if payload.advance_invoice:
-        if len(order_map) != 1:
-            raise AppError("FINANCE-INVOICE-ADVANCE-003", "提前开票只支持单个订单", 400)
-        advance_order = next(iter(order_map.values()))
-        if advance_order.payment_status != "UNPAID":
-            payload.advance_invoice = False
+        if not _normalize_text(payload.advance_reason):
+            raise AppError("FINANCE-INVOICE-ADVANCE-001", "提前开票必须填写原因", 400)
     items: list[FinanceInvoiceApprovalRequestItem] = []
     for payload_item, order, candidate in selected_candidates:
         fund_ledger_id = candidate.get("fundLedgerId")

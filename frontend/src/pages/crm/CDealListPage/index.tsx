@@ -38,6 +38,7 @@ import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModa
 import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
 import ProductChangeApplicationDrawer from "@/pages/crm/components/ProductChangeApplicationDrawer";
+import COrderFundLedgerApprovalModal from "@/pages/crm/components/COrderFundLedgerApprovalModal";
 import ProductChangePaymentModal from "@/pages/crm/components/ProductChangePaymentModal";
 import StudentReplacementApplicationDrawer from "@/pages/crm/components/StudentReplacementApplicationDrawer";
 import COrderActions from "@/pages/crm/components/COrderActions";
@@ -47,6 +48,7 @@ import RebateApplicationSubmitDrawer from "@/components/finance/RebateApplicatio
 import InvoiceApprovalSubmitDrawer from "@/components/finance/InvoiceApprovalSubmitDrawer";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
+import AcademicTeacherSelect from "@/components/AcademicTeacherSelect";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import StatusTag from "@/components/StatusTag";
@@ -72,7 +74,9 @@ import {
 } from "../cCrmShared";
 import {
   canApplyCOrderInvoice,
+  canApplyCOrderAdvanceInvoice,
   canApplyCOrderRefund,
+  canSelectCOrderForFundLedgerLink,
   canSelectCOrderForBatch,
   canStartCOrderContractSign,
   orderForAutoOnlinePayment,
@@ -204,6 +208,7 @@ type DealSearchFilters = {
   invoiceStatus?: string;
   productSelection?: ProductCascadeValue;
   ownerId?: number;
+  teacherId?: number;
   createdAtRange: DateRangeValue;
   paidAtRange: DateRangeValue;
 };
@@ -252,6 +257,7 @@ function CDealListPage() {
     invoiceStatus: undefined,
     productSelection: undefined,
     ownerId: undefined,
+    teacherId: undefined,
     createdAtRange: null,
     paidAtRange: null,
   });
@@ -275,6 +281,7 @@ function CDealListPage() {
   const [paidAtRange, setPaidAtRange] = useState<DateRangeValue>(null);
   const [productSelection, setProductSelection] = useState<ProductCascadeValue>();
   const [ownerId, setOwnerId] = useState<number>();
+  const [teacherId, setTeacherId] = useState<number>();
   const [siteId, setSiteId] = useState<number>();
   const [createdAtSortOrder, setCreatedAtSortOrder] = useState<"ascend" | "descend" | undefined>();
   const [page, setPage] = useState(1);
@@ -301,6 +308,7 @@ function CDealListPage() {
   const [batchTailSubmitting, setBatchTailSubmitting] = useState(false);
   const [batchTailRemark, setBatchTailRemark] = useState("");
   const [batchPaymentOpen, setBatchPaymentOpen] = useState(false);
+  const [fundLedgerApprovalOpen, setFundLedgerApprovalOpen] = useState(false);
   const [batchPaymentLoading, setBatchPaymentLoading] = useState(false);
   const [batchPaymentResult, setBatchPaymentResult] = useState<{
     paymentOrderId: number;
@@ -577,6 +585,7 @@ function CDealListPage() {
     workLevelId: submittedFilters.productSelection?.workLevelId,
     workDirectionId: submittedFilters.productSelection?.workDirectionId,
     ownerId: ownerScopeType === "SELF" ? undefined : submittedFilters.ownerId,
+    teacherId: submittedFilters.teacherId,
     createdAtStart: submittedFilters.createdAtRange?.[0]?.startOf("day").toISOString(),
     createdAtEnd: submittedFilters.createdAtRange?.[1]?.endOf("day").toISOString(),
     paidAtStart: submittedFilters.paidAtRange?.[0]?.startOf("day").toISOString(),
@@ -649,6 +658,7 @@ function CDealListPage() {
       invoiceStatus: hasPatch("invoiceStatus") ? patch.invoiceStatus : invoiceStatus,
       productSelection: hasPatch("productSelection") ? patch.productSelection : productSelection,
       ownerId: hasPatch("ownerId") ? patch.ownerId : ownerId,
+      teacherId: hasPatch("teacherId") ? patch.teacherId : teacherId,
       createdAtRange: hasPatch("createdAtRange") ? patch.createdAtRange : createdAtRange,
       paidAtRange: hasPatch("paidAtRange") ? patch.paidAtRange : paidAtRange,
     };
@@ -742,6 +752,16 @@ function CDealListPage() {
         ),
       },
       {
+        title: "班主任",
+        dataIndex: "headTeacher",
+        width: 150,
+        render: (_, record) => (
+          record.headTeacher ? (
+            <UserProfilePopover userId={record.headTeacher.id} name={record.headTeacher.name || undefined} />
+          ) : "-"
+        ),
+      },
+      {
         title: "身份证号",
         dataIndex: "idCardNo",
         fixed: "left",
@@ -795,23 +815,25 @@ function CDealListPage() {
         title: "开票状态",
         dataIndex: "invoiceStatus",
         width: 170,
-        render: (value: string | undefined, record) => {
+        render: (_value: string | undefined, record) => {
           const approvingAmount = Number(record.approvingInvoiceAmount || 0);
           const issuedAmount = Number(record.issuedInvoiceAmount || 0);
           const paidAmount = Number(record.paidAmount || 0);
-          const rawStatusValue = !value || value === "NONE" ? "NOT_INVOICED" : value;
-          const statusValue = rawStatusValue === "INVOICE_APPROVING" && approvingAmount <= 0
-            ? issuedAmount <= 0
+          const baseAmount = record.paymentStatus === "UNPAID" ? Number(record.amount || 0) : paidAmount;
+          const availableAmount = Math.max(0, baseAmount - issuedAmount - approvingAmount);
+          const statusValue = approvingAmount > 0
+            ? "INVOICE_APPROVING"
+            : issuedAmount <= 0
               ? "NOT_INVOICED"
-              : issuedAmount >= paidAmount && paidAmount > 0
+              : baseAmount > 0 && issuedAmount >= baseAmount
                 ? "INVOICED"
-                : "PARTIAL_INVOICED"
-            : rawStatusValue;
+                : "PARTIAL_INVOICED";
           const invoiceAmountTooltip =
             issuedAmount > 0 || approvingAmount > 0 ? (
               <div className="flex flex-col gap-1 px-1 py-0.5 text-xs leading-5 text-slate-600">
                 <div>已开 {formatCurrency(issuedAmount)}</div>
                 <div>审批中 {formatCurrency(approvingAmount)}</div>
+                <div>可开 {formatCurrency(availableAmount)}</div>
               </div>
             ) : null;
           const statusTag = (
@@ -945,6 +967,7 @@ function CDealListPage() {
     setCreatedAtRange(null);
     setPaidAtRange(null);
     setOwnerId(undefined);
+    setTeacherId(undefined);
     setCreatedAtSortOrder(undefined);
     setPage(1);
     setSubmittedFilters({
@@ -956,6 +979,7 @@ function CDealListPage() {
       invoiceStatus: undefined,
       productSelection: undefined,
       ownerId: undefined,
+      teacherId: undefined,
       createdAtRange: null,
       paidAtRange: null,
     });
@@ -1018,7 +1042,7 @@ function CDealListPage() {
       selectedOrders.length > 0 &&
       selectedOrders.every(
         (order) =>
-          canApplyCOrderInvoice(order) &&
+          (canApplyCOrderInvoice(order) || canApplyCOrderAdvanceInvoice(order)) &&
           order.operationScopes?.["crm:c-deal:invoice-apply"] === true,
       ),
     [selectedOrders],
@@ -1257,6 +1281,15 @@ function CDealListPage() {
               onChange={(value) => setPaidAtRange(value)}
             />
           </div>
+          <div className="c-deal-filter-teacher">
+            <label className="prototype-filter-label">班主任</label>
+            <AcademicTeacherSelect
+              allowClear
+              value={teacherId}
+              onChange={setTeacherId}
+              placeholder="全部班主任"
+            />
+          </div>
           {ownerScopeType !== "SELF" ? (
             <div className="c-deal-filter-owner">
               <label className="prototype-filter-label">负责人</label>
@@ -1370,6 +1403,17 @@ function CDealListPage() {
                   批量开票
                 </Button>
               </PermissionControl>
+              <PermissionControl permission="crm:c-deal:fund-ledger-apply">
+                <Button
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  disabled={!selectedOrders.some((order) => order.dealPayMethod === "BANK_TRANSFER" && order.paymentStatus === "UNPAID")}
+                  onClick={() => setFundLedgerApprovalOpen(true)}
+                >
+                  流水确认
+                </Button>
+              </PermissionControl>
               {submittedFilters.status === "PARTIAL_PAID" ? (
                 <PermissionControl permission="finance:receivable:confirm-income">
                   <Button
@@ -1412,7 +1456,9 @@ function CDealListPage() {
             selectedRowKeys: selectedOrderIds,
             onChange: (keys) => setSelectedOrderIds(keys.map((key) => Number(key))),
             getCheckboxProps: (record) => ({
-              disabled: submittedFilters.status === "PARTIAL_PAID" ? !canBatchLinkOrderTail(record) : !canSelectCOrderForBatch(record),
+              disabled: submittedFilters.status === "PARTIAL_PAID"
+                ? !canBatchLinkOrderTail(record)
+                : !(canSelectCOrderForBatch(record) || canSelectCOrderForFundLedgerLink(record) || canApplyCOrderAdvanceInvoice(record) || canApplyCOrderInvoice(record)),
             }),
           }}
           scroll={{ x: 2180 }}
@@ -1673,6 +1719,15 @@ function CDealListPage() {
           setInvoiceOpen(false);
           setInvoiceOrders([]);
         }}
+        onSubmitted={async () => {
+          await loadData();
+          setSelectedOrderIds([]);
+        }}
+      />
+      <COrderFundLedgerApprovalModal
+        open={fundLedgerApprovalOpen}
+        orders={selectedOrders.filter((order) => order.dealPayMethod === "BANK_TRANSFER")}
+        onClose={() => setFundLedgerApprovalOpen(false)}
         onSubmitted={async () => {
           await loadData();
           setSelectedOrderIds([]);

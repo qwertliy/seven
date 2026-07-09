@@ -13,6 +13,7 @@
 .c-deal-filter-invoice,
 .c-deal-filter-product,
 .c-deal-filter-date,
+.c-deal-filter-teacher,
 .c-deal-filter-owner {
   min-width: 0;
 }

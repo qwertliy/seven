@@ -6803,6 +6803,21 @@ def _c_order_keyword_condition(db: Session, keyword: str):
     )
 
 
+def _c_order_teacher_filter_condition(teacher_id: int):
+    """Build the C-end order assigned academic-teacher filter condition."""
+    return or_(
+        COrder.teacher_id == teacher_id,
+        and_(
+            COrder.teacher_id.is_(None),
+            COrder.teaching_class_id.is_not(None),
+            exists()
+            .where(EducationClass.id == COrder.teaching_class_id)
+            .where(EducationClass.is_deleted.is_(False))
+            .where(EducationClass.head_teacher_id == teacher_id),
+        ),
+    )
+
+
 def _normalize_c_order_sort(sort_field: str | None, sort_order: str | None) -> tuple[str | None, str | None]:
     """Return one allowed C-end order sort pair."""
     normalized_field = (sort_field or "").strip()
@@ -7227,7 +7242,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             raise AppError("CRM-C-DEAL-SERVICE-FIRST-001", "免费服务不能同时申请先服务后收费", 400)
         if not service_first_reason:
             raise AppError("CRM-C-DEAL-SERVICE-FIRST-002", "先服务后收费必须填写申请原因", 400)
-    if deal_pay_method == "BANK_TRANSFER" and not service_first and payload.fund_ledger_id is None:
+    if deal_pay_method == "BANK_TRANSFER" and not service_first and payload.fund_ledger_id is None and not payload.skip_fund_ledger_link:
         raise AppError("CRM-C-DEAL-FUND-LEDGER-007", "对公转账成交必须选择关联收款流水", 400)
     if payload.fund_ledger_id is not None:
         if deal_pay_method != "BANK_TRANSFER":
@@ -7730,6 +7745,7 @@ def list_c_orders(
     work_level_id: int | None = None,
     work_direction_id: int | None = None,
     owner_id: int | None = None,
+    teacher_id: int | None = None,
     has_invoice: bool | None = None,
     created_at_start: str | None = None,
     created_at_end: str | None = None,
@@ -7793,6 +7809,10 @@ def list_c_orders(
     if owner_id:
         query = query.filter(COrder.owner_id == owner_id)
         summary_query = summary_query.filter(COrder.owner_id == owner_id)
+    if teacher_id:
+        teacher_condition = _c_order_teacher_filter_condition(teacher_id)
+        query = query.filter(teacher_condition)
+        summary_query = summary_query.filter(teacher_condition)
     if has_invoice is True:
         invoice_condition = _c_order_has_invoice_condition(db, True)
         query = query.filter(invoice_condition)
@@ -7926,6 +7946,7 @@ def export_c_orders(
     work_level_id: int | None = None,
     work_direction_id: int | None = None,
     owner_id: int | None = None,
+    teacher_id: int | None = None,
     has_invoice: bool | None = None,
     created_at_start: str | None = None,
     created_at_end: str | None = None,
@@ -7951,6 +7972,7 @@ def export_c_orders(
         work_level_id=work_level_id,
         work_direction_id=work_direction_id,
         owner_id=owner_id,
+        teacher_id=teacher_id,
         has_invoice=has_invoice,
         created_at_start=created_at_start,
         created_at_end=created_at_end,

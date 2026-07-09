@@ -1426,6 +1426,7 @@ export type CConfirmDealPayload = {
   businessSubjectId?: number;
   receiptAccountId?: number;
   fundLedgerId?: number;
+  skipFundLedgerLink?: boolean;
   fundLedgerAllocatedAmount?: number;
   serviceFirst?: boolean;
   serviceFirstReason?: string;
@@ -3123,6 +3124,7 @@ export type CDealQueryParams = {
   workLevelId?: number;
   workDirectionId?: number;
   ownerId?: number;
+  teacherId?: number;
   hasInvoice?: boolean;
   createdAtStart?: string;
   createdAtEnd?: string;

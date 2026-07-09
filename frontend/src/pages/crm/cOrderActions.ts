@@ -132,6 +132,12 @@ export function canApplyCOrderStudentReplacement(order: COrderItem) {
  * Return the available invoice amount for a C-end order.
  */
 export function availableCOrderInvoiceAmount(order: COrderItem) {
+  if (order.paymentStatus === "UNPAID") {
+    return Math.max(
+      0,
+      Number(order.amount || 0) - Number(order.issuedInvoiceAmount || 0) - Number(order.approvingInvoiceAmount || 0),
+    );
+  }
   return Math.max(0, Number(order.availableInvoiceAmount ?? order.paidAmount ?? 0));
 }
 
@@ -157,7 +163,7 @@ export function canApplyCOrderAdvanceInvoice(order: COrderItem) {
     order.status !== "CANCELLED" &&
     order.status !== "CANCELED" &&
     hasEffectiveOrderStatus(order) &&
-    Number(order.amount || 0) > 0
+    availableCOrderInvoiceAmount(order) > 0
   );
 }
 
@@ -169,8 +175,18 @@ export function canApplyCOrderAnyInvoice(order: COrderItem) {
 }
 
 /**
+ * Return whether a C-end order can be selected for fund-ledger link actions.
+ */
+export function canSelectCOrderForFundLedgerLink(order: COrderItem) {
+  return order.dealPayMethod === "BANK_TRANSFER" && order.paymentStatus === "UNPAID" && !CANCELLED_ORDER_STATUSES.has(order.status || "");
+}
+
+/**
  * Return whether a C-end order can be selected for batch deal-list actions.
  */
 export function canSelectCOrderForBatch(order: COrderItem) {
-  return order.paymentStatus !== "UNPAID" && !CANCELLED_ORDER_STATUSES.has(order.status || "") && (canApplyCOrderRefund(order) || canApplyCOrderInvoice(order));
+  return (
+    !CANCELLED_ORDER_STATUSES.has(order.status || "") &&
+    (canApplyCOrderRefund(order) || canApplyCOrderInvoice(order) || canApplyCOrderAdvanceInvoice(order))
+  );
 }
