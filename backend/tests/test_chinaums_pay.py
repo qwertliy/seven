@@ -17,7 +17,7 @@ from app.db.base import Base
 from app.core.app import create_app
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance
 from app.models.auth import SystemLog, UnifiedPermission, UnifiedRole, UnifiedRolePermission, UnifiedUser, UnifiedUserRole
-from app.models.business import COrder, COrderFeeItem, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderProductChangeApplication, COrderRefundApplication, COrderStudentReplacementApplication, Customer, FeishuDealSuccessNotification, FinanceAppraisalFeeApplication, FinanceFundLedger, HanlianAcademyStudentSyncRecord, Student, SystemBusinessSubject, SystemPaymentChannelConfig, SystemReceiptAccount
+from app.models.business import COrder, COrderFeeItem, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderProductChangeApplication, COrderRefundApplication, COrderStudentReplacementApplication, Customer, FeishuDealSuccessNotification, FinanceAppraisalFeeApplication, FinanceFundLedger, FinanceInvoiceAdjustmentRecord, FinanceInvoiceApplication, FinanceInvoiceApplicationItem, FinanceReceivable, HanlianAcademyStudentSyncRecord, Student, SystemBusinessSubject, SystemPaymentChannelConfig, SystemReceiptAccount
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.education_lifecycle import EducationExamArrangement
 from app.models.product import CourseProduct, CourseProductFeeComponent
@@ -34,9 +34,9 @@ from app.services.chinaums_pay import (
     refresh_chinaums_payment_qrcode,
     sync_chinaums_payment_status,
 )
-from app.services.crm_c import create_c_payment_record, list_c_order_ledger_records, simulate_c_order_payment
+from app.services.crm_c import cancel_c_order, create_c_payment_record, list_c_order_ledger_records, simulate_c_order_payment
 from app.services.c_order_refunds import _create_refund_fund_ledger
-from app.services.finance import create_finance_appraisal_fee_application_from_orders, list_finance_invoice_order_candidates, preview_finance_appraisal_fee_application, submit_finance_invoice_order_approval_request
+from app.services.finance import create_finance_appraisal_fee_application_from_orders, handle_invoice_approval_finished, list_finance_invoice_order_candidates, preview_finance_appraisal_fee_application, submit_finance_invoice_order_approval_request
 from app.services.finance import create_payment_channel_config
 from app.schemas.admin_manage import SystemPaymentChannelConfigSaveRequest
 
@@ -1177,6 +1177,193 @@ def test_submit_invoice_approval_request_keeps_selected_candidates_initialized()
 
         assert result["sourceNo"] == order.order_no
         assert result["invoiceSubjectName"] == "支付主体1"
+    finally:
+        db.close()
+
+
+def test_unpaid_order_advance_invoice_uses_order_payment_subject() -> None:
+    """Verify unpaid advance invoices can use the payment subject saved on the order."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, payment_order = _seed_payment_order(db)
+        db.delete(payment_order)
+        _seed_business_subject(db, 1, "支付主体1")
+        _seed_invoice_approval_definition(db, user.id)
+        order.payment_business_subject_id = 1
+        order.payment_business_subject_name = "支付主体1"
+        order.payment_business_subject_snapshot = {"id": 1, "subjectName": "支付主体1"}
+        db.add(order)
+        db.commit()
+
+        candidates, total = list_finance_invoice_order_candidates(db, user, order_ids=[order.id])
+        assert total == 1
+        assert candidates[0]["businessSubjectId"] == 1
+        assert candidates[0]["businessSubjectName"] == "支付主体1"
+
+        payload = FinanceInvoiceOrderApprovalSubmitRequest.model_validate(
+            {
+                "applicationMode": "SINGLE",
+                "titleType": "PERSONAL",
+                "invoiceTitle": "张三",
+                "invoiceType": "NORMAL",
+                "personIdNo": "110101199001011234",
+                "buyerMobile": "13800138000",
+                "advanceInvoice": True,
+                "advanceReason": "未支付订单提前开票",
+                "items": [{"orderId": order.id, "requestedAmount": 100}],
+            }
+        )
+
+        result = submit_finance_invoice_order_approval_request(db, payload, user)
+
+        assert result["invoiceSubjectName"] == "支付主体1"
+    finally:
+        db.close()
+
+
+def test_approved_unpaid_order_advance_invoice_creates_receivable(monkeypatch) -> None:
+    """Verify approved unpaid advance invoices create an order receivable."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, payment_order = _seed_payment_order(db)
+        db.delete(payment_order)
+        _seed_business_subject(db, 1, "支付主体1")
+        _seed_invoice_approval_definition(db, user.id)
+        order.payment_business_subject_id = 1
+        order.payment_business_subject_name = "支付主体1"
+        order.payment_business_subject_snapshot = {"id": 1, "subjectName": "支付主体1"}
+        db.add(order)
+        db.commit()
+        monkeypatch.setattr("app.services.invoice_platform_service.execute_auto_issue", lambda *_args, **_kwargs: None)
+        payload = FinanceInvoiceOrderApprovalSubmitRequest.model_validate(
+            {
+                "applicationMode": "SINGLE",
+                "titleType": "PERSONAL",
+                "invoiceTitle": "张三",
+                "invoiceType": "NORMAL",
+                "personIdNo": "110101199001011234",
+                "buyerMobile": "13800138000",
+                "advanceInvoice": True,
+                "advanceReason": "未支付订单提前开票",
+                "items": [{"orderId": order.id, "requestedAmount": 100}],
+            }
+        )
+        result = submit_finance_invoice_order_approval_request(db, payload, user)
+        instance = db.query(ApprovalInstance).filter(ApprovalInstance.id == result["approvalInstanceId"]).one()
+
+        handle_invoice_approval_finished(db, instance, "APPROVED", user)
+
+        receivable = db.query(FinanceReceivable).filter(FinanceReceivable.order_id == order.id, FinanceReceivable.is_deleted.is_(False)).one()
+        assert receivable.receivable_type == "C_ORDER"
+        assert float(receivable.total_amount) == 1280.0
+        assert float(receivable.outstanding_amount) == 1280.0
+        assert receivable.status == "PENDING"
+        assert receivable.approval_instance_id == instance.id
+        assert receivable.source_snapshot["receivableTrigger"] == "ADVANCE_INVOICE_APPROVED"
+        assert receivable.source_snapshot["invoiceRequestNo"] == result["requestNo"]
+    finally:
+        db.close()
+
+
+def test_cancel_unpaid_invoiced_order_auto_red_flushes_and_closes_receivable(monkeypatch) -> None:
+    """Verify canceling an unpaid invoiced order starts red-flush and closes receivable."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, payment_order = _seed_payment_order(db)
+        order.invoice_status = "INVOICED"
+        application = FinanceInvoiceApplication(
+            application_no="KP202607090001",
+            request_id=1,
+            application_mode="SINGLE",
+            source_type="C_ORDER",
+            source_table="c_orders",
+            source_id=order.id,
+            source_no=order.order_no,
+            order_id=order.id,
+            customer_id=order.customer_id,
+            invoice_title=order.customer_name,
+            title_type="PERSONAL",
+            invoice_type="NORMAL",
+            invoice_amount=100,
+            issued_amount=100,
+            red_flushed_amount=0,
+            status="ISSUED",
+            invoice_no="INV202607090001",
+            owner_id=order.owner_id,
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        receivable = FinanceReceivable(
+            receivable_no="FR202607090001",
+            receivable_type="C_ORDER",
+            source_table="c_orders",
+            source_id=order.id,
+            source_no=order.order_no,
+            payer_type="CUSTOMER",
+            payer_id=order.customer_id,
+            payer_name=order.customer_name,
+            customer_id=order.customer_id,
+            order_id=order.id,
+            total_amount=order.amount,
+            received_amount=0,
+            outstanding_amount=order.amount,
+            status="PENDING",
+            owner_id=order.owner_id,
+            source_snapshot={"orderNo": order.order_no},
+            payment_method=order.deal_pay_method,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([order, application, receivable])
+        db.flush()
+        db.add(
+            FinanceInvoiceApplicationItem(
+                application_id=application.id,
+                item_type="ORDER",
+                source_table="c_orders",
+                source_id=order.id,
+                source_no=order.order_no,
+                order_id=order.id,
+                order_no=order.order_no,
+                customer_id=order.customer_id,
+                customer_name_snapshot=order.customer_name,
+                invoice_amount=100,
+                issued_amount=100,
+                red_flushed_amount=0,
+                is_deleted=False,
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        db.commit()
+        red_flush_calls: list[tuple[int, int]] = []
+
+        def fake_execute_auto_red_flush(_db, red_application, adjustment, operator_id=None):
+            red_flush_calls.append((red_application.id, adjustment.id))
+
+        monkeypatch.setattr("app.services.invoice_platform_service.execute_auto_red_flush", fake_execute_auto_red_flush)
+
+        cancel_c_order(db, order.id, "未支付订单取消", user)
+
+        db.refresh(order)
+        db.refresh(application)
+        db.refresh(receivable)
+        adjustment = db.query(FinanceInvoiceAdjustmentRecord).filter(FinanceInvoiceAdjustmentRecord.application_id == application.id).one()
+        assert order.status == "CANCELLED"
+        assert order.payment_status == "CANCELLED"
+        assert payment_order.status == "CANCELLED"
+        assert application.status == "PENDING_RED_FLUSH"
+        assert adjustment.trigger_type == "ORDER_CANCEL"
+        assert adjustment.trigger_source_no == order.order_no
+        assert float(adjustment.amount) == 100.0
+        assert receivable.status == "CLOSED"
+        assert float(receivable.outstanding_amount) == 0.0
+        assert receivable.source_snapshot["closedByOrderCancel"] is True
+        assert red_flush_calls == [(application.id, adjustment.id)]
     finally:
         db.close()
 

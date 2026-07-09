@@ -58,7 +58,7 @@ from app.services.finance import (
     confirm_receivable_income,
     list_fund_ledger_allocations,
     list_finance_invoice_applications,
-    list_baiwang_invoice_external_records,
+    list_invoice_external_records,
     list_finance_invoice_channel_ledger_candidates,
     list_finance_invoice_contract_ledger_candidates,
     list_finance_invoice_order_candidates,
@@ -76,7 +76,7 @@ from app.services.finance import (
     issue_finance_invoice_application,
     retry_auto_issue_finance_invoice_application,
     retry_auto_red_flush_finance_invoice_application,
-    sync_baiwang_invoice_application_status,
+    sync_invoice_application_status,
     red_flush_finance_invoice_application,
     void_finance_invoice_application,
     submit_finance_invoice_channel_approval_request,
@@ -503,24 +503,24 @@ def retry_auto_red_flush_finance_invoice_application_route(
 
 @router.post("/finance/invoice-applications/{application_id}/sync-status")
 @audit_log(module="finance", module_name="财务管理", operation_type="SYNC", action="finance:invoice-application:sync-status", default_content="同步开票状态", is_sensitive=True)
-def sync_baiwang_invoice_application_status_route(
+def sync_invoice_application_status_route(
     application_id: int,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:sync-status")),
 ):
     """Synchronize one invoice application status."""
-    return success_response(sync_baiwang_invoice_application_status(db, application_id, current_user), get_request_id())
+    return success_response(sync_invoice_application_status(db, application_id, current_user), get_request_id())
 
 
 @router.get("/finance/invoice-applications/{application_id}/external-records")
 @audit_log(module="finance", module_name="财务管理", operation_type="READ", action="finance:invoice-application:external-record", default_content="查看开票调用记录", is_sensitive=True)
-def list_baiwang_invoice_external_records_route(
+def list_invoice_external_records_route(
     application_id: int,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:external-record")),
 ):
     """List invoice platform call records for one invoice application."""
-    return success_response(list_baiwang_invoice_external_records(db, application_id, current_user), get_request_id())
+    return success_response(list_invoice_external_records(db, application_id, current_user), get_request_id())
 
 
 @router.post("/finance/invoice-applications/{application_id}/red-flush")

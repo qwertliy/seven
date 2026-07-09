@@ -7646,6 +7646,14 @@ def _cancel_c_order_internal(
         active_payment_order.status = "CANCELLED"
         active_payment_order.updated_by = operator.id if operator else active_payment_order.updated_by
         db.add(active_payment_order)
+    pending_red_flush_application_ids: list[int] = []
+    closed_receivable_no = None
+    if operator is not None:
+        from app.services.finance import auto_adjust_invoices_after_order_cancel, close_order_receivable_after_cancel
+
+        pending_red_flush_application_ids = sorted(auto_adjust_invoices_after_order_cancel(db, order=order, reason=reason, operator=operator))
+        closed_receivable = close_order_receivable_after_cancel(db, order, operator, reason)
+        closed_receivable_no = closed_receivable.receivable_no if closed_receivable and closed_receivable.status == "CLOSED" else None
     db.commit()
     canceled_low_price_approval_id = _cancel_running_c_order_low_price_approval(db, order, operator)
     db.refresh(order)
@@ -7664,6 +7672,8 @@ def _cancel_c_order_internal(
             "paymentStatus": order.payment_status,
             "paymentOrderId": active_payment_order.id if active_payment_order else None,
             "canceledLowPriceApprovalInstanceId": canceled_low_price_approval_id,
+            "pendingRedFlushApplicationIds": pending_red_flush_application_ids,
+            "closedReceivableNo": closed_receivable_no,
         },
     )
     return {

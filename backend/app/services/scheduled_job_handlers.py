@@ -751,8 +751,8 @@ def _run_fire_operator_station_sync(db: Session, job: ScheduledJob, run: Schedul
     }
 
 
-def _run_baiwang_invoice_compensation(db: Session, job: ScheduledJob, run: ScheduledJobRun, operator_id: int | None) -> dict[str, Any]:
-    """Scan Baiwang compensation targets without guessing undocumented upstream APIs."""
+def _run_invoice_compensation(db: Session, job: ScheduledJob, run: ScheduledJobRun, operator_id: int | None) -> dict[str, Any]:
+    """Scan invoice compensation targets."""
     limit = max(1, int(job.batch_size or 20))
     issue_rows = (
         db.query(FinanceInvoiceApplication)
@@ -911,8 +911,8 @@ class FireOperatorStationSyncHandler:
 
 
 @dataclass
-class BaiwangInvoiceCompensationHandler:
-    """Baiwang invoice compensation scan handler."""
+class InvoiceCompensationHandler:
+    """Invoice compensation scan handler."""
 
     key: str
     label: str
@@ -920,7 +920,7 @@ class BaiwangInvoiceCompensationHandler:
 
     def run(self, db: Session, job: ScheduledJob, run: ScheduledJobRun, operator_id: int | None = None) -> dict[str, Any]:
         """Scan invoice compensation targets."""
-        return _run_baiwang_invoice_compensation(db, job, run, operator_id)
+        return _run_invoice_compensation(db, job, run, operator_id)
 
 
 @dataclass
@@ -1010,8 +1010,8 @@ _HANDLERS: dict[str, ScheduledJobHandler] = {
         label="鉴定站同步",
         category="EDUCATION",
     ),
-    "baiwang_invoice_compensation": BaiwangInvoiceCompensationHandler(
-        key="baiwang_invoice_compensation",
+    "invoice_compensation": InvoiceCompensationHandler(
+        key="invoice_compensation",
         label="开票补偿",
         category="PAYMENT",
     ),
