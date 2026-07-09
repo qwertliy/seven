@@ -77,6 +77,8 @@ from app.schemas.booking import (
     EducationPublicScheduleSignRequest,
 )
 
+PRACTICAL_EXAM_SUBJECT_TYPES = {"LEARN", "PRACTICE", "SKILL"}
+
 DEFAULT_MORNING_SIGN_START_TIME = time(7, 30)
 DEFAULT_MORNING_SIGN_END_TIME = time(12, 0)
 DEFAULT_AFTERNOON_SIGN_START_TIME = time(12, 1)
@@ -322,8 +324,12 @@ def serialize_public_schedule_signing(item: EducationSchedule) -> dict[str, Any]
     }
 
 
-def serialize_schedule_student(item: EducationScheduleStudent) -> dict[str, Any]:
+def serialize_schedule_student(
+    item: EducationScheduleStudent,
+    order_teacher_map: dict[int, dict[str, Any] | None] | None = None,
+) -> dict[str, Any]:
     """Serialize one schedule student row."""
+    teacher = (order_teacher_map or {}).get(item.student_id)
     return {
         "id": item.id,
         "scheduleId": item.schedule_id,
@@ -331,6 +337,8 @@ def serialize_schedule_student(item: EducationScheduleStudent) -> dict[str, Any]
         "studentName": item.student_name,
         "phone": item.phone,
         "studentNo": item.student_no,
+        "academicTeacherId": teacher.get("id") if teacher else None,
+        "academicTeacherName": teacher.get("name") if teacher else None,
         "attendanceStatus": item.attendance_status,
         "morningSignTime": _serialize_time(item.morning_sign_time),
         "afternoonSignTime": _serialize_time(item.afternoon_sign_time),
@@ -339,6 +347,30 @@ def serialize_schedule_student(item: EducationScheduleStudent) -> dict[str, Any]
         "createdAt": _serialize_time(item.created_at),
         "updatedAt": _serialize_time(item.updated_at),
     }
+
+
+def _schedule_student_order_teacher_map(db: Session, student_ids: list[int]) -> dict[int, dict[str, Any] | None]:
+    """Return latest order academic teacher summaries keyed by student id."""
+    order_map = _latest_student_order_map(db, student_ids)
+    teacher_ids = {order.teacher_id for order in order_map.values() if order.teacher_id}
+    user_map = {
+        user.id: user
+        for user in db.query(UnifiedUser)
+        .filter(UnifiedUser.id.in_(teacher_ids or {-1}), UnifiedUser.is_deleted.is_(False))
+        .all()
+    }
+    result: dict[int, dict[str, Any] | None] = {}
+    for student_id, order in order_map.items():
+        teacher_id = order.teacher_id
+        if teacher_id is None:
+            result[student_id] = None
+            continue
+        user = user_map.get(teacher_id)
+        result[student_id] = {
+            "id": teacher_id,
+            "name": (user.real_name if user else None) or (user.username if user else None),
+        }
+    return result
 
 
 def serialize_checkin_record(item: EducationScheduleStudent, schedule: EducationSchedule) -> dict[str, Any]:
@@ -470,20 +502,24 @@ def _schedule_student_lesson_counts(db: Session, student_ids: list[int], before_
     return result
 
 
-def _latest_practice_exam_map(db: Session, student_ids: list[int]) -> dict[int, str]:
-    """Return latest practical exam date text grouped by student ID."""
-    if not student_ids:
+def _latest_practice_exam_map(db: Session, order_ids: list[int]) -> dict[int, str]:
+    """Return latest practical exam date text grouped by order ID."""
+    if not order_ids:
         return {}
     rows = (
-        db.query(EducationExamScore.student_id, func.max(EducationExamScore.exam_time))
-        .filter(EducationExamScore.student_id.in_(student_ids), EducationExamScore.subject_type == "LEARN")
-        .group_by(EducationExamScore.student_id)
+        db.query(EducationExamScore.order_id, func.max(EducationExamScore.exam_time))
+        .filter(
+            EducationExamScore.order_id.in_(order_ids),
+            EducationExamScore.exam_time.is_not(None),
+            func.upper(EducationExamScore.subject_type).in_(PRACTICAL_EXAM_SUBJECT_TYPES),
+        )
+        .group_by(EducationExamScore.order_id)
         .all()
     )
     result: dict[int, str] = {}
-    for student_id, exam_time in rows:
-        if exam_time:
-            result[student_id] = exam_time.isoformat()
+    for order_id, exam_time in rows:
+        if order_id is not None and exam_time:
+            result[order_id] = exam_time.date().isoformat()
     return result
 
 
@@ -3789,8 +3825,9 @@ def get_teaching_plan_detail(db: Session, schedule_id: int) -> dict[str, Any]:
     rows = _schedule_student_map(db, [schedule_id]).get(schedule_id, [])
     student_ids = [item.student_id for item in rows]
     order_map = _latest_student_order_map(db, student_ids)
+    order_teacher_map = _schedule_student_order_teacher_map(db, student_ids)
     lesson_count_map = _schedule_student_lesson_counts(db, student_ids, schedule.start_time)
-    latest_practice_exam_map = _latest_practice_exam_map(db, student_ids)
+    latest_practice_exam_map = _latest_practice_exam_map(db, [order.id for order in order_map.values()])
     user_ids = [order.teacher_id for order in order_map.values() if order.teacher_id]
     user_map = {
         user.id: user.real_name or user.username
@@ -3803,13 +3840,13 @@ def get_teaching_plan_detail(db: Session, schedule_id: int) -> dict[str, Any]:
             item,
             order=order,
             lesson_count=lesson_count_map.get(item.student_id, 0),
-            latest_practice_exam=latest_practice_exam_map.get(item.student_id),
+            latest_practice_exam=latest_practice_exam_map.get(order.id) if order else None,
         )
         row["academicTeacherName"] = user_map.get(order.teacher_id) if order and order.teacher_id else None
         print_rows.append(row)
     return {
         **serialize_teaching_plan(schedule, rows),
-        "students": [serialize_schedule_student(item) for item in rows],
+        "students": [serialize_schedule_student(item, order_teacher_map) for item in rows],
         "printStudents": print_rows,
     }
 
@@ -4301,6 +4338,36 @@ def pull_teaching_plan_students(
     set_audit_target("education_schedule", schedule.id, schedule.course_name)
     set_audit_content(f"教学计划【{schedule.course_name}】拉取{len(added_ids) + len(restored_ids)}名学员")
     set_audit_diff({"studentIds": student_ids, "addedIds": added_ids, "restoredIds": restored_ids})
+    return get_teaching_plan_detail(db, schedule_id)
+
+
+def remove_teaching_plan_student(
+    db: Session,
+    schedule_id: int,
+    schedule_student_id: int,
+    operator_id: int,
+) -> dict[str, Any]:
+    """Soft-delete one pulled student from a teaching plan so it can be pulled again later."""
+    schedule = _get_schedule_or_404(db, schedule_id)
+    row = (
+        db.query(EducationScheduleStudent)
+        .filter(
+            EducationScheduleStudent.id == schedule_student_id,
+            EducationScheduleStudent.schedule_id == schedule_id,
+            EducationScheduleStudent.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if row is None:
+        raise AppError("EDU-TEACHING-PLAN-STUDENT-NOT-FOUND-002", "上课学员不存在或已移除", 404)
+    before = serialize_schedule_student(row)
+    row.is_deleted = True
+    row.updated_by = operator_id
+    db.add(row)
+    db.commit()
+    set_audit_target("education_schedule_student", row.id, row.student_name)
+    set_audit_content(f"教学计划【{schedule.course_name}】移除学员【{row.student_name}】")
+    set_audit_diff({"before": before, "after": {"isDeleted": True}})
     return get_teaching_plan_detail(db, schedule_id)
 
 

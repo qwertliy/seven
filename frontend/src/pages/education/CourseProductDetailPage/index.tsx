@@ -64,7 +64,6 @@ type ProductFormValues = {
   classTag?: string;
   salesChannel: string;
   remark?: string;
-  salePrice?: number;
   basePrice?: number;
   originalPrice?: number;
   isAgreementPrice?: boolean;
@@ -269,7 +268,6 @@ function CourseProductDetailPage() {
   const [certificates, setCertificates] = useState<CertificateOptionItem[]>([]);
   const [skuItems, setSkuItems] = useState<CourseProductSkuItem[]>([]);
   const [feeComponents, setFeeComponents] = useState<FeeComponentRow[]>([]);
-  const [feeProductPrice, setFeeProductPrice] = useState<number>();
   const [deliveryPreview, setDeliveryPreview] = useState<DeliveryPreviewResponse | null>(null);
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -317,7 +315,6 @@ function CourseProductDetailPage() {
       setCertificates(certificateOptions);
       setSkuItems(detail.skuItems ?? []);
       setFeeComponents(toFeeRows(detail.feeComponents ?? []));
-      setFeeProductPrice(detail.salePrice ? Number(detail.salePrice) : undefined);
       setDeliveryPreview(previewResult);
       form.setFieldsValue({
         productName: detail.productName,
@@ -326,7 +323,6 @@ function CourseProductDetailPage() {
         classTag: detail.classTag,
         salesChannel: detail.salesChannel,
         remark: detail.remark,
-        salePrice: detail.salePrice ? Number(detail.salePrice) : undefined,
         basePrice: detail.basePrice ? Number(detail.basePrice) : undefined,
         originalPrice: detail.originalPrice ? Number(detail.originalPrice) : undefined,
         isAgreementPrice: detail.isAgreementPrice,
@@ -351,10 +347,22 @@ function CourseProductDetailPage() {
     () => certificates.find((item) => item.id === product?.certificateId)?.certificateName ?? product?.certificateName,
     [certificates, product],
   );
+  const currentTrainingFeeAmount = useMemo(
+    () =>
+      feeComponents
+        .filter((item) => item.componentType === "COURSE_FEE" && item.status === "ACTIVE")
+        .reduce((total, item) => total + Number(item.amountNumber ?? 0), 0),
+    [feeComponents],
+  );
 
   async function saveBase() {
     if (!product) return;
     const values = await form.validateFields();
+    const nextBasePrice = values.basePrice ?? (product.basePrice ? Number(product.basePrice) : undefined);
+    if (nextBasePrice !== undefined && currentTrainingFeeAmount > 0 && nextBasePrice > currentTrainingFeeAmount) {
+      message.warning("培训费底价不能大于培训费");
+      return;
+    }
     setSaving(true);
     try {
       const saved = await updateCourseProduct(product.id, {
@@ -363,8 +371,8 @@ function CourseProductDetailPage() {
         productType: values.productType,
         classTag: values.classTag,
         salesChannel: values.salesChannel,
-        salePrice: values.salePrice ?? (product.salePrice ? Number(product.salePrice) : undefined),
-        basePrice: values.basePrice ?? (product.basePrice ? Number(product.basePrice) : undefined),
+        salePrice: product.salePrice ? Number(product.salePrice) : undefined,
+        basePrice: nextBasePrice,
         originalPrice: values.originalPrice ?? (product.originalPrice ? Number(product.originalPrice) : undefined),
         isAgreementPrice: values.isAgreementPrice ?? product.isAgreementPrice,
         validityType: values.validityType ?? product.validityType,
@@ -447,17 +455,17 @@ function CourseProductDetailPage() {
       message.warning("培训费为基础费用，必须保留一项");
       return;
     }
-    if (feeProductPrice === undefined || feeProductPrice <= 0) {
-      message.warning("请填写大于0的产品价格");
+    const trainingFeeAmount = Number(trainingFees[0].amountNumber ?? 0);
+    if (trainingFeeAmount <= 0) {
+      message.warning("请填写大于0的培训费");
       return;
     }
-    const otherFeeTotal = feeComponents.reduce(
-      (total, item) => total + (item.componentType === "COURSE_FEE" ? 0 : Number(item.amountNumber ?? 0)),
+    const productPriceTotal = feeComponents.reduce(
+      (total, item) => total + (item.status === "ACTIVE" ? Number(item.amountNumber ?? 0) : 0),
       0,
     );
-    const computedTrainingFee = feeProductPrice - otherFeeTotal;
-    if (computedTrainingFee <= 0) {
-      message.warning("产品价格必须大于其他费用合计，才能自动计算培训费");
+    if (productPriceTotal <= 0) {
+      message.warning("产品价格必须大于0");
       return;
     }
     setSaving(true);
@@ -471,11 +479,7 @@ function CourseProductDetailPage() {
           revenueIncluded: item.componentType === "COURSE_FEE" ? true : item.revenueIncluded,
           commissionIncluded: item.componentType === "COURSE_FEE" ? true : item.commissionIncluded,
           payableRequired: item.componentType === "COURSE_FEE" ? false : item.payableRequired,
-          amount: item.componentType === "COURSE_FEE"
-            ? String(computedTrainingFee)
-            : item.amountNumber === undefined
-              ? undefined
-              : String(item.amountNumber),
+          amount: item.amountNumber === undefined ? undefined : String(item.amountNumber),
           sort: index,
           payableType: item.componentType === "COURSE_FEE" ? "NONE" : resolvePayableType(item.componentType, item.payableRequired),
           payoutLimit: item.componentType === "APPRAISAL_FEE" ? item.payoutLimit ?? 1 : 1,
@@ -485,6 +489,10 @@ function CourseProductDetailPage() {
       );
       setFeeComponents(toFeeRows(result.items));
       setProduct({ ...product, feeComponents: result.items, salePrice: result.salePrice });
+      form.setFieldsValue({
+        basePrice: product.basePrice ? Number(product.basePrice) : undefined,
+        originalPrice: product.originalPrice ? Number(product.originalPrice) : undefined,
+      });
       loadOperationLogs(operationLogsPage);
       message.success("费用构成已保存");
     } catch (error) {
@@ -568,28 +576,24 @@ function CourseProductDetailPage() {
   ];
 
   const otherFeeTotal = feeComponents.reduce(
-    (total, item) => total + (item.componentType === "COURSE_FEE" ? 0 : Number(item.amountNumber ?? 0)),
+    (total, item) => total + (item.status === "ACTIVE" && item.componentType !== "COURSE_FEE" ? Number(item.amountNumber ?? 0) : 0),
     0,
   );
-  const computedTrainingFee = Number(feeProductPrice ?? 0) - otherFeeTotal;
+  const trainingFeeTotal = feeComponents.reduce(
+    (total, item) => total + (item.status === "ACTIVE" && item.componentType === "COURSE_FEE" ? Number(item.amountNumber ?? 0) : 0),
+    0,
+  );
+  const productPriceTotal = trainingFeeTotal + otherFeeTotal;
   const revenueTotal = feeComponents.reduce(
     (total, item) =>
       total +
-      (item.revenueIncluded
-        ? item.componentType === "COURSE_FEE"
-          ? Math.max(computedTrainingFee, 0)
-          : Number(item.amountNumber ?? 0)
-        : 0),
+      (item.status === "ACTIVE" && item.revenueIncluded ? Number(item.amountNumber ?? 0) : 0),
     0,
   );
   const commissionTotal = feeComponents.reduce(
     (total, item) =>
       total +
-      (item.commissionIncluded
-        ? item.componentType === "COURSE_FEE"
-          ? Math.max(computedTrainingFee, 0)
-          : Number(item.amountNumber ?? 0)
-        : 0),
+      (item.status === "ACTIVE" && item.commissionIncluded ? Number(item.amountNumber ?? 0) : 0),
     0,
   );
 
@@ -637,20 +641,14 @@ function CourseProductDetailPage() {
       title: "金额",
       width: 140,
       render: (_, record, index) => (
-        record.componentType === "COURSE_FEE" ? (
-          <div className={`font-semibold ${computedTrainingFee > 0 ? "text-emerald-700" : "text-red-600"}`}>
-            ¥{formatMoney(computedTrainingFee)}
-          </div>
-        ) : (
-          <InputNumber
-            className="fee-editor-control"
-            min={0}
-            precision={2}
-            value={record.amountNumber}
-            addonBefore="¥"
-            onChange={(value) => updateFeeRow(index, { amountNumber: value === null ? undefined : Number(value) })}
-          />
-        )
+        <InputNumber
+          className="fee-editor-control"
+          min={0}
+          precision={2}
+          value={record.amountNumber}
+          addonBefore="¥"
+          onChange={(value) => updateFeeRow(index, { amountNumber: value === null ? undefined : Number(value) })}
+        />
       ),
     },
     {
@@ -840,8 +838,8 @@ function CourseProductDetailPage() {
             <i className="bi bi-tags mr-1" />
             {PRODUCT_TYPE_LABELS[product.productType as keyof typeof PRODUCT_TYPE_LABELS] ?? product.productType}
           </span>
-          <span><i className="bi bi-currency-yen mr-1" />{product.isAgreementPrice ? "协议价" : `¥${product.salePrice ?? "0.00"}`}</span>
-          <span><i className="bi bi-graph-down mr-1" />底价 ¥{product.basePrice ?? "0.00"}</span>
+          <span><i className="bi bi-currency-yen mr-1" />{product.isAgreementPrice ? "协议价" : product.salePrice ?? "0.00"}</span>
+          <span><i className="bi bi-graph-down mr-1" />培训费底价 ¥{product.basePrice ?? "0.00"}</span>
           <span><i className="bi bi-boxes mr-1" />{skuItems.length} 个 SKU</span>
           <span>状态：{PRODUCT_STATUS_LABELS[product.status]}</span>
         </div>
@@ -888,10 +886,12 @@ function CourseProductDetailPage() {
                         <Form.Item name="salesChannel" label="销售渠道" rules={[{ required: true, message: "请选择销售渠道" }]}>
                           <Select options={SALES_CHANNEL_OPTIONS} />
                         </Form.Item>
-                        <Form.Item name="salePrice" label="售价" rules={[{ required: true, message: "请输入售价" }]}>
-                          <InputNumber min={0} precision={2} className="w-full" addonBefore="¥" />
+                        <Form.Item label="售价">
+                          <div className="rounded-md border border-slate-100 bg-slate-50 px-3 py-2 font-semibold text-emerald-700">
+                            ¥{product.salePrice ?? "0.00"}
+                          </div>
                         </Form.Item>
-                        <Form.Item name="basePrice" label="底价" rules={[{ required: true, message: "请输入底价" }]}>
+                        <Form.Item name="basePrice" label="培训费底价" rules={[{ required: true, message: "请输入培训费底价" }]}>
                           <InputNumber min={0} precision={2} className="w-full" addonBefore="¥" />
                         </Form.Item>
                         <Form.Item className="md:col-span-2" name="remark" label="产品备注">
@@ -953,24 +953,17 @@ function CourseProductDetailPage() {
                     <div className="mb-3 grid grid-cols-1 gap-3 md:grid-cols-4">
                       <div className="rounded-md border border-slate-100 bg-slate-50 px-3 py-2">
                         <div className="text-xs text-slate-500">产品价格</div>
-                        <InputNumber
-                          className="mt-1 w-full"
-                          min={0.01}
-                          precision={2}
-                          addonBefore="¥"
-                          value={feeProductPrice}
-                          onChange={(value) => setFeeProductPrice(value === null ? undefined : Number(value))}
-                        />
+                        <div className="mt-1 text-lg font-semibold text-emerald-700">¥{formatMoney(productPriceTotal)}</div>
+                      </div>
+                      <div className="rounded-md border border-slate-100 bg-slate-50 px-3 py-2">
+                        <div className="text-xs text-slate-500">培训费</div>
+                        <div className={`mt-1 text-lg font-semibold ${trainingFeeTotal > 0 ? "text-slate-900" : "text-red-600"}`}>
+                          ¥{formatMoney(trainingFeeTotal)}
+                        </div>
                       </div>
                       <div className="rounded-md border border-slate-100 bg-slate-50 px-3 py-2">
                         <div className="text-xs text-slate-500">其他费用</div>
                         <div className="mt-1 text-lg font-semibold text-slate-900">¥{formatMoney(otherFeeTotal)}</div>
-                      </div>
-                      <div className="rounded-md border border-slate-100 bg-slate-50 px-3 py-2">
-                        <div className="text-xs text-slate-500">自动计算培训费</div>
-                        <div className={`mt-1 text-lg font-semibold ${computedTrainingFee > 0 ? "text-emerald-700" : "text-red-600"}`}>
-                          ¥{formatMoney(computedTrainingFee)}
-                        </div>
                       </div>
                       <div className="rounded-md border border-slate-100 bg-slate-50 px-3 py-2">
                         <div className="text-xs text-slate-500">计收入/提成基数</div>

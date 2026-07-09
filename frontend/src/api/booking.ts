@@ -93,6 +93,8 @@ export type TeachingPlanStudent = {
   studentName: string;
   phone?: string;
   studentNo?: string;
+  academicTeacherId?: number;
+  academicTeacherName?: string;
   attendanceStatus: TeachingPlanStudentAttendanceStatus;
   morningSignTime?: string;
   afternoonSignTime?: string;
@@ -732,6 +734,13 @@ export async function importTeachingPlanStudents(id: number, rows: TeachingPlanS
   const response = await apiClient.post<ApiResponse<TeachingPlanStudentImportResult>>(
     `/api/admin/education/teaching-plans/${id}/students/import`,
     { rows },
+  );
+  return response.data.data;
+}
+
+export async function removeTeachingPlanStudent(id: number, scheduleStudentId: number) {
+  const response = await apiClient.delete<ApiResponse<TeachingPlanDetail>>(
+    `/api/admin/education/teaching-plans/${id}/students/${scheduleStudentId}`,
   );
   return response.data.data;
 }

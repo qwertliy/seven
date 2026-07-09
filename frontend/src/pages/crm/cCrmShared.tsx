@@ -434,6 +434,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     C_ORDER: "订单退费",
     B_CONTRACT: "B端合同退费",
     PRODUCT_CHANGE: "变更产品退差额",
+    LOW_PRICE_REJECTED: "低价审批驳回退款",
     SUPPLIER_REBATE: "供应商退款",
     OTHER: "其他退费",
   },
@@ -1213,8 +1214,8 @@ export function ConfirmDealModal({
   const [matchedStudentDetailLoading, setMatchedStudentDetailLoading] = useState(false);
   const matchedStudentDetailRequestRef = useRef(0);
   const productOptionsRequestRef = useRef(0);
-  const productOptionsRequestKeyRef = useRef<string>();
-  const productOptionsReloadTimerRef = useRef<number>();
+  const productOptionsRequestKeyRef = useRef<string | undefined>(undefined);
+  const productOptionsReloadTimerRef = useRef<number | undefined>(undefined);
   const productIdentityParamsRef = useRef<{ phone?: string; idCardNo?: string }>({});
   const [boundStudentName, setBoundStudentName] = useState<string>();
   const [boundStudentPhone, setBoundStudentPhone] = useState<string>();
@@ -1224,17 +1225,21 @@ export function ConfirmDealModal({
   const [studentDealModeLocked, setStudentDealModeLocked] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
   const initializedKeyRef = useRef<string | null>(null);
+  const existingStandardClassCertificateIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const order of matchedStudentDetail?.orders || []) {
+      if (order.productType !== "STANDARD_CLASS") continue;
+      if (order.certificateId) {
+        ids.add(order.certificateId);
+      }
+    }
+    return ids;
+  }, [matchedStudentDetail?.orders]);
 
   const strictPhoneRules = [
     { pattern: /^1[3-9]\d{9}$/, message: "手机号不合法" },
   ];
 
-  const strictIdCardRules = [
-    {
-      pattern: /^(?:[1-9]\d{5})(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]$/,
-      message: "身份证号不合法",
-    },
-  ];
   const loadProductOptions = useCallback((params?: Parameters<typeof fetchCDealProductOptions>[0]) => {
     const fallbackIdentity = productIdentityParamsRef.current;
     const requestParams = { ...params };
@@ -1291,6 +1296,7 @@ export function ConfirmDealModal({
       supplierProductPriceId: values.supplierProductPriceId,
       receiptAccountId: normalizedDealPayMethod === "BANK_TRANSFER" ? values.receiptAccountId : undefined,
       fundLedgerId: normalizedDealPayMethod === "BANK_TRANSFER" ? values.fundLedgerId : undefined,
+      skipFundLedgerLink: normalizedDealPayMethod === "BANK_TRANSFER" ? !values.fundLedgerId : false,
       fundLedgerAllocatedAmount: undefined,
       serviceFirst: Boolean(values.serviceFirst),
       serviceFirstReason: values.serviceFirst ? values.serviceFirstReason : undefined,
@@ -1321,6 +1327,8 @@ export function ConfirmDealModal({
   const selectedDepositAmount = Form.useWatch("depositAmount", form);
   const selectedReceiptAccountId = Form.useWatch("receiptAccountId", form);
   const selectedFundLedgerId = Form.useWatch("fundLedgerId", form);
+  const selectedFeeComponentIds = Form.useWatch("selectedFeeComponentIds", form) as number[] | undefined;
+  const trainingFeeAmount = Form.useWatch("trainingFeeAmount", form) as number | undefined;
   const selectedStudentDealMode = Form.useWatch("studentDealMode", form) || "NEW";
   const selectedStudentId = Form.useWatch("studentId", form);
   const watchedPhone = Form.useWatch("phone", form);
@@ -1343,10 +1351,62 @@ export function ConfirmDealModal({
     }
   }, [form, open, selectedStudentDealMode, watchedIdCardNo]);
   const dealAmount = Form.useWatch("amount", form);
-  const selectedProduct = useMemo(
-    () => productOptions.find((item) => item.id === selectedProductId),
-    [productOptions, selectedProductId],
+  const filteredProductOptions = useMemo(
+    () =>
+      productOptions.filter(
+        (item) =>
+          item.productType !== "STANDARD_CLASS" ||
+          !item.certificateId ||
+          !existingStandardClassCertificateIds.has(item.certificateId),
+      ),
+    [existingStandardClassCertificateIds, productOptions],
   );
+  const selectedProduct = useMemo(
+    () => filteredProductOptions.find((item) => item.id === selectedProductId),
+    [filteredProductOptions, selectedProductId],
+  );
+  const activeFeeComponents = useMemo(
+    () => (selectedProduct?.feeComponents || []).filter((item) => item.status === "ACTIVE"),
+    [selectedProduct],
+  );
+  const trainingFeeComponents = useMemo(
+    () => activeFeeComponents.filter((item) => item.componentType === "COURSE_FEE"),
+    [activeFeeComponents],
+  );
+  const optionalFeeComponents = useMemo(
+    () => activeFeeComponents.filter((item) => item.componentType !== "COURSE_FEE" && item.id !== undefined),
+    [activeFeeComponents],
+  );
+  const defaultTrainingFeeAmount = useMemo(
+    () => {
+      const configuredAmount = trainingFeeComponents.reduce((total, item) => total + Number(item.amount || 0), 0);
+      if (configuredAmount > 0) return configuredAmount;
+      return Number(selectedProduct?.salePrice || selectedProduct?.basePrice || 0);
+    },
+    [selectedProduct?.basePrice, selectedProduct?.salePrice, trainingFeeComponents],
+  );
+  const trainingFeeLabel = useMemo(() => {
+    if (trainingFeeComponents.length <= 1) return trainingFeeComponents[0]?.componentName || "培训费";
+    return `培训费（${trainingFeeComponents.length}项合计）`;
+  }, [trainingFeeComponents]);
+  const selectedFeeComponentIdSet = useMemo(
+    () => new Set(selectedFeeComponentIds || []),
+    [selectedFeeComponentIds],
+  );
+  const selectedFixedFeeTotal = useMemo(
+    () =>
+      optionalFeeComponents.reduce((total, item) => {
+        if (item.id !== undefined && !selectedFeeComponentIdSet.has(item.id)) {
+          return total;
+        }
+        return total + Number(item.amount || 0);
+      }, 0),
+    [optionalFeeComponents, selectedFeeComponentIdSet],
+  );
+  const selectedFeeTotal = useMemo(() => {
+    if (!selectedProduct) return undefined;
+    return Number(trainingFeeAmount || 0) + selectedFixedFeeTotal;
+  }, [selectedFixedFeeTotal, selectedProduct, trainingFeeAmount]);
   const selectedChannel = useMemo(
     () => channelOptions.find((item) => item.value === selectedChannelId),
     [channelOptions, selectedChannelId],
@@ -1374,11 +1434,11 @@ export function ConfirmDealModal({
   }, [selectedProduct]);
   const rebatePreview = useMemo(() => {
     if (selectedDealPayMethod === "FREE_SERVICE") return undefined;
-    if (dealAmount === undefined || dealAmount === null || selectedChannelBasePrice === undefined || selectedChannelBasePrice === null) {
+    if (trainingFeeAmount === undefined || trainingFeeAmount === null || selectedChannelBasePrice === undefined || selectedChannelBasePrice === null) {
       return undefined;
     }
-    return Math.max(0, Number(dealAmount) - Number(selectedChannelBasePrice));
-  }, [dealAmount, selectedChannelBasePrice, selectedDealPayMethod]);
+    return Math.max(0, Number(trainingFeeAmount) - Number(selectedChannelBasePrice));
+  }, [selectedChannelBasePrice, selectedDealPayMethod, trainingFeeAmount]);
   const balanceAmount = useMemo(() => {
     if (!selectedDepositEnabled || dealAmount === undefined || dealAmount === null) return undefined;
     if (selectedDepositAmount === undefined || selectedDepositAmount === null) return undefined;
@@ -1400,9 +1460,9 @@ export function ConfirmDealModal({
     : effectiveProductBasePrice;
   const shouldShowApprovalHint = useMemo(() => {
     if (approvalThreshold === undefined || approvalThreshold === null) return false;
-    if (dealAmount === undefined || dealAmount === null) return false;
-    return Number(dealAmount) < Number(approvalThreshold);
-  }, [approvalThreshold, dealAmount]);
+    if (trainingFeeAmount === undefined || trainingFeeAmount === null) return false;
+    return Number(trainingFeeAmount) < Number(approvalThreshold);
+  }, [approvalThreshold, trainingFeeAmount]);
   const isFreeService = selectedDealPayMethod === "FREE_SERVICE";
   const shouldLockStudentDealMode = Boolean((lockStudentBinding || studentDealModeLocked) && selectedStudentId);
   const isStudentBindingLocked = Boolean(shouldLockStudentDealMode && selectedStudentDealMode === "EXISTING");
@@ -1526,6 +1586,8 @@ export function ConfirmDealModal({
       serviceFirstReason: initialValues?.serviceFirstReason,
       depositEnabled: initialValues?.depositEnabled || false,
       depositAmount: initialValues?.depositAmount,
+      selectedFeeComponentIds: initialValues?.selectedFeeComponentIds,
+      trainingFeeAmount: initialValues?.trainingFeeAmount,
       contractTemplateId: initialValues?.contractTemplateId,
       amount: initialValues?.amount,
       specialTerms: initialValues?.specialTerms,
@@ -1599,8 +1661,8 @@ export function ConfirmDealModal({
     }
     if (step === 1) {
       return selectedChannelId
-        ? ["siteId", "productId", "channelId", "supplierProductPriceId", "amount"]
-        : ["siteId", "productId", "channelId", "supplierProductPriceId", "amount"];
+        ? ["siteId", "productId", "channelId", "supplierProductPriceId", "trainingFeeAmount", "amount"]
+        : ["siteId", "productId", "channelId", "supplierProductPriceId", "trainingFeeAmount", "amount"];
     }
     if (step === 2) {
       const names = ["dealPayMethod", "depositEnabled", "serviceFirst"] as string[];
@@ -1612,7 +1674,7 @@ export function ConfirmDealModal({
       }
       if (selectedDealPayMethod === "BANK_TRANSFER") {
         names.push("receiptAccountId");
-        if (selectedReceiptAccountId && !selectedServiceFirst) {
+        if (selectedReceiptAccountId && !selectedServiceFirst && selectedFundLedgerId) {
           names.push("fundLedgerId");
         }
       }
@@ -1695,14 +1757,14 @@ export function ConfirmDealModal({
         productOptionsReloadTimerRef.current = undefined;
       }
     };
-  }, [hasProductIdentityParams, loadProductOptions, open, productIdentityParams]);
+  }, [existingStandardClassCertificateIds, hasProductIdentityParams, loadProductOptions, open, productIdentityParams]);
 
   useEffect(() => {
     if (!open || !selectedProductId) return;
-    if (!productOptions.some((item) => item.id === selectedProductId)) {
+    if (!filteredProductOptions.some((item) => item.id === selectedProductId)) {
       form.setFieldValue("productId", undefined);
     }
-  }, [form, open, productOptions, selectedProductId]);
+  }, [filteredProductOptions, form, open, selectedProductId]);
 
   useEffect(() => {
     if (!open) return;
@@ -1766,13 +1828,29 @@ export function ConfirmDealModal({
     }
     if (selectedDealPayMethod === "FREE_SERVICE") {
       form.setFieldValue("amount", 0);
-    } else if (selectedProduct && Number(form.getFieldValue("amount") || 0) <= 0) {
+    } else if (selectedProduct && selectedFeeTotal === undefined && Number(form.getFieldValue("amount") || 0) <= 0) {
       const fallbackAmount = selectedChannelBasePrice ?? effectiveProductBasePrice ?? selectedProduct.salePrice;
-      if (fallbackAmount) {
-        form.setFieldValue("amount", fallbackAmount);
-      }
+      form.setFieldValue("amount", fallbackAmount);
     }
-  }, [businessSubjects, defaultBusinessSubject, effectiveDealPayMethod, effectiveProductBasePrice, form, open, selectedChannelBasePrice, selectedDealPayMethod, selectedProduct]);
+  }, [businessSubjects, defaultBusinessSubject, effectiveDealPayMethod, effectiveProductBasePrice, form, open, selectedChannelBasePrice, selectedDealPayMethod, selectedFeeTotal, selectedProduct]);
+
+  useEffect(() => {
+    if (!open || !selectedProductId) return;
+    const nextIds = optionalFeeComponents
+      .map((item) => item.id)
+      .filter((id): id is number => id !== undefined);
+    form.setFieldValue("selectedFeeComponentIds", nextIds);
+  }, [form, open, optionalFeeComponents, selectedProductId]);
+
+  useEffect(() => {
+    if (!open || !selectedProductId || isFreeService) return;
+    form.setFieldValue("trainingFeeAmount", defaultTrainingFeeAmount);
+  }, [defaultTrainingFeeAmount, form, isFreeService, open, selectedProductId]);
+
+  useEffect(() => {
+    if (!open || isFreeService || selectedFeeTotal === undefined) return;
+    form.setFieldValue("amount", selectedFeeTotal);
+  }, [form, isFreeService, open, selectedFeeTotal]);
 
   useEffect(() => {
     if (!open) return;
@@ -2057,7 +2135,7 @@ export function ConfirmDealModal({
           </ConfirmDealSection>
           <ConfirmDealSection
             title="成交配置"
-            description={selectedChannelId ? "先选站点、产品和渠道，再补成交金额。" : "先选站点和产品后，可选择创建合同，也可以直接支付。"}
+            description={selectedChannelId ? "先选站点、产品和渠道，再调整培训费金额。" : "先选站点和产品后，可选择创建合同，也可以直接支付。"}
             hidden={currentStep !== 1}
           >
             <Form.Item
@@ -2085,17 +2163,13 @@ export function ConfirmDealModal({
                 searchMode="local"
                 placeholder="请选择已上架产品套餐"
                 onChange={(productId: number) => {
-                  const product = productOptions.find((item) => item.id === productId);
-                  if (selectedDealPayMethod !== "FREE_SERVICE" && !product?.isAgreementPrice && product?.salePrice) {
-                    form.setFieldValue("amount", product.salePrice);
-                  }
                   form.setFieldValue("supplierProductPriceId", undefined);
                   fetchSystemSupplierProductPriceOptions({ productId, page: 1, pageSize: 20 })
                     .then((response) => setSupplierPriceOptions(response.items))
                     .catch(() => setSupplierPriceOptions([]));
                   form.validateFields(["channelId"]).catch(() => undefined);
                 }}
-                options={productOptions.map((item) => ({
+                options={filteredProductOptions.map((item) => ({
                   value: item.id,
                   label: `${item.productName}（${item.productCode}）`,
                 }))}
@@ -2181,27 +2255,75 @@ export function ConfirmDealModal({
                 </div>
               </div>
             ) : null}
-            {!isFreeService ? (
-              <div className="md:col-span-2">
-                <Form.Item
-                  className="mb-0"
-                  label="成交金额"
-                  name="amount"
-                  rules={[{ required: true, message: "请输入成交金额" }]}
-                  help={
-                    shouldShowApprovalHint ? (
-                      <span className="text-amber-600">
-                        成交金额低于{selectedChannelId && selectedChannel?.channelType !== "SPECIAL" ? "渠道底价" : "底价"}将会发起审批；如审批被驳回，订单会自动退款。
-                      </span>
-                    ) : undefined
-                  }
-                >
-                  <InputNumber
-                    min={0.01}
-                    precision={2}
-                    className="w-full"
-                    placeholder="请输入成交金额"
-                  />
+            {selectedProduct ? (
+              <div className="md:col-span-2 overflow-hidden rounded-[8px] border border-slate-200 bg-white">
+                <Form.Item hidden name="amount" rules={[{ required: true, message: "成交金额不能为空" }]}>
+                  <InputNumber />
+                </Form.Item>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-slate-900">本次缴费项目</div>
+                    <div className="mt-1 text-xs text-slate-500">培训费可修改金额，其他费用为固定项。</div>
+                  </div>
+                  <div className="flex items-baseline gap-2 rounded-[8px] bg-emerald-50 px-3 py-2">
+                    <span className="text-xs font-medium text-emerald-700">合计</span>
+                    <span className="text-base font-semibold text-emerald-700">{formatCurrency(selectedFeeTotal)}</span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 items-center gap-3 border-b border-slate-100 bg-slate-50/70 px-4 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_180px]">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <Checkbox checked disabled />
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-slate-900">{trainingFeeLabel}</div>
+                      <div className="mt-0.5 text-xs text-blue-600">默认包含，可修改金额</div>
+                    </div>
+                  </div>
+                  <Form.Item
+                    name="trainingFeeAmount"
+                    className="mb-0"
+                    rules={[
+                      { required: true, message: "请输入培训费金额" },
+                      {
+                        validator: async (_rule, value) => {
+                          if (value === undefined || value === null) return;
+                          if (Number(value) <= 0) throw new Error("培训费金额必须大于0");
+                        },
+                      },
+                    ]}
+                  >
+                    <InputNumber
+                      min={0.01}
+                      precision={2}
+                      className="w-full text-right"
+                      placeholder="培训费金额"
+                    />
+                  </Form.Item>
+                  {shouldShowApprovalHint ? (
+                    <div className="sm:col-span-2 rounded-[8px] border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+                      培训费低于底价将会发起审批；如审批被驳回，订单会自动退款。
+                    </div>
+                  ) : null}
+                </div>
+                <Form.Item name="selectedFeeComponentIds" className="mb-0">
+                  <Checkbox.Group className="w-full">
+                    <div className="divide-y divide-slate-100">
+                      {optionalFeeComponents.map((item) => (
+                        <div
+                          key={item.id}
+                          className="grid grid-cols-1 items-center gap-2 px-4 py-3 text-sm transition hover:bg-blue-50/40 sm:grid-cols-[minmax(0,1fr)_180px] sm:gap-3"
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <Checkbox value={item.id} />
+                            <div className="min-w-0">
+                              <div className="truncate font-medium text-slate-800">{item.componentName}</div>
+                              <div className="mt-0.5 text-xs text-slate-400">固定费用，可取消</div>
+                            </div>
+                          </div>
+                          <span className="pl-8 text-left font-semibold text-slate-700 sm:pl-0 sm:text-right">{formatCurrency(Number(item.amount || 0))}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </Checkbox.Group>
                 </Form.Item>
               </div>
             ) : null}
@@ -2282,11 +2404,19 @@ export function ConfirmDealModal({
               </Form.Item>
             ) : null}
             {selectedDealPayMethod === "BANK_TRANSFER" ? (
+              <Alert
+                className="md:col-span-2"
+                type="info"
+                showIcon
+                message="对公转账可先不关联流水，成交后可在订单详情或列表中补提交流水确认审批。"
+              />
+            ) : null}
+            {selectedDealPayMethod === "BANK_TRANSFER" ? (
               <Form.Item
                 className="md:col-span-2"
                 label="到账账户"
                 name="receiptAccountId"
-                rules={[{ required: true, message: "请选择到账账户" }]}
+                rules={selectedDealPayMethod === "BANK_TRANSFER" ? [{ required: true, message: "请选择到账账户" }] : []}
               >
                 <Select
                   showSearch
@@ -2305,14 +2435,14 @@ export function ConfirmDealModal({
               <>
                 <Form.Item
                   className="md:col-span-2"
-                  label="关联收款流水"
+                  label="关联收款流水（可选）"
                   name="fundLedgerId"
-                  rules={[{ required: true, message: "请选择关联收款流水" }]}
                 >
                   <Select
                     showSearch
                     loading={fundLedgerLoading}
-                    placeholder="请选择未匹配或部分匹配的收款流水"
+                    allowClear
+                    placeholder="如需同步关联，可选择未匹配或部分匹配的收款流水"
                     filterOption={false}
                     onSearch={(keyword) => {
                       fetchMatchableFundLedgers({
@@ -2328,6 +2458,8 @@ export function ConfirmDealModal({
                     onChange={(ledgerId) => {
                       if (ledgerId) {
                         form.setFieldsValue({ serviceFirst: false, serviceFirstReason: undefined });
+                      } else {
+                        form.setFieldValue("fundLedgerId", undefined);
                       }
                     }}
                     options={fundLedgerOptions.map((item) => ({
@@ -2342,7 +2474,7 @@ export function ConfirmDealModal({
                       <span>流水金额：{formatCurrency(selectedFundLedger.amount)}</span>
                       <span>已匹配：{formatCurrency(selectedFundLedger.settledAmount)}</span>
                       <span className="font-semibold text-emerald-700">剩余可匹配：{formatCurrency(selectedFundLedger.unsettledAmount)}</span>
-                      <span>{selectedFundLedger.channelId ? "当前渠道流水" : "未关联渠道流水"}</span>
+                      <span>{selectedFundLedger.channelName || (selectedFundLedger.channelId ? `渠道 #${selectedFundLedger.channelId}` : "未关联渠道")}</span>
                       <span className="text-slate-500">关联流水提交之后将有财务审核后生效</span>
                       {selectedChannel?.channelType === "B_CONTRACT" ? (
                         <span className="text-blue-700">该流水会同步展示到对应企业合同收款记录</span>

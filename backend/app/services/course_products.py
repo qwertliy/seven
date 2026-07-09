@@ -94,6 +94,35 @@ def validate_required_training_fee(fee_components: list[CourseProductFeeComponen
         raise AppError("COURSE-PRODUCT-FEE-COURSE-AMOUNT", "培训费金额必须大于0", 400)
 
 
+def _training_fee_amount_from_requests(fee_components: list[CourseProductFeeComponentRequest]) -> Decimal:
+    """Return active training fee amount from submitted fee component requests."""
+    for item in fee_components:
+        if item.component_type == "COURSE_FEE" and item.status == "ACTIVE":
+            return Decimal(str(item.amount or 0))
+    return Decimal("0")
+
+
+def _training_fee_amount_from_product(db: Session, product_id: int) -> Decimal:
+    """Return active training fee amount for one persisted product."""
+    row = (
+        db.query(CourseProductFeeComponent.amount)
+        .filter(
+            CourseProductFeeComponent.product_id == product_id,
+            CourseProductFeeComponent.component_type == "COURSE_FEE",
+            CourseProductFeeComponent.status == "ACTIVE",
+            CourseProductFeeComponent.is_deleted.is_(False),
+        )
+        .first()
+    )
+    return Decimal(str(row.amount or 0)) if row else Decimal("0")
+
+
+def validate_training_base_price(base_price: object | None, training_fee_amount: Decimal) -> None:
+    """Ensure training base price does not exceed the training fee amount."""
+    if base_price is not None and training_fee_amount > 0 and Decimal(str(base_price)) > training_fee_amount:
+        raise AppError("COURSE-PRODUCT-BASE-PRICE-002", "培训费底价不能大于培训费", 400)
+
+
 def _display_value(value: object | None, labels: dict[str, str] | None = None) -> str:
     """Convert one audit value into readable text."""
     if value is None or value == "":
@@ -318,6 +347,33 @@ def _set_fee_component_code(db: Session, item: CourseProductFeeComponent) -> Non
     item.component_code = ensure_unique_code(db, CourseProductFeeComponent, "component_code", candidate, item.id)
 
 
+def _apply_fee_component_payload(
+    row: CourseProductFeeComponent,
+    item: CourseProductFeeComponentRequest,
+    operator_id: int | None,
+) -> None:
+    """Apply submitted fee component fields to a persisted row."""
+    row.component_name = item.component_name.strip()
+    row.component_type = item.component_type
+    row.amount = item.amount
+    row.pricing_mode = item.pricing_mode
+    row.revenue_included = item.revenue_included
+    row.commission_included = item.commission_included
+    row.refundable = item.refundable
+    row.payable_required = item.payable_required
+    row.payable_type = item.payable_type
+    row.payout_limit = item.payout_limit if item.component_type == "APPRAISAL_FEE" else 1
+    row.payee_type = normalize_text(item.payee_type)
+    row.payee_id = item.payee_id
+    row.payee_name = normalize_text(item.payee_name)
+    row.payee_snapshot = item.payee_snapshot or {}
+    row.sort = item.sort
+    row.status = item.status
+    row.is_deleted = False
+    row.updated_by = operator_id
+    row.remark = normalize_text(item.remark)
+
+
 def sync_product_sale_price_from_fee_components(
     product: CourseProduct,
     fee_components: list[CourseProductFeeComponent],
@@ -451,6 +507,9 @@ def list_products(
     db: Session,
     keyword: str | None = None,
     certificate_id: int | None = None,
+    work_type_id: int | None = None,
+    work_level_id: int | None = None,
+    work_direction_id: int | None = None,
     product_type: str | None = None,
     sales_channel: str | None = None,
     status: str | None = None,
@@ -461,6 +520,14 @@ def list_products(
 ) -> tuple[list[CourseProduct], int]:
     """List course products with backend filters and pagination."""
     query = db.query(CourseProduct).filter(CourseProduct.is_deleted.is_(False))
+    needs_certificate_filter = any(
+        value is not None
+        for value in (work_type_id, work_level_id, work_direction_id)
+    )
+    if needs_certificate_filter:
+        query = query.join(Certificate, CourseProduct.certificate_id == Certificate.id).filter(
+            Certificate.is_deleted.is_(False),
+        )
     if keyword:
         normalized = keyword.strip()
         sku_product_ids = (
@@ -478,6 +545,12 @@ def list_products(
         )
     if certificate_id is not None:
         query = query.filter(CourseProduct.certificate_id == certificate_id)
+    if work_type_id is not None:
+        query = query.filter(Certificate.work_type_id == work_type_id)
+    if work_level_id is not None:
+        query = query.filter(Certificate.work_level_id == work_level_id)
+    if work_direction_id is not None:
+        query = query.filter(Certificate.work_direction_id == work_direction_id)
     if product_type:
         query = query.filter(CourseProduct.product_type == product_type)
     if sales_channel:
@@ -505,7 +578,7 @@ def list_products(
         primary_order = CourseProduct.sort_order.asc() if is_ascending else CourseProduct.sort_order.desc()
         order_by = [primary_order, CourseProduct.created_at.desc(), CourseProduct.id.desc()]
     else:
-        order_by = [CourseProduct.sort_order.desc(), CourseProduct.created_at.desc(), CourseProduct.id.desc()]
+        order_by = [CourseProduct.created_at.desc(), CourseProduct.id.desc()]
     rows = (
         query.order_by(*order_by)
         .offset((page - 1) * page_size)
@@ -779,34 +852,17 @@ def _replace_fee_components_without_commit(
             row = CourseProductFeeComponent(
                 product_id=product.id,
                 component_code=pending_code(),
-                component_name=item.component_name.strip(),
-                component_type=item.component_type,
-                amount=item.amount,
-                pricing_mode=item.pricing_mode,
-                revenue_included=item.revenue_included,
-                commission_included=item.commission_included,
-                refundable=item.refundable,
-                payable_required=item.payable_required,
-                payable_type=item.payable_type,
-                payout_limit=item.payout_limit if item.component_type == "APPRAISAL_FEE" else 1,
-                payee_type=normalize_text(item.payee_type),
-                payee_id=item.payee_id,
-                payee_name=normalize_text(item.payee_name),
-                payee_snapshot=item.payee_snapshot or {},
-                sort=item.sort,
-                status=item.status,
-                is_deleted=False,
                 created_by=operator_id,
-                updated_by=operator_id,
-                remark=normalize_text(item.remark),
             )
+            _apply_fee_component_payload(row, item, operator_id)
             db.add(row)
             db.flush()
             if input_code:
                 row.component_code = ensure_unique_code(db, CourseProductFeeComponent, "component_code", input_code, row.id)
             else:
                 _set_fee_component_code(db, row)
-        row.updated_by = operator_id
+        else:
+            _apply_fee_component_payload(row, item, operator_id)
         db.add(row)
         created.append(row)
     sync_product_sale_price_from_fee_components(product, created)
@@ -823,6 +879,7 @@ def replace_fee_components(
 ) -> list[CourseProductFeeComponent]:
     """Replace fee components under one product and sync product sale price."""
     product = get_product_or_404(db, product_id)
+    validate_training_base_price(product.base_price, _training_fee_amount_from_requests(payload.fee_components))
     existing_components = (
         db.query(CourseProductFeeComponent)
         .filter(
@@ -863,6 +920,7 @@ def create_product(db: Session, payload: CourseProductCreateRequest, operator_id
     """Create a course product and optional SKU combination."""
     validate_product_payload(payload)
     validate_required_training_fee(payload.fee_components)
+    validate_training_base_price(payload.base_price, _training_fee_amount_from_requests(payload.fee_components))
     certificate = ensure_certificate_exists(db, payload.certificate_id)
     item = CourseProduct(
         product_code=pending_code(),
@@ -903,7 +961,13 @@ def create_product(db: Session, payload: CourseProductCreateRequest, operator_id
     return item
 
 
-def ensure_product_fee_snapshot(db: Session, order: COrder, operator_id: int | None = None) -> list[COrderFeeItem]:
+def ensure_product_fee_snapshot(
+    db: Session,
+    order: COrder,
+    operator_id: int | None = None,
+    selected_component_ids: set[int] | None = None,
+    training_fee_amount: float | None = None,
+) -> list[COrderFeeItem]:
     """Create or refresh order fee snapshot rows from product fee components."""
     existing = (
         db.query(COrderFeeItem)
@@ -918,6 +982,13 @@ def ensure_product_fee_snapshot(db: Session, order: COrder, operator_id: int | N
         db.add(order)
         return existing
     components = list_fee_components(db, order.product_id) if order.product_id else []
+    components = [component for component in components if component.status == "ACTIVE"]
+    if selected_component_ids is not None:
+        components = [
+            component
+            for component in components
+            if component.component_type == "COURSE_FEE" or component.id in selected_component_ids
+        ]
     created: list[COrderFeeItem] = []
     if not components:
         component = COrderFeeItem(
@@ -955,6 +1026,8 @@ def ensure_product_fee_snapshot(db: Session, order: COrder, operator_id: int | N
     else:
         for component_row in components:
             amount = component_row.amount if component_row.amount is not None else order.amount
+            if component_row.component_type == "COURSE_FEE" and training_fee_amount is not None:
+                amount = training_fee_amount
             fee_item = COrderFeeItem(
                 order_id=order.id,
                 product_id=order.product_id,
@@ -1059,6 +1132,7 @@ def update_product(db: Session, product_id: int, payload: CourseProductUpdateReq
     validate_product_payload(payload)
     certificate = ensure_certificate_exists(db, payload.certificate_id)
     item = get_product_or_404(db, product_id)
+    validate_training_base_price(payload.base_price, _training_fee_amount_from_product(db, product_id))
     before = _product_snapshot(item)
     if item.certificate_id != payload.certificate_id:
         db.query(CourseProductSku).filter(CourseProductSku.product_id == item.id).delete(synchronize_session=False)
@@ -1321,8 +1395,6 @@ def validate_on_shelf(db: Session, item: CourseProduct) -> None:
         .filter(CourseProductSku.product_id == item.id)
         .all()
     )
-    if not rows:
-        raise AppError("COURSE-PRODUCT-ON-SHELF-004", "上架产品必须至少包含一个启用SKU", 400)
     for _, sku in rows:
         if sku.status != "ACTIVE":
             raise AppError("COURSE-PRODUCT-ON-SHELF-005", f"SKU「{sku.sku_name}」未启用，不能上架", 400)

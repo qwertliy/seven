@@ -13,6 +13,7 @@
 }
 
 .product-create-fee-row {
+  --product-create-control-height: 32px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -38,9 +39,17 @@
 
 .product-create-fee-row .ant-input,
 .product-create-fee-row .ant-input-number,
+.product-create-fee-row .ant-input-number-group-wrapper,
+.product-create-fee-row .ant-input-number-wrapper,
+.product-create-fee-row .ant-input-number-group-addon,
 .product-create-fee-row .ant-select-selector,
 .product-create-fee-row .ant-btn {
-  min-height: 40px;
+  height: var(--product-create-control-height);
+  min-height: var(--product-create-control-height);
+}
+
+.product-create-fee-row .ant-input-number-input {
+  height: calc(var(--product-create-control-height) - 2px);
 }
 
 .product-create-fee-row .ant-input-number-group-addon {
@@ -62,8 +71,9 @@
 
 .product-create-fee-payout {
   display: grid;
-  grid-template-columns: 24px minmax(52px, 1fr) 24px;
+  grid-template-columns: 64px minmax(52px, 1fr) 32px;
   align-items: center;
+  height: var(--product-create-control-height);
   overflow: hidden;
   border: 1px solid #d9dfe8;
   border-radius: 6px;
@@ -71,15 +81,27 @@
 }
 
 .product-create-fee-payout span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
   text-align: center;
   color: #5b677a;
 }
 
 .product-create-fee-payout .ant-input-number {
   width: 100%;
+  height: calc(var(--product-create-control-height) - 2px);
+  min-height: calc(var(--product-create-control-height) - 2px);
   border: 0;
   border-inline: 1px solid #e4e8f0;
   border-radius: 0;
+}
+
+.product-create-fee-payout .ant-input-number-input {
+  height: calc(var(--product-create-control-height) - 2px);
+  padding: 0 8px;
+  text-align: center;
 }
 
 .product-create-fee-payout .ant-input-number-focused {

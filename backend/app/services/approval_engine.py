@@ -19,7 +19,7 @@ from app.models.approval import (
     ApprovalTrigger,
 )
 from app.models.auth import UnifiedDepartment, UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import CContract, COrder, COrderProductChangeApplication, Contract, ContractEntity, ContractProduct, Customer, EnterpriseCustomer, FinanceAppraisalFeeApplicationItem, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
+from app.models.business import CContract, COrder, COrderProductChangeApplication, COrderRefundApplication, Contract, ContractEntity, ContractProduct, Customer, EnterpriseCustomer, FinanceAppraisalFeeApplicationItem, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
 from app.services.feishu_approval import (
     find_feishu_user_id,
     find_local_user_by_feishu_identity,
@@ -477,6 +477,21 @@ def _resolve_role_user_ids(db: Session, role_codes: list[str]) -> list[int]:
         .all()
     )
     return sorted({row[0] for row in rows})
+
+
+def _resolve_user_role_codes(db: Session, user_id: int) -> list[str]:
+    """Resolve active role codes for one user."""
+    rows = (
+        db.query(UnifiedRole.code)
+        .join(UnifiedUserRole, UnifiedUserRole.role_id == UnifiedRole.id)
+        .filter(
+            UnifiedUserRole.user_id == user_id,
+            UnifiedRole.is_deleted.is_(False),
+            UnifiedRole.status == "ACTIVE",
+        )
+        .all()
+    )
+    return sorted({row[0] for row in rows if row[0]})
 
 
 def _find_direct_manager_user_id(db: Session, applicant: UnifiedUser) -> int | None:
@@ -1064,6 +1079,8 @@ def _serialize_instance_snapshot_json(item: ApprovalInstance, db: Session | None
     snapshot = deepcopy(item.snapshot_json) if isinstance(item.snapshot_json, dict) else {}
     if item.biz_type == "crm_c_order_product_change":
         return _serialize_product_change_snapshot_json(item, snapshot, db)
+    if item.biz_type == "finance_refund":
+        return _serialize_refund_snapshot_json(item, snapshot, db)
     if item.biz_type != "finance_appraisal_fee":
         return snapshot
     items = snapshot.get("appraisalFeeItems") or snapshot.get("appraisal_fee_items")
@@ -1105,6 +1122,30 @@ def _serialize_instance_snapshot_json(item: ApprovalInstance, db: Session | None
     snapshot.pop("appraisal_fee_items", None)
     snapshot.pop("businessSubjectId", None)
     snapshot.pop("business_subject_id", None)
+    return snapshot
+
+
+def _serialize_refund_snapshot_json(
+    item: ApprovalInstance,
+    snapshot: dict[str, Any],
+    db: Session | None = None,
+) -> dict[str, Any]:
+    """Return a refund approval snapshot with current refund attachments."""
+    if db is None or snapshot.get("attachmentFiles") or snapshot.get("attachment_files"):
+        return snapshot
+    application = (
+        db.query(COrderRefundApplication)
+        .filter(
+            COrderRefundApplication.id == item.biz_id,
+            COrderRefundApplication.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if application is None:
+        return snapshot
+    attachment_files = getattr(application, "attachment_files", None) or []
+    if attachment_files:
+        snapshot["attachmentFiles"] = attachment_files
     return snapshot
 
 
@@ -1823,7 +1864,7 @@ def _build_contract_snapshot(db: Session, item: Contract, applicant: UnifiedUser
     }
 
 
-def _build_contract_variables(item: Contract, applicant: UnifiedUser) -> dict[str, Any]:
+def _build_contract_variables(db: Session, item: Contract, applicant: UnifiedUser) -> dict[str, Any]:
     """Build one contract variable payload."""
     return {
         "amount": float(item.amount) if item.amount is not None else 0,
@@ -1835,6 +1876,7 @@ def _build_contract_variables(item: Contract, applicant: UnifiedUser) -> dict[st
         "ownerId": item.owner_id,
         "applicantId": applicant.id,
         "applicantDepartmentId": applicant.department_id,
+        "applicantRoleCodes": _resolve_user_role_codes(db, applicant.id),
     }
 
 
@@ -1869,7 +1911,7 @@ def _build_c_contract_snapshot(db: Session, item: CContract, applicant: UnifiedU
     }
 
 
-def _build_c_contract_variables(item: CContract, applicant: UnifiedUser) -> dict[str, Any]:
+def _build_c_contract_variables(db: Session, item: CContract, applicant: UnifiedUser) -> dict[str, Any]:
     """Build one C-end contract variable payload."""
     return {
         "amount": float(item.amount) if item.amount is not None else 0,
@@ -1880,6 +1922,7 @@ def _build_c_contract_variables(item: CContract, applicant: UnifiedUser) -> dict
         "orderId": item.order_id,
         "applicantId": applicant.id,
         "applicantDepartmentId": applicant.department_id,
+        "applicantRoleCodes": _resolve_user_role_codes(db, applicant.id),
     }
 
 
@@ -1918,7 +1961,7 @@ def _build_c_free_service_snapshot(db: Session, item: COrder, applicant: Unified
     }
 
 
-def _build_c_free_service_variables(item: COrder, applicant: UnifiedUser) -> dict[str, Any]:
+def _build_c_free_service_variables(db: Session, item: COrder, applicant: UnifiedUser) -> dict[str, Any]:
     """Build one C-end free service approval variable payload."""
     return {
         "amount": float(item.amount) if item.amount is not None else 0,
@@ -1928,6 +1971,7 @@ def _build_c_free_service_variables(item: COrder, applicant: UnifiedUser) -> dic
         "channelId": item.channel_id,
         "applicantId": applicant.id,
         "applicantDepartmentId": applicant.department_id,
+        "applicantRoleCodes": _resolve_user_role_codes(db, applicant.id),
     }
 
 
@@ -1976,6 +2020,7 @@ def _build_c_order_low_price_snapshot(
 
 
 def _build_c_order_low_price_variables(
+    db: Session,
     item: COrder,
     applicant: UnifiedUser,
     *,
@@ -1997,6 +2042,7 @@ def _build_c_order_low_price_variables(
         "channelId": item.channel_id,
         "applicantId": applicant.id,
         "applicantDepartmentId": applicant.department_id,
+        "applicantRoleCodes": _resolve_user_role_codes(db, applicant.id),
     }
 
 
@@ -2032,7 +2078,7 @@ def _build_c_service_first_snapshot(db: Session, item: COrder, applicant: Unifie
     }
 
 
-def _build_c_service_first_variables(item: COrder, applicant: UnifiedUser) -> dict[str, Any]:
+def _build_c_service_first_variables(db: Session, item: COrder, applicant: UnifiedUser) -> dict[str, Any]:
     """Build one C-end service-first approval variable payload."""
     return {
         "amount": float(item.amount) if item.amount is not None else 0,
@@ -2043,6 +2089,7 @@ def _build_c_service_first_variables(item: COrder, applicant: UnifiedUser) -> di
         "dealPayMethod": item.deal_pay_method,
         "applicantId": applicant.id,
         "applicantDepartmentId": applicant.department_id,
+        "applicantRoleCodes": _resolve_user_role_codes(db, applicant.id),
     }
 
 
@@ -2080,7 +2127,7 @@ def _build_c_order_fund_ledger_snapshot(db: Session, item: COrder, applicant: Un
     }
 
 
-def _build_c_order_fund_ledger_variables(item: COrder, applicant: UnifiedUser) -> dict[str, Any]:
+def _build_c_order_fund_ledger_variables(db: Session, item: COrder, applicant: UnifiedUser) -> dict[str, Any]:
     """Build one C-end order fund-ledger confirmation approval variable payload."""
     return {
         "amount": float(item.amount) if item.amount is not None else 0,
@@ -2091,6 +2138,7 @@ def _build_c_order_fund_ledger_variables(item: COrder, applicant: UnifiedUser) -
         "fundLedgerId": item.fund_ledger_id,
         "applicantId": applicant.id,
         "applicantDepartmentId": applicant.department_id,
+        "applicantRoleCodes": _resolve_user_role_codes(db, applicant.id),
     }
 
 
@@ -2205,13 +2253,17 @@ def _sync_c_order_low_price_approval_state(
             order,
             approved_low_price_instance_id=approval_instance_id,
         )
-        ensure_c_order_effective_side_effects(
+        student = ensure_c_order_effective_side_effects(
             db,
             order,
             operator,
             source="LOW_PRICE_APPROVED",
             approved_low_price_instance_id=approval_instance_id,
         )
+        if student is not None:
+            from app.services.hanlian_academy_sync import sync_paid_order_to_hanlian_academy
+
+            sync_paid_order_to_hanlian_academy(db, order, student, operator)
     elif approval_status == "REJECTED":
         operator = db.query(UnifiedUser).filter(UnifiedUser.id == operator_id).first() if operator_id else None
         from app.services.crm_c import LOW_PRICE_REJECTED_EFFECT_REASON
@@ -2594,7 +2646,7 @@ def submit_contract_for_approval(
         applicant_department_id=applicant.department_id,
         submit_source=submit_source,
         snapshot_json=_build_contract_snapshot(db, contract, applicant),
-        variables_json=_build_contract_variables(contract, applicant),
+        variables_json=_build_contract_variables(db, contract, applicant),
         latest_action="AUTO_SUBMIT" if submit_source == "AUTO" else "SUBMIT",
         latest_action_at=_now_iso(),
         feishu_approval_code=definition.feishu_approval_code,
@@ -2731,7 +2783,7 @@ def submit_c_contract_for_approval(
         applicant_department_id=applicant.department_id,
         submit_source=submit_source,
         snapshot_json=_build_c_contract_snapshot(db, contract, applicant),
-        variables_json=_build_c_contract_variables(contract, applicant),
+        variables_json=_build_c_contract_variables(db, contract, applicant),
         latest_action="AUTO_SUBMIT" if submit_source == "AUTO" else "SUBMIT",
         latest_action_at=_now_iso(),
         feishu_approval_code=definition.feishu_approval_code,
@@ -2862,7 +2914,7 @@ def submit_c_free_service_for_approval(
         applicant_department_id=applicant.department_id,
         submit_source=submit_source,
         snapshot_json=_build_c_free_service_snapshot(db, order, applicant),
-        variables_json=_build_c_free_service_variables(order, applicant),
+        variables_json=_build_c_free_service_variables(db, order, applicant),
         latest_action="AUTO_SUBMIT" if submit_source == "AUTO" else "SUBMIT",
         latest_action_at=_now_iso(),
         feishu_approval_code=definition.feishu_approval_code,
@@ -3003,6 +3055,7 @@ def submit_c_order_low_price_for_approval(
             channel_type=channel_type,
         ),
         variables_json=_build_c_order_low_price_variables(
+            db,
             order,
             applicant,
             approval_base_price=approval_base_price,
@@ -3122,7 +3175,7 @@ def submit_c_service_first_for_approval(
         applicant_department_id=applicant.department_id,
         submit_source=submit_source,
         snapshot_json=_build_c_service_first_snapshot(db, order, applicant),
-        variables_json=_build_c_service_first_variables(order, applicant),
+        variables_json=_build_c_service_first_variables(db, order, applicant),
         latest_action="AUTO_SUBMIT" if submit_source == "AUTO" else "SUBMIT",
         latest_action_at=_now_iso(),
         feishu_approval_code=definition.feishu_approval_code,
@@ -3236,7 +3289,7 @@ def submit_c_order_fund_ledger_for_approval(
         applicant_department_id=applicant.department_id,
         submit_source=submit_source,
         snapshot_json=_build_c_order_fund_ledger_snapshot(db, order, applicant),
-        variables_json=_build_c_order_fund_ledger_variables(order, applicant),
+        variables_json=_build_c_order_fund_ledger_variables(db, order, applicant),
         latest_action="AUTO_SUBMIT" if submit_source == "AUTO" else "SUBMIT",
         latest_action_at=_now_iso(),
         feishu_approval_code=definition.feishu_approval_code,

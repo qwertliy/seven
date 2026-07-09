@@ -478,6 +478,21 @@ class FinanceSupplierRefundConfirmRequest(BaseModel):
     remark: str | None = Field(default=None, max_length=1000)
 
 
+class COrderFundLedgerApprovalSubmitRequest(BaseModel):
+    """Validate C-end order fund-ledger approval submission."""
+
+    fund_ledger_id: int | None = Field(default=None, alias="fundLedgerId")
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class COrderFundLedgerBatchApprovalSubmitRequest(BaseModel):
+    """Validate batch C-end order fund-ledger approval submission."""
+
+    order_ids: list[int] = Field(alias="orderIds", min_length=1, max_length=100)
+    fund_ledger_id: int = Field(alias="fundLedgerId")
+    remark: str | None = Field(default=None, max_length=1000)
+
+
 class FinanceRebateApplicationItemCreateRequest(BaseModel):
     order_id: int = Field(alias="orderId")
     channel_id: int | None = Field(default=None, alias="channelId")

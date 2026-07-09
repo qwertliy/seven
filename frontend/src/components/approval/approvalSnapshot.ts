@@ -19,6 +19,7 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "refundMethod",
     "refundAmount",
     "originalInvoiceNo",
+    "attachmentFiles",
     "rebateApplicationNo",
     "rebateAmount",
     "rebateApprovalStatus",
@@ -536,6 +537,8 @@ const FINANCE_REFUND_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   refund_reason: "退费原因",
   originalInvoiceNo: "原始发票号码",
   original_invoice_no: "原始发票号码",
+  attachmentFiles: "退款附件",
+  attachment_files: "退款附件",
   unableRecoverRebate: "是否无法追回反费",
   unable_recover_rebate: "是否无法追回反费",
   unableRecoverRebateFiles: "特殊说明文件",
@@ -592,6 +595,8 @@ const FINANCE_REFUND_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   convert_to_refund_student: "转为退费学员",
   refundSourceType: "退费处理方式",
   refund_source_type: "退费处理方式",
+  refundBizType: "退费类型",
+  refund_biz_type: "退费类型",
   supplierName: "供应商",
   supplier_name: "供应商",
   supplierProductName: "供应产品",
@@ -864,6 +869,24 @@ const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
   refund_source_type: {
     NEW_SYSTEM_PAYMENT: "系统原路退费",
     LEGACY_SYNC: "财务手动退费",
+  },
+  refundBizType: {
+    NORMAL: "订单退费",
+    C_ORDER: "订单退费",
+    B_CONTRACT: "B端合同退费",
+    PRODUCT_CHANGE: "变更产品退差额",
+    LOW_PRICE_REJECTED: "低价审批驳回退款",
+    SUPPLIER_REBATE: "供应商退款",
+    OTHER: "其他退费",
+  },
+  refund_biz_type: {
+    NORMAL: "订单退费",
+    C_ORDER: "订单退费",
+    B_CONTRACT: "B端合同退费",
+    PRODUCT_CHANGE: "变更产品退差额",
+    LOW_PRICE_REJECTED: "低价审批驳回退款",
+    SUPPLIER_REBATE: "供应商退款",
+    OTHER: "其他退费",
   },
   requestType: {
     CREATE_CHANNEL: "新增渠道",
@@ -1184,6 +1207,8 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
         }
         if (
           fieldKey === "attachments" ||
+          fieldKey === "attachmentFiles" ||
+          fieldKey === "attachment_files" ||
           fieldKey === "invoiceFiles" ||
           fieldKey === "invoice_files" ||
           fieldKey === "unableRecoverRebateFiles" ||

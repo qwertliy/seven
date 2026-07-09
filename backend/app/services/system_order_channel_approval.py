@@ -15,6 +15,7 @@ from app.services.approval_engine import (
     _get_start_node,
     _next_runtime_steps,
     _notify_pending_approval_tasks,
+    _resolve_user_role_codes,
     validate_approval_dsl,
 )
 from app.services.crm_c import _normalize_text
@@ -130,6 +131,7 @@ def submit_channel_approval(db: Session, request: SystemOrderChannelChangeReques
             "channelType": channel_payload.get("channelType"),
             "priceCount": price_count,
             "applicantDepartmentId": applicant.department_id,
+            "applicantRoleCodes": _resolve_user_role_codes(db, applicant.id),
         },
         latest_action="SUBMIT",
         latest_action_at=_now().isoformat(),

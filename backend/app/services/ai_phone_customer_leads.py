@@ -32,6 +32,89 @@ AI_PHONE_CUSTOMER_LEAD_SCOPE_FALLBACK_MODULE = "crm:ai-customer-lead:view"
 VALID_VIEWS = {"pending", "assigned", "pool"}
 
 
+def list_ai_phone_customer_lead_owner_options(
+    db: Session,
+    *,
+    page: int = 1,
+    page_size: int = 100,
+    keyword: str | None = None,
+) -> dict[str, Any]:
+    """Return owner filter options from cached employees or customer snapshots."""
+    normalized_page = max(1, page)
+    normalized_page_size = min(max(1, page_size), 100)
+    search_keyword = (keyword or "").strip()
+    has_employee_cache = (
+        db.query(AiPhoneEmployee.id)
+        .filter(AiPhoneEmployee.is_deleted.is_(False))
+        .first()
+        is not None
+    )
+    if has_employee_cache:
+        from app.services.ai_phone import list_local_enterprise_users
+
+        return list_local_enterprise_users(
+            db,
+            page=normalized_page,
+            page_size=normalized_page_size,
+            keyword=search_keyword or None,
+        )
+
+    query = (
+        db.query(
+            AiPhoneCustomer.employee_external_id.label("employee_id"),
+            func.max(AiPhoneCustomer.employee_name).label("employee_name"),
+            func.max(AiPhoneCustomer.department_name).label("department_name"),
+        )
+        .filter(
+            AiPhoneCustomer.is_deleted.is_(False),
+            AiPhoneCustomer.employee_external_id.isnot(None),
+            AiPhoneCustomer.employee_external_id != "",
+        )
+        .group_by(AiPhoneCustomer.employee_external_id)
+    )
+    if search_keyword:
+        pattern = f"%{search_keyword}%"
+        query = query.having(
+            or_(
+                AiPhoneCustomer.employee_external_id.ilike(pattern),
+                func.max(AiPhoneCustomer.employee_name).ilike(pattern),
+                func.max(AiPhoneCustomer.department_name).ilike(pattern),
+            )
+        )
+
+    total = query.count()
+    rows = (
+        query.order_by(func.max(AiPhoneCustomer.employee_name).asc(), AiPhoneCustomer.employee_external_id.asc())
+        .offset((normalized_page - 1) * normalized_page_size)
+        .limit(normalized_page_size)
+        .all()
+    )
+    return {
+        "items": [
+            {
+                "externalId": row.employee_id,
+                "employeeId": row.employee_id,
+                "employeeName": row.employee_name or row.employee_id,
+                "appAccount": None,
+                "appNickName": None,
+                "mobile": None,
+                "department": row.department_name,
+                "position": None,
+                "status": "ACTIVE",
+                "statusText": "正常",
+                "localUser": None,
+                "bindStatus": "UNBOUND",
+                "bindReason": "来源于AI手机客户快照",
+                "lastSyncedAt": None,
+            }
+            for row in rows
+        ],
+        "page": normalized_page,
+        "pageSize": normalized_page_size,
+        "total": total,
+    }
+
+
 def get_ai_phone_customer_lead_detail_by_phone(
     db: Session,
     phone: str | None,

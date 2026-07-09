@@ -14,6 +14,8 @@ from app.core.response import success_response
 from app.models.auth import UnifiedUser
 from app.schemas.crm import FinanceRefundProcessRequest
 from app.schemas.admin_manage import (
+    COrderFundLedgerApprovalSubmitRequest,
+    COrderFundLedgerBatchApprovalSubmitRequest,
     FinanceFundLedgerAllocationRequest,
     FinanceInvoiceChannelApprovalSubmitRequest,
     FinanceFundLedgerIncomeCreateRequest,
@@ -80,6 +82,8 @@ from app.services.finance import (
     submit_finance_invoice_channel_approval_request,
     submit_finance_invoice_contract_approval_request,
     submit_finance_invoice_order_approval_request,
+    submit_c_order_fund_ledger_approval,
+    batch_submit_c_order_fund_ledger_approval,
     submit_finance_supplier_expense_application_request,
     submit_finance_rebate_application,
     submit_finance_rebate_application_request,
@@ -303,6 +307,49 @@ def submit_finance_invoice_order_approval_request_route(
 ):
     """Submit an order invoice approval request."""
     return success_response(submit_finance_invoice_order_approval_request(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.post("/crm/c-deals/{order_id}/fund-ledger-approval-requests")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="crm:c-deal:fund-ledger-apply", default_content="关联订单流水", is_sensitive=True)
+def submit_c_order_fund_ledger_approval_route(
+    order_id: int,
+    payload: COrderFundLedgerApprovalSubmitRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:fund-ledger-apply")),
+):
+    """Submit one C-end order fund-ledger confirmation approval request."""
+    return success_response(
+        submit_c_order_fund_ledger_approval(
+            db,
+            order_id,
+            fund_ledger_id=payload.fund_ledger_id,
+            current_user=current_user,
+            remark=payload.remark,
+        ),
+        get_request_id(),
+        status_code=201,
+    )
+
+
+@router.post("/crm/c-deals/fund-ledger-approval-requests/batch")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="crm:c-deal:fund-ledger-apply", default_content="批量关联订单流水", is_sensitive=True)
+def batch_submit_c_order_fund_ledger_approval_route(
+    payload: COrderFundLedgerBatchApprovalSubmitRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:fund-ledger-apply")),
+):
+    """Submit batch C-end order fund-ledger confirmation approval requests."""
+    return success_response(
+        batch_submit_c_order_fund_ledger_approval(
+            db,
+            payload.order_ids,
+            fund_ledger_id=payload.fund_ledger_id,
+            current_user=current_user,
+            remark=payload.remark,
+        ),
+        get_request_id(),
+        status_code=201,
+    )
 
 
 @router.post("/crm/contracts/{contract_id}/invoice-approval-requests")

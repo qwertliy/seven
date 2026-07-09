@@ -122,6 +122,9 @@ export type CourseProductCreatePayload = CourseProductPayload & {
 export type CourseProductQuery = {
   keyword?: string;
   certificateId?: number;
+  workTypeId?: number;
+  workLevelId?: number;
+  workDirectionId?: number;
   productType?: string;
   salesChannel?: string;
   status?: ProductStatus;

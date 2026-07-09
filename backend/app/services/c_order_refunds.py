@@ -444,6 +444,40 @@ def _normalize_file_assets(files: object | None) -> list[dict[str, Any]]:
     return normalized
 
 
+def _file_asset_keys(files: object | None) -> set[str]:
+    """Collect storage keys from a list of serialized file assets."""
+    if not isinstance(files, list):
+        return set()
+    return {
+        str(file_asset.get("key") or "")
+        for file_asset in files
+        if isinstance(file_asset, dict) and file_asset.get("key")
+    }
+
+
+def assert_refund_file_access(db: Session, application_id: int, key: str, current_user: UnifiedUser) -> None:
+    """Validate whether the current user can read one refund application attachment."""
+    row = (
+        db.query(COrderRefundApplication, COrder)
+        .join(COrder, COrderRefundApplication.order_id == COrder.id)
+        .filter(
+            COrderRefundApplication.id == application_id,
+            COrderRefundApplication.is_deleted.is_(False),
+            COrder.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if row is None:
+        raise AppError("FINANCE-REFUND-404", "退费申请不存在", 404)
+    item, order = row
+    _assert_c_order_access(db, current_user, order)
+    document_keys = _file_asset_keys(getattr(item, "attachment_files", None))
+    document_keys.update(_file_asset_keys(getattr(item, "unable_recover_rebate_files", None)))
+    document_keys.update(_file_asset_keys(_refund_rebate_snapshot(item).get("unableRecoverRebateFiles")))
+    if key not in document_keys:
+        raise AppError("STORAGE-FILE-FORBIDDEN-001", "文件不属于当前业务记录", 403)
+
+
 def _create_rebate_recovery_receivable(
     db: Session,
     item: COrderRefundApplication,
@@ -543,6 +577,7 @@ def _serialize_refund_application(item: COrderRefundApplication, order: COrder |
         "refundSkuItems": item.refund_sku_items or [],
         "refundReason": item.refund_reason,
         "originalInvoiceNo": getattr(item, "original_invoice_no", None),
+        "attachmentFiles": getattr(item, "attachment_files", None) or [],
         "convertToRefundStudent": item.convert_to_refund_student,
         "unableRecoverRebate": bool(_refund_rebate_snapshot(item).get("unableRecoverRebate")),
         "unableRecoverRebateFiles": _refund_rebate_snapshot(item).get("unableRecoverRebateFiles") or [],
@@ -762,6 +797,7 @@ def _build_refund_snapshot(db: Session, item: COrderRefundApplication, applicant
         "refundSkuItems": item.refund_sku_items or [],
         "refundReason": item.refund_reason,
         "originalInvoiceNo": getattr(item, "original_invoice_no", None),
+        "attachmentFiles": getattr(item, "attachment_files", None) or [],
         "convertToRefundStudent": item.convert_to_refund_student,
         "refundSourceType": item.refund_source_type,
         "applicantName": applicant.real_name,
@@ -941,6 +977,9 @@ def create_c_order_refund_application(
     original_invoice_no = _normalize_text(payload.original_invoice_no) or _normalize_text(refundable.get("originalInvoiceNo"))
     if refundable.get("needsOriginalInvoiceNo") and not original_invoice_no:
         raise AppError("C-ORDER-REFUND-ORIGINAL-001", "当前订单已开票，请填写原始发票号码", 400)
+    attachment_files = _normalize_file_assets(payload.attachment_files)
+    if len(attachment_files) > 10:
+        raise AppError("C-ORDER-REFUND-FILE-001", "退款附件最多上传10个", 400)
 
     latest_refundable_amount = _current_refundable_amount(db, order)
     _assert_refund_amount_available(refund_amount, latest_refundable_amount)
@@ -970,6 +1009,7 @@ def create_c_order_refund_application(
         refund_sku_items=selected_skus,
         refund_reason=_normalize_text(payload.refund_reason) or "",
         original_invoice_no=original_invoice_no,
+        attachment_files=attachment_files,
         convert_to_refund_student=payload.convert_to_refund_student,
         approval_status="PENDING_APPROVAL",
         refund_status="PENDING_APPROVAL",
@@ -1007,6 +1047,7 @@ def create_c_order_refund_application(
             "refundMethod": item.refund_method,
             "refundAmount": _money(item.refund_amount),
             "originalInvoiceNo": item.original_invoice_no,
+            "attachmentFileCount": len(getattr(item, "attachment_files", None) or []),
             "convertToRefundStudent": item.convert_to_refund_student,
             "unableRecoverRebate": bool(_refund_rebate_snapshot(item).get("unableRecoverRebate")),
             "unableRecoverRebateFileCount": len(_refund_rebate_snapshot(item).get("unableRecoverRebateFiles") or []),
@@ -1020,6 +1061,7 @@ def batch_create_c_order_refund_applications(
     db: Session,
     items: list[dict[str, Any]],
     refund_reason: str,
+    attachment_files: list[dict] | None,
     convert_to_refund_student: bool,
     remark: str | None,
     current_user: UnifiedUser,
@@ -1046,6 +1088,7 @@ def batch_create_c_order_refund_applications(
                 {
                     "refundMethod": "FULL",
                     "refundReason": refund_reason,
+                    "attachmentFiles": attachment_files or [],
                     "originalInvoiceNo": batch_item.get("original_invoice_no"),
                     "convertToRefundStudent": convert_to_refund_student,
                     "remark": remark,

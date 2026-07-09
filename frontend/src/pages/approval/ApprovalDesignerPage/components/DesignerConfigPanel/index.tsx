@@ -1,6 +1,7 @@
 import { type ReactNode } from "react";
 import { Button, Input, Switch } from "antd";
 import PermissionControl from "@/components/auth/PermissionControl";
+import DepartmentTreeSelect from "@/components/DepartmentTreeSelect";
 import Select from "@/components/Select";
 import type { RoleListItem, UserListItem } from "@/api/auth";
 import type {
@@ -44,8 +45,17 @@ type DesignerConfigPanelProps = {
 type ConditionFieldMeta = {
   value: string;
   label: string;
-  type: "string" | "number" | "date" | "boolean" | "user" | "department";
+  type:
+    | "string"
+    | "number"
+    | "date"
+    | "boolean"
+    | "user"
+    | "department"
+    | "role";
 };
+
+type ConditionValueKind = "scalar" | "user" | "department" | "role";
 
 const RULE_TYPE_OPTIONS = [
   { value: "DIRECT_MANAGER", label: "直属上级" },
@@ -180,6 +190,7 @@ function DesignerConfigPanel({
           <BranchEditor
             branch={selectedEntity as ApprovalDesignerConditionBranch}
             users={users}
+            roles={roles}
             variables={document.variables}
             onUpdate={(updater) => onUpdateBranch(selection.id, updater)}
             onMoveLeft={() =>
@@ -360,6 +371,7 @@ function StepEditor({
 function BranchEditor({
   branch,
   users,
+  roles,
   variables,
   onUpdate,
   onMoveLeft,
@@ -367,6 +379,7 @@ function BranchEditor({
 }: {
   branch: ApprovalDesignerConditionBranch;
   users: UserListItem[];
+  roles: RoleListItem[];
   variables: ApprovalDesignerVariable[];
   onUpdate: (
     updater: (
@@ -383,6 +396,11 @@ function BranchEditor({
   }));
   const builtInFieldOptions: ConditionFieldMeta[] = [
     { value: "applicantId", label: "提交人 (applicantId)", type: "user" },
+    {
+      value: "applicantRoleCodes",
+      label: "提交人所属角色 (applicantRoleCodes)",
+      type: "role",
+    },
     {
       value: "applicantDepartmentId",
       label: "提交部门 (applicantDepartmentId)",
@@ -458,6 +476,10 @@ function BranchEditor({
                 userOptions={users.map((user) => ({
                   value: user.id,
                   label: user.realName,
+                }))}
+                roleOptions={roles.map((role) => ({
+                  value: role.code,
+                  label: role.name,
                 }))}
                 onChange={(nextItem) =>
                   onUpdate((current) => ({
@@ -586,6 +608,7 @@ function ConditionItemEditor({
   index,
   fieldOptions,
   userOptions,
+  roleOptions,
   onChange,
   onDelete,
 }: {
@@ -593,12 +616,14 @@ function ConditionItemEditor({
   index: number;
   fieldOptions: ConditionFieldMeta[];
   userOptions: Array<{ value: number; label: string }>;
+  roleOptions: Array<{ value: string; label: string }>;
   onChange: (item: DesignerConditionItem) => void;
   onDelete: () => void;
 }) {
   const selectedFieldMeta = fieldOptions.find(
     (option) => option.value === item.field
   );
+  const valueKind = resolveConditionValueKind(selectedFieldMeta?.type);
   const operatorOptions = getOperatorOptionsByFieldType(
     selectedFieldMeta?.type
   );
@@ -665,7 +690,9 @@ function ConditionItemEditor({
         <ConditionValueEditor
           item={{ ...item, operator: normalizedOperator }}
           fieldType={selectedFieldMeta?.type}
+          valueKind={valueKind}
           userOptions={userOptions}
+          roleOptions={roleOptions}
           onChange={(value) =>
             onChange({ ...item, operator: normalizedOperator, value })
           }
@@ -679,25 +706,57 @@ function ConditionItemEditor({
 function ConditionValueEditor({
   item,
   fieldType,
+  valueKind,
   userOptions,
+  roleOptions,
   onChange,
   multiple,
 }: {
   item: DesignerConditionItem;
   fieldType?: ConditionFieldMeta["type"];
+  valueKind: ConditionValueKind;
   userOptions: Array<{ value: number; label: string }>;
+  roleOptions: Array<{ value: string; label: string }>;
   onChange: (value: string) => void;
   multiple: boolean;
 }) {
-  if (fieldType === "user") {
+  if (valueKind === "user") {
+    const value = parseSelectValue(item.value, multiple);
     return (
       <Select
         className="w-full"
         mode={multiple ? "multiple" : undefined}
-        value={parseSelectValue(item.value, multiple)}
+        value={value}
         options={userOptions}
         placeholder={multiple ? "请选择成员，可多选" : "请选择成员"}
         onChange={(value) => onChange(formatSelectValue(value))}
+      />
+    );
+  }
+
+  if (valueKind === "role") {
+    const value = parseStringSelectValue(item.value, multiple);
+    return (
+      <Select
+        className="w-full"
+        mode={multiple ? "multiple" : undefined}
+        value={value}
+        options={roleOptions}
+        placeholder={multiple ? "请选择角色，可多选" : "请选择角色"}
+        onChange={(value) => onChange(formatSelectValue(value))}
+      />
+    );
+  }
+
+  if (valueKind === "department") {
+    const value = parseSelectValue(item.value, multiple);
+    return (
+      <DepartmentTreeSelect
+        className="w-full"
+        multiple={multiple}
+        value={value}
+        placeholder={multiple ? "请选择部门，可多选" : "请选择部门"}
+        onChange={(nextValue) => onChange(formatSelectValue(nextValue))}
       />
     );
   }
@@ -725,6 +784,21 @@ function ConditionValueEditor({
       onChange={(event) => onChange(event.target.value)}
     />
   );
+}
+
+function resolveConditionValueKind(
+  fieldType?: ConditionFieldMeta["type"]
+): ConditionValueKind {
+  if (fieldType === "user") {
+    return "user";
+  }
+  if (fieldType === "role") {
+    return "role";
+  }
+  if (fieldType === "department") {
+    return "department";
+  }
+  return "scalar";
 }
 
 /**
@@ -758,7 +832,11 @@ function getOperatorOptionsByFieldType(
       )
     );
   }
-  if (fieldType === "user" || fieldType === "department") {
+  if (
+    fieldType === "user" ||
+    fieldType === "department" ||
+    fieldType === "role"
+  ) {
     return OPERATOR_OPTIONS.filter((option) =>
       ["EQ", "NE", "IN", "NOT_IN"].includes(option.value)
     );
@@ -792,6 +870,19 @@ function parseSelectValue(value: string, multiple: boolean) {
   }
   const numericValue = Number(value);
   return Number.isNaN(numericValue) ? undefined : numericValue;
+}
+
+/**
+ * Parse one stored comma-separated string value into select-compatible string values.
+ */
+function parseStringSelectValue(value: string, multiple: boolean) {
+  if (multiple) {
+    return value
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return value || undefined;
 }
 
 /**

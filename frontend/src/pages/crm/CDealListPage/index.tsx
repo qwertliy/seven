@@ -38,6 +38,7 @@ import RefundApplicationModal from "@/pages/crm/components/RefundApplicationModa
 import OrderLedgerDrawer from "@/pages/crm/components/OrderLedgerDrawer";
 import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHistoryDrawer";
 import ProductChangeApplicationDrawer from "@/pages/crm/components/ProductChangeApplicationDrawer";
+import COrderFundLedgerApprovalModal from "@/pages/crm/components/COrderFundLedgerApprovalModal";
 import ProductChangePaymentModal from "@/pages/crm/components/ProductChangePaymentModal";
 import StudentReplacementApplicationDrawer from "@/pages/crm/components/StudentReplacementApplicationDrawer";
 import COrderActions from "@/pages/crm/components/COrderActions";
@@ -72,7 +73,9 @@ import {
 } from "../cCrmShared";
 import {
   canApplyCOrderInvoice,
+  canApplyCOrderAdvanceInvoice,
   canApplyCOrderRefund,
+  canSelectCOrderForFundLedgerLink,
   canSelectCOrderForBatch,
   canStartCOrderContractSign,
   orderForAutoOnlinePayment,
@@ -302,6 +305,7 @@ function CDealListPage() {
   const [batchTailSubmitting, setBatchTailSubmitting] = useState(false);
   const [batchTailRemark, setBatchTailRemark] = useState("");
   const [batchPaymentOpen, setBatchPaymentOpen] = useState(false);
+  const [fundLedgerApprovalOpen, setFundLedgerApprovalOpen] = useState(false);
   const [batchPaymentLoading, setBatchPaymentLoading] = useState(false);
   const [batchPaymentResult, setBatchPaymentResult] = useState<{
     paymentOrderId: number;
@@ -803,23 +807,25 @@ function CDealListPage() {
         title: "开票状态",
         dataIndex: "invoiceStatus",
         width: 170,
-        render: (value: string | undefined, record) => {
+        render: (_value: string | undefined, record) => {
           const approvingAmount = Number(record.approvingInvoiceAmount || 0);
           const issuedAmount = Number(record.issuedInvoiceAmount || 0);
           const paidAmount = Number(record.paidAmount || 0);
-          const rawStatusValue = !value || value === "NONE" ? "NOT_INVOICED" : value;
-          const statusValue = rawStatusValue === "INVOICE_APPROVING" && approvingAmount <= 0
-            ? issuedAmount <= 0
+          const baseAmount = record.paymentStatus === "UNPAID" ? Number(record.amount || 0) : paidAmount;
+          const availableAmount = Math.max(0, baseAmount - issuedAmount - approvingAmount);
+          const statusValue = approvingAmount > 0
+            ? "INVOICE_APPROVING"
+            : issuedAmount <= 0
               ? "NOT_INVOICED"
-              : issuedAmount >= paidAmount && paidAmount > 0
+              : baseAmount > 0 && issuedAmount >= baseAmount
                 ? "INVOICED"
-                : "PARTIAL_INVOICED"
-            : rawStatusValue;
+                : "PARTIAL_INVOICED";
           const invoiceAmountTooltip =
             issuedAmount > 0 || approvingAmount > 0 ? (
               <div className="flex flex-col gap-1 px-1 py-0.5 text-xs leading-5 text-slate-600">
                 <div>已开 {formatCurrency(issuedAmount)}</div>
                 <div>审批中 {formatCurrency(approvingAmount)}</div>
+                <div>可开 {formatCurrency(availableAmount)}</div>
               </div>
             ) : null;
           const statusTag = (
@@ -1043,7 +1049,7 @@ function CDealListPage() {
       selectedOrders.length > 0 &&
       selectedOrders.every(
         (order) =>
-          canApplyCOrderInvoice(order) &&
+          (canApplyCOrderInvoice(order) || canApplyCOrderAdvanceInvoice(order)) &&
           order.operationScopes?.["crm:c-deal:invoice-apply"] === true,
       ),
     [selectedOrders],
@@ -1395,6 +1401,17 @@ function CDealListPage() {
                   批量开票
                 </Button>
               </PermissionControl>
+              <PermissionControl permission="crm:c-deal:fund-ledger-apply">
+                <Button
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  disabled={!selectedOrders.some((order) => order.dealPayMethod === "BANK_TRANSFER" && order.paymentStatus === "UNPAID")}
+                  onClick={() => setFundLedgerApprovalOpen(true)}
+                >
+                  流水确认
+                </Button>
+              </PermissionControl>
               {submittedFilters.status === "PARTIAL_PAID" ? (
                 <PermissionControl permission="finance:receivable:confirm-income">
                   <Button
@@ -1437,7 +1454,9 @@ function CDealListPage() {
             selectedRowKeys: selectedOrderIds,
             onChange: handleSelectedOrdersChange,
             getCheckboxProps: (record) => ({
-              disabled: submittedFilters.status === "PARTIAL_PAID" ? !canBatchLinkOrderTail(record) : !canSelectCOrderForBatch(record),
+              disabled: submittedFilters.status === "PARTIAL_PAID"
+                ? !canBatchLinkOrderTail(record)
+                : !(canSelectCOrderForBatch(record) || canSelectCOrderForFundLedgerLink(record) || canApplyCOrderAdvanceInvoice(record) || canApplyCOrderInvoice(record)),
             }),
           }}
           scroll={{ x: 2180 }}
@@ -1701,6 +1720,15 @@ function CDealListPage() {
         onSubmitted={async () => {
           await loadData();
           clearSelectedOrders();
+        }}
+      />
+      <COrderFundLedgerApprovalModal
+        open={fundLedgerApprovalOpen}
+        orders={selectedOrders.filter((order) => order.dealPayMethod === "BANK_TRANSFER")}
+        onClose={() => setFundLedgerApprovalOpen(false)}
+        onSubmitted={async () => {
+          await loadData();
+          setSelectedOrderIds([]);
         }}
       />
       <Modal

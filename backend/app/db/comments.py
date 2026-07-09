@@ -1159,6 +1159,7 @@ COLUMN_COMMENTS: Mapping[str, str] = {
     "supplier_refund_actual_amount": "供应商实际退款金额",
     "supplier_refund_confirmed_at": "供应商退款确认时间",
     "supplier_refund_processor_id": "供应商退款确认人ID",
+    "attachment_files": "退款申请附件",
     "unable_recover_rebate": "是否无法追回反费",
     "unable_recover_rebate_files": "无法追回反费特殊说明文件",
     "rebate_recovery_receivable_id": "反费追回应收ID",

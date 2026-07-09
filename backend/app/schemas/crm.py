@@ -240,6 +240,9 @@ class CConfirmDealRequest(BaseModel):
     fund_ledger_allocated_amount: float | None = Field(default=None, alias="fundLedgerAllocatedAmount", gt=0)
     service_first: bool = Field(default=False, alias="serviceFirst")
     service_first_reason: str | None = Field(default=None, alias="serviceFirstReason", max_length=1000)
+    skip_fund_ledger_link: bool = Field(default=False, alias="skipFundLedgerLink")
+    selected_fee_component_ids: list[int] | None = Field(default=None, alias="selectedFeeComponentIds", max_length=100)
+    training_fee_amount: float | None = Field(default=None, alias="trainingFeeAmount", ge=0)
     contract_template_id: int | None = Field(default=None, alias="contractTemplateId")
     amount: float = Field(ge=0)
     special_terms: str | None = Field(default=None, alias="specialTerms")
@@ -344,6 +347,7 @@ class COrderRefundApplicationCreateRequest(BaseModel):
     refund_sku_item_ids: list[int] = Field(default_factory=list, alias="refundSkuItemIds")
     refund_reason: str = Field(alias="refundReason", min_length=1, max_length=500)
     original_invoice_no: str | None = Field(default=None, alias="originalInvoiceNo", max_length=128)
+    attachment_files: list[dict] = Field(default_factory=list, alias="attachmentFiles")
     convert_to_refund_student: bool = Field(default=True, alias="convertToRefundStudent")
     unable_recover_rebate: bool = Field(default=False, alias="unableRecoverRebate")
     unable_recover_rebate_files: list[dict] = Field(default_factory=list, alias="unableRecoverRebateFiles")
@@ -358,6 +362,7 @@ class COrderRefundApplicationBatchCreateItem(BaseModel):
 class COrderRefundApplicationBatchCreateRequest(BaseModel):
     items: list[COrderRefundApplicationBatchCreateItem] = Field(min_length=1)
     refund_reason: str = Field(alias="refundReason", min_length=1, max_length=500)
+    attachment_files: list[dict] = Field(default_factory=list, alias="attachmentFiles")
     convert_to_refund_student: bool = Field(default=True, alias="convertToRefundStudent")
     remark: str | None = None
 

@@ -4,6 +4,7 @@ import DataTable from "@/components/DataTable";
 import ApplicationDateShortcutBar, { type ApplicationDateRangeKey, type ApplicationDateRangeValue } from "@/components/finance/ApplicationDateShortcutBar";
 import PageHeader from "@/components/PageHeader";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
+import FileAssetList from "@/components/FileAssetList";
 import PermissionControl from "@/components/auth/PermissionControl";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import StatusTag from "@/components/StatusTag";
@@ -376,6 +377,15 @@ function RefundApplicationPage() {
             <div>
               <div className="mb-2 font-medium text-slate-700">退费原因</div>
               <div className="rounded border border-slate-200 bg-slate-50 p-3 text-slate-700">{detail.refundReason}</div>
+            </div>
+            <div>
+              <div className="mb-2 font-medium text-slate-700">退款附件</div>
+              <FileAssetList
+                files={detail.attachmentFiles || []}
+                bizType="finance_refund"
+                bizId={detail.id}
+                emptyText="暂无退款附件"
+              />
             </div>
             {detail.refundSkuItems.length ? (
               <div>
