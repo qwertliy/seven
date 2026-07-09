@@ -2966,6 +2966,34 @@ def assert_rebate_file_access(db: Session, application_id: int, key: str, curren
         raise AppError("STORAGE-FILE-FORBIDDEN-001", "文件不属于当前业务记录", 403)
 
 
+def assert_invoice_file_access(db: Session, application_id: int, key: str, current_user: UnifiedUser) -> None:
+    """Validate whether the current user can read one invoice attachment key."""
+    application = _get_invoice_application_or_404(db, application_id)
+    try:
+        _assert_related_visible(application.owner_id, application.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:detail")[1])
+    except AppError:
+        request_owner_id = (
+            db.query(FinanceInvoiceApprovalRequest.created_by)
+            .filter(
+                FinanceInvoiceApprovalRequest.id == application.request_id,
+                FinanceInvoiceApprovalRequest.is_deleted.is_(False),
+            )
+            .scalar()
+        )
+        if request_owner_id != current_user.id:
+            raise
+    document_keys = {
+        str(document.get("key") or "")
+        for document in (application.invoice_files or [])
+        if isinstance(document, dict)
+    }
+    if key not in document_keys:
+        raise AppError("STORAGE-FILE-FORBIDDEN-001", "文件不属于当前业务记录", 403)
+    set_audit_target("finance_invoice_application", application.id, application.application_no)
+    set_audit_content(f"下载开票申请【{application.application_no}】发票文件")
+    set_audit_diff({"applicationNo": application.application_no, "fileKey": key})
+
+
 def _serialize_rebate_application(
     row: FinanceRebateApplication,
     owner_name: str | None,
