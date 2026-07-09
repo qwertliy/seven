@@ -118,6 +118,11 @@ def _seed_user(db_session) -> UnifiedUser:
     return user
 
 
+def _confirm_deal_request(data: dict) -> CConfirmDealRequest:
+    """Build a C-end deal request with the now-required deal remark."""
+    return CConfirmDealRequest.model_validate({"remark": "测试成交备注编码QDPEL000297", **data})
+
+
 def _create_enterprise_and_opportunity(db_session, user: UnifiedUser, *, need_bidding: bool):
     """Create the shared enterprise and opportunity fixtures."""
     enterprise = create_enterprise(
@@ -599,7 +604,7 @@ def test_c_contract_signing_url_uses_online_frontend_domain(db_session) -> None:
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "manual",
                 "studentDealMode": "NEW",
@@ -1182,7 +1187,7 @@ def test_confirm_c_deal_rejects_existing_effective_certificate_order(db_session)
     with pytest.raises(AppError) as exc_info:
         confirm_c_deal(
             db_session,
-            CConfirmDealRequest.model_validate(
+            _confirm_deal_request(
                 {
                     "sourceType": "customer",
                     "sourceId": customer.id,
@@ -1205,6 +1210,36 @@ def test_confirm_c_deal_rejects_existing_effective_certificate_order(db_session)
 
     assert exc_info.value.code == "CRM-C-DEAL-STUDENT-CERTIFICATE-EXISTS"
     assert exc_info.value.message == f"该学员已有{certificate.certificate_name}标准班型订单，不能再次成交对应产品"
+
+
+def test_confirm_c_deal_requires_remark(db_session) -> None:
+    """Verify deal confirmation requires a business remark."""
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+
+    with pytest.raises(AppError) as exc_info:
+        confirm_c_deal(
+            db_session,
+            CConfirmDealRequest.model_validate(
+                {
+                    "sourceType": "manual",
+                    "studentDealMode": "NEW",
+                    "customerName": "缺备注客户",
+                    "phone": "13800138100",
+                    "idCardNo": "110101199301011234",
+                    "sex": "1",
+                    "studentRegionType": "MAIN_CITY",
+                    "isEmployed": True,
+                    "productId": product.id,
+                    "amount": 1280.0,
+                    "remark": "   ",
+                }
+            ),
+            user,
+        )
+
+    assert exc_info.value.code == "CRM-C-DEAL-REMARK-001"
+    assert exc_info.value.message == "请填写成交备注"
 
 
 def test_confirm_c_deal_allows_same_certificate_non_standard_product(db_session) -> None:
@@ -1270,7 +1305,7 @@ def test_confirm_c_deal_allows_same_certificate_non_standard_product(db_session)
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "customer",
                 "sourceId": customer.id,
@@ -1357,7 +1392,7 @@ def test_confirm_c_deal_ignores_existing_single_service_order_for_standard_block
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "customer",
                 "sourceId": customer.id,
@@ -1416,7 +1451,7 @@ def test_confirm_c_deal_accepts_existing_student_without_identity_payload(db_ses
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "studentDealMode": "EXISTING",
                 "studentId": student.id,
@@ -1458,7 +1493,7 @@ def test_confirm_c_deal_updates_source_customer_basic_info(db_session) -> None:
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "customer",
                 "sourceId": customer.id,
@@ -1518,7 +1553,7 @@ def test_confirm_c_deal_allows_service_first_without_channel(db_session, monkeyp
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "manual",
                 "studentDealMode": "NEW",
@@ -1576,7 +1611,7 @@ def test_service_first_approval_sends_feishu_deal_success_card(db_session, monke
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "manual",
                 "studentDealMode": "NEW",
@@ -1697,7 +1732,7 @@ def test_confirm_c_deal_bank_transfer_with_fund_ledger_sends_feishu_deal_success
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "manual",
                 "studentDealMode": "NEW",
@@ -1752,7 +1787,7 @@ def test_confirm_c_deal_creates_contract_approval_instance_when_required(db_sess
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "manual",
                 "studentDealMode": "NEW",
@@ -1789,7 +1824,7 @@ def test_confirm_c_deal_allows_direct_payment_without_contract_when_no_channel(d
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "manual",
                 "studentDealMode": "NEW",
@@ -1874,7 +1909,7 @@ def test_confirm_c_deal_allows_bank_transfer_without_channel(db_session, monkeyp
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "manual",
                 "studentDealMode": "NEW",
@@ -1926,7 +1961,7 @@ def test_confirm_c_deal_allows_free_service_without_channel(db_session, monkeypa
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "manual",
                 "studentDealMode": "NEW",
@@ -2045,7 +2080,7 @@ def test_manual_existing_student_deal_owner_uses_current_user(db_session) -> Non
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "studentDealMode": "EXISTING",
                 "studentId": student.id,

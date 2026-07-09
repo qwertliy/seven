@@ -7121,6 +7121,9 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         raise AppError("CRM-C-DEAL-SOURCE-001", "成交来源不合法", 400)
     if payload.source_type in {"lead", "customer"} and payload.source_id is None:
         raise AppError("CRM-C-DEAL-SOURCE-002", "成交来源ID不能为空", 400)
+    payload.remark = _normalize_text(payload.remark)
+    if not payload.remark:
+        raise AppError("CRM-C-DEAL-REMARK-001", "请填写成交备注", 400)
     student_deal_mode = (payload.student_deal_mode or "NEW").strip().upper()
     if student_deal_mode not in {"NEW", "EXISTING"}:
         raise AppError("CRM-C-DEAL-STUDENT-MODE-001", "学员成交类型不合法", 400)
