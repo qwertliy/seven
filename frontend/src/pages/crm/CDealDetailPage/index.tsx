@@ -17,7 +17,7 @@ import PageHeader from "@/components/PageHeader";
 import StatusTag from "@/components/StatusTag";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import UserProfilePopover from "@/components/UserProfilePopover";
-import { formatCurrency } from "@/components/crm/crmShared";
+import { formatCurrency, getCOrderFeeStatusTag } from "@/components/crm/crmShared";
 import PermissionControl from "@/components/auth/PermissionControl";
 import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import {
@@ -262,7 +262,7 @@ function CDealDetailPage() {
                             <th>已收</th>
                             <th>已退</th>
                             <th>计收入</th>
-                            <th>应付</th>
+                            <th>状态</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -274,7 +274,13 @@ function CDealDetailPage() {
                               <td>{formatCurrency(item.paidAmount)}</td>
                               <td>{formatCurrency(item.refundedAmount)}</td>
                               <td>{item.revenueIncluded ? "是" : "否"}</td>
-                              <td>{item.payableRequired ? "需应付" : "无需应付"}</td>
+                              <td>
+                                {(() => {
+                                  const statusTag = getCOrderFeeStatusTag(item);
+                                  if (!statusTag) return "-";
+                                  return <Tag color={statusTag.color}>{statusTag.label}</Tag>;
+                                })()}
+                              </td>
                             </tr>
                           ))}
                         </tbody>

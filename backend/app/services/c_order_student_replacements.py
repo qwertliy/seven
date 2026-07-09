@@ -287,7 +287,6 @@ def _candidate_order_query(db: Session, student_id: int):
         db.query(COrder)
         .filter(
             COrder.student_id == student_id,
-            COrder.channel_id.is_not(None),
             COrder.product_id.is_not(None),
             COrder.is_deleted.is_(False),
         )
@@ -322,8 +321,6 @@ def list_student_replacement_candidate_orders(db: Session, order_id: int, curren
 
 def _replacement_block_reason(db: Session, order: COrder) -> str | None:
     """Return why an order cannot be replaced, if blocked."""
-    if order.channel_id is None:
-        return "订单未绑定渠道"
     if order.student_id is None:
         return "订单未绑定学员"
     if order.order_effect_status == "INVALID":

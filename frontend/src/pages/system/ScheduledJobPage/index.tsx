@@ -64,7 +64,7 @@ const handlerOptions = [
   { label: "AI消息同步", value: "ai_phone_message_sync" },
   { label: "AI手机员工同步", value: "ai_phone_employee_sync" },
   { label: "鉴定站同步", value: "fire_operator_station_sync" },
-  { label: "开票补偿", value: "baiwang_invoice_compensation" },
+  { label: "开票补偿", value: "invoice_compensation" },
 ];
 
 function runStatusNode(value?: string) {

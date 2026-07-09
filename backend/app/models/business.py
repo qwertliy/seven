@@ -1410,7 +1410,7 @@ class FinanceInvoiceExternalRecord(AuditMixin, Base):
     application_id: Mapped[int] = mapped_column(ForeignKey("finance_invoice_applications.id"), index=True, nullable=False)
     adjustment_id: Mapped[int | None] = mapped_column(ForeignKey("finance_invoice_adjustment_records.id"), index=True)
     operation_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
-    external_platform: Mapped[str] = mapped_column(String(32), default="BAIWANG", nullable=False)
+    external_platform: Mapped[str] = mapped_column(String(32), default="FAPIAOYUN", nullable=False)
     serial_no: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     request_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     request_payload: Mapped[dict | None] = mapped_column(JSON)
