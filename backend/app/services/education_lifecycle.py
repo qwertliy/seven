@@ -12,6 +12,7 @@ from app.core.operation_audit import set_audit_content, set_audit_diff, set_audi
 from app.models.auth import UnifiedPermission, UnifiedRolePermission, UnifiedUser, UnifiedUserRole
 from app.models.business import COrder, COrderFeeItem, FinanceAppraisalFeeAdvancePayment, FinanceAppraisalFeeApplication, FinanceAppraisalFeeApplicationItem, Student
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
+from app.models.product import CourseProduct
 from app.models.education_lifecycle import (
     EducationExamArrangement,
     EducationExamRule,
@@ -182,6 +183,14 @@ def _active_lifecycle_order_sql_conditions(alias: str = "o") -> list[str]:
         f"OR ({alias}.service_first = true AND {alias}.service_first_approval_status = 'APPROVED')"
         ")",
     ]
+
+
+def _standard_class_order_conditions() -> tuple[Any, ...]:
+    """Return ORM filters for standard-class orders used by education workflows."""
+    return (
+        CourseProduct.is_deleted.is_(False),
+        CourseProduct.product_type == "STANDARD_CLASS",
+    )
 
 
 def _order_student_snapshot(order: COrder) -> dict[str, Any]:
@@ -406,10 +415,12 @@ def _assert_order_operation_scope(
     query = (
         db.query(COrder.id)
         .join(Student, COrder.student_id == Student.id)
+        .join(CourseProduct, COrder.product_id == CourseProduct.id)
         .filter(
             COrder.id == order_id,
             *_active_lifecycle_order_conditions(),
             Student.is_deleted.is_(False),
+            *_standard_class_order_conditions(),
         )
     )
     if _apply_order_scope(
@@ -452,10 +463,12 @@ def _operation_scoped_order_ids(
     query = (
         db.query(COrder.id)
         .join(Student, COrder.student_id == Student.id)
+        .join(CourseProduct, COrder.product_id == CourseProduct.id)
         .filter(
             COrder.id.in_(order_ids),
             *_active_lifecycle_order_conditions(),
             Student.is_deleted.is_(False),
+            *_standard_class_order_conditions(),
         )
     )
     return {
@@ -1156,12 +1169,14 @@ def _order_context_or_404(db: Session, order_id: int) -> tuple[COrder, Student, 
     row = (
         db.query(COrder, Student, Certificate, WorkType)
         .join(Student, COrder.student_id == Student.id)
+        .join(CourseProduct, COrder.product_id == CourseProduct.id)
         .outerjoin(Certificate, COrder.certificate_id == Certificate.id)
         .outerjoin(WorkType, Certificate.work_type_id == WorkType.id)
         .filter(
             COrder.id == order_id,
             *_active_lifecycle_order_conditions(),
             Student.is_deleted.is_(False),
+            *_standard_class_order_conditions(),
         )
         .first()
     )
@@ -1452,11 +1467,13 @@ def lifecycle_base_query(db: Session, current_user: UnifiedUser, work_type_id: i
     query = (
         db.query(COrder, Student, Certificate, WorkType)
         .outerjoin(Student, COrder.student_id == Student.id)
+        .join(CourseProduct, COrder.product_id == CourseProduct.id)
         .outerjoin(Certificate, COrder.certificate_id == Certificate.id)
         .outerjoin(WorkType, Certificate.work_type_id == WorkType.id)
         .filter(
             *_active_lifecycle_order_conditions(),
             or_(COrder.student_order_type.is_(None), COrder.student_order_type != "APPRAISAL_FEE_PAYMENT"),
+            *_standard_class_order_conditions(),
         )
     )
     work_type_ids = _work_type_ids_for_lifecycle(db, work_type_id)
@@ -3263,7 +3280,15 @@ def save_student_material_context(
 
 def _student_order_for_materials(db: Session, student_id: int, order_id: int | None = None) -> COrder:
     """Return the order used by student-list material actions."""
-    query = db.query(COrder).filter(COrder.student_id == student_id, *_active_lifecycle_order_conditions())
+    query = (
+        db.query(COrder)
+        .join(CourseProduct, COrder.product_id == CourseProduct.id)
+        .filter(
+            COrder.student_id == student_id,
+            *_active_lifecycle_order_conditions(),
+            *_standard_class_order_conditions(),
+        )
+    )
     if order_id:
         query = query.filter(COrder.id == order_id)
     item = query.order_by(COrder.created_at.desc(), COrder.id.desc()).first()
@@ -3342,12 +3367,14 @@ def _exam_time_import_candidate_rows(
     query = (
         db.query(COrder, Student.id_card_no, WorkDirection.name, WorkLevel.name)
         .join(Student, COrder.student_id == Student.id)
+        .join(CourseProduct, COrder.product_id == CourseProduct.id)
         .join(Certificate, COrder.certificate_id == Certificate.id)
         .join(WorkDirection, Certificate.work_direction_id == WorkDirection.id)
         .join(WorkLevel, Certificate.work_level_id == WorkLevel.id)
         .filter(
             *_active_lifecycle_order_conditions(),
             Student.is_deleted.is_(False),
+            *_standard_class_order_conditions(),
             or_(COrder.student_order_type.is_(None), COrder.student_order_type != "APPRAISAL_FEE_PAYMENT"),
             func.lower(func.regexp_replace(Student.id_card_no, r"\s+", "", "g")).in_(sorted(id_card_nos)),
         )
@@ -4779,8 +4806,11 @@ def _exam_score_base_sql(where_sql: str) -> str:
                 COALESCE(o.exam_status, 'WAIT_EXAM') AS exam_status
             FROM c_orders o
             JOIN students s ON o.student_id = s.id
+            JOIN course_products cp ON o.product_id = cp.id
             LEFT JOIN certificates c ON o.certificate_id = c.id
             WHERE {where_sql}
+              AND cp.is_deleted = false
+              AND cp.product_type = 'STANDARD_CLASS'
         )
     """
 
@@ -4917,9 +4947,10 @@ def list_exam_scores(
     rows = (
         db.query(COrder, Student, Certificate, WorkType)
         .join(Student, COrder.student_id == Student.id)
+        .join(CourseProduct, COrder.product_id == CourseProduct.id)
         .outerjoin(Certificate, COrder.certificate_id == Certificate.id)
         .outerjoin(WorkType, Certificate.work_type_id == WorkType.id)
-        .filter(COrder.id.in_(order_ids))
+        .filter(COrder.id.in_(order_ids), *_standard_class_order_conditions())
         .all()
     )
     rows.sort(key=lambda row: order_position.get(row[0].id, 0))
@@ -4973,9 +5004,15 @@ def get_exam_score_detail(db: Session, current_user: UnifiedUser, order_id: int)
     query = (
         db.query(COrder, Student, Certificate, WorkType)
         .join(Student, COrder.student_id == Student.id)
+        .join(CourseProduct, COrder.product_id == CourseProduct.id)
         .outerjoin(Certificate, COrder.certificate_id == Certificate.id)
         .outerjoin(WorkType, Certificate.work_type_id == WorkType.id)
-        .filter(COrder.id == order_id, COrder.is_deleted.is_(False), Student.is_deleted.is_(False))
+        .filter(
+            COrder.id == order_id,
+            COrder.is_deleted.is_(False),
+            Student.is_deleted.is_(False),
+            *_standard_class_order_conditions(),
+        )
     )
     row = _apply_order_scope(query, visible_user_ids).first()
     if row is None:
@@ -5496,6 +5533,7 @@ def save_exam_scores(
     query = (
         db.query(COrder, Student, Certificate, WorkType)
         .join(Student, COrder.student_id == Student.id)
+        .join(CourseProduct, COrder.product_id == CourseProduct.id)
         .outerjoin(Certificate, COrder.certificate_id == Certificate.id)
         .outerjoin(WorkType, Certificate.work_type_id == WorkType.id)
         .filter(COrder.id == order_id, COrder.is_deleted.is_(False), Student.is_deleted.is_(False))
