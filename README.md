@@ -6,6 +6,7 @@
 
 - backend：FastAPI 统一权限中心与基础后端服务
 - frontend：React + Vite + Bootstrap 5 管理后台前端
+- student-portal：Taro + React + TypeScript 学员端，支持 H5 与微信小程序
 - gateway：Nginx 统一入口网关
 - sync-service：数据同步服务骨架
 - migration-docs：原型与迁移相关文档
@@ -29,6 +30,7 @@
 jh-edu/
 ├── backend/
 ├── frontend/
+├── student-portal/
 ├── gateway/
 ├── sync-service/
 ├── migration-docs/
@@ -89,6 +91,10 @@ postgresql+psycopg://mazhaolin:postgres123456@47.109.153.40:5432/jh_edu_test
 
 - [.env.example](jh-edu/frontend/.env.example)
 
+学员端环境文件：
+
+- [.env](jh-edu/student-portal/.env)
+
 当前本地关键配置为：
 
 - PostgreSQL：`jh_edu`
@@ -96,6 +102,7 @@ postgresql+psycopg://mazhaolin:postgres123456@47.109.153.40:5432/jh_edu_test
 - 后端：`http://127.0.0.1:8000`
 - 网关：`http://127.0.0.1:8080`
 - 前端默认开发端口：`5173`
+- 学员端 H5 默认开发端口：`3000`
 
 ## 后端运行
 
@@ -182,6 +189,72 @@ npm run build
 cd frontend
 npm run lint
 ```
+
+## 学员端运行
+
+学员端目录：
+
+- [student-portal](jh-edu/student-portal)
+
+学员端基于 Taro 4 + React + TypeScript 开发，同一套源码支持 H5 和微信小程序。
+
+### 1. 安装依赖
+
+```bash
+cd student-portal
+npm install
+```
+
+### 2. 确认环境配置
+
+学员端环境文件已提交到 Git：
+
+- [.env](jh-edu/student-portal/.env)
+
+当前本地配置为：
+
+```env
+process.env.NODE_ENV=development
+TARO_APP_API_BASE_URL=http://localhost:8000
+TARO_APP_REQUEST_TIMEOUT=30000
+```
+
+启动前需先确认后端服务已启动，且 `TARO_APP_API_BASE_URL` 指向的接口地址可访问。
+
+### 3. 启动 H5
+
+```bash
+cd student-portal
+npm run dev:h5
+```
+
+启动后访问：
+
+```text
+http://localhost:3000
+```
+
+### 4. 启动微信小程序
+
+```bash
+cd student-portal
+npm run dev:weapp
+```
+
+编译产物目录：
+
+```text
+student-portal/dist/weapp
+```
+
+微信开发者工具导入方式：
+
+1. 打开微信开发者工具
+2. 选择“导入项目”
+3. 项目目录选择 `student-portal`
+4. 小程序源码目录使用 `dist/weapp`，该路径已在 `project.config.json` 中配置
+
+保持 `npm run dev:weapp` 运行，代码变更后会自动重新编译到 `dist/weapp`，微信开发者工具中重新编译即可查看最新效果。
 
 ## 网关运行
 
@@ -274,7 +347,8 @@ python app/main.py
 2. Redis
 3. backend
 4. frontend
-5. gateway
+5. student-portal
+6. gateway
 
 ## 默认登录账号
 
@@ -286,6 +360,7 @@ python app/main.py
 登录入口通常通过前端或网关访问：
 
 - 前端开发服务：`http://127.0.0.1:5173`
+- 学员端 H5：`http://127.0.0.1:3000`
 - 网关入口：`http://127.0.0.1:8080`
 
 如果 5173 被占用，Vite 会自动切到其他端口。
@@ -309,6 +384,15 @@ npm run lint
 npm run build
 ```
 
+### 学员端检查与构建
+
+```bash
+cd student-portal
+npm run typecheck
+npm run build:h5
+npm run build:weapp
+```
+
 ### 登录接口验证
 
 ```bash
@@ -322,6 +406,7 @@ curl -X POST http://127.0.0.1:8000/api/auth/login \
 - 前端使用 Vite 7，建议 Node.js 版本不低于 20.19
 - 若前端点击登录后无响应，先确认前端是否已加载最新代码，并使用密码 `Admin@123456`
 - 若 5173 端口被占用，前端可能自动切换到 5174 或其他端口
+- 学员端 H5 默认使用 3000 端口，小程序编译产物位于 `student-portal/dist/weapp`
 - 当前同步服务仍为骨架实现，Canal 增量消费尚未接入
 - 当前网关主要用于本地联调，生产环境还需要补充更完整的 Nginx 部署方式
 
