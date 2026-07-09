@@ -48,6 +48,7 @@ import RebateApplicationSubmitDrawer from "@/components/finance/RebateApplicatio
 import InvoiceApprovalSubmitDrawer from "@/components/finance/InvoiceApprovalSubmitDrawer";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import ApprovalStatusTag from "@/components/approval/ApprovalStatusTag";
+import AcademicTeacherSelect from "@/components/AcademicTeacherSelect";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import StatusTag from "@/components/StatusTag";
@@ -207,6 +208,7 @@ type DealSearchFilters = {
   invoiceStatus?: string;
   productSelection?: ProductCascadeValue;
   ownerId?: number;
+  teacherId?: number;
   createdAtRange: DateRangeValue;
   paidAtRange: DateRangeValue;
 };
@@ -255,6 +257,7 @@ function CDealListPage() {
     invoiceStatus: undefined,
     productSelection: undefined,
     ownerId: undefined,
+    teacherId: undefined,
     createdAtRange: null,
     paidAtRange: null,
   });
@@ -278,6 +281,7 @@ function CDealListPage() {
   const [paidAtRange, setPaidAtRange] = useState<DateRangeValue>(null);
   const [productSelection, setProductSelection] = useState<ProductCascadeValue>();
   const [ownerId, setOwnerId] = useState<number>();
+  const [teacherId, setTeacherId] = useState<number>();
   const [siteId, setSiteId] = useState<number>();
   const [createdAtSortOrder, setCreatedAtSortOrder] = useState<"ascend" | "descend" | undefined>();
   const [page, setPage] = useState(1);
@@ -581,6 +585,7 @@ function CDealListPage() {
     workLevelId: submittedFilters.productSelection?.workLevelId,
     workDirectionId: submittedFilters.productSelection?.workDirectionId,
     ownerId: ownerScopeType === "SELF" ? undefined : submittedFilters.ownerId,
+    teacherId: submittedFilters.teacherId,
     createdAtStart: submittedFilters.createdAtRange?.[0]?.startOf("day").toISOString(),
     createdAtEnd: submittedFilters.createdAtRange?.[1]?.endOf("day").toISOString(),
     paidAtStart: submittedFilters.paidAtRange?.[0]?.startOf("day").toISOString(),
@@ -653,6 +658,7 @@ function CDealListPage() {
       invoiceStatus: hasPatch("invoiceStatus") ? patch.invoiceStatus : invoiceStatus,
       productSelection: hasPatch("productSelection") ? patch.productSelection : productSelection,
       ownerId: hasPatch("ownerId") ? patch.ownerId : ownerId,
+      teacherId: hasPatch("teacherId") ? patch.teacherId : teacherId,
       createdAtRange: hasPatch("createdAtRange") ? patch.createdAtRange : createdAtRange,
       paidAtRange: hasPatch("paidAtRange") ? patch.paidAtRange : paidAtRange,
     };
@@ -743,6 +749,16 @@ function CDealListPage() {
           <Tooltip placement="topLeft" title={value || "-"}>
             <span>{value || "-"}</span>
           </Tooltip>
+        ),
+      },
+      {
+        title: "班主任",
+        dataIndex: "headTeacher",
+        width: 150,
+        render: (_, record) => (
+          record.headTeacher ? (
+            <UserProfilePopover userId={record.headTeacher.id} name={record.headTeacher.name || undefined} />
+          ) : "-"
         ),
       },
       {
@@ -951,6 +967,7 @@ function CDealListPage() {
     setCreatedAtRange(null);
     setPaidAtRange(null);
     setOwnerId(undefined);
+    setTeacherId(undefined);
     setCreatedAtSortOrder(undefined);
     setPage(1);
     setSubmittedFilters({
@@ -962,6 +979,7 @@ function CDealListPage() {
       invoiceStatus: undefined,
       productSelection: undefined,
       ownerId: undefined,
+      teacherId: undefined,
       createdAtRange: null,
       paidAtRange: null,
     });
@@ -1261,6 +1279,15 @@ function CDealListPage() {
               size="large"
               value={paidAtRange}
               onChange={(value) => setPaidAtRange(value)}
+            />
+          </div>
+          <div className="c-deal-filter-teacher">
+            <label className="prototype-filter-label">班主任</label>
+            <AcademicTeacherSelect
+              allowClear
+              value={teacherId}
+              onChange={setTeacherId}
+              placeholder="全部班主任"
             />
           </div>
           {ownerScopeType !== "SELF" ? (
