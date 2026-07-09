@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button, Card, DatePicker, Form, Input, Space, Statistic, Tooltip, message, type TableColumnsType } from "antd";
 import { Download, RefreshCw, Search, Send, Truck } from "lucide-react";
 import { fetchStudentOrders, type StudentOrderListItem, type StudentOrderListStats } from "@/api/students";
@@ -12,12 +12,14 @@ import UserProfilePopover from "@/components/UserProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import StatusTag from "@/components/StatusTag";
+import InvoiceApprovalSubmitDrawer from "@/components/finance/InvoiceApprovalSubmitDrawer";
 import SupplierExpenseApplicationSubmitModal from "@/components/finance/SupplierExpenseApplicationSubmitModal";
 import StudentOrderSupplierAssignModal from "./components/StudentOrderSupplierAssignModal";
 import { STUDENT_GENDER_LABELS } from "@/constants/student";
 import { formatDateTime } from "@/utils/date";
 import { formatCurrency } from "@/components/crm/crmShared";
 import { enumLabel } from "@/pages/crm/cCrmShared";
+import { canApplyCOrderAnyInvoice } from "@/pages/crm/cOrderActions";
 import "@/styles/common.css";
 
 type FilterValues = {
@@ -49,12 +51,14 @@ function StudentOrderListPage() {
   const [total, setTotal] = useState(0);
   const [supplierAssignOpen, setSupplierAssignOpen] = useState(false);
   const [supplierExpenseOpen, setSupplierExpenseOpen] = useState(false);
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
+  const [invoiceOrders, setInvoiceOrders] = useState<StudentOrderListItem[]>([]);
   const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
 
   /**
    * Load paginated student orders with current filters.
    */
-  async function loadOrders(nextPage = page, nextPageSize = pageSize) {
+  const loadOrders = useCallback(async (nextPage: number, nextPageSize: number) => {
     const values = form.getFieldsValue();
     const range = values.effectiveRange as
       | [{ format: (pattern: string) => string }, { format: (pattern: string) => string }]
@@ -84,11 +88,11 @@ function StudentOrderListPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [form, messageApi]);
 
   useEffect(() => {
     void loadOrders(1, 10);
-  }, []);
+  }, [loadOrders]);
 
   const columns: TableColumnsType<StudentOrderListItem> = [
     {
@@ -238,24 +242,41 @@ function StudentOrderListPage() {
     {
       title: "操作",
       key: "actions",
-      width: 150,
+      width: 230,
       fixed: "right",
       render: (_, record) => (
         <div className="prototype-table-actions pr-2">
-          <StudentProfilePopover
-            studentId={record.studentId}
-            name={record.studentName}
-            phone={record.phone}
-            idCardNo={record.idCardNo}
-            certificateName={record.certificateName}
-            maskPhone
-            hideOrderRecords
-            trigger={(openStudentDetail) => (
-              <Button size="small" color="default" variant="filled" onClick={openStudentDetail}>
-                查看
-              </Button>
-            )}
-          />
+          <Space size={8}>
+            <StudentProfilePopover
+              studentId={record.studentId}
+              name={record.studentName}
+              phone={record.phone}
+              idCardNo={record.idCardNo}
+              certificateName={record.certificateName}
+              maskPhone
+              hideOrderRecords
+              trigger={(openStudentDetail) => (
+                <Button size="small" color="default" variant="filled" onClick={openStudentDetail}>
+                  查看
+                </Button>
+              )}
+            />
+            <PermissionControl permission="crm:c-deal:invoice-apply">
+              {canApplyCOrderAnyInvoice(record) ? (
+                <Button
+                  size="small"
+                  color="default"
+                  variant="filled"
+                  onClick={() => {
+                    setInvoiceOrders([record]);
+                    setInvoiceOpen(true);
+                  }}
+                >
+                  开票
+                </Button>
+              ) : null}
+            </PermissionControl>
+          </Space>
         </div>
       ),
     },
@@ -356,6 +377,18 @@ function StudentOrderListPage() {
         open={supplierExpenseOpen}
         onClose={() => setSupplierExpenseOpen(false)}
         onSubmitted={() => loadOrders(page, pageSize)}
+      />
+      <InvoiceApprovalSubmitDrawer
+        open={invoiceOpen}
+        sourceMode="orders"
+        orders={invoiceOrders}
+        onClose={() => {
+          setInvoiceOpen(false);
+          setInvoiceOrders([]);
+        }}
+        onSubmitted={async () => {
+          await loadOrders(page, pageSize);
+        }}
       />
       <ApprovalDetailDrawer
         open={Boolean(approvalInstanceId)}
