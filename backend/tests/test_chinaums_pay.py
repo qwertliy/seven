@@ -17,10 +17,11 @@ from app.db.base import Base
 from app.core.app import create_app
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance
 from app.models.auth import SystemLog, UnifiedPermission, UnifiedRole, UnifiedRolePermission, UnifiedUser, UnifiedUserRole
+from app.models.booking import StudentBookingEntitlement
 from app.models.business import COrder, COrderFeeItem, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderProductChangeApplication, COrderRefundApplication, COrderStudentReplacementApplication, Customer, FeishuDealSuccessNotification, FinanceAppraisalFeeApplication, FinanceFundLedger, HanlianAcademyStudentSyncRecord, Student, SystemBusinessSubject, SystemPaymentChannelConfig, SystemReceiptAccount
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.education_lifecycle import EducationExamArrangement
-from app.models.product import CourseProduct, CourseProductFeeComponent
+from app.models.product import CourseProduct, CourseProductFeeComponent, CourseProductSku, CourseSku
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentNotifyPayload, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.schemas.crm import CPaymentRecordCreateRequest
 from app.schemas.admin_manage import FinanceInvoiceOrderApprovalSubmitRequest
@@ -34,7 +35,7 @@ from app.services.chinaums_pay import (
     refresh_chinaums_payment_qrcode,
     sync_chinaums_payment_status,
 )
-from app.services.crm_c import create_c_payment_record, list_c_order_ledger_records, simulate_c_order_payment
+from app.services.crm_c import create_c_payment_record, ensure_c_order_effective_side_effects, list_c_order_ledger_records, simulate_c_order_payment
 from app.services.c_order_refunds import _create_refund_fund_ledger
 from app.services.finance import create_finance_appraisal_fee_application_from_orders, list_finance_invoice_order_candidates, preview_finance_appraisal_fee_application, submit_finance_invoice_order_approval_request
 from app.services.finance import create_payment_channel_config
@@ -586,6 +587,94 @@ def _seed_paid_appraisal_order(db, *, order_no: str, student_no: str, subject_id
     )
     db.commit()
     return order
+
+
+def test_paid_order_grants_booking_entitlement_from_offline_delivery_sku() -> None:
+    """Verify paid orders grant booking rights from OFFLINE_BOOKING delivery SKUs."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        product = CourseProduct(
+            product_name="可线下约课产品",
+            product_code="CPBOOK5",
+            certificate_id=1,
+            product_type="CERT_SERVICE",
+            sales_channel="ONLINE",
+            sale_price=1280,
+            base_price=1280,
+            original_price=1280,
+            status="ACTIVE",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        sku = CourseSku(
+            sku_code="SKUCERTKXXYK5CBOOK",
+            sku_name="可线下约课5次",
+            category="CERT_SERVICE",
+            delivery_template="OFFLINE_BOOKING",
+            activation_rule_type="OFFLINE_BOOKING",
+            activation_rule_config={"bookingLimitType": "LIMITED", "bookingLimitCount": 5},
+            resource_refs=[],
+            sale_mode="BUNDLE_ONLY",
+            base_price=0,
+            status="ACTIVE",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        customer = Customer(
+            customer_name="约课权益客户",
+            phone="13800001009",
+            owner_id=user.id,
+            status="DEAL",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([product, sku, customer])
+        db.flush()
+        db.add(
+            CourseProductSku(
+                product_id=product.id,
+                sku_id=sku.id,
+                quantity=1,
+                status="ACTIVE",
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        order = COrder(
+            order_no="ORDERBOOK5",
+            customer_id=customer.id,
+            owner_id=user.id,
+            customer_name=customer.customer_name,
+            phone=customer.phone,
+            product_id=product.id,
+            product_name=product.product_name,
+            amount=1280,
+            paid_amount=1280,
+            payment_status="PAID",
+            status="PAID",
+            paid_at=datetime.now(UTC).isoformat(),
+            order_effect_status="VALID",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add(order)
+        db.flush()
+
+        student = ensure_c_order_effective_side_effects(db, order, user, source="PAYMENT_PAID")
+        db.commit()
+
+        entitlement = db.query(StudentBookingEntitlement).filter(StudentBookingEntitlement.order_id == order.id).one()
+        assert student is not None
+        assert entitlement.student_id == student.id
+        assert entitlement.total_count == 5
+        assert entitlement.status == "ACTIVE"
+    finally:
+        db.close()
 
 
 def test_local_payment_status_does_not_call_gateway(monkeypatch) -> None:

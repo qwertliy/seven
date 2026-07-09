@@ -100,6 +100,7 @@ from app.services.booking import (
     transfer_class_student,
     reset_auto_generated_pending_schedules,
     retry_class_assignment_record,
+    reject_booking_record,
     serialize_auto_schedule_rule,
     serialize_class_assignment_record,
     serialize_class,
@@ -500,6 +501,18 @@ def cancel_booking_record_route(
 ):
     """Cancel one education booking record."""
     return success_response(cancel_booking_record(db, booking_id, payload, current_user.id), get_request_id())
+
+
+@router.post("/education/bookings/{booking_id}/reject")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:booking-record:confirm", default_content="拒绝预约")
+def reject_booking_record_route(
+    booking_id: int,
+    payload: EducationBookingHandleRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:booking-record:confirm")),
+):
+    """Reject one pending education booking record."""
+    return success_response(reject_booking_record(db, booking_id, payload, current_user.id), get_request_id())
 
 
 @router.post("/education/bookings/{booking_id}/reschedule-notice")

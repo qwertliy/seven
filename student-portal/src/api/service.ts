@@ -29,7 +29,11 @@ export type StudentBookingSchedule = {
   endTime: string;
   capacity?: number;
   bookedCount: number;
+  remainingCapacity?: number | null;
   status: string;
+  canBook?: boolean;
+  bookBlockReason?: string | null;
+  cancelDeadlineAt?: string | null;
 };
 
 export type StudentBookingRecord = {
@@ -44,11 +48,45 @@ export type StudentBookingRecord = {
   startTime: string;
   endTime: string;
   status: string;
+  statusText?: string;
   capacityStatus?: string;
+  entitlementStatus?: string;
+  bookingCostCount?: number;
+  cancelDeadlineAt?: string | null;
+  rejectedAt?: string | null;
+  rejectReason?: string | null;
+  canCancel?: boolean;
+  cancelWillRelease?: boolean;
+  cancelTip?: string;
   submittedAt: string;
   confirmedAt?: string;
   canceledAt?: string;
   handleRemark?: string;
+};
+
+export type StudentBookingRightsSummary = {
+  id?: number;
+  hasBookingRight: boolean;
+  isUnlimited: boolean;
+  totalCount: number | null;
+  usedCount: number;
+  frozenCount: number;
+  remainingCount: number | null;
+  freeCancelBeforeHours?: number;
+  approvalMode?: string;
+  emptyReason?: string | null;
+};
+
+export type StudentBookingScheduleOverview = {
+  items: StudentBookingSchedule[];
+  total: number;
+  rights: StudentBookingRightsSummary;
+  rightsSummary?: StudentBookingRightsSummary;
+  filters?: {
+    dates?: Array<{ label: string; value: string }>;
+    sites?: Array<{ label: string; value: number }>;
+    courseTypes?: Array<{ label: string; value: string }>;
+  };
 };
 
 export type StudentInvoiceRecord = {
@@ -107,8 +145,24 @@ export async function fetchStudentServicesOverview() {
 
 /** Fetch available booking schedules for one student service. */
 export async function fetchStudentBookingSchedules(orderId: number) {
-  const response = await apiRequest<ApiEnvelope<{ items: StudentBookingSchedule[]; total: number; rights: { hasBookingRight: boolean; emptyReason?: string | null } }>>({
+  const response = await apiRequest<ApiEnvelope<StudentBookingScheduleOverview>>({
     url: `/api/student/services/${orderId}/booking-schedules?pageSize=10`,
+  });
+  return response.data;
+}
+
+/** Fetch available booking schedules for one student service with filters. */
+export async function fetchStudentBookingSchedulesWithFilters(
+  orderId: number,
+  params: { date?: string; siteId?: number; courseType?: string; pageSize?: number } = {},
+) {
+  const query = new URLSearchParams();
+  query.set("pageSize", String(params.pageSize || 10));
+  if (params.date) query.set("date", params.date);
+  if (params.siteId) query.set("siteId", String(params.siteId));
+  if (params.courseType) query.set("courseType", params.courseType);
+  const response = await apiRequest<ApiEnvelope<StudentBookingScheduleOverview>>({
+    url: `/api/student/services/${orderId}/booking-schedules?${query.toString()}`,
   });
   return response.data;
 }

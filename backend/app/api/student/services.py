@@ -32,11 +32,25 @@ def get_services_overview_route(
 def list_booking_schedules_route(
     order_id: int,
     page_size: int = Query(default=10, alias="pageSize", ge=1, le=50),
+    date_value: str | None = Query(default=None, alias="date"),
+    site_id: int | None = Query(default=None, alias="siteId"),
+    course_type: str | None = Query(default=None, alias="courseType"),
     db: Session = Depends(db_dependency),
     current_student: Student = Depends(get_current_student),
 ):
     """Return available booking schedules for one student service."""
-    return success_response(list_student_booking_schedules(db, current_student, order_id, page_size), get_request_id())
+    return success_response(
+        list_student_booking_schedules(
+            db,
+            current_student,
+            order_id,
+            page_size,
+            date_value=date_value,
+            site_id=site_id,
+            course_type=course_type,
+        ),
+        get_request_id(),
+    )
 
 
 @router.get("/{order_id}/bookings")
