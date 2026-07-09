@@ -519,13 +519,13 @@ def _create_rebate_recovery_receivable(
             "rebateApplicationNo": snapshot.get("applicationNo"),
             "rebateAmount": float(rebate_amount),
             "refundAmount": _money(item.refund_amount),
-            "reason": "退款审批通过后追回反费",
+            "reason": "退款审批通过后追回返费",
         },
         payment_method="BANK_TRANSFER",
         approval_instance_id=item.approval_instance_id,
         created_by=operator.id,
         updated_by=operator.id,
-        remark="退费审批通过后自动创建反费追回应收",
+        remark="退费审批通过后自动创建返费追回应收",
     )
     db.add(receivable)
     db.flush()
@@ -541,7 +541,7 @@ def _create_rebate_recovery_receivable(
         item.rebate_recovery_receivable_id = receivable.id
     _set_refund_rebate_snapshot(item, snapshot)
     set_audit_target("finance_receivable", receivable.id, receivable.receivable_no)
-    set_audit_content(f"退费审批通过后为订单【{order.order_no}】创建反费追回应收【{receivable.receivable_no}】，金额：¥{_money(receivable.total_amount)}")
+    set_audit_content(f"退费审批通过后为订单【{order.order_no}】创建返费追回应收【{receivable.receivable_no}】，金额：¥{_money(receivable.total_amount)}")
     set_audit_diff(
         {
             "orderNo": order.order_no,
@@ -985,10 +985,10 @@ def create_c_order_refund_application(
     _assert_refund_amount_available(refund_amount, latest_refundable_amount)
     rebate_summary = refundable.get("rebateSummary") if isinstance(refundable.get("rebateSummary"), dict) else None
     if payload.unable_recover_rebate and not rebate_summary:
-        raise AppError("C-ORDER-REFUND-REBATE-001", "当前订单没有反费记录，无需填写无法追回", 400)
+        raise AppError("C-ORDER-REFUND-REBATE-001", "当前订单没有返费记录，无需填写无法追回", 400)
     unable_recover_files = _normalize_file_assets(payload.unable_recover_rebate_files)
     if payload.unable_recover_rebate and not unable_recover_files:
-        raise AppError("C-ORDER-REFUND-REBATE-002", "请上传无法追回反费的特殊说明文件", 400)
+        raise AppError("C-ORDER-REFUND-REBATE-002", "请上传无法追回返费的特殊说明文件", 400)
     if len(unable_recover_files) > 5:
         raise AppError("C-ORDER-REFUND-REBATE-003", "特殊说明文件最多上传5个", 400)
     if not payload.unable_recover_rebate:

@@ -136,7 +136,7 @@ RECEIVABLE_TYPE_LABELS = {
     "C_ORDER": "订单应收",
     "APPRAISAL_ADVANCE": "鉴定费预收",
     "SUPPLIER_REFUND": "供应商退款应收",
-    "REBATE_RECOVERY": "退费追回反费应收",
+    "REBATE_RECOVERY": "退费追回返费应收",
     "OTHER": "其他应收",
 }
 
@@ -5728,7 +5728,7 @@ def _serialize_candidate_order(
         validation_message = None
     elif price is None:
         default_rebate_amount = None
-        validation_message = "未设置底价无法反费，请联系管理员"
+        validation_message = "未设置底价无法返费，请联系管理员"
     else:
         default_rebate_amount = max(0.0, rebate_base_amount - _money(price.base_price))
         validation_message = None
@@ -6384,7 +6384,7 @@ def submit_finance_rebate_application_request(db: Session, payload, current_user
         raise
     db.refresh(application)
     set_audit_target("finance_rebate_application", application.id, application.application_no)
-    set_audit_content(f"提交反费申请并发起审批【{application.application_no}】")
+    set_audit_content(f"提交返费申请并发起审批【{application.application_no}】")
     set_audit_diff({
         "applicationNo": application.application_no,
         "approvalInstanceId": instance.id,
