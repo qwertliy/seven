@@ -390,8 +390,8 @@ def _validate_product_change_deal_price(source_total: Decimal, target_total: Dec
     if deal_price is None:
         return target_total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     normalized = _to_decimal(deal_price)
-    if normalized < target_total or normalized > source_total:
-        raise AppError("C-ORDER-PRODUCT-CHANGE-DEAL-PRICE-002", "成交价格必须在目标产品价格和原订单金额之间", 400)
+    if normalized < 0:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-DEAL-PRICE-002", "成交价格不能小于0", 400)
     return normalized.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 

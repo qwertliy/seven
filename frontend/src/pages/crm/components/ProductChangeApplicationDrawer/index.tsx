@@ -51,13 +51,13 @@ function ProductChangeApplicationDrawer({
   const [submitting, setSubmitting] = useState(false);
   const discountAmount = Number(Form.useWatch("discountAmount", form) || 0);
   const dealPrice = Number(Form.useWatch("dealPrice", form) || 0);
-  const discountLimit = Number(preview?.extraPaymentBeforeDiscount ?? preview?.extraPaymentAmount ?? 0);
-  const finalExtraPaymentAmount = Math.max(0, discountLimit - discountAmount);
   const isLowerTargetProduct = Boolean(
     preview && Number(preview.targetTotalAmount || 0) < Number(preview.sourceTotalAmount || 0),
   );
   const effectiveDealPrice = isLowerTargetProduct ? dealPrice : Number(preview?.dealPrice ?? preview?.targetTotalAmount ?? 0);
   const totalDiffAmount = preview ? effectiveDealPrice - Number(preview.sourceTotalAmount || 0) : 0;
+  const discountLimit = Math.max(0, totalDiffAmount);
+  const finalExtraPaymentAmount = Math.max(0, discountLimit - discountAmount);
   const refundAmount = Math.max(0, -totalDiffAmount);
   const shouldShowExtraPayment = discountLimit > 0 || finalExtraPaymentAmount > 0;
   const shouldShowRefund = refundAmount > 0;
@@ -118,8 +118,8 @@ function ProductChangeApplicationDrawer({
         targetProductId: Number(values.targetProductId),
         internalReferrerId: values.internalReferrerId,
         dealPrice: isLowerTargetProduct ? Number(values.dealPrice) : undefined,
-        discountAmount: Number(values.discountAmount || 0),
-        discountReason: values.discountReason,
+        discountAmount: discountLimit > 0 ? Number(values.discountAmount || 0) : 0,
+        discountReason: discountLimit > 0 ? values.discountReason : undefined,
         changeReason: values.changeReason || "",
         remark: values.remark,
       });
@@ -216,22 +216,12 @@ function ProductChangeApplicationDrawer({
                     label="成交价格"
                     rules={[
                       { required: true, message: "请输入成交价格" },
-                      { type: "number", min: Number(preview.targetTotalAmount), message: "成交价格不能低于目标产品价格" },
-                      {
-                        validator: (_, value) => {
-                          const amount = Number(value || 0);
-                          if (amount > Number(preview.sourceTotalAmount)) {
-                            return Promise.reject(new Error("成交价格不能高于原订单金额"));
-                          }
-                          return Promise.resolve();
-                        },
-                      },
+                      { type: "number", min: 0, message: "成交价格不能小于 0" },
                     ]}
                   >
                     <InputNumber
                       className="w-full"
-                      min={Number(preview.targetTotalAmount)}
-                      max={Number(preview.sourceTotalAmount)}
+                      min={0}
                       precision={2}
                       placeholder="请输入成交价格"
                     />
