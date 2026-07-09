@@ -123,7 +123,6 @@ export function canApplyCOrderProductChange(order: COrderItem) {
 export function canApplyCOrderStudentReplacement(order: COrderItem) {
   return (
     Boolean(order.studentId) &&
-    Boolean(order.channelId) &&
     hasEffectiveOrderStatus(order) &&
     (order.paymentStatus === "PAID" || order.status === "FREE_SERVICE" || order.status === "EFFECTIVE_PENDING_PAYMENT")
   );
