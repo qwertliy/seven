@@ -95,7 +95,7 @@ class FapiaoyunInvoiceClient(InvoicePlatformAdapter):
         """Initialize client configuration."""
         self._settings = get_settings()
         self._base_url = self._settings.fapiaoyun_api_base.rstrip("/")
-        self._timeout = max(5, self._settings.baiwang_request_timeout_seconds)
+        self._timeout = max(5, self._settings.invoice_request_timeout_seconds)
 
     def _require_config(self) -> None:
         """Ensure required Fapiaoyun credentials exist."""

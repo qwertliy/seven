@@ -62,6 +62,50 @@ export function formatCurrency(value?: number | null) {
   }).format(value);
 }
 
+type COrderFeeStatusSource = {
+  componentType?: string;
+  amount?: number | null;
+  paidAmount?: number | null;
+  payoutCount?: number | null;
+};
+
+type COrderFeeStatusTag = {
+  color: "success";
+  label: string;
+  amountLabel: string;
+};
+
+/**
+ * Build the green fee status tag shown in C-end deal order details.
+ */
+export function getCOrderFeeStatusTag(item: COrderFeeStatusSource): COrderFeeStatusTag | null {
+  const amount = Number(item.amount || 0);
+  const paidAmount = Number(item.paidAmount || 0);
+  const payoutCount = Number(item.payoutCount || 0);
+
+  if (item.componentType === "COURSE_FEE") {
+    return {
+      color: "success",
+      label: `已收（${formatCurrency(paidAmount)}）`,
+      amountLabel: `已收：${formatCurrency(paidAmount)}`,
+    };
+  }
+
+  if (payoutCount > 0 && amount > 0) {
+    return {
+      color: "success",
+      label: `已支出（${formatCurrency(amount)}）`,
+      amountLabel: `已支出：${formatCurrency(amount)}`,
+    };
+  }
+
+  return {
+    color: "success",
+    label: `已收（${formatCurrency(paidAmount)}）`,
+    amountLabel: `已收：${formatCurrency(paidAmount)}`,
+  };
+}
+
 export function formatPercent(value?: number | null) {
   if (value === undefined || value === null) {
     return "-";

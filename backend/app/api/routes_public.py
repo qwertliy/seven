@@ -527,7 +527,6 @@ async def chinaums_payment_notify_route(
 
 
 @router.post("/invoices/callback")
-@router.post("/invoices/baiwang/callback", include_in_schema=False)
 async def invoice_callback_route(
     request: Request,
     db: Session = Depends(db_dependency),
@@ -550,7 +549,7 @@ async def invoice_callback_route(
                     payload_data = dict(await request.form())
             else:
                 payload_data = {}
-        verify_token = request.headers.get("x-invoice-verify-token") or request.headers.get("x-baiwang-verify-token")
+        verify_token = request.headers.get("x-invoice-verify-token")
         result = handle_invoice_callback(db, payload_data, verify_token)
         return JSONResponse(content=jsonable_encoder(result))
     except AppError as exc:

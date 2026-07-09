@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import AppError
 from app.models.business import FinanceInvoiceAdjustmentRecord, FinanceInvoiceApplication, FinanceInvoiceExternalRecord
 from app.services.fapiaoyun_invoice_client import FapiaoyunInvoiceClient
-from app.services.baiwang_invoice import (
+from app.services.invoice_common import (
     TRAINING_GOODS_NAME,
     _amounts,
     _apply_issue_success,
@@ -77,17 +77,47 @@ def _fpy_subject_snapshot(application: FinanceInvoiceApplication) -> dict[str, A
     return snapshot
 
 
-def _fpy_red_reason(application: FinanceInvoiceApplication, adjustment: FinanceInvoiceAdjustmentRecord) -> str:
-    """Map local red reason to the Fapiaoyun code."""
-    raw = str(adjustment.red_issue_reason or application.red_issue_reason or "01").strip()
+def _fpy_is_full_red_flush(application: FinanceInvoiceApplication, adjustment: FinanceInvoiceAdjustmentRecord) -> bool:
+    """Return whether the red flush covers the remaining issued amount."""
+    issued_amount = _money(application.issued_amount or application.invoice_amount)
+    red_flushed_amount = _money(application.red_flushed_amount)
+    remaining_amount = max(issued_amount - red_flushed_amount, Decimal("0.00"))
+    if remaining_amount <= Decimal("0.00"):
+        remaining_amount = _money(application.invoice_amount)
+    return _money(adjustment.amount) >= remaining_amount
+
+
+def _fpy_red_reason(
+    application: FinanceInvoiceApplication,
+    adjustment: FinanceInvoiceAdjustmentRecord,
+    goods_code: str | None = None,
+    *,
+    is_full_red_flush: bool | None = None,
+) -> str:
+    """Map local red reason to the Fapiaoyun direct-red code."""
+    raw = str(adjustment.red_issue_reason or application.red_issue_reason or "").strip()
     mapping = {
-        "3": "02",
+        "1": "02",
+        "2": "01",
+        "3": "03",
+        "4": "04",
         "01": "01",
         "02": "02",
         "03": "03",
         "04": "04",
     }
-    return mapping.get(raw, "01")
+    mapped = mapping.get(raw)
+    full_red_flush = _fpy_is_full_red_flush(application, adjustment) if is_full_red_flush is None else is_full_red_flush
+    is_service_goods = str(goods_code or "").strip().startswith("3")
+    if is_service_goods and full_red_flush:
+        return "01"
+    if not mapped:
+        return "01" if full_red_flush else ("03" if is_service_goods else "02")
+    if is_service_goods and mapped == "02":
+        return "01" if full_red_flush else "03"
+    if mapped == "01" and not full_red_flush:
+        return "03" if is_service_goods else "02"
+    return mapped
 
 
 def _fpy_response_data(response: dict[str, Any]) -> dict[str, Any] | list[dict[str, Any]] | None:
@@ -287,7 +317,13 @@ def _build_fpy_red_invoice_detail(db: Session, application: FinanceInvoiceApplic
     except (InvalidOperation, ValueError):
         quantity = Decimal("1")
     red_quantity = -abs(quantity)
-    row_no = str(original_detail.get("originaldetailRowNo") or original_detail.get("goodsLineNo") or original_detail.get("originalSeq") or "1").strip()
+    row_no = str(
+        original_detail.get("originaldetailRowNo")
+        or original_detail.get("detailRowNo")
+        or original_detail.get("goodsLineNo")
+        or (int(original_detail.get("originalSeq")) + 1 if str(original_detail.get("originalSeq") or "").isdigit() else "")
+        or "1"
+    ).strip()
     try:
         row_no_num = int(row_no)
     except ValueError:
@@ -309,6 +345,24 @@ def _build_fpy_red_invoice_detail(db: Session, application: FinanceInvoiceApplic
             "taxAmount": float(-tax),
         }
     ]
+
+
+def _fpy_original_invoice_amounts(application: FinanceInvoiceApplication, original_detail: dict[str, Any], tax_rate: object) -> tuple[Decimal, Decimal]:
+    """Return the original blue invoice price and tax amounts."""
+    def detail_money(*keys: str) -> Decimal:
+        for key in keys:
+            value = original_detail.get(key)
+            if value not in (None, ""):
+                return abs(_money(value))
+        return Decimal("0.00")
+
+    price = detail_money("amount", "goodsTotalPrice")
+    tax = detail_money("taxAmount", "goodsTotalTax")
+    if price > Decimal("0.00"):
+        return price, tax
+    original_total = _money(application.issued_amount or application.invoice_amount)
+    price, tax, _total = _amounts(original_total, tax_rate)
+    return price, tax
 
 
 def _build_fpy_issue_payload(db: Session, application: FinanceInvoiceApplication) -> dict[str, Any]:
@@ -359,12 +413,13 @@ def _build_fpy_issue_payload(db: Session, application: FinanceInvoiceApplication
 def _build_fpy_red_flush_payload(db: Session, application: FinanceInvoiceApplication, adjustment: FinanceInvoiceAdjustmentRecord) -> dict[str, Any]:
     """Build one Fapiaoyun red-flush payload."""
     snapshot = _fpy_subject_snapshot(application)
-    red_amount = _money(adjustment.amount)
-    price, tax, total = _amounts(red_amount, snapshot.get("defaultTaxRate"))
+    original_detail = _original_invoice_detail_snapshot(db, application)
+    goods_code = str(original_detail.get("revenueCode") or original_detail.get("goodsCode") or snapshot.get("goodsCode") or "").strip()
+    original_price, original_tax = _fpy_original_invoice_amounts(application, original_detail, snapshot.get("defaultTaxRate"))
+    is_full_red_flush = _fpy_is_full_red_flush(application, adjustment)
     payload: dict[str, Any] = {
         "serialNo": adjustment.external_serial_no or adjustment.adjustment_no,
         "orgCode": snapshot.get("orgCode"),
-        "invoiceProperty": 1,
         "invoiceType": _invoice_type_code(application),
         "account": snapshot.get("account"),
         "sellerName": snapshot.get("sellerName") or snapshot.get("subjectName"),
@@ -373,15 +428,16 @@ def _build_fpy_red_flush_payload(db: Session, application: FinanceInvoiceApplica
         "invoiceNum": application.invoice_no,
         "invoiceCode": application.invoice_code,
         "originalIssueTime": application.issued_at.strftime("%Y-%m-%d %H:%M:%S") if application.issued_at else None,
-        "originalInvoiceAmount": float(abs(price)),
-        "originalTotalTaxAmount": float(abs(tax)),
-        "redReason": _fpy_red_reason(application, adjustment),
+        "originalInvoiceAmount": float(original_price),
+        "originalTotalTaxAmount": float(original_tax),
+        "redReason": _fpy_red_reason(application, adjustment, goods_code, is_full_red_flush=is_full_red_flush),
         "govRedConfirmBillUuid": application.red_confirm_uuid or None,
         "redInfoBillNo": application.red_info_no or None,
-        "invoiceDetail": _build_fpy_red_invoice_detail(db, application, adjustment),
         "autoInvoice": "1",
         "lineProperty": "0",
     }
+    if not is_full_red_flush:
+        payload["invoiceDetail"] = _build_fpy_red_invoice_detail(db, application, adjustment)
     if application.remark:
         payload["remark"] = application.remark
     return {key: value for key, value in payload.items() if value not in (None, "", [])}
@@ -465,11 +521,11 @@ def _call_red_flush(
     if adjustment.external_status in {"SUBMITTING", "PROCESSING"}:
         raise AppError("FAPIAOYUN-RED-FLUSH-IDEMPOTENT-001", "红冲调整正在处理中", 409)
     request_id = _fpy_request_id()
-    serial_no = adjustment.external_serial_no or adjustment.adjustment_no
+    serial_no = adjustment.adjustment_no
     adjustment.external_serial_no = serial_no
     adjustment.external_request_id = request_id
     adjustment.external_status = "SUBMITTING"
-    adjustment.red_issue_reason = adjustment.red_issue_reason or "3"
+    adjustment.red_issue_reason = "01"
     adjustment.updated_by = operator_id
     db.add(adjustment)
     payload: dict[str, Any] | None = None

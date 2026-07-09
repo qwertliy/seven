@@ -21,7 +21,7 @@ HANDLER_LABELS = {
     "ai_phone_employee_sync": "AI手机员工同步",
     "ai_phone_customer_sync": "AI客户同步",
     "fire_operator_station_sync": "鉴定站同步",
-    "baiwang_invoice_compensation": "开票补偿",
+    "invoice_compensation": "开票补偿",
 }
 
 CATEGORY_LABELS = {

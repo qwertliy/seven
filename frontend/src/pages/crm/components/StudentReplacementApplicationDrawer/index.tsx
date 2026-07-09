@@ -168,7 +168,7 @@ function StudentReplacementApplicationDrawer({
         <Alert
           type="info"
           showIcon
-          message="仅渠道成交且已绑定渠道的订单可发起换人；审批通过后原订单会关闭，并为新学员生成承接订单。"
+          message="已生效且已绑定学员的订单可发起换人；审批通过后原订单会关闭，并为新学员生成承接订单。"
         />
         <DataTable<CandidateOrder>
           rowKey="id"

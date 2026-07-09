@@ -2504,10 +2504,10 @@ def seed_initial_data(db: Session) -> None:
             },
         },
         {
-            "job_code": "BAIWANG_INVOICE_COMPENSATION",
+            "job_code": "INVOICE_COMPENSATION",
             "job_name": "开票结果与PDF补偿",
             "category": "PAYMENT",
-            "handler_key": "baiwang_invoice_compensation",
+            "handler_key": "invoice_compensation",
             "interval_minutes": 10,
             "lookback_minutes": 1440,
             "enabled": False,

@@ -713,7 +713,7 @@ function BusinessSubjectPanel() {
             className="mb-4"
             type="info"
             showIcon
-            message="发票云自动开票需要维护纳税人识别号、税收分类编码、税率和开票人；税收分类编码会作为 revenueCode 传给发票云，百望兼容字段会继续保留。"
+            message="发票云自动开票需要维护纳税人识别号、税收分类编码、税率和开票人；税收分类编码会作为 revenueCode 传给发票云。"
           />
           <div className="mb-3 text-sm font-semibold text-slate-700">发票云必填</div>
           <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2 xl:grid-cols-3">
