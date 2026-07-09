@@ -1435,7 +1435,7 @@ export type CConfirmDealPayload = {
   contractTemplateId?: number;
   amount: number;
   specialTerms?: string;
-  remark?: string;
+  remark: string;
 };
 
 export type CDealStudentMatchItem = {

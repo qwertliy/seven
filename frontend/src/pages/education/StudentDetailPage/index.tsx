@@ -59,14 +59,6 @@ function textOrDash(value?: string | number | null) {
   return String(value);
 }
 
-function money(value?: number) {
-  return new Intl.NumberFormat("zh-CN", {
-    style: "currency",
-    currency: "CNY",
-    maximumFractionDigits: 0,
-  }).format(value ?? 0);
-}
-
 function statusTag(status?: StudentStatus) {
   if (status === "ACTIVE") return <StatusTag variant="success" label="在学" />;
   if (status === "COMPLETED") return <StatusTag variant="info" label="已完成" />;
@@ -131,7 +123,6 @@ function OrderRecordList({ orders }: { orders: StudentOrderPreview[] }) {
         <div key={order.id} className="border-b border-slate-100 pb-3 last:border-b-0">
           <div className="flex items-center justify-between gap-3">
             <span className="min-w-0 truncate text-[13px] text-slate-800">{order.productName || "-"}</span>
-            <span className="font-semibold text-emerald-600">{money(order.paidAmount)}</span>
           </div>
           <div className="mt-1 text-xs text-slate-500">
             {formatDateTime(order.createdAt)}
@@ -290,12 +281,6 @@ function StudentDetailPage() {
                   title: "订单号",
                   dataIndex: "orderNo",
                   width: 170,
-                },
-                {
-                  title: "金额",
-                  dataIndex: "amount",
-                  width: 140,
-                  render: (value, record) => `${money(record.paidAmount)} / ${money(value)}`,
                 },
                 {
                   title: "订单状态",
