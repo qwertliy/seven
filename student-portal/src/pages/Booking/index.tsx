@@ -41,6 +41,25 @@ type FilterState = {
   courseType?: string;
 };
 
+function formatLocalDate(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function bookingDateOptions() {
+  const today = new Date();
+  const tomorrow = new Date(today);
+  tomorrow.setDate(today.getDate() + 1);
+  const todayValue = formatLocalDate(today);
+  const tomorrowValue = formatLocalDate(tomorrow);
+  return [
+    { label: "今天", value: todayValue, text: `今天 (${todayValue})` },
+    { label: "明天", value: tomorrowValue, text: `明天 (${tomorrowValue})` },
+  ];
+}
+
 function typeText(value?: string) {
   return COURSE_TYPE_LABELS[value || ""] || value || "课程";
 }
@@ -79,9 +98,61 @@ function rightsLabel(rights?: StudentBookingRightsSummary | null) {
   return `剩余 ${rights.remainingCount ?? 0} / ${rights.totalCount ?? 0} 次`;
 }
 
+type BookingRecordCardProps = {
+  item: StudentBookingRecord;
+  onCancel: (item: StudentBookingRecord) => void;
+  onPlaceholder: (message: string) => void;
+};
+
+/** Render one student booking record card. */
+function BookingRecordCard({ item, onCancel, onPlaceholder }: BookingRecordCardProps) {
+  const isCancelled = item.status === "CANCELLED";
+
+  return (
+    <View className="booking-card booking-mine-card">
+      <View className="booking-mine-head">
+        <Text className="booking-mine-title">{item.courseName}</Text>
+        <Text className={`booking-status ${item.status.toLowerCase()}`}>{item.statusText || STATUS_LABELS[item.status] || item.status}</Text>
+      </View>
+      <View className="booking-meta booking-mine-meta">
+        <View className="booking-meta-line"><Text className="iconfont icon-shijian booking-meta-icon" /><Text>{formatScheduleTime(item)}</Text></View>
+        <View className="booking-meta-line"><Text className="iconfont icon-_didian booking-meta-icon" /><Text>{item.siteName || "地点待更新"}</Text></View>
+        <View className="booking-meta-line"><Text className="iconfont icon-shouke booking-meta-icon" /><Text>{item.teacherName || item.teacherNames?.join("、") || "老师待更新"}</Text></View>
+      </View>
+      {item.rejectReason ? <Text className="booking-note warn">拒绝原因：{item.rejectReason}</Text> : null}
+      {!isCancelled ? (
+        <>
+          <View className="booking-mine-actions">
+            <View className="booking-mine-action ghost" onClick={() => onPlaceholder("课节详情待接入")}>
+              <Text>课节详情</Text>
+            </View>
+            {item.canCancel ? (
+              <View className="booking-mine-action danger" onClick={() => onCancel(item)}>
+                <Text>取消预约</Text>
+              </View>
+            ) : (
+              <View className="booking-mine-action disabled">
+                <Text>不可取消</Text>
+              </View>
+            )}
+            <View className="booking-mine-action primary" onClick={() => onPlaceholder("扫码签到待接入")}>
+              <Text>扫码签到</Text>
+            </View>
+          </View>
+          <View className="booking-sign-tip">
+            <Text className="iconfont icon-zhuyi booking-sign-tip-icon" />
+            <Text>签到通道将于开课前 30 分钟开放，请到店后点扫码签到</Text>
+          </View>
+        </>
+      ) : null}
+    </View>
+  );
+}
+
 /** Render the student booking page with tabs, filters and bottom detail sheet. */
 function BookingPage() {
-  const [loading, setLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [listRefreshing, setListRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
@@ -91,46 +162,55 @@ function BookingPage() {
   const [bookings, setBookings] = useState<StudentBookingRecord[]>([]);
   const [rights, setRights] = useState<StudentBookingRightsSummary | null>(null);
   const [filterOptions, setFilterOptions] = useState<{
-    dates: Array<{ label: string; value: string }>;
     sites: Array<{ label: string; value: number }>;
     courseTypes: Array<{ label: string; value: string }>;
-  }>({ dates: [], sites: [], courseTypes: [] });
+  }>({ sites: [], courseTypes: [] });
   const [selectedSchedule, setSelectedSchedule] = useState<StudentBookingSchedule | null>(null);
   const orderId = useMemo(() => Number(getStorageText(STUDENT_PORTAL_SELECTED_ORDER_ID_KEY) || ""), []);
+  const dateOptions = useMemo(() => bookingDateOptions(), []);
 
   function notify(message: string) {
     setToast(message);
     showToast(message);
   }
 
-  function loadData(nextFilters = filters) {
+  function loadData(nextFilters = filters, options: { refreshFilterOptions?: boolean; showInitialLoading?: boolean } = {}) {
     const validOrderId = Number.isFinite(orderId) && orderId > 0 ? orderId : 0;
     if (!validOrderId) {
-      setLoading(false);
+      setInitialLoading(false);
+      setListRefreshing(false);
       setError("请先选择当前报名服务");
       return Promise.resolve();
     }
-    setLoading(true);
+    if (options.showInitialLoading) {
+      setInitialLoading(true);
+    } else {
+      setListRefreshing(true);
+    }
     return Promise.all([fetchStudentBookingSchedulesWithFilters(validOrderId, nextFilters), fetchStudentBookings(validOrderId)])
       .then(([scheduleData, bookingData]) => {
         setSchedules(scheduleData.items || []);
         setRights(scheduleData.rightsSummary || scheduleData.rights || null);
-        setFilterOptions({
-          dates: scheduleData.filters?.dates || [],
-          sites: scheduleData.filters?.sites || [],
-          courseTypes: scheduleData.filters?.courseTypes || [],
-        });
+        if (options.refreshFilterOptions) {
+          setFilterOptions({
+            sites: scheduleData.filters?.sites || [],
+            courseTypes: scheduleData.filters?.courseTypes || [],
+          });
+        }
         setBookings(bookingData.items || []);
         setError("");
       })
       .catch((err: Error) => {
         setError(err.message || "约课数据加载失败");
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        setInitialLoading(false);
+        setListRefreshing(false);
+      });
   }
 
   useEffect(() => {
-    void loadData(filters);
+    void loadData(filters, { refreshFilterOptions: true, showInitialLoading: true });
   }, []);
 
   function pickFilter(next: FilterState) {
@@ -182,7 +262,12 @@ function BookingPage() {
       .finally(() => setSubmitting(false));
   }
 
+  function showComingSoon(message: string) {
+    notify(message);
+  }
+
   const activeBookingCount = bookings.filter((item) => ["PENDING", "CONFIRMED"].includes(item.status)).length;
+  const hasActiveFilters = Boolean(filters.date || filters.siteId || filters.courseType);
 
   return (
     <AppPage className="booking-page" showBack={false} title="约课">
@@ -207,61 +292,96 @@ function BookingPage() {
           </View>
         </View>
 
-        {loading ? <View className="student-empty">约课数据加载中...</View> : null}
-        {!loading && error ? <View className="student-empty error">{error}</View> : null}
+        {initialLoading ? <View className="student-empty">约课数据加载中...</View> : null}
+        {!initialLoading && error ? <View className="student-empty error">{error}</View> : null}
 
-        {!loading && !error && activeTab === "available" ? (
+        {!initialLoading && !error && activeTab === "available" ? (
           <View className="booking-pane">
-            <View className="booking-filter-group">
-              <Text className="booking-filter-label">日期</Text>
-              <View className="booking-chip-row">
-                <View className={`booking-chip ${!filters.date ? "active" : ""}`} onClick={() => clearFilter("date")}>
-                  <Text>全部</Text>
+            <View className="booking-filter-card">
+              <View className="booking-filter-head">
+                <View>
+                  <Text className="booking-filter-title">筛选条件</Text>
+                  <Text className="booking-filter-sub">快速找到合适课节</Text>
                 </View>
-                {filterOptions.dates.map((item) => (
-                  <View key={item.value} className={`booking-chip ${filters.date === item.value ? "active" : ""}`} onClick={() => pickFilter({ date: item.value })}>
-                    <Text>{item.label}</Text>
+                {hasActiveFilters ? (
+                  <View className="booking-filter-reset" onClick={() => { setFilters({}); void loadData({}); }}>
+                    <Text>重置</Text>
                   </View>
-                ))}
+                ) : null}
               </View>
-              <Text className="booking-filter-label">校区</Text>
-              <View className="booking-chip-row">
-                <View className={`booking-chip ${!filters.siteId ? "active" : ""}`} onClick={() => clearFilter("siteId")}>
-                  <Text>全部校区</Text>
-                </View>
-                {filterOptions.sites.map((item) => (
-                  <View key={item.value} className={`booking-chip ${filters.siteId === item.value ? "active" : ""}`} onClick={() => pickFilter({ siteId: item.value })}>
-                    <Text>{item.label}</Text>
+
+              <View className="booking-filter-row first">
+                <Text className="booking-filter-label">日期</Text>
+                <View className="booking-chip-row">
+                  <View className={`booking-chip ${!filters.date ? "active" : ""}`} onClick={() => clearFilter("date")}>
+                    <Text>全部</Text>
                   </View>
-                ))}
+                  {dateOptions.map((item) => (
+                    <View key={item.value} className={`booking-chip ${filters.date === item.value ? "active" : ""}`} onClick={() => pickFilter({ date: item.value })}>
+                      <Text>{item.text}</Text>
+                    </View>
+                  ))}
+                </View>
               </View>
-              <Text className="booking-filter-label">课程类型</Text>
-              <View className="booking-chip-row">
-                <View className={`booking-chip ${!filters.courseType ? "active" : ""}`} onClick={() => clearFilter("courseType")}>
-                  <Text>全部</Text>
-                </View>
-                {filterOptions.courseTypes.map((item) => (
-                  <View key={item.value} className={`booking-chip ${filters.courseType === item.value ? "active" : ""}`} onClick={() => pickFilter({ courseType: item.value })}>
-                    <Text>{typeText(item.value)}</Text>
+
+              <View className="booking-filter-row">
+                <Text className="booking-filter-label">校区</Text>
+                <View className="booking-chip-row">
+                  <View className={`booking-chip ${!filters.siteId ? "active" : ""}`} onClick={() => clearFilter("siteId")}>
+                    <Text>全部校区</Text>
                   </View>
-                ))}
+                  {filterOptions.sites.map((item) => (
+                    <View key={item.value} className={`booking-chip ${filters.siteId === item.value ? "active" : ""}`} onClick={() => pickFilter({ siteId: item.value })}>
+                      <Text>{item.label}</Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+
+              <View className="booking-filter-row">
+                <Text className="booking-filter-label">类型</Text>
+                <View className="booking-chip-row">
+                  <View className={`booking-chip ${!filters.courseType ? "active" : ""}`} onClick={() => clearFilter("courseType")}>
+                    <Text>全部</Text>
+                  </View>
+                  {filterOptions.courseTypes.map((item) => (
+                    <View key={item.value} className={`booking-chip ${filters.courseType === item.value ? "active" : ""}`} onClick={() => pickFilter({ courseType: item.value })}>
+                      <Text>{typeText(item.value)}</Text>
+                    </View>
+                  ))}
+                </View>
               </View>
             </View>
 
             <View className="booking-list">
+              {listRefreshing ? <View className="booking-list-refreshing"><Text>课程更新中...</Text></View> : null}
               {schedules.map((item) => (
-                <View key={item.id} className="booking-card">
-                  <View className="booking-card-head">
-                    <Text className={`booking-type ${typeClass(item.courseType)}`}>{typeText(item.courseType)}</Text>
-                    <Text className="booking-card-title">{item.courseName}</Text>
+                <View key={item.id} className="booking-card booking-schedule-card">
+                  <View className="booking-schedule-main">
+                    <View className="booking-schedule-info">
+                      <Text className={`booking-type ${typeClass(item.courseType)}`}>{typeText(item.courseType)}</Text>
+                      <Text className="booking-card-title">{item.courseName}</Text>
+                    </View>
+                    <View className="booking-course-cover">
+                      <View className="booking-cover-board">
+                        <View className="booking-cover-line long" />
+                        <View className="booking-cover-line" />
+                        <View className="booking-cover-dot-row">
+                          <View />
+                          <View />
+                          <View />
+                        </View>
+                      </View>
+                    </View>
                   </View>
+
                   <View className="booking-meta">
-                    <Text className="booking-meta-line">□ {formatScheduleTime(item)}</Text>
-                    <Text className="booking-meta-line">◎ {item.siteName || "地点待更新"}</Text>
-                    <Text className="booking-meta-line">▣ {item.teacherName || item.teacherNames?.join("、") || "老师待更新"}</Text>
+                    <View className="booking-meta-line"><Text className="iconfont icon-shijian booking-meta-icon" /><Text>{formatScheduleTime(item)}</Text></View>
+                    <View className="booking-meta-line"><Text className="iconfont icon-_didian booking-meta-icon" /><Text>{item.siteName || "地点待更新"}</Text></View>
+                    <View className="booking-meta-line"><Text className="iconfont icon-shouke booking-meta-icon" /><Text>讲师：{item.teacherName || item.teacherNames?.join("、") || "老师待更新"}</Text></View>
                   </View>
                   <View className="booking-footer">
-                    <View>
+                    <View className="booking-footer-copy">
                       <Text className="booking-capacity">{capacityText(item)}</Text>
                       <Text className={item.canBook ? "booking-rights ok" : "booking-rights bad"}>{item.canBook ? "权益充足 · 可预约" : item.bookBlockReason || "不可预约"}</Text>
                     </View>
@@ -276,29 +396,10 @@ function BookingPage() {
           </View>
         ) : null}
 
-        {!loading && !error && activeTab === "mine" ? (
+        {!initialLoading && !error && activeTab === "mine" ? (
           <View className="booking-list mine">
             {bookings.map((item) => (
-              <View key={item.id} className="booking-card">
-                <View className="booking-card-head">
-                  <Text className="booking-card-title">{item.courseName}</Text>
-                  <Text className={`booking-status ${item.status.toLowerCase()}`}>{item.statusText || STATUS_LABELS[item.status] || item.status}</Text>
-                </View>
-                <View className="booking-meta">
-                  <Text className="booking-meta-line">□ {formatScheduleTime(item)}</Text>
-                  <Text className="booking-meta-line">◎ {item.siteName || "地点待更新"}</Text>
-                  <Text className="booking-meta-line">▣ {item.teacherName || item.teacherNames?.join("、") || "老师待更新"}</Text>
-                </View>
-                {item.rejectReason ? <Text className="booking-note warn">拒绝原因：{item.rejectReason}</Text> : null}
-                {item.cancelTip ? <Text className="booking-note">{item.cancelTip}</Text> : null}
-                {item.canCancel ? (
-                  <View className="booking-actions">
-                    <View className="booking-secondary-action" onClick={() => cancelBooking(item)}>
-                      <Text>取消预约</Text>
-                    </View>
-                  </View>
-                ) : null}
-              </View>
+              <BookingRecordCard key={item.id} item={item} onCancel={cancelBooking} onPlaceholder={showComingSoon} />
             ))}
             {bookings.length === 0 ? <View className="student-empty"><Text className="student-empty-title">暂无预约记录</Text></View> : null}
           </View>

@@ -2964,9 +2964,9 @@ def _active_booking_entitlement_for_order(db: Session, order: COrder) -> Student
     row = ensure_order_booking_entitlement(db, order, order.updated_by or order.created_by)
     if row is None:
         return None
-    now = datetime.now()
     if row.status not in BOOKING_ACTIVE_ENTITLEMENT_STATUSES or row.is_deleted:
         return None
+    now = datetime.now(row.valid_until.tzinfo) if row.valid_until and row.valid_until.tzinfo else datetime.now()
     if row.valid_until and row.valid_until < now:
         return None
     return row
@@ -3067,7 +3067,7 @@ def release_booking_entitlement(
     count = int(item.booking_cost_count or 1)
     before = (entitlement.total_count, int(entitlement.used_count or 0), int(entitlement.frozen_count or 0), _entitlement_remaining(entitlement))
     entitlement.frozen_count = max(0, int(entitlement.frozen_count or 0) - count)
-    entitlement.updated_by = operator_id
+    entitlement.updated_by = None if operator_type == "STUDENT" else operator_id
     db.add(entitlement)
     log = _write_entitlement_log(
         db,
@@ -3105,7 +3105,7 @@ def consume_booking_entitlement(
     before = (entitlement.total_count, int(entitlement.used_count or 0), int(entitlement.frozen_count or 0), _entitlement_remaining(entitlement))
     entitlement.frozen_count = max(0, int(entitlement.frozen_count or 0) - count)
     entitlement.used_count = int(entitlement.used_count or 0) + count
-    entitlement.updated_by = operator_id
+    entitlement.updated_by = None if operator_type == "STUDENT" else operator_id
     db.add(entitlement)
     log = _write_entitlement_log(
         db,
@@ -3319,12 +3319,13 @@ def cancel_booking_record(
     item.status = "CANCELLED"
     item.canceled_at = item.canceled_at or now
     item.handled_at = now
-    item.handled_by = operator_id
+    item.handled_by = None if operator_type == "STUDENT" else operator_id
     item.handle_remark = payload.handle_remark
     item.updated_by = operator_id
     if item.entitlement_id is not None:
         deadline = item.cancel_deadline_at or (item.start_time - timedelta(hours=booking_free_cancel_before_hours(db)))
-        if now <= deadline:
+        comparison_now = datetime.now(deadline.tzinfo) if deadline.tzinfo else now
+        if comparison_now <= deadline:
             release_booking_entitlement(db, item, reason="开课前免费取消释放约课权益", operator_type=operator_type, operator_id=operator_id)
         else:
             consume_booking_entitlement(db, item, reason="开课前不足免费取消时间取消，按规则消耗约课权益", operator_type=operator_type, operator_id=operator_id)

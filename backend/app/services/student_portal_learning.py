@@ -620,16 +620,21 @@ def _booking_query_for_order(db: Session, student: Student, order: COrder):
                 EducationBookingRecord.certificate_short_name == order.certificate_name,
                 EducationBookingRecord.course_name.ilike(f"%{order.certificate_name}%"),
             )
-        )
+    )
     return query
+
+
+def _now_for_datetime(value: datetime) -> datetime:
+    """Return a current timestamp comparable with the given datetime value."""
+    return datetime.now(value.tzinfo) if value.tzinfo else datetime.now()
 
 
 def _booking_cancel_tip(item: EducationBookingRecord, free_cancel_hours: int) -> dict[str, Any]:
     """Return student-facing cancel availability and consequence text."""
-    now = datetime.now()
     if item.status not in {"PENDING", "CONFIRMED"}:
         return {"canCancel": False, "cancelWillRelease": False, "cancelTip": "当前预约状态不可取消"}
     deadline = item.cancel_deadline_at or (item.start_time - timedelta(hours=free_cancel_hours))
+    now = _now_for_datetime(deadline)
     will_release = now <= deadline
     return {
         "canCancel": True,
@@ -681,6 +686,15 @@ def list_student_booking_schedules(
         EducationSchedule.status.in_(["PENDING", "CONFIRMED"]),
         EducationSchedule.start_time >= now,
     )
+    booked_schedule_ids = [
+        row[0]
+        for row in _booking_query_for_order(db, student, order)
+        .filter(EducationBookingRecord.status.in_(["PENDING", "CONFIRMED"]))
+        .with_entities(EducationBookingRecord.schedule_id)
+        .all()
+    ]
+    if booked_schedule_ids:
+        query = query.filter(EducationSchedule.id.notin_(booked_schedule_ids))
     if date_value:
         try:
             selected_date = datetime.fromisoformat(date_value).date()
