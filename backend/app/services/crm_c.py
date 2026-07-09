@@ -3156,6 +3156,21 @@ def list_c_order_ledger_records(
             continue
         _suppress_order_ledger_id(suppression, "fund_ledger_ids", application.fund_ledger_id)
         _suppress_order_ledger_ref(suppression, "fund_ledger_sources", "finance_appraisal_fee_applications", application.id)
+        items.append(
+            {
+                "id": f"appraisal_fee_application_{application.id}",
+                "recordType": "APPRAISAL_FEE_APPLICATION",
+                "recordTypeLabel": "鉴定费支出",
+                "recordNo": application.application_no,
+                "direction": "EXPENSE",
+                "amount": _money(application.paid_amount if application.paid_amount is not None else application.fee_amount),
+                "status": application.payment_status,
+                "counterpartyName": application.payee_name or application.appraisal_org_name,
+                "occurredAt": application.paid_at.isoformat() if application.paid_at else _serialize_timestamp(application.created_at),
+                "sourceNo": application.order_no,
+                "remark": application.apply_reason or "关联鉴定费支出申请",
+            }
+        )
     direct_ledgers = (
         db.query(FinanceFundLedger.id)
         .filter(

@@ -30,7 +30,7 @@ import {
   SKU_CATEGORY_LABELS,
   SKU_ITEM_TYPE_LABELS,
 } from "@/constants/product";
-import { formatCurrency } from "@/components/crm/crmShared";
+import { formatCurrency, getCOrderFeeStatusTag } from "@/components/crm/crmShared";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import StatusTag from "@/components/StatusTag";
 import AppraisalFeeAdvancePaymentModal from "@/pages/crm/components/AppraisalFeeAdvancePaymentModal";
@@ -437,11 +437,11 @@ function COrderDetailDrawer({
             <Descriptions.Item label="已收金额">{formatCurrency(detailOrder?.paidAmount)}</Descriptions.Item>
             <Descriptions.Item label="返费基数">{formatCurrency(detailOrder?.commissionBaseAmount)}</Descriptions.Item>
             <Descriptions.Item label="计收入金额">{formatCurrency(detailOrder?.revenueAmount)}</Descriptions.Item>
-            <Descriptions.Item label="支付方式">{enumLabel({ DEAL_PAY_METHOD: fixedEnumLabels.DEAL_PAY_METHOD }, "DEAL_PAY_METHOD", detailOrder?.dealPayMethod)}</Descriptions.Item>
+            <Descriptions.Item label="支付方式">{detailOrder?.dealPayMethod ? fixedEnumLabels.DEAL_PAY_METHOD[detailOrder.dealPayMethod] || detailOrder.dealPayMethod : "-"}</Descriptions.Item>
             <Descriptions.Item label="支付状态">
               <StatusTag
                 variant={detailOrder?.paymentStatus === "PAID" ? "success" : detailOrder?.paymentStatus === "FREE_SERVICE" ? "info" : "warning"}
-                label={enumLabel({ C_PAYMENT_STATUS: fixedEnumLabels.C_PAYMENT_STATUS }, "C_PAYMENT_STATUS", detailOrder?.paymentStatus)}
+                label={detailOrder?.paymentStatus ? fixedEnumLabels.C_PAYMENT_STATUS[detailOrder.paymentStatus] || detailOrder.paymentStatus : "-"}
               />
             </Descriptions.Item>
             {detailOrder?.receiptAccountSnapshot ? (
@@ -587,7 +587,7 @@ function COrderDetailDrawer({
                     </div>
                     <StatusTag
                       variant={item.paymentStatus === "PAID" ? "success" : "warning"}
-                      label={enumLabel({ C_PAYMENT_STATUS: fixedEnumLabels.C_PAYMENT_STATUS }, "C_PAYMENT_STATUS", item.paymentStatus)}
+                      label={item.paymentStatus ? fixedEnumLabels.C_PAYMENT_STATUS[item.paymentStatus] || item.paymentStatus : "-"}
                     />
                   </div>
                   <div className="mt-2 grid grid-cols-1 gap-2 text-sm text-slate-600 md:grid-cols-3">
@@ -753,14 +753,15 @@ function COrderDetailDrawer({
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <Tag>{labelOf(FEE_COMPONENT_TYPE_LABELS, item.componentType)}</Tag>
-                      <Tag color={item.payableRequired ? "orange" : "default"}>
-                        {item.payableRequired ? "需应付" : "无需应付"}
-                      </Tag>
+                      {(() => {
+                        const statusTag = getCOrderFeeStatusTag(item);
+                        return statusTag ? <Tag color={statusTag.color}>{statusTag.label}</Tag> : null;
+                      })()}
                     </div>
                   </div>
                   <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-slate-500 md:grid-cols-4">
                     <span>金额：{formatCurrency(item.amount)}</span>
-                    <span>已收：{formatCurrency(item.paidAmount)}</span>
+                    <span>{getCOrderFeeStatusTag(item)?.amountLabel || "-"}</span>
                     <span>已退：{formatCurrency(item.refundedAmount)}</span>
                     <span>计收入：{item.revenueIncluded ? "是" : "否"}</span>
                   </div>
