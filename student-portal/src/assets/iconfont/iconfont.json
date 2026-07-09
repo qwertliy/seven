@@ -6,6 +6,76 @@
   "description": "锦辉教育学员端的icon",
   "glyphs": [
     {
+      "icon_id": "4464993",
+      "name": "产品",
+      "font_class": "chanpin",
+      "unicode": "e602",
+      "unicode_decimal": 58882
+    },
+    {
+      "icon_id": "21707856",
+      "name": "权益",
+      "font_class": "quanyi",
+      "unicode": "e6f7",
+      "unicode_decimal": 59127
+    },
+    {
+      "icon_id": "42696658",
+      "name": "进度",
+      "font_class": "jindu",
+      "unicode": "e68c",
+      "unicode_decimal": 59020
+    },
+    {
+      "icon_id": "947487",
+      "name": "系统",
+      "font_class": "xitong",
+      "unicode": "e64c",
+      "unicode_decimal": 58956
+    },
+    {
+      "icon_id": "5387864",
+      "name": "关于_o",
+      "font_class": "guanyu_o",
+      "unicode": "eb77",
+      "unicode_decimal": 60279
+    },
+    {
+      "icon_id": "8453444",
+      "name": "切换",
+      "font_class": "qiehuan",
+      "unicode": "e691",
+      "unicode_decimal": 59025
+    },
+    {
+      "icon_id": "12889893",
+      "name": "档案资料-归档资料",
+      "font_class": "danganziliao-guidangziliao",
+      "unicode": "e629",
+      "unicode_decimal": 58921
+    },
+    {
+      "icon_id": "16705755",
+      "name": "设置",
+      "font_class": "shezhi",
+      "unicode": "e607",
+      "unicode_decimal": 58887
+    },
+    {
+      "icon_id": "24590508",
+      "name": "隐私保护",
+      "font_class": "yinsibaohu",
+      "unicode": "e6af",
+      "unicode_decimal": 59055
+    },
+    {
+      "icon_id": "26504944",
+      "name": "消息",
+      "font_class": "xiaoxi",
+      "unicode": "e621",
+      "unicode_decimal": 58913
+    },
+    {
       "icon_id": "712408",
       "name": "右",
       "font_class": "icon-arrow-right2",
