@@ -528,6 +528,8 @@ export type FinanceInvoiceApplication = {
   applicationNo: string;
   requestId: number;
   approvalInstanceId?: number;
+  applicantId?: number;
+  applicantName?: string;
   applicationMode: string;
   batchInvoiceMode?: string;
   sourceType: string;
@@ -561,6 +563,10 @@ export type FinanceInvoiceApplication = {
   externalErrorCode?: string;
   externalErrorMessage?: string;
   eInvoiceUrl?: string;
+  invoiceFileUrl?: string;
+  invoiceImageUrl?: string;
+  invoicePdfFileUrl?: string;
+  invoiceXmlFileUrl?: string;
   invoiceQrCode?: string;
   pdfStatus?: string;
   pdfFetchedAt?: string;
