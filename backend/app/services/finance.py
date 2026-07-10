@@ -136,7 +136,7 @@ RECEIVABLE_TYPE_LABELS = {
     "C_ORDER": "订单应收",
     "APPRAISAL_ADVANCE": "鉴定费预收",
     "SUPPLIER_REFUND": "供应商退款应收",
-    "REBATE_RECOVERY": "退费追回反费应收",
+    "REBATE_RECOVERY": "退费追回返费应收",
     "OTHER": "其他应收",
 }
 
@@ -4357,8 +4357,42 @@ def _serialize_invoice_application_item(row: FinanceInvoiceApplicationItem) -> d
     }
 
 
+def _invoice_application_file_urls(row: FinanceInvoiceApplication) -> dict[str, str | None]:
+    """Return normalized invoice file urls grouped by platform file type."""
+    result: dict[str, str | None] = {
+        "invoiceFileUrl": None,
+        "invoiceImageUrl": None,
+        "invoicePdfFileUrl": None,
+        "invoiceXmlFileUrl": None,
+    }
+    file_type_to_key = {
+        "FILE": "invoiceFileUrl",
+        "IMAGE": "invoiceImageUrl",
+        "PDF": "invoicePdfFileUrl",
+        "XML": "invoiceXmlFileUrl",
+    }
+    for file_item in row.invoice_files or []:
+        if not isinstance(file_item, dict):
+            continue
+        url = str(file_item.get("url") or "").strip()
+        if not url:
+            continue
+        source_key = str(file_item.get("sourceKey") or "").strip()
+        if source_key in result and not result[source_key]:
+            result[source_key] = url
+            continue
+        normalized_type = str(file_item.get("type") or "").strip().upper()
+        target_key = file_type_to_key.get(normalized_type)
+        if target_key and not result[target_key]:
+            result[target_key] = url
+    if row.e_invoice_url and not result["invoicePdfFileUrl"]:
+        result["invoicePdfFileUrl"] = row.e_invoice_url
+    return result
+
+
 def _serialize_invoice_application(row: FinanceInvoiceApplication, items: list[FinanceInvoiceApplicationItem] | None = None) -> dict[str, Any]:
     """Serialize one invoice application."""
+    file_urls = _invoice_application_file_urls(row)
     return {
         "id": row.id,
         "applicationNo": row.application_no,
@@ -4397,6 +4431,7 @@ def _serialize_invoice_application(row: FinanceInvoiceApplication, items: list[F
         "externalErrorCode": row.external_error_code,
         "externalErrorMessage": row.external_error_message,
         "eInvoiceUrl": row.e_invoice_url,
+        **file_urls,
         "invoiceQrCode": row.invoice_qr_code,
         "pdfStatus": row.pdf_status,
         "pdfFetchedAt": row.pdf_fetched_at.isoformat() if row.pdf_fetched_at else None,
@@ -4562,7 +4597,24 @@ def list_finance_invoice_applications(
         else_=3,
     )
     rows = query.order_by(priority_order.asc(), FinanceInvoiceApplication.created_at.desc(), FinanceInvoiceApplication.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
-    return [_serialize_invoice_application(row) for row in rows], total, stats
+    request_owner_map: dict[int, int | None] = {}
+    request_ids = [row.request_id for row in rows if row.request_id]
+    if request_ids:
+        request_owner_map = {
+            request_id: created_by
+            for request_id, created_by in db.query(FinanceInvoiceApprovalRequest.id, FinanceInvoiceApprovalRequest.created_by)
+            .filter(FinanceInvoiceApprovalRequest.id.in_(request_ids), FinanceInvoiceApprovalRequest.is_deleted.is_(False))
+            .all()
+        }
+    user_map = _get_user_profile_map(db, {created_by for created_by in request_owner_map.values() if created_by})
+    return [
+        {
+            **_serialize_invoice_application(row),
+            "applicantId": request_owner_map.get(row.request_id),
+            "applicantName": user_map.get(request_owner_map.get(row.request_id) or -1, {}).get("name"),
+        }
+        for row in rows
+    ], total, stats
 
 
 def get_finance_invoice_application_detail(db: Session, application_id: int, current_user: UnifiedUser) -> dict[str, Any]:
@@ -4570,6 +4622,17 @@ def get_finance_invoice_application_detail(db: Session, application_id: int, cur
     row = _get_invoice_application_or_404(db, application_id)
     _assert_related_visible(row.owner_id, row.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:detail")[1])
     result = _serialize_invoice_application(row, _get_invoice_application_items(db, row.id))
+    request_owner_id = (
+        db.query(FinanceInvoiceApprovalRequest.created_by)
+        .filter(
+            FinanceInvoiceApprovalRequest.id == row.request_id,
+            FinanceInvoiceApprovalRequest.is_deleted.is_(False),
+        )
+        .scalar()
+    )
+    result["applicantId"] = request_owner_id
+    if request_owner_id:
+        result["applicantName"] = _get_user_profile_map(db, {request_owner_id}).get(request_owner_id, {}).get("name")
     result["relatedInvoices"] = _invoice_application_related_records(db, row)
     return result
 
@@ -4588,6 +4651,8 @@ def get_my_finance_invoice_application_detail(db: Session, application_id: int, 
     if request_owner_id != current_user.id:
         raise AppError("INVOICE-APPLICATION-FORBIDDEN-001", "只能查看本人提交的发票申请", 403)
     result = _serialize_invoice_application(row, _get_invoice_application_items(db, row.id))
+    result["applicantId"] = request_owner_id
+    result["applicantName"] = _get_user_profile_map(db, {request_owner_id}).get(request_owner_id, {}).get("name") if request_owner_id else None
     result["relatedInvoices"] = _invoice_application_related_records(db, row)
     return result
 
@@ -5728,7 +5793,7 @@ def _serialize_candidate_order(
         validation_message = None
     elif price is None:
         default_rebate_amount = None
-        validation_message = "未设置底价无法反费，请联系管理员"
+        validation_message = "未设置底价无法返费，请联系管理员"
     else:
         default_rebate_amount = max(0.0, rebate_base_amount - _money(price.base_price))
         validation_message = None
@@ -6384,7 +6449,7 @@ def submit_finance_rebate_application_request(db: Session, payload, current_user
         raise
     db.refresh(application)
     set_audit_target("finance_rebate_application", application.id, application.application_no)
-    set_audit_content(f"提交反费申请并发起审批【{application.application_no}】")
+    set_audit_content(f"提交返费申请并发起审批【{application.application_no}】")
     set_audit_diff({
         "applicationNo": application.application_no,
         "approvalInstanceId": instance.id,

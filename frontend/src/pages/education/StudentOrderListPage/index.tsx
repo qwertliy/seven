@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Card, DatePicker, Form, Input, Space, Statistic, Tooltip, message, type TableColumnsType } from "antd";
 import { Download, RefreshCw, Search, Send, Truck } from "lucide-react";
 import { fetchStudentOrders, type StudentOrderListItem, type StudentOrderListStats } from "@/api/students";
@@ -10,6 +10,8 @@ import ProductCascadeSelector, { type ProductCascadeValue } from "@/components/P
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import PermissionControl from "@/components/auth/PermissionControl";
+import useAuth from "@/components/auth/useAuth";
+import { hasPermission } from "@/components/auth/permission";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import StatusTag from "@/components/StatusTag";
 import InvoiceApprovalSubmitDrawer from "@/components/finance/InvoiceApprovalSubmitDrawer";
@@ -37,12 +39,15 @@ const defaultStats: StudentOrderListStats = {
   paidAmount: 0,
 };
 
+const SUPPLIER_EXPENSE_APPLY_PERMISSION = "education:student-order:supplier-expense-apply";
+
 /**
  * Render effective student orders for education order management.
  */
 function StudentOrderListPage() {
   const [form] = Form.useForm<FilterValues>();
   const [messageApi, contextHolder] = message.useMessage();
+  const { user } = useAuth();
   const [items, setItems] = useState<StudentOrderListItem[]>([]);
   const [stats, setStats] = useState<StudentOrderListStats>(defaultStats);
   const [loading, setLoading] = useState(false);
@@ -93,6 +98,79 @@ function StudentOrderListPage() {
   useEffect(() => {
     void loadOrders(1, 10);
   }, [loadOrders]);
+
+  const canApplySupplierExpense = hasPermission(user, SUPPLIER_EXPENSE_APPLY_PERMISSION);
+  const tableScrollX = canApplySupplierExpense ? 1510 : 1010;
+
+  const supplierExpenseColumns = useMemo<TableColumnsType<StudentOrderListItem>>(
+    () => [
+      {
+        title: "供应商",
+        dataIndex: "supplierNameSnapshot",
+        width: 190,
+        render: (_, record) =>
+          record.supplierNameSnapshot ? (
+            <div className="max-w-[190px]">
+              <div className="truncate font-medium text-slate-800">{record.supplierNameSnapshot}</div>
+              <div className="truncate text-xs text-slate-400">{record.supplierProductNameSnapshot || "-"}</div>
+            </div>
+          ) : (
+            <StatusTag variant="info" label="未分配" />
+          ),
+      },
+      {
+        title: "合作价格",
+        dataIndex: "supplierPriceSnapshot",
+        width: 130,
+        render: (_, record) =>
+          record.supplierPriceSnapshot !== undefined && record.supplierPriceSnapshot !== null
+            ? `${formatCurrency(record.supplierPriceSnapshot)}${record.supplierPriceUnitSnapshot ? `/${record.supplierPriceUnitSnapshot}` : ""}`
+            : "-",
+      },
+      {
+        title: "供应支出状态",
+        dataIndex: "supplierExpenseApprovalStatus",
+        width: 180,
+        render: (_, record) => {
+          if (record.supplierExpensePaymentStatus) {
+            return (
+              <StatusTag
+                variant={record.supplierExpensePaymentStatus === "PAID" ? "success" : "warning"}
+                label={enumLabel({}, "SUPPLIER_EXPENSE_PAYMENT_STATUS", record.supplierExpensePaymentStatus)}
+              />
+            );
+          }
+          if (record.supplierExpenseApprovalStatus) {
+            const tag = (
+              <StatusTag
+                variant={
+                  record.supplierExpenseApprovalStatus === "APPROVED"
+                    ? "success"
+                    : record.supplierExpenseApprovalStatus === "APPROVAL_REJECTED"
+                      ? "danger"
+                      : "warning"
+                }
+                label={enumLabel({}, "REFUND_APPROVAL_STATUS", record.supplierExpenseApprovalStatus)}
+              />
+            );
+            if (!record.supplierExpenseApprovalInstanceId) return tag;
+            return (
+              <button
+                type="button"
+                className="cursor-pointer border-0 bg-transparent p-0"
+                onClick={() => setApprovalInstanceId(record.supplierExpenseApprovalInstanceId)}
+                title="查看审批进程"
+              >
+                {tag}
+              </button>
+            );
+          }
+          return <StatusTag variant="info" label="未申请" />;
+        },
+      },
+    ],
+    [],
+  );
 
   const columns: TableColumnsType<StudentOrderListItem> = [
     {
@@ -163,70 +241,7 @@ function StudentOrderListPage() {
       width: 150,
       render: (_, record) => <UserProfilePopover userId={record.teacherId} name={record.teacherName} fallback="未分配" />,
     },
-    {
-      title: "供应商",
-      dataIndex: "supplierNameSnapshot",
-      width: 190,
-      render: (_, record) =>
-        record.supplierNameSnapshot ? (
-          <div className="max-w-[190px]">
-            <div className="truncate font-medium text-slate-800">{record.supplierNameSnapshot}</div>
-            <div className="truncate text-xs text-slate-400">{record.supplierProductNameSnapshot || "-"}</div>
-          </div>
-        ) : (
-          <StatusTag variant="info" label="未分配" />
-        ),
-    },
-    {
-      title: "合作价格",
-      dataIndex: "supplierPriceSnapshot",
-      width: 130,
-      render: (_, record) =>
-        record.supplierPriceSnapshot !== undefined && record.supplierPriceSnapshot !== null
-          ? `${formatCurrency(record.supplierPriceSnapshot)}${record.supplierPriceUnitSnapshot ? `/${record.supplierPriceUnitSnapshot}` : ""}`
-          : "-",
-    },
-    {
-      title: "供应支出状态",
-      dataIndex: "supplierExpenseApprovalStatus",
-      width: 180,
-      render: (_, record) => {
-        if (record.supplierExpensePaymentStatus) {
-          return (
-            <StatusTag
-              variant={record.supplierExpensePaymentStatus === "PAID" ? "success" : "warning"}
-              label={enumLabel({}, "SUPPLIER_EXPENSE_PAYMENT_STATUS", record.supplierExpensePaymentStatus)}
-            />
-          );
-        }
-        if (record.supplierExpenseApprovalStatus) {
-          const tag = (
-            <StatusTag
-              variant={
-                record.supplierExpenseApprovalStatus === "APPROVED"
-                  ? "success"
-                  : record.supplierExpenseApprovalStatus === "APPROVAL_REJECTED"
-                    ? "danger"
-                    : "warning"
-              }
-              label={enumLabel({}, "REFUND_APPROVAL_STATUS", record.supplierExpenseApprovalStatus)}
-            />
-          );
-          if (!record.supplierExpenseApprovalInstanceId) return tag;
-          return (
-            <button
-              type="button"
-              className="cursor-pointer border-0 bg-transparent p-0"
-              onClick={() => setApprovalInstanceId(record.supplierExpenseApprovalInstanceId)}
-              title="查看审批进程"
-            >
-              {tag}
-            </button>
-          );
-        }
-        return <StatusTag variant="info" label="未申请" />;
-      },
-    },
+    ...(canApplySupplierExpense ? supplierExpenseColumns : []),
     {
       title: "负责人",
       dataIndex: "ownerName",
@@ -294,7 +309,7 @@ function StudentOrderListPage() {
                 分配供应商
               </Button>
             </PermissionControl>
-            <PermissionControl permission="education:student-order:supplier-expense-apply">
+            <PermissionControl permission={SUPPLIER_EXPENSE_APPLY_PERMISSION}>
               <Button type="primary" icon={<Send size={16} />} onClick={() => setSupplierExpenseOpen(true)}>
                 申请供应商支出
               </Button>
@@ -356,7 +371,7 @@ function StudentOrderListPage() {
           columns={columns}
           dataSource={items}
           loading={loading}
-          scroll={{ x: 1510 }}
+          scroll={{ x: tableScrollX }}
           pagination={{
             current: page,
             pageSize,

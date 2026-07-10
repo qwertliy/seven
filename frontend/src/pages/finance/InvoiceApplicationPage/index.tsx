@@ -11,6 +11,7 @@ import PermissionControl from "@/components/auth/PermissionControl";
 import StatusTag from "@/components/StatusTag";
 import Select from "@/components/Select";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
+import UserProfilePopover from "@/components/UserProfilePopover";
 import { formatCurrency } from "@/components/crm/crmShared";
 import { dateTimeOrDash } from "@/pages/crm/cCrmShared";
 import {
@@ -213,9 +214,71 @@ function firstInvoiceDownloadFile(record: FinanceInvoiceApplication) {
   return (record.invoiceFiles || []).find((file) => file.url || file.key);
 }
 
+type InvoiceFileAsset = FileAsset & { sourceKey?: string };
+
+type InvoiceDownloadChoice = {
+  key: string;
+  label: string;
+  url?: string;
+  file?: InvoiceFileAsset;
+};
+
+const DIRECT_INVOICE_DOWNLOAD_FIELDS = [
+  { field: "invoicePdfFileUrl", label: "PDF" },
+  { field: "invoiceImageUrl", label: "图片" },
+  { field: "invoiceXmlFileUrl", label: "XML" },
+  { field: "invoiceFileUrl", label: "原始文件" },
+] as const;
+
+function invoiceFileLabel(file: InvoiceFileAsset, index: number) {
+  const sourceKey = file.sourceKey || "";
+  if (sourceKey === "invoicePdfFileUrl") return "PDF";
+  if (sourceKey === "invoiceImageUrl") return "图片";
+  if (sourceKey === "invoiceXmlFileUrl") return "XML";
+  if (sourceKey === "invoiceFileUrl") return "原始文件";
+  if (sourceKey === "ofdFileUrl") return "OFD";
+
+  const type = (file.type || "").toUpperCase();
+  const name = (file.name || "").toLowerCase();
+  if (type.includes("PDF") || name.endsWith(".pdf")) return "PDF";
+  if (type.includes("IMAGE") || /\.(png|jpg|jpeg|webp|gif)$/.test(name)) return "图片";
+  if (type.includes("XML") || name.endsWith(".xml")) return "XML";
+  if (type.includes("OFD") || name.endsWith(".ofd")) return "OFD";
+  return file.name || `文件${index + 1}`;
+}
+
+function getInvoiceDownloadChoices(record: FinanceInvoiceApplication) {
+  const choices: InvoiceDownloadChoice[] = [];
+  const seen = new Set<string>();
+
+  const addUrlChoice = (key: string, label: string, url?: string) => {
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    choices.push({ key, label, url });
+  };
+
+  DIRECT_INVOICE_DOWNLOAD_FIELDS.forEach(({ field, label }) => {
+    addUrlChoice(field, label, record[field]);
+  });
+  addUrlChoice("eInvoiceUrl", "PDF", record.eInvoiceUrl);
+
+  ((record.invoiceFiles || []) as InvoiceFileAsset[]).forEach((file, index) => {
+    const identity = file.url || file.key;
+    if (!identity || seen.has(identity)) return;
+    seen.add(identity);
+    choices.push({
+      key: `file-${index}`,
+      label: invoiceFileLabel(file, index),
+      file,
+    });
+  });
+
+  return choices;
+}
+
 /** Check whether one issued invoice application has a downloadable invoice file. */
 function hasInvoiceDownloadSource(record: FinanceInvoiceApplication) {
-  return Boolean(record.eInvoiceUrl || firstInvoiceDownloadFile(record));
+  return Boolean(getInvoiceDownloadChoices(record).length || firstInvoiceDownloadFile(record));
 }
 
 /**
@@ -370,12 +433,13 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
     }
   };
 
-  const downloadInvoice = async (record: FinanceInvoiceApplication) => {
-    if (record.eInvoiceUrl) {
-      window.open(record.eInvoiceUrl, "_blank", "noopener,noreferrer");
+  const downloadInvoice = async (record: FinanceInvoiceApplication, choice?: InvoiceDownloadChoice) => {
+    const target = choice || getInvoiceDownloadChoices(record)[0];
+    if (target?.url) {
+      window.open(target.url, "_blank", "noopener,noreferrer");
       return;
     }
-    const file = firstInvoiceDownloadFile(record);
+    const file = target?.file || firstInvoiceDownloadFile(record);
     if (!file) {
       messageApi.warning("当前记录暂无可下载的发票文件");
       return;
@@ -396,6 +460,44 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "获取发票下载地址失败");
     }
+  };
+
+  const renderInvoiceDownloadButton = (record: FinanceInvoiceApplication, primary = false) => {
+    const choices = getInvoiceDownloadChoices(record);
+    if (!choices.length) return null;
+    if (choices.length === 1) {
+      return (
+        <Button
+          size="small"
+          color={primary ? undefined : "default"}
+          variant={primary ? undefined : "filled"}
+          type={primary ? "primary" : undefined}
+          icon={<Download size={14} />}
+          onClick={() => void downloadInvoice(record, choices[0])}
+        >
+          下载发票
+        </Button>
+      );
+    }
+    return (
+      <Dropdown
+        menu={{
+          items: choices.map((choice) => ({ key: choice.key, label: choice.label })),
+          onClick: ({ key }) => void downloadInvoice(record, choices.find((choice) => choice.key === key)),
+        }}
+        trigger={["hover"]}
+      >
+        <Button
+          size="small"
+          color={primary ? undefined : "default"}
+          variant={primary ? undefined : "filled"}
+          type={primary ? "primary" : undefined}
+          icon={<Download size={14} />}
+        >
+          下载发票
+        </Button>
+      </Dropdown>
+    );
   };
 
   const canSyncExternalStatus = (record: FinanceInvoiceApplication) => {
@@ -518,8 +620,14 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
   const columns: TableColumnsType<FinanceInvoiceApplication> = useMemo(
     () => [
       { title: "申请单号", dataIndex: "applicationNo", width: 180, fixed: "left" },
+      {
+        title: "申请人",
+        dataIndex: "applicantName",
+        width: 140,
+        render: (_value?: string, record) => <UserProfilePopover userId={record.applicantId} name={record.applicantName} compact />,
+      },
       { title: "来源类型", dataIndex: "sourceType", width: 130, render: (value?: string) => SOURCE_TYPE_LABELS[value || ""] || value || "-" },
-      { title: "来源对象", dataIndex: "sourceNo", width: 180 },
+      ...(!isMineMode ? [{ title: "来源对象", dataIndex: "sourceNo", width: 180 }] : []),
       { title: "发票抬头", dataIndex: "invoiceTitle", width: 220 },
       { title: "发票类型", dataIndex: "invoiceTypeLabel", width: 120, render: (_: string, record) => record.invoiceTypeLabel || record.invoiceType },
       {
@@ -545,34 +653,34 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
         width: 120,
         render: (_value: string, record) => <StatusTag variant={statusVariant(record)} label={displayStatusLabel(record)} />,
       },
-      {
-        title: "审批",
-        dataIndex: "approvalInstanceId",
-        width: 110,
-        render: (value?: number) => value ? (
-          <Button size="small" color="default" variant="filled" onClick={() => setApprovalInstanceId(value)}>
-            审批详情
-          </Button>
-        ) : "-",
-      },
-      { title: "平台状态", dataIndex: "externalStatus", width: 140, render: (_value: string | undefined, record) => EXTERNAL_STATUS_LABELS[displayExternalStatus(record)] || displayExternalStatus(record) || "-" },
-      { title: "PDF状态", dataIndex: "pdfStatus", width: 130, render: (value?: string) => PDF_STATUS_LABELS[value || ""] || value || "-" },
+      ...(!isMineMode
+        ? [{
+            title: "审批",
+            dataIndex: "approvalInstanceId",
+            width: 110,
+            render: (value?: number) => value ? (
+              <Button size="small" color="default" variant="filled" onClick={() => setApprovalInstanceId(value)}>
+                审批详情
+              </Button>
+            ) : "-",
+          }]
+        : []),
+      ...(!isMineMode ? [{ title: "平台状态", dataIndex: "externalStatus", width: 140, render: (_value: string | undefined, record) => EXTERNAL_STATUS_LABELS[displayExternalStatus(record)] || displayExternalStatus(record) || "-" }] : []),
+      ...(!isMineMode ? [{ title: "PDF状态", dataIndex: "pdfStatus", width: 130, render: (value?: string) => PDF_STATUS_LABELS[value || ""] || value || "-" }] : []),
       { title: "红冲原因", dataIndex: "redFlushReason", width: 240, render: (value?: string) => value || "-" },
       { title: "开票时间", dataIndex: "issuedAt", width: 180, render: dateTimeOrDash },
       { title: "创建时间", dataIndex: "createdAt", width: 180, render: dateTimeOrDash },
       {
         title: "操作",
         key: "actions",
-        width: 260,
+        width: isMineMode ? 180 : 260,
         fixed: "right",
         render: (_, record) => (
           <div className="prototype-table-actions pr-2">
-            <Button size="small" color="default" variant="filled" onClick={() => void openDetail(record)}>
-              详情
-            </Button>
-            {isMineMode && displayStatusLabel(record) === "已开票" && hasInvoiceDownloadSource(record) ? (
-              <Button size="small" color="default" variant="filled" icon={<Download size={14} />} onClick={() => void downloadInvoice(record)}>
-                下载发票
+            {displayStatusLabel(record) === "已开票" && hasInvoiceDownloadSource(record) ? renderInvoiceDownloadButton(record) : null}
+            {!isMineMode ? (
+              <Button size="small" color="default" variant="filled" onClick={() => void openDetail(record)}>
+                详情
               </Button>
             ) : null}
             {!isMineMode && canRetryAutoIssue(record) ? (
@@ -607,7 +715,7 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
         ),
       },
     ],
-    [voidForm, displayExternalStatus, displayStatusLabel, downloadInvoice, invoiceColorLabel, invoiceColorType, statusVariant],
+    [voidForm, displayExternalStatus, displayStatusLabel, downloadInvoice, invoiceColorLabel, invoiceColorType, renderInvoiceDownloadButton, statusVariant],
   );
 
   const orderDetailItemColumns: TableColumnsType<FinanceInvoiceApplicationItem> = [
@@ -782,15 +890,7 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
       />
       <Drawer
         title="开票申请详情"
-        extra={detail?.eInvoiceUrl ? (
-          <Button
-            type="primary"
-            icon={<i className="bi bi-download" />}
-            onClick={() => window.open(detail.eInvoiceUrl, "_blank", "noopener,noreferrer")}
-          >
-            下载发票
-          </Button>
-        ) : null}
+        extra={detail ? renderInvoiceDownloadButton(detail, true) : null}
         width={980}
         open={Boolean(detail)}
         onClose={() => setDetail(null)}
@@ -799,12 +899,13 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
           <div className="space-y-5">
             <DetailSection title="申请信息">
               <Info label="申请单号" value={detail.applicationNo} />
+              <Info label="申请人" value={<UserProfilePopover userId={detail.applicantId} name={detail.applicantName} compact />} />
               <Info label="申请模式" value={APPLICATION_MODE_LABELS[detail.applicationMode] || detail.applicationMode} />
               <Info label="批量方式" value={BATCH_INVOICE_MODE_LABELS[detail.batchInvoiceMode || ""] || detail.batchInvoiceMode || "-"} />
-              <Info label="来源类型" value={SOURCE_TYPE_LABELS[detail.sourceType] || detail.sourceType} />
-              <Info label="来源对象" value={detail.sourceNo || "-"} />
+              {!isMineMode ? <Info label="来源类型" value={SOURCE_TYPE_LABELS[detail.sourceType] || detail.sourceType} /> : null}
+              {!isMineMode ? <Info label="来源对象" value={detail.sourceNo || "-"} /> : null}
               <Info label="审批状态" value={detail.approvalInstanceId ? "已关联审批" : "-"} />
-              <Info label="申请状态" value={displayStatusLabel(detail)} />
+              {!isMineMode ? <Info label="申请状态" value={displayStatusLabel(detail)} /> : null}
               <Info label="创建时间" value={dateTimeOrDash(detail.createdAt)} />
             </DetailSection>
             <DetailSection title="购方与开票信息">
@@ -834,15 +935,15 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
               <Info label="开票平台" value={displayExternalPlatform(detail.externalPlatform)} />
               <Info label="平台流水号" value={detail.externalSerialNo || "-"} />
               <Info label="平台请求ID" value={detail.externalRequestId || "-"} />
-              <Info label="平台状态" value={EXTERNAL_STATUS_LABELS[detail.externalStatus || ""] || detail.externalStatus || "-"} />
+              {!isMineMode ? <Info label="平台状态" value={EXTERNAL_STATUS_LABELS[detail.externalStatus || ""] || detail.externalStatus || "-"} /> : null}
               <Info label="错误码" value={detail.externalErrorCode || "-"} />
               <Info label="错误信息" value={detail.externalErrorMessage || detail.exceptionReason || "-"} />
               <Info label="发票号码" value={detail.invoiceNo || "-"} />
               <Info label="发票代码" value={detail.invoiceCode || "-"} />
               <Info label="已开票金额" value={formatCurrency(detail.issuedAmount)} />
               <Info label="开票时间" value={dateTimeOrDash(detail.issuedAt)} />
-              <Info label="PDF状态" value={PDF_STATUS_LABELS[detail.pdfStatus || ""] || detail.pdfStatus || "-"} />
-              <Info label="PDF获取时间" value={dateTimeOrDash(detail.pdfFetchedAt)} />
+              {!isMineMode ? <Info label="PDF状态" value={PDF_STATUS_LABELS[detail.pdfStatus || ""] || detail.pdfStatus || "-"} /> : null}
+              {!isMineMode ? <Info label="PDF获取时间" value={dateTimeOrDash(detail.pdfFetchedAt)} /> : null}
               <Info
                 label="电子发票"
                 value={detail.eInvoiceUrl ? <a className="text-blue-600 hover:text-blue-700" href={detail.eInvoiceUrl} target="_blank" rel="noreferrer">查看电子发票</a> : "-"}

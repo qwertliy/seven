@@ -74,6 +74,47 @@ def _subject_snapshot(application: FinanceInvoiceApplication) -> dict[str, Any]:
     return snapshot
 
 
+def _invoice_download_url(success: dict[str, Any]) -> str | None:
+    """Return the best default download URL from one invoice success payload."""
+    for key in ("invoicePdfFileUrl", "invoiceFileUrl", "pdfUrl", "eInvoiceUrl", "invoiceImageUrl", "invoiceXmlFileUrl", "xmlFileUrl", "ofdFileUrl"):
+        value = str(success.get(key) or "").strip()
+        if value:
+            return value
+    return None
+
+
+def _first_invoice_file_url(success: dict[str, Any], *keys: str) -> str:
+    """Return the first non-empty invoice file URL from known platform aliases."""
+    for key in keys:
+        value = str(success.get(key) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def _invoice_file_assets(success: dict[str, Any]) -> list[dict[str, Any]]:
+    """Normalize invoice file urls into a reusable file asset list."""
+    file_specs = [
+        ("invoicePdfFileUrl", "发票PDF", "PDF", ("invoicePdfFileUrl", "pdfUrl", "eInvoiceUrl")),
+        ("invoiceImageUrl", "发票图片", "IMAGE", ("invoiceImageUrl",)),
+        ("invoiceXmlFileUrl", "发票XML", "XML", ("invoiceXmlFileUrl", "xmlFileUrl")),
+        ("ofdFileUrl", "发票OFD", "OFD", ("ofdFileUrl",)),
+        ("invoiceFileUrl", "原始文件", "FILE", ("invoiceFileUrl",)),
+    ]
+    assets: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+    for source_key, name, file_type, aliases in file_specs:
+        value = _first_invoice_file_url(success, *aliases)
+        if not value or value in seen_urls:
+            continue
+        seen_urls.add(value)
+        assets.append({"name": name, "url": value, "type": file_type, "sourceKey": source_key})
+    default_url = _invoice_download_url(success)
+    if default_url and default_url not in seen_urls:
+        assets.append({"name": "发票文件", "url": default_url, "type": "FILE", "sourceKey": "eInvoiceUrl"})
+    return assets
+
+
 def _amounts(amount: object, tax_rate: object) -> tuple[Decimal, Decimal, Decimal]:
     """Split one tax-inclusive amount into price, tax and price-tax total."""
     total = _money(amount)
@@ -327,8 +368,9 @@ def _apply_issue_success(db: Session, application: FinanceInvoiceApplication, su
     application.issuer_id = operator_id
     application.status = "ISSUED"
     application.external_status = "SUCCEEDED"
-    application.e_invoice_url = str(success.get("eInvoiceUrl") or success.get("pdfUrl") or "") or None
+    application.e_invoice_url = _invoice_download_url(success)
     application.invoice_qr_code = str(success.get("invoiceQrCode") or "") or None
+    application.invoice_files = _invoice_file_assets(success)
     details = success.get("invoiceDetailList")
     if isinstance(details, list) and details:
         source_snapshot = application.source_snapshot if isinstance(application.source_snapshot, dict) else {}
@@ -467,9 +509,10 @@ def _copy_application_header_for_red_flush(
     row.external_error_code = adjustment.external_error_code
     row.external_error_message = adjustment.external_error_message
     row.exception_reason = adjustment.external_error_message if status == "EXCEPTION" else None
-    row.e_invoice_url = str(success.get("eInvoiceUrl") or success.get("pdfUrl") or "") or None
+    row.e_invoice_url = _invoice_download_url(success)
     row.pdf_status = "PDF_READY" if row.e_invoice_url else ("NOT_REQUESTED" if status == "RED_FLUSHED" else "PDF_PENDING")
     row.pdf_fetched_at = _now() if row.e_invoice_url else None
+    row.invoice_files = _invoice_file_assets(success)
     row.red_flush_status = "RED_FLUSHED" if status == "RED_FLUSHED" else "PENDING_RED_FLUSH"
     row.red_flush_reason = adjustment.reason
     row.red_flush_invoice_no = row.invoice_no
@@ -619,7 +662,10 @@ def _apply_red_invoice_number(application: FinanceInvoiceApplication, adjustment
             application.issued_at = datetime.fromisoformat(str(success.get("invoiceTime")).replace("Z", "+00:00"))
         except ValueError:
             application.issued_at = application.issued_at or _now()
-    application.e_invoice_url = str(success.get("eInvoiceUrl") or success.get("pdfUrl") or "") or application.e_invoice_url
+    application.e_invoice_url = _invoice_download_url(success) or application.e_invoice_url
+    invoice_files = _invoice_file_assets(success)
+    if invoice_files:
+        application.invoice_files = invoice_files
     application.pdf_status = "PDF_READY" if application.e_invoice_url else application.pdf_status
     application.pdf_fetched_at = _now() if application.e_invoice_url else application.pdf_fetched_at
     application.updated_by = operator_id
