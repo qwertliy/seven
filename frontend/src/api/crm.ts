@@ -1313,11 +1313,54 @@ export type COrderProductChangeApplication = COrderProductChangePreview & {
   extraPaymentOrderId?: number;
   extraFundLedgerId?: number;
   extraPaymentPaid?: boolean;
+  dealPayMethod?: "ONLINE" | "BANK_TRANSFER";
+  paymentBusinessSubjectId?: number;
+  paymentBusinessSubjectName?: string;
+  receiptAccountId?: number;
+  receiptAccountSnapshot?: Record<string, unknown>;
   refundApplicationId?: number;
+  targetOrderId?: number;
+  targetOrderNo?: string;
+  appliedMode?: string;
   changeReason: string;
   failureReason?: string;
+  appliedAt?: string;
   createdAt?: string;
   updatedAt?: string;
+};
+
+export type COrderProductChangeCandidate = Pick<
+  COrderItem,
+  | "id"
+  | "orderNo"
+  | "customerName"
+  | "phone"
+  | "idCardNo"
+  | "productName"
+  | "amount"
+  | "paidAmount"
+  | "ownerId"
+  | "ownerName"
+  | "paymentStatus"
+  | "status"
+  | "orderEffectStatus"
+  | "orderEffectReason"
+  | "dealPayMethod"
+  | "paymentBusinessSubjectId"
+  | "paymentBusinessSubjectName"
+  | "receiptAccountId"
+  | "receiptAccountSnapshot"
+> & {
+  replaceable?: boolean;
+  blockReason?: string;
+};
+
+export type COrderProductChangeCandidateResponse = {
+  keyword?: string;
+  items: COrderProductChangeCandidate[];
+  total: number;
+  page: number;
+  pageSize: number;
 };
 
 export type COrderStudentReplacementApplication = {
@@ -1367,6 +1410,25 @@ export type COrderStudentReplacementSummary = {
   targetOrder?: COrderItem | null;
   approvedAt?: string;
   appliedAt?: string;
+};
+
+export type COrderProductChangeRelationSummary = {
+  relationType?: "SOURCE" | "TARGET";
+  applicationId: number;
+  applicationNo: string;
+  approvalInstanceId?: number;
+  changeStatus: string;
+  sourceProductName?: string;
+  targetProductName?: string;
+  extraPaymentAmount?: number;
+  refundAmount?: number;
+  internalReferrerId?: number;
+  internalReferrerName?: string;
+  appliedAt?: string;
+  sourceOrderAccessible?: boolean;
+  targetOrderAccessible?: boolean;
+  sourceOrder?: COrderItem | null;
+  targetOrder?: COrderItem | null;
 };
 
 export type COrderStudentReplacementCandidateResponse = {
@@ -1481,6 +1543,9 @@ export type ReceiptAccountSnapshot = {
   bankName?: string;
   accountNoMasked?: string;
   accountType?: string;
+  businessSubjectId?: number;
+  businessSubjectName?: string;
+  businessSubjectSnapshot?: Record<string, unknown>;
 };
 
 export type LeadAssignmentRecordItem = {
@@ -3093,6 +3158,7 @@ export async function confirmCDeal(payload: CConfirmDealPayload) {
 
 export async function fetchCDealProductOptions(params?: {
   keyword?: string;
+  studentId?: number;
   phone?: string;
   idCardNo?: string;
   limit?: number;
@@ -3162,6 +3228,7 @@ export async function fetchCDealDetail(id: number) {
     advancePayments?: AppraisalFeeAdvancePaymentItem[];
     advancePaymentOrders?: AppraisalFeeAdvancePaymentItem[];
     studentReplacement?: COrderStudentReplacementSummary | null;
+    productChangeRelation?: COrderProductChangeRelationSummary | null;
   }>>(`/api/admin/crm/c-deals/${id}`);
   return response.data.data;
 }
@@ -3282,10 +3349,10 @@ export async function fetchCOrderLedgerRecords(id: number) {
   return response.data.data;
 }
 
-export async function previewCOrderProductChange(id: number, targetProductId: number) {
+export async function previewCOrderProductChange(id: number, targetProductId: number, sourceKeyword?: string) {
   const response = await apiClient.get<ApiResponse<COrderProductChangePreview>>(
     `/api/admin/crm/c-deals/${id}/product-change/preview`,
-    { params: { targetProductId } },
+    { params: { targetProductId, sourceKeyword } },
   );
   return response.data.data;
 }
@@ -3299,12 +3366,29 @@ export async function createCOrderProductChangeApplication(
     discountAmount?: number;
     discountReason?: string;
     changeReason: string;
+    dealPayMethod?: "ONLINE" | "BANK_TRANSFER";
+    businessSubjectId?: number;
+    receiptAccountId?: number;
+    fundLedgerId?: number;
+    sourceKeyword?: string;
     remark?: string;
   },
 ) {
   const response = await apiClient.post<ApiResponse<COrderProductChangeApplication>>(
     `/api/admin/crm/c-deals/${id}/product-change-applications`,
     payload,
+  );
+  return response.data.data;
+}
+
+export async function fetchCOrderProductChangeCandidates(params: {
+  keyword?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<COrderProductChangeCandidateResponse>>(
+    "/api/admin/crm/c-deals/product-change-candidates",
+    { params },
   );
   return response.data.data;
 }
@@ -3360,6 +3444,14 @@ export async function syncProductChangePaymentStatus(id: number, payload?: { rem
   const response = await apiClient.post<ApiResponse<ProductChangePaymentOrderStatus>>(
     `/api/admin/crm/c-deals/product-change-applications/${id}/extra-payment/sync`,
     payload ?? {},
+  );
+  return response.data.data;
+}
+
+export async function confirmProductChangeBankTransferPayment(id: number, payload: { fundLedgerId: number; remark?: string }) {
+  const response = await apiClient.post<ApiResponse<COrderProductChangeApplication>>(
+    `/api/admin/crm/c-deals/product-change-applications/${id}/extra-payment/fund-ledger`,
+    payload,
   );
   return response.data.data;
 }

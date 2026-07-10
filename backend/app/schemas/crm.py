@@ -379,6 +379,45 @@ class COrderProductChangeApplicationCreateRequest(BaseModel):
     discount_amount: float | None = Field(default=0, alias="discountAmount", ge=0)
     discount_reason: str | None = Field(default=None, alias="discountReason", max_length=500)
     change_reason: str = Field(alias="changeReason", min_length=1, max_length=500)
+    deal_pay_method: str | None = Field(default=None, alias="dealPayMethod", max_length=32)
+    business_subject_id: int | None = Field(default=None, alias="businessSubjectId")
+    receipt_account_id: int | None = Field(default=None, alias="receiptAccountId")
+    fund_ledger_id: int | None = Field(default=None, alias="fundLedgerId")
+    source_keyword: str | None = Field(default=None, alias="sourceKeyword", max_length=64)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class COrderProductChangeCandidateItem(BaseModel):
+    id: int
+    order_no: str = Field(alias="orderNo")
+    customer_name: str = Field(alias="customerName")
+    phone: str | None = None
+    id_card_no: str | None = Field(default=None, alias="idCardNo")
+    product_name: str = Field(alias="productName")
+    amount: float
+    paid_amount: float = Field(alias="paidAmount")
+    owner_id: int | None = Field(default=None, alias="ownerId")
+    owner_name: str | None = Field(default=None, alias="ownerName")
+    payment_status: str = Field(alias="paymentStatus")
+    status: str
+    order_effect_status: str = Field(alias="orderEffectStatus")
+    order_effect_reason: str | None = Field(default=None, alias="orderEffectReason")
+    deal_pay_method: str | None = Field(default=None, alias="dealPayMethod")
+    payment_business_subject_id: int | None = Field(default=None, alias="paymentBusinessSubjectId")
+    payment_business_subject_name: str | None = Field(default=None, alias="paymentBusinessSubjectName")
+    receipt_account_id: int | None = Field(default=None, alias="receiptAccountId")
+    receipt_account_snapshot: dict | None = Field(default=None, alias="receiptAccountSnapshot")
+    replaceable: bool = True
+    block_reason: str | None = Field(default=None, alias="blockReason")
+
+
+class COrderProductChangeCandidateResponse(BaseModel):
+    keyword: str | None = None
+    items: list[COrderProductChangeCandidateItem]
+
+
+class COrderProductChangeFundLedgerConfirmRequest(BaseModel):
+    fund_ledger_id: int = Field(alias="fundLedgerId")
     remark: str | None = Field(default=None, max_length=1000)
 
 

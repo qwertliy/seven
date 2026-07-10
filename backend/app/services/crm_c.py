@@ -450,39 +450,6 @@ def _order_effective_invoice_amount(db: Session | None, order_id: int | None) ->
     return _decimal_money(item_value) + _decimal_money(direct_value)
 
 
-def _order_has_red_flushed_invoice(db: Session | None, order_id: int | None) -> bool:
-    """Return whether one order has any completed red-flushed invoice application."""
-    if db is None or not order_id:
-        return False
-    item_exists = (
-        db.query(FinanceInvoiceApplication.id)
-        .join(FinanceInvoiceApplicationItem, FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
-        .filter(
-            FinanceInvoiceApplication.is_deleted.is_(False),
-            FinanceInvoiceApplicationItem.is_deleted.is_(False),
-            FinanceInvoiceApplicationItem.order_id == order_id,
-            FinanceInvoiceApplication.status == "RED_FLUSHED",
-        )
-        .first()
-    )
-    if item_exists is not None:
-        return True
-    direct_exists = (
-        db.query(FinanceInvoiceApplication.id)
-        .filter(
-            FinanceInvoiceApplication.is_deleted.is_(False),
-            FinanceInvoiceApplication.source_table == "c_orders",
-            FinanceInvoiceApplication.source_id == order_id,
-            FinanceInvoiceApplication.status == "RED_FLUSHED",
-            ~exists()
-            .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
-            .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
-        )
-        .first()
-    )
-    return direct_exists is not None
-
-
 def _order_approving_invoice_amount(db: Session | None, order_id: int | None) -> Decimal:
     """Return approval-request invoice amount that still occupies one order amount."""
     if db is None or not order_id:
@@ -506,17 +473,16 @@ def _derive_c_order_invoice_status(
     paid_amount: Decimal,
     issued_amount: Decimal,
     approving_amount: Decimal,
-    has_red_flushed_invoice: bool,
 ) -> str:
     """Derive the C-order invoice display status from live invoice amounts."""
     if approving_amount > Decimal("0.00"):
         return "INVOICE_APPROVING"
+    if stored_status == "RED_FLUSHED" and issued_amount <= Decimal("0.00"):
+        return "RED_FLUSHED"
     if issued_amount <= Decimal("0.00"):
-        return "RED_FLUSHED" if has_red_flushed_invoice else "NOT_INVOICED"
+        return "NOT_INVOICED"
     if paid_amount > Decimal("0.00") and issued_amount >= paid_amount:
         return "INVOICED"
-    if stored_status == "RED_FLUSHED":
-        return "RED_FLUSHED"
     return "PARTIAL_INVOICED"
 
 
@@ -545,7 +511,6 @@ def _c_order_invoice_summary_map(db: Session, order_ids: list[int]) -> dict[int,
         order_id: {
             "issuedInvoiceAmount": Decimal("0.00"),
             "approvingInvoiceAmount": Decimal("0.00"),
-            "hasRedFlushedInvoice": False,
         }
         for order_id in normalized_order_ids
     }
@@ -606,36 +571,6 @@ def _c_order_invoice_summary_map(db: Session, order_ids: list[int]) -> dict[int,
     for order_id, amount in approving_rows:
         summary_map[order_id]["approvingInvoiceAmount"] = _decimal_money(amount)
 
-    red_item_order_ids = {
-        row[0]
-        for row in db.query(FinanceInvoiceApplicationItem.order_id)
-        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
-        .filter(
-            FinanceInvoiceApplication.is_deleted.is_(False),
-            FinanceInvoiceApplicationItem.is_deleted.is_(False),
-            FinanceInvoiceApplicationItem.order_id.in_(normalized_order_ids),
-            FinanceInvoiceApplication.status == "RED_FLUSHED",
-        )
-        .distinct()
-        .all()
-    }
-    direct_red_order_ids = {
-        row[0]
-        for row in db.query(FinanceInvoiceApplication.source_id)
-        .filter(
-            FinanceInvoiceApplication.is_deleted.is_(False),
-            FinanceInvoiceApplication.source_table == "c_orders",
-            FinanceInvoiceApplication.source_id.in_(normalized_order_ids),
-            FinanceInvoiceApplication.status == "RED_FLUSHED",
-            ~exists()
-            .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
-            .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
-        )
-        .distinct()
-        .all()
-    }
-    for order_id in red_item_order_ids | direct_red_order_ids:
-        summary_map[order_id]["hasRedFlushedInvoice"] = True
     return summary_map
 
 
@@ -1120,6 +1055,11 @@ def _order_blocks_certificate_redeal(order: COrder) -> bool:
     if order.refund_status in {"REFUNDED", "REFUND_SUCCESS"}:
         return False
     return True
+
+
+def _is_product_change_invalid_order(order: COrder) -> bool:
+    """Return whether one order is invalid only because of product change."""
+    return order.order_effect_status == "INVALID" and order.order_effect_reason == "PRODUCT_CHANGED"
 
 
 def _blocking_certificate_order_filter():
@@ -2402,13 +2342,11 @@ def serialize_c_order(
     issued_invoice_amount = _decimal_money(invoice_summary.get("issuedInvoiceAmount")) if invoice_summary else _order_effective_invoice_amount(db, item.id)
     approving_invoice_amount = _decimal_money(invoice_summary.get("approvingInvoiceAmount")) if invoice_summary else _order_approving_invoice_amount(db, item.id)
     paid_amount = _decimal_money(item.paid_amount)
-    has_red_flushed_invoice = bool(invoice_summary.get("hasRedFlushedInvoice")) if invoice_summary else _order_has_red_flushed_invoice(db, item.id)
     invoice_status = _derive_c_order_invoice_status(
         item.invoice_status if item.invoice_status not in {None, "", "NONE"} else None,
         paid_amount,
         issued_invoice_amount,
         approving_invoice_amount,
-        has_red_flushed_invoice,
     )
     available_invoice_amount = max(
         paid_amount - issued_invoice_amount - approving_invoice_amount,
@@ -5793,71 +5731,6 @@ def _c_order_channel_map(db: Session, rows: list[COrder]) -> dict[int, SystemOrd
     }
 
 
-def _c_order_red_flushed_condition(db: Session):
-    """Return a query condition for orders whose invoice amount has been fully red-flushed."""
-    item_red_order_ids = (
-        db.query(FinanceInvoiceApplicationItem.order_id)
-        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
-        .filter(
-            FinanceInvoiceApplicationItem.is_deleted.is_(False),
-            FinanceInvoiceApplication.is_deleted.is_(False),
-            FinanceInvoiceApplicationItem.order_id.is_not(None),
-            FinanceInvoiceApplication.status == "RED_FLUSHED",
-        )
-        .distinct()
-    )
-    direct_red_order_ids = (
-        db.query(FinanceInvoiceApplication.source_id)
-        .filter(
-            FinanceInvoiceApplication.is_deleted.is_(False),
-            FinanceInvoiceApplication.source_table == "c_orders",
-            FinanceInvoiceApplication.source_id.is_not(None),
-            FinanceInvoiceApplication.status == "RED_FLUSHED",
-            ~exists()
-            .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
-            .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
-        )
-        .distinct()
-    )
-    active_order_ids = (
-        db.query(FinanceInvoiceApplicationItem.order_id)
-        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
-        .filter(
-            FinanceInvoiceApplicationItem.is_deleted.is_(False),
-            FinanceInvoiceApplication.is_deleted.is_(False),
-            FinanceInvoiceApplicationItem.order_id.is_not(None),
-            FinanceInvoiceApplication.status.in_(["PENDING_ISSUE", "ISSUED", "PENDING_RED_FLUSH", "PARTIAL_RED_FLUSHED", "EXCEPTION"]),
-        )
-        .distinct()
-    )
-    direct_active_order_ids = (
-        db.query(FinanceInvoiceApplication.source_id)
-        .filter(
-            FinanceInvoiceApplication.is_deleted.is_(False),
-            FinanceInvoiceApplication.source_table == "c_orders",
-            FinanceInvoiceApplication.source_id.is_not(None),
-            FinanceInvoiceApplication.status.in_(["PENDING_ISSUE", "ISSUED", "PENDING_RED_FLUSH", "PARTIAL_RED_FLUSHED", "EXCEPTION"]),
-            ~exists()
-            .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
-            .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
-        )
-        .distinct()
-    )
-    approving_order_ids = (
-        db.query(FinanceInvoiceApprovalRequest.order_id)
-        .filter(
-            FinanceInvoiceApprovalRequest.is_deleted.is_(False),
-            FinanceInvoiceApprovalRequest.order_id.is_not(None),
-            FinanceInvoiceApprovalRequest.approval_status.in_(["PENDING_APPROVAL", "APPROVING"]),
-        )
-        .distinct()
-    )
-    return and_(
-        or_(COrder.id.in_(item_red_order_ids), COrder.id.in_(direct_red_order_ids)),
-        not_(or_(COrder.id.in_(active_order_ids), COrder.id.in_(direct_active_order_ids), COrder.id.in_(approving_order_ids))),
-    )
-
-
 def _c_order_has_invoice_condition(db: Session, has_invoice: bool):
     """Return a query condition that reflects real invoice occupancy for C-end orders."""
     issued_order_ids = (
@@ -7811,8 +7684,6 @@ def list_c_orders(
     if invoice_status:
         if invoice_status == "NOT_INVOICED":
             invoice_filter = or_(COrder.invoice_status.is_(None), COrder.invoice_status.in_(["", "NONE", "NOT_INVOICED"]))
-        elif invoice_status == "RED_FLUSHED":
-            invoice_filter = or_(COrder.invoice_status == invoice_status, _c_order_red_flushed_condition(db))
         else:
             invoice_filter = COrder.invoice_status == invoice_status
         query = query.filter(invoice_filter)
@@ -8720,6 +8591,7 @@ def get_c_order_detail(db: Session, current_user: UnifiedUser, order_id: int) ->
     fee_item_map = order_fee_item_map(db, [order.id])
     advance_payment_orders = _advance_payment_orders_for_order(db, order.id)
     student_replacement = _c_order_student_replacement_detail(db, current_user, order)
+    product_change_relation = _c_order_product_change_relation_detail(db, current_user, order)
     owner_map = _get_user_profile_map(db, {order.owner_id} if order.owner_id else set())
     return {
         "order": serialize_c_order(
@@ -8736,6 +8608,103 @@ def get_c_order_detail(db: Session, current_user: UnifiedUser, order_id: int) ->
         "advancePayments": [_serialize_advance_payment_document(item) for item in advance_payment_orders],
         "advancePaymentOrders": [_serialize_advance_payment_document(item) for item in advance_payment_orders],
         "studentReplacement": student_replacement,
+        "productChangeRelation": product_change_relation,
+    }
+
+
+def _can_access_c_order(db: Session, current_user: UnifiedUser, order: COrder) -> bool:
+    """Return whether current user can access one C-order."""
+    try:
+        _assert_c_order_access(db, current_user, order)
+    except AppError:
+        return False
+    return True
+
+
+def _limited_product_change_order_summary(db: Session, order: COrder | None) -> dict[str, Any] | None:
+    """Serialize a limited order summary for product-change relation cards."""
+    if order is None:
+        return None
+    owner_map = _get_user_profile_map(db, {order.owner_id} if order.owner_id else set())
+    return {
+        "id": order.id,
+        "orderNo": order.order_no,
+        "customerName": order.customer_name,
+        "phone": order.phone,
+        "productName": order.product_name,
+        "amount": _money(order.amount),
+        "paidAmount": _money(order.paid_amount),
+        "status": order.status,
+        "paymentStatus": order.payment_status,
+        "orderEffectStatus": order.order_effect_status,
+        "orderEffectReason": order.order_effect_reason,
+        "ownerId": order.owner_id,
+        "ownerName": owner_map.get(order.owner_id, {}).get("name"),
+    }
+
+
+def _c_order_product_change_relation_detail(db: Session, current_user: UnifiedUser, order: COrder) -> dict[str, Any] | None:
+    """Return product-change source/target order relation for order detail."""
+    item = None
+    relation_type = None
+    if order.order_effect_status == "INVALID" and order.order_effect_reason == "PRODUCT_CHANGED":
+        item = (
+            db.query(COrderProductChangeApplication)
+            .filter(
+                COrderProductChangeApplication.order_id == order.id,
+                COrderProductChangeApplication.is_deleted.is_(False),
+            )
+            .order_by(COrderProductChangeApplication.applied_at.desc().nullslast(), COrderProductChangeApplication.id.desc())
+            .first()
+        )
+        relation_type = "SOURCE"
+    if item is None and order.source_type == "PRODUCT_CHANGE" and order.source_id:
+        item = (
+            db.query(COrderProductChangeApplication)
+            .filter(
+                COrderProductChangeApplication.id == order.source_id,
+                COrderProductChangeApplication.is_deleted.is_(False),
+            )
+            .first()
+        )
+        relation_type = "TARGET"
+    if item is None:
+        return None
+    source_order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+    target_order = db.query(COrder).filter(COrder.id == item.target_order_id, COrder.is_deleted.is_(False)).first() if item.target_order_id else None
+    source_accessible = _can_access_c_order(db, current_user, source_order) if source_order else False
+    target_accessible = _can_access_c_order(db, current_user, target_order) if target_order else False
+    target_contract = db.query(CContract).filter(CContract.order_id == target_order.id, CContract.is_deleted.is_(False)).first() if target_order and target_accessible else None
+    target_channel_map = _c_order_channel_map(db, [target_order]) if target_order and target_accessible else {}
+    source_contract = db.query(CContract).filter(CContract.order_id == source_order.id, CContract.is_deleted.is_(False)).first() if source_order and source_accessible else None
+    source_channel_map = _c_order_channel_map(db, [source_order]) if source_order and source_accessible else {}
+    return {
+        "relationType": relation_type,
+        "applicationId": item.id,
+        "applicationNo": item.application_no,
+        "approvalInstanceId": item.approval_instance_id,
+        "changeStatus": item.change_status,
+        "sourceProductName": item.source_product_name,
+        "targetProductName": item.target_product_name,
+        "extraPaymentAmount": _money(item.extra_payment_amount),
+        "refundAmount": _money(item.refund_amount),
+        "internalReferrerId": item.internal_referrer_id,
+        "internalReferrerName": item.internal_referrer_name_snapshot,
+        "appliedAt": _serialize_timestamp(item.applied_at),
+        "sourceOrderAccessible": source_accessible,
+        "targetOrderAccessible": target_accessible,
+        "sourceOrder": serialize_c_order(
+            source_order,
+            contract=source_contract,
+            channel=source_channel_map.get(source_order.channel_id) if source_order else None,
+            db=db,
+        ) if source_order and source_accessible else _limited_product_change_order_summary(db, source_order),
+        "targetOrder": serialize_c_order(
+            target_order,
+            contract=target_contract,
+            channel=target_channel_map.get(target_order.channel_id) if target_order else None,
+            db=db,
+        ) if target_order and target_accessible else _limited_product_change_order_summary(db, target_order),
     }
 
 

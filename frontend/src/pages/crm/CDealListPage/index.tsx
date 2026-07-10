@@ -30,6 +30,7 @@ import {
   fetchCDealHanlianSyncLogs,
   fetchCDealHanlianSyncLogDetail,
   fetchCDeals,
+  fetchCOrderProductChangeCandidates,
   fetchMatchableFundLedgers,
   exportCDeals,
   refreshCDealHanlianSync,
@@ -41,6 +42,7 @@ import {
   type FieldOptionGroups,
   type FinanceFundLedgerItem,
   type COrderItem,
+  type COrderProductChangeCandidate,
   type COrderProductChangeApplication,
   type OptionItem,
 } from "@/api/crm";
@@ -132,14 +134,12 @@ const INVOICE_STATUS_VARIANT: Record<
   INVOICE_APPROVING: "warning",
   PARTIAL_INVOICED: "warning",
   INVOICED: "success",
-  RED_FLUSHED: "danger",
 };
 const INVOICE_STATUS_OPTIONS = [
   { label: "未开票", value: "NOT_INVOICED" },
   { label: "开票审批中", value: "INVOICE_APPROVING" },
   { label: "部分开票", value: "PARTIAL_INVOICED" },
   { label: "已开票", value: "INVOICED" },
-  { label: "已红冲", value: "RED_FLUSHED" },
 ];
 
 type DateRangeValue = [Dayjs | null, Dayjs | null] | null;
@@ -369,6 +369,21 @@ function CDealListPage() {
   const [refundOrder, setRefundOrder] = useState<COrderItem | null>(null);
   const [productChangeOrder, setProductChangeOrder] =
     useState<COrderItem | null>(null);
+  const [productChangeSourceKeyword, setProductChangeSourceKeyword] =
+    useState<string>();
+  const [productChangeCandidateOpen, setProductChangeCandidateOpen] =
+    useState(false);
+  const [productChangeCandidateKeyword, setProductChangeCandidateKeyword] =
+    useState("");
+  const [productChangeCandidateLoading, setProductChangeCandidateLoading] =
+    useState(false);
+  const [productChangeCandidates, setProductChangeCandidates] = useState<
+    COrderProductChangeCandidate[]
+  >([]);
+  const [
+    selectedProductChangeCandidateId,
+    setSelectedProductChangeCandidateId,
+  ] = useState<number>();
   const [productChangePaying, setProductChangePaying] =
     useState<COrderProductChangeApplication | null>(null);
   const [studentReplacementOrder, setStudentReplacementOrder] =
@@ -481,6 +496,46 @@ function CDealListPage() {
         }
       },
     });
+  };
+
+  const searchProductChangeCandidates = async () => {
+    const normalizedKeyword = productChangeCandidateKeyword.trim();
+    if (!normalizedKeyword) {
+      messageApi.warning("请输入手机号或身份证号");
+      return;
+    }
+    setProductChangeCandidateLoading(true);
+    try {
+      const result = await fetchCOrderProductChangeCandidates({
+        keyword: normalizedKeyword,
+        page: 1,
+        pageSize: 10,
+      });
+      setProductChangeCandidates(result.items || []);
+      setSelectedProductChangeCandidateId(undefined);
+      if (!result.items?.length) {
+        messageApi.info("未找到可匹配的订单");
+      }
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "搜索产品变更候选订单失败");
+    } finally {
+      setProductChangeCandidateLoading(false);
+    }
+  };
+
+  const openProductChangeFromCandidate = () => {
+    const candidate = productChangeCandidates.find((item) => item.id === selectedProductChangeCandidateId);
+    if (!candidate) {
+      messageApi.warning("请选择需要变更的订单");
+      return;
+    }
+    if (candidate.replaceable === false) {
+      messageApi.warning(candidate.blockReason || "当前订单不可变更产品");
+      return;
+    }
+    setProductChangeSourceKeyword(productChangeCandidateKeyword.trim());
+    setProductChangeOrder(candidate as COrderItem);
+    setProductChangeCandidateOpen(false);
   };
 
   const handlePushHanlianSync = async (record: COrderItem) => {
@@ -1385,6 +1440,11 @@ function CDealListPage() {
         />
       </div>
       <div className="c-deal-page-actions">
+        <PermissionControl permission="crm:c-order:product-change-apply">
+          <Button className="c-deal-action-button" onClick={() => setProductChangeCandidateOpen(true)}>
+            变更产品
+          </Button>
+        </PermissionControl>
         <PermissionControl permission="crm:c-deal:rebate-apply">
           <Button
             className="c-deal-action-button c-deal-action-rebate"
@@ -1894,6 +1954,80 @@ function CDealListPage() {
           </div>
         </Spin>
       </Modal>
+      <Modal
+        destroyOnHidden
+        open={productChangeCandidateOpen}
+        width={920}
+        title="选择产品变更原订单"
+        okText="继续变更"
+        cancelText="关闭"
+        onCancel={() => setProductChangeCandidateOpen(false)}
+        onOk={openProductChangeFromCandidate}
+      >
+        <div className="space-y-4">
+          <div className="flex gap-2">
+            <Input
+              allowClear
+              value={productChangeCandidateKeyword}
+              placeholder="请输入手机号或身份证号"
+              onChange={(event) => setProductChangeCandidateKeyword(event.target.value)}
+              onPressEnter={() => void searchProductChangeCandidates()}
+            />
+            <Button type="primary" loading={productChangeCandidateLoading} onClick={() => void searchProductChangeCandidates()}>
+              搜索
+            </Button>
+          </div>
+          <DataTable<COrderProductChangeCandidate>
+            rowKey="id"
+            size="small"
+            className="prototype-ant-table"
+            loading={productChangeCandidateLoading}
+            columns={[
+              { title: "订单编号", dataIndex: "orderNo", width: 170, fixed: "left" },
+              { title: "学员", dataIndex: "customerName", width: 120 },
+              { title: "手机号", dataIndex: "phone", width: 130 },
+              { title: "身份证号", dataIndex: "idCardNo", width: 170, render: (value?: string) => value || "-" },
+              { title: "产品", dataIndex: "productName", width: 220 },
+              { title: "订单金额", dataIndex: "amount", width: 120, render: (value?: number) => formatCurrency(value) },
+              { title: "所属人", dataIndex: "ownerName", width: 120, render: (value?: string, record?: COrderProductChangeCandidate) => record?.ownerId || value ? <UserProfilePopover userId={record?.ownerId} name={value} /> : "-" },
+              {
+                title: "状态",
+                dataIndex: "status",
+                width: 160,
+                render: (_value?: string, record?: COrderProductChangeCandidate) => record ? (
+                  <COrderStatusTag
+                    status={record.status}
+                    orderEffectStatus={record.orderEffectStatus}
+                    orderEffectReason={record.orderEffectReason}
+                    paidAmount={record.paidAmount}
+                  />
+                ) : "-",
+              },
+              {
+                title: "可变更",
+                dataIndex: "replaceable",
+                width: 160,
+                render: (value?: boolean, record?: COrderProductChangeCandidate) => value === false ? (
+                  <span className="text-rose-600">{record?.blockReason || "不可变更"}</span>
+                ) : (
+                  <span className="text-emerald-600">可变更</span>
+                ),
+              },
+            ]}
+            dataSource={productChangeCandidates}
+            pagination={false}
+            scroll={{ x: 1250 }}
+            rowSelection={{
+              type: "radio",
+              selectedRowKeys: selectedProductChangeCandidateId ? [selectedProductChangeCandidateId] : [],
+              getCheckboxProps: (record) => ({
+                disabled: record.replaceable === false,
+              }),
+              onChange: (keys) => setSelectedProductChangeCandidateId(Number(keys[0])),
+            }}
+          />
+        </div>
+      </Modal>
       <ChinaumsPaymentModal
         open={Boolean(paymentOrder)}
         order={paymentOrder}
@@ -1958,9 +2092,15 @@ function CDealListPage() {
         open={Boolean(productChangeOrder)}
         order={productChangeOrder}
         users={users}
-        onClose={() => setProductChangeOrder(null)}
+        defaultInternalReferrerId={user?.id}
+        sourceKeyword={productChangeSourceKeyword}
+        onClose={() => {
+          setProductChangeOrder(null);
+          setProductChangeSourceKeyword(undefined);
+        }}
         onSuccess={(item) => {
           setProductChangeOrder(null);
+          setProductChangeSourceKeyword(undefined);
           void loadData();
           if (Number(item.extraPaymentAmount || 0) > 0) {
             setProductChangePaying(item);

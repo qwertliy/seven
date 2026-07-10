@@ -879,7 +879,7 @@ def sync_red_invoice_number(
     operator_id: int | None = None,
 ) -> FinanceInvoiceExternalRecord:
     """Query Fapiaoyun red invoice number and fill the standalone red invoice number."""
-    raise AppError("FAPIAOYUN-RED-CALLBACK-ONLY", "发票云红票结果以回调为准，请等待或重放发票云回调", 400)
+    return _call_sync_red_invoice_number(db, application, adjustment, operator_id=operator_id)
 
 
 def handle_invoice_callback(db: Session, payload: dict[str, Any], verify_token: str | None) -> dict[str, Any]:

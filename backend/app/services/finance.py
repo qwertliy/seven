@@ -1479,17 +1479,15 @@ def _sum_invoice_item_amount(db: Session, *, order_id: int | None = None, alloca
     return total
 
 
-def _order_has_red_flushed_invoice(db: Session, order_id: int | None) -> bool:
-    """Return whether one order has any completed red-flushed invoice application."""
-    if not order_id:
-        return False
+def _order_has_red_flushed_invoice(db: Session, order_id: int) -> bool:
+    """Return whether one order has completed red-flush invoice records."""
     item_exists = (
-        db.query(FinanceInvoiceApplication.id)
-        .join(FinanceInvoiceApplicationItem, FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
+        db.query(FinanceInvoiceApplicationItem.id)
+        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
         .filter(
-            FinanceInvoiceApplication.is_deleted.is_(False),
             FinanceInvoiceApplicationItem.is_deleted.is_(False),
             FinanceInvoiceApplicationItem.order_id == order_id,
+            FinanceInvoiceApplication.is_deleted.is_(False),
             FinanceInvoiceApplication.status == "RED_FLUSHED",
         )
         .first()
@@ -3246,7 +3244,7 @@ def assert_invoice_file_access(db: Session, application_id: int, key: str, curre
             raise
     document_keys = {
         str(document.get("key") or "")
-        for document in (application.invoice_files or [])
+        for document in (application.invoice_files or []) + (application.red_flush_files or [])
         if isinstance(document, dict)
     }
     if key not in document_keys:
@@ -4442,6 +4440,8 @@ def _serialize_invoice_application(row: FinanceInvoiceApplication, items: list[F
         "redFlushedAmount": _money(row.red_flushed_amount),
         "redFlushStatus": row.red_flush_status,
         "redFlushReason": row.red_flush_reason,
+        "redFlushInvoiceNo": row.red_flush_invoice_no,
+        "redFlushFiles": row.red_flush_files or [],
         "voidedAt": row.voided_at.isoformat() if row.voided_at else None,
         "voidReason": row.void_reason,
         "exceptionReason": row.exception_reason,
@@ -4754,16 +4754,6 @@ def sync_invoice_application_status(db: Session, application_id: int, current_us
         if adjustment is None:
             raise AppError("INVOICE-RED-SYNC-ADJUSTMENT-404", "未找到红票关联的红冲调整记录", 404)
         blue_application = _get_invoice_application_or_404(db, adjustment.application_id)
-        if (application.external_platform or blue_application.external_platform or "").upper() == "FAPIAOYUN":
-            set_audit_target("finance_invoice_application", application.id, application.application_no)
-            set_audit_content(f"查看发票云红冲发票【{application.application_no}】回调状态")
-            set_audit_diff({
-                "applicationNo": application.application_no,
-                "externalStatus": application.external_status,
-                "status": application.status,
-                "message": "发票云红票结果以回调为准，不主动同步红票号码",
-            })
-            return get_finance_invoice_application_detail(db, application.id, current_user)
         sync_red_invoice_number(db, blue_application, adjustment, operator_id=current_user.id)
         db.commit()
         set_audit_target("finance_invoice_application", application.id, application.application_no)
@@ -4772,17 +4762,6 @@ def sync_invoice_application_status(db: Session, application_id: int, current_us
         return get_finance_invoice_application_detail(db, application.id, current_user)
 
     if pending_red_adjustment is not None:
-        if (application.external_platform or "").upper() == "FAPIAOYUN":
-            set_audit_target("finance_invoice_application", application.id, application.application_no)
-            set_audit_content(f"查看发票云开票申请【{application.application_no}】红冲回调状态")
-            set_audit_diff({
-                "applicationNo": application.application_no,
-                "externalStatus": application.external_status,
-                "status": application.status,
-                "adjustmentNo": pending_red_adjustment.adjustment_no,
-                "message": "发票云红冲结果以回调为准，不主动同步红冲结果",
-            })
-            return get_finance_invoice_application_detail(db, application.id, current_user)
         sync_red_flush_result(db, application, pending_red_adjustment, operator_id=current_user.id)
     else:
         done_red_adjustments = (
@@ -4953,8 +4932,95 @@ def red_flush_finance_invoice_application(db: Session, application_id: int, payl
         _sync_order_invoice_status(db, item.order_id, current_user.id)
     db.commit()
     set_audit_target("finance_invoice_application", application.id, application.application_no)
-    set_audit_content(f"红冲开票申请【{application.application_no}】，红冲金额：¥{_money(amount)}")
-    set_audit_diff({"applicationNo": application.application_no, "amount": _money(amount), "reason": application.red_flush_reason})
+    set_audit_content(f"手动冲红开票申请【{application.application_no}】，红票号码：{application.red_flush_invoice_no}，冲红金额：¥{_money(amount)}")
+    set_audit_diff({
+        "applicationNo": application.application_no,
+        "amount": _money(amount),
+        "redFlushInvoiceNo": application.red_flush_invoice_no,
+        "reason": application.red_flush_reason,
+    })
+    return get_finance_invoice_application_detail(db, application.id, current_user)
+
+
+def online_red_flush_finance_invoice_application(db: Session, application_id: int, payload, current_user: UnifiedUser) -> dict[str, Any]:
+    """Submit one issued invoice application to the online invoice platform for red-flush."""
+    application = _get_invoice_application_or_404(db, application_id)
+    _assert_related_visible(application.owner_id, application.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:red-flush")[1])
+    if application.status not in {"ISSUED", "PARTIAL_RED_FLUSHED"}:
+        raise AppError("FINANCE-INVOICE-ONLINE-RED-STATUS-001", "当前开票申请不可发起线上红冲", 400)
+    if (application.external_platform or "").upper() != "FAPIAOYUN":
+        raise AppError("FINANCE-INVOICE-ONLINE-RED-PLATFORM-001", "仅发票云线上开票支持发起线上红冲", 400)
+    if not application.external_serial_no:
+        raise AppError("FINANCE-INVOICE-ONLINE-RED-SERIAL-001", "当前发票缺少发票云流水号，无法发起线上红冲", 400)
+    amount = _to_decimal(payload.amount)
+    remaining = max(_to_decimal(application.issued_amount) - _to_decimal(application.red_flushed_amount), Decimal("0"))
+    if amount > remaining:
+        raise AppError("FINANCE-INVOICE-ONLINE-RED-AMOUNT-001", "红冲金额不能超过剩余有效开票金额", 400)
+    pending_adjustment = (
+        db.query(FinanceInvoiceAdjustmentRecord.id)
+        .filter(
+            FinanceInvoiceAdjustmentRecord.application_id == application.id,
+            FinanceInvoiceAdjustmentRecord.adjustment_type == "RED_FLUSH",
+            FinanceInvoiceAdjustmentRecord.status == "PENDING",
+            FinanceInvoiceAdjustmentRecord.external_status.in_(["NOT_SUBMITTED", "SUBMITTING", "PROCESSING"]),
+            FinanceInvoiceAdjustmentRecord.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if pending_adjustment is not None:
+        raise AppError("FINANCE-INVOICE-ONLINE-RED-PENDING-001", "当前发票已有进行中的线上红冲，请勿重复提交", 409)
+    items = _get_invoice_application_items(db, application.id)
+    item_amounts: list[dict[str, Any]] = []
+    remaining_to_allocate = amount
+    eligible_items = [
+        item
+        for item in items
+        if _to_decimal(item.issued_amount) - _to_decimal(item.red_flushed_amount) > Decimal("0")
+    ]
+    total_item_remaining = sum(
+        (_to_decimal(item.issued_amount) - _to_decimal(item.red_flushed_amount) for item in eligible_items),
+        Decimal("0.00"),
+    )
+    for index, item in enumerate(eligible_items):
+        item_remaining = _to_decimal(item.issued_amount) - _to_decimal(item.red_flushed_amount)
+        item_amount = (
+            remaining_to_allocate
+            if index == len(eligible_items) - 1
+            else min((amount * item_remaining / total_item_remaining).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), remaining_to_allocate)
+        )
+        if item_amount > Decimal("0"):
+            item_amounts.append({"itemId": item.id, "amount": float(item_amount)})
+            remaining_to_allocate -= item_amount
+    application.red_flush_status = "PENDING_RED_FLUSH"
+    application.status = "PENDING_RED_FLUSH"
+    application.red_flush_reason = _normalize_text(payload.reason)
+    application.red_issue_reason = "01"
+    application.updated_by = current_user.id
+    adjustment = FinanceInvoiceAdjustmentRecord(
+        application_id=application.id,
+        adjustment_no=_generate_biz_no(db, FinanceInvoiceAdjustmentRecord, "adjustment_no", "KPTZ"),
+        adjustment_type="RED_FLUSH",
+        trigger_type="MANUAL_ONLINE",
+        amount=float(amount),
+        original_invoice_no=application.invoice_no,
+        reason=application.red_flush_reason,
+        status="PENDING",
+        external_status="NOT_SUBMITTED",
+        red_issue_reason="01",
+        source_snapshot={"itemAmounts": item_amounts},
+        created_by=current_user.id,
+        updated_by=current_user.id,
+    )
+    db.add(application)
+    db.add(adjustment)
+    db.flush()
+    from app.services.invoice_platform_service import execute_auto_red_flush
+
+    execute_auto_red_flush(db, application, adjustment, operator_id=current_user.id)
+    db.commit()
+    set_audit_target("finance_invoice_application", application.id, application.application_no)
+    set_audit_content(f"发起开票申请【{application.application_no}】线上红冲，红冲金额：¥{_money(amount)}")
+    set_audit_diff({"applicationNo": application.application_no, "amount": _money(amount), "adjustmentNo": adjustment.adjustment_no, "externalStatus": adjustment.external_status})
     return get_finance_invoice_application_detail(db, application.id, current_user)
 
 

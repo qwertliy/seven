@@ -792,3 +792,22 @@ def test_retry_failure_detail_returns_each_payment_refund_log(monkeypatch) -> No
         assert detail["paymentRefundLogs"][1]["failureReason"] == "BANK_REJECTED：银行拒绝退款"
     finally:
         db.close()
+
+
+def test_product_change_invalid_order_can_still_be_refundable() -> None:
+    """Verify product-change invalid orders still keep refund eligibility."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_paid_order(db, order_amount=300.0)
+        order.order_effect_status = "INVALID"
+        order.order_effect_reason = "PRODUCT_CHANGED"
+        db.add(order)
+        db.commit()
+
+        refundable = get_c_order_refundable(db, order.id, user)
+
+        assert refundable["refundableAmount"] == 300.0
+        assert refundable["refundSourceType"] == "NEW_SYSTEM_PAYMENT"
+    finally:
+        db.close()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 
 from sqlalchemy import create_engine
@@ -23,7 +24,7 @@ from app.models.education_lifecycle import EducationExamArrangement
 from app.models.product import CourseProduct, CourseProductFeeComponent
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentNotifyPayload, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.schemas.crm import CPaymentRecordCreateRequest
-from app.schemas.admin_manage import FinanceInvoiceOrderApprovalSubmitRequest
+from app.schemas.admin_manage import FinanceInvoiceOnlineRedFlushRequest, FinanceInvoiceOrderApprovalSubmitRequest, FinanceInvoiceRedFlushRequest
 from app.services.chinaums_pay import (
     create_appraisal_fee_advance_payment_qrcode,
     create_chinaums_payment_qrcode,
@@ -36,7 +37,7 @@ from app.services.chinaums_pay import (
 )
 from app.services.crm_c import cancel_c_order, create_c_payment_record, list_c_order_ledger_records, simulate_c_order_payment
 from app.services.c_order_refunds import _create_refund_fund_ledger
-from app.services.finance import create_finance_appraisal_fee_application_from_orders, handle_invoice_approval_finished, list_finance_invoice_order_candidates, preview_finance_appraisal_fee_application, submit_finance_invoice_order_approval_request
+from app.services.finance import create_finance_appraisal_fee_application_from_orders, handle_invoice_approval_finished, list_finance_invoice_order_candidates, online_red_flush_finance_invoice_application, preview_finance_appraisal_fee_application, red_flush_finance_invoice_application, submit_finance_invoice_order_approval_request
 from app.services.finance import create_payment_channel_config
 from app.schemas.admin_manage import SystemPaymentChannelConfigSaveRequest
 
@@ -1368,6 +1369,266 @@ def test_cancel_unpaid_invoiced_order_auto_red_flushes_and_closes_receivable(mon
         db.close()
 
 
+def test_manual_full_red_flush_releases_order_for_reinvoice() -> None:
+    """Verify a fully red-flushed C-order returns to not invoiced and can be invoiced again."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        _seed_business_subject(db, 1, "支付主体1")
+        order.paid_amount = order.amount
+        order.unpaid_amount = 0
+        order.payment_status = "PAID"
+        order.status = "PAID"
+        order.invoice_status = "INVOICED"
+        application = FinanceInvoiceApplication(
+            application_no="KP202607100001",
+            request_id=1,
+            application_mode="SINGLE",
+            source_type="C_ORDER",
+            source_table="c_orders",
+            source_id=order.id,
+            source_no=order.order_no,
+            order_id=order.id,
+            customer_id=order.customer_id,
+            invoice_title=order.customer_name,
+            title_type="PERSONAL",
+            invoice_type="NORMAL",
+            invoice_amount=1280,
+            issued_amount=1280,
+            red_flushed_amount=0,
+            status="ISSUED",
+            invoice_no="INV202607100001",
+            owner_id=order.owner_id,
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([order, application])
+        db.flush()
+        db.add(
+            FinanceInvoiceApplicationItem(
+                application_id=application.id,
+                item_type="ORDER",
+                source_table="c_orders",
+                source_id=order.id,
+                source_no=order.order_no,
+                order_id=order.id,
+                order_no=order.order_no,
+                customer_id=order.customer_id,
+                customer_name_snapshot=order.customer_name,
+                invoice_amount=1280,
+                issued_amount=1280,
+                red_flushed_amount=0,
+                is_deleted=False,
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        db.commit()
+
+        red_flush_finance_invoice_application(
+            db,
+            application.id,
+            FinanceInvoiceRedFlushRequest.model_validate({
+                "amount": 1280,
+                "redFlushInvoiceNo": "RED202607100001",
+                "redFlushFiles": [{"name": "red.pdf", "key": "finance/red.pdf"}],
+                "reason": "手动全额冲红",
+            }),
+            user,
+        )
+
+        db.refresh(order)
+        db.refresh(application)
+        candidates, total = list_finance_invoice_order_candidates(db, user, order_ids=[order.id])
+        assert application.status == "RED_FLUSHED"
+        assert order.invoice_status == "NOT_INVOICED"
+        assert total == 1
+        assert candidates[0]["invoiceStatus"] == "NOT_INVOICED"
+        assert candidates[0]["issuedAmount"] == 0.0
+        assert candidates[0]["availableAmount"] == 1280.0
+    finally:
+        db.close()
+
+
+def test_manual_partial_red_flush_releases_remaining_order_amount_for_reinvoice() -> None:
+    """Verify a partially red-flushed C-order is partially invoiced and exposes remaining amount."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        _seed_business_subject(db, 1, "支付主体1")
+        order.paid_amount = order.amount
+        order.unpaid_amount = 0
+        order.payment_status = "PAID"
+        order.status = "PAID"
+        order.invoice_status = "INVOICED"
+        application = FinanceInvoiceApplication(
+            application_no="KP202607100002",
+            request_id=1,
+            application_mode="SINGLE",
+            source_type="C_ORDER",
+            source_table="c_orders",
+            source_id=order.id,
+            source_no=order.order_no,
+            order_id=order.id,
+            customer_id=order.customer_id,
+            invoice_title=order.customer_name,
+            title_type="PERSONAL",
+            invoice_type="NORMAL",
+            invoice_amount=1280,
+            issued_amount=1280,
+            red_flushed_amount=0,
+            status="ISSUED",
+            invoice_no="INV202607100002",
+            owner_id=order.owner_id,
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([order, application])
+        db.flush()
+        db.add(
+            FinanceInvoiceApplicationItem(
+                application_id=application.id,
+                item_type="ORDER",
+                source_table="c_orders",
+                source_id=order.id,
+                source_no=order.order_no,
+                order_id=order.id,
+                order_no=order.order_no,
+                customer_id=order.customer_id,
+                customer_name_snapshot=order.customer_name,
+                invoice_amount=1280,
+                issued_amount=1280,
+                red_flushed_amount=0,
+                is_deleted=False,
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        db.commit()
+
+        red_flush_finance_invoice_application(
+            db,
+            application.id,
+            FinanceInvoiceRedFlushRequest.model_validate({
+                "amount": 300,
+                "redFlushInvoiceNo": "RED202607100002",
+                "redFlushFiles": [{"name": "red.pdf", "key": "finance/red-partial.pdf"}],
+                "reason": "手动部分冲红",
+            }),
+            user,
+        )
+
+        db.refresh(order)
+        db.refresh(application)
+        candidates, total = list_finance_invoice_order_candidates(db, user, order_ids=[order.id])
+        assert application.status == "PARTIAL_RED_FLUSHED"
+        assert order.invoice_status == "PARTIAL_INVOICED"
+        assert total == 1
+        assert candidates[0]["invoiceStatus"] == "PARTIAL_INVOICED"
+        assert candidates[0]["issuedAmount"] == 980.0
+        assert candidates[0]["availableAmount"] == 300.0
+    finally:
+        db.close()
+
+
+def test_online_red_flush_submits_fapiaoyun_adjustment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify online red flush creates a pending Fapiaoyun adjustment and calls the executor."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        _seed_business_subject(db, 1, "支付主体1")
+        order.paid_amount = order.amount
+        order.unpaid_amount = 0
+        order.payment_status = "PAID"
+        order.status = "PAID"
+        order.invoice_status = "INVOICED"
+        application = FinanceInvoiceApplication(
+            application_no="KP202607100003",
+            request_id=1,
+            application_mode="SINGLE",
+            source_type="C_ORDER",
+            source_table="c_orders",
+            source_id=order.id,
+            source_no=order.order_no,
+            order_id=order.id,
+            customer_id=order.customer_id,
+            invoice_title=order.customer_name,
+            title_type="PERSONAL",
+            invoice_type="NORMAL",
+            invoice_amount=1280,
+            issued_amount=1280,
+            red_flushed_amount=0,
+            status="ISSUED",
+            invoice_no="INV202607100003",
+            external_platform="FAPIAOYUN",
+            external_serial_no="FPY202607100003",
+            external_status="SUCCEEDED",
+            owner_id=order.owner_id,
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([order, application])
+        db.flush()
+        db.add(
+            FinanceInvoiceApplicationItem(
+                application_id=application.id,
+                item_type="ORDER",
+                source_table="c_orders",
+                source_id=order.id,
+                source_no=order.order_no,
+                order_id=order.id,
+                order_no=order.order_no,
+                customer_id=order.customer_id,
+                customer_name_snapshot=order.customer_name,
+                invoice_amount=1280,
+                issued_amount=1280,
+                red_flushed_amount=0,
+                is_deleted=False,
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        db.commit()
+        red_flush_calls: list[tuple[int, int, int | None]] = []
+
+        def fake_execute_auto_red_flush(_db, red_application, adjustment, operator_id=None):
+            red_flush_calls.append((red_application.id, adjustment.id, operator_id))
+            adjustment.external_status = "SUBMITTING"
+
+        monkeypatch.setattr("app.services.invoice_platform_service.execute_auto_red_flush", fake_execute_auto_red_flush)
+
+        online_red_flush_finance_invoice_application(
+            db,
+            application.id,
+            FinanceInvoiceOnlineRedFlushRequest.model_validate({
+                "amount": 1280,
+                "reason": "财务手动发起线上红冲",
+            }),
+            user,
+        )
+
+        db.refresh(application)
+        adjustment = db.query(FinanceInvoiceAdjustmentRecord).filter(FinanceInvoiceAdjustmentRecord.application_id == application.id).one()
+        assert application.status == "PENDING_RED_FLUSH"
+        assert application.red_flush_status == "PENDING_RED_FLUSH"
+        assert application.red_flush_reason == "财务手动发起线上红冲"
+        assert adjustment.trigger_type == "MANUAL_ONLINE"
+        assert adjustment.status == "PENDING"
+        assert adjustment.external_status == "SUBMITTING"
+        assert float(adjustment.amount) == 1280.0
+        assert adjustment.original_invoice_no == "INV202607100003"
+        assert adjustment.source_snapshot["itemAmounts"][0]["amount"] == 1280.0
+        assert red_flush_calls == [(application.id, adjustment.id, user.id)]
+    finally:
+        db.close()
+
+
 def test_create_payment_channel_config_rejects_duplicate_code() -> None:
     """Verify payment channel config code duplication is rejected with a business error."""
     db = _make_db()
@@ -2370,15 +2631,16 @@ def test_product_change_qrcode_uses_source_order_receipt_account_subject(monkeyp
         assert payment_order.business_subject_name == "重庆锦辉职业培训学校"
         assert payment_order.payment_config_id == payment_config.id
         assert payment_order.payment_config_snapshot["businessSubjectId"] == 13
-        assert order.payment_business_subject_id == 13
-        assert order.status == "PENDING_EXTRA_PAYMENT"
-        assert order.payment_status == "PARTIAL"
+        assert payment_order.order_id is None
+        assert order.payment_business_subject_id is None
+        assert order.status == "PAID"
+        assert order.payment_status == "PAID"
     finally:
         db.close()
 
 
-def test_product_change_extra_payment_marks_source_order_pending() -> None:
-    """Verify product-change extra-payment approval updates the source order status."""
+def test_product_change_extra_payment_keeps_source_order_paid() -> None:
+    """Verify product-change extra-payment approval does not mutate the source order status."""
     db = _make_db()
     try:
         user = _seed_user(db)
@@ -2401,8 +2663,84 @@ def test_product_change_extra_payment_marks_source_order_pending() -> None:
         db.refresh(item)
 
         assert item.change_status == "PENDING_EXTRA_PAYMENT"
-        assert order.status == "PENDING_EXTRA_PAYMENT"
-        assert order.payment_status == "PARTIAL"
+        assert order.status == "PAID"
+        assert order.payment_status == "PAID"
+    finally:
+        db.close()
+
+
+def test_product_change_discount_keeps_target_fee_items_at_deal_price() -> None:
+    """Verify product-change discounts waive payment only and do not reduce target service fee items."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        data = _seed_product_change_dimension_data(db, user)
+        order, _payment_order = _seed_payment_order(db)
+        order.product_id = data["source_product"].id
+        order.product_name = data["source_product"].product_name
+        order.certificate_id = data["source_certificate"].id
+        order.certificate_name = data["source_certificate"].certificate_name
+        order.amount = Decimal("0.01")
+        order.paid_amount = Decimal("0.01")
+        order.receivable_amount = Decimal("0.01")
+        order.payment_status = "PAID"
+        order.status = "PAID"
+        db.add(order)
+        db.flush()
+        db.add(
+            COrderFeeItem(
+                order_id=order.id,
+                product_id=data["source_product"].id,
+                source_component_id=None,
+                component_code="LEGACYAPPRAISALFEE000029",
+                component_name="鉴定费",
+                component_type="APPRAISAL_FEE",
+                amount=295,
+                paid_amount=295,
+                refunded_amount=0,
+                revenue_included=False,
+                commission_included=False,
+                refundable=True,
+                payable_required=True,
+                payable_type="APPRAISAL_FEE",
+                payable_status="PENDING",
+                payout_limit=1,
+                payout_count=0,
+                payout_status="NONE",
+                owner_id=user.id,
+                is_deleted=False,
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        item = _seed_product_change_application(db, user, order, data["level_product"], data["level_certificate"], total_diff=3299.99)
+        item.deal_price = Decimal("3300.00")
+        item.target_total_amount = Decimal("3300.00")
+        item.extra_payment_before_discount = Decimal("3299.99")
+        item.discount_amount = Decimal("3299.99")
+        item.extra_payment_amount = Decimal("0.00")
+        item.performance_base_amount = Decimal("0.00")
+        db.add(item)
+        db.commit()
+
+        from app.services.c_order_product_changes import _apply_product_change
+
+        _apply_product_change(db, item, user)
+        db.commit()
+        db.refresh(item)
+        db.refresh(order)
+        target_order = db.query(COrder).filter(COrder.id == item.target_order_id).one()
+        target_rows = db.query(COrderFeeItem).filter(COrderFeeItem.order_id == target_order.id, COrderFeeItem.is_deleted.is_(False)).all()
+        rows_by_type = {row.component_type: row for row in target_rows}
+
+        assert target_order.amount == Decimal("0.00")
+        assert order.order_effect_status == "INVALID"
+        assert len(target_rows) == 2
+        assert rows_by_type["APPRAISAL_FEE"].amount == Decimal("295.00")
+        assert rows_by_type["APPRAISAL_FEE"].paid_amount == Decimal("295.00")
+        assert rows_by_type["COURSE_FEE"].amount == Decimal("3005.00")
+        assert rows_by_type["COURSE_FEE"].paid_amount == Decimal("3005.00")
+        assert rows_by_type["COURSE_FEE"].snapshot_json["targetFeeTotal"] == 3300.0
     finally:
         db.close()
 
@@ -2500,13 +2838,40 @@ def test_product_change_extra_payment_submits_approval_after_payment() -> None:
         db.commit()
         db.refresh(order)
         db.refresh(item)
+        target_order = db.query(COrder).filter(COrder.id == item.target_order_id).one()
 
         assert item.approval_status == "APPROVED"
         assert item.change_status == "APPLIED"
-        assert order.product_id == data["level_product"].id
-        assert order.product_name == data["level_product"].product_name
+        assert item.target_order_no == target_order.order_no
+        assert order.product_id == data["source_product"].id
+        assert order.product_name == data["source_product"].product_name
+        assert order.order_effect_status == "INVALID"
+        assert order.order_effect_reason == "PRODUCT_CHANGED"
         assert order.status == "PAID"
         assert order.payment_status == "PAID"
+        assert target_order.source_type == "PRODUCT_CHANGE"
+        assert target_order.source_id == item.id
+        assert target_order.product_id == data["level_product"].id
+        assert target_order.product_name == data["level_product"].product_name
+        assert target_order.amount == Decimal("400.00")
+        assert target_order.owner_id == user.id
+        target_fee_rows = db.query(COrderFeeItem).filter(COrderFeeItem.order_id == target_order.id, COrderFeeItem.is_deleted.is_(False)).all()
+        assert len(target_fee_rows) == 1
+        assert target_fee_rows[0].product_id == data["level_product"].id
+        assert target_fee_rows[0].source_component_id is None
+        assert target_fee_rows[0].component_type == "COURSE_FEE"
+        assert target_fee_rows[0].amount == Decimal("1680.00")
+        assert target_fee_rows[0].paid_amount == Decimal("1680.00")
+        assert target_fee_rows[0].snapshot_json["source"] == "product_change_source_fee_migration"
+        assert target_fee_rows[0].snapshot_json["targetFeeTotal"] == 1680.0
+        assert target_fee_rows[0].snapshot_json["trainingFeeRecalculatedAmount"] == 1680.0
+        source_fee_rows = db.query(COrderFeeItem).filter(COrderFeeItem.order_id == order.id, COrderFeeItem.is_deleted.is_(False)).all()
+        assert source_fee_rows == []
+
+        payment_record = db.query(CPaymentRecord).filter(CPaymentRecord.target_type == "C_ORDER_PRODUCT_CHANGE", CPaymentRecord.target_id == item.id).one()
+        ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.source_table == "c_order_product_change_applications", FinanceFundLedger.source_id == item.id).one()
+        assert payment_record.order_id == target_order.id
+        assert ledger.order_id == target_order.id
     finally:
         db.close()
 
@@ -2852,16 +3217,18 @@ def test_product_change_can_reuse_soft_deleted_fee_component_after_multiple_chan
         db.flush()
         _apply_product_change(db, first_change, user)
         db.commit()
+        db.refresh(first_change)
+        first_target_order = db.query(COrder).filter(COrder.id == first_change.target_order_id).one()
 
         second_change = COrderProductChangeApplication(
             application_no="PC202606300002",
-            order_id=order.id,
-            order_no=order.order_no,
+            order_id=first_target_order.id,
+            order_no=first_target_order.order_no,
             customer_id=customer.id,
-            source_product_id=target_product.id,
-            source_product_name=target_product.product_name,
-            source_certificate_id=target_certificate.id,
-            source_certificate_name=target_certificate.certificate_name,
+            source_product_id=first_target_order.product_id,
+            source_product_name=first_target_order.product_name,
+            source_certificate_id=first_target_order.certificate_id,
+            source_certificate_name=first_target_order.certificate_name,
             target_product_id=source_product.id,
             target_product_name=source_product.product_name,
             target_certificate_id=source_certificate.id,
@@ -2892,20 +3259,30 @@ def test_product_change_can_reuse_soft_deleted_fee_component_after_multiple_chan
         db.flush()
         _apply_product_change(db, second_change, user)
         db.commit()
+        db.refresh(second_change)
+        second_target_order = db.query(COrder).filter(COrder.id == second_change.target_order_id).one()
 
-        active_rows = db.query(COrderFeeItem).filter(COrderFeeItem.order_id == order.id, COrderFeeItem.is_deleted.is_(False)).all()
-        deleted_source_rows = (
-            db.query(COrderFeeItem)
-            .filter(
-                COrderFeeItem.order_id == order.id,
-                COrderFeeItem.source_component_id == source_component.id,
-                COrderFeeItem.is_deleted.is_(True),
-            )
-            .all()
-        )
-        assert len(active_rows) == 1
-        assert active_rows[0].source_component_id == source_component.id
-        assert len(deleted_source_rows) == 1
+        source_rows = db.query(COrderFeeItem).filter(COrderFeeItem.order_id == order.id, COrderFeeItem.is_deleted.is_(False)).all()
+        first_target_rows = db.query(COrderFeeItem).filter(COrderFeeItem.order_id == first_target_order.id, COrderFeeItem.is_deleted.is_(False)).all()
+        second_target_rows = db.query(COrderFeeItem).filter(COrderFeeItem.order_id == second_target_order.id, COrderFeeItem.is_deleted.is_(False)).all()
+        assert order.product_id == source_product.id
+        assert order.order_effect_status == "INVALID"
+        assert first_target_order.product_id == target_product.id
+        assert first_target_order.order_effect_status == "INVALID"
+        assert second_target_order.product_id == source_product.id
+        assert second_target_order.order_effect_status == "VALID"
+        assert source_rows == []
+        first_target_by_type = {row.component_type: row for row in first_target_rows}
+        assert first_target_by_type == {}
+        second_target_by_type = {row.component_type: row for row in second_target_rows}
+        assert len(second_target_rows) == 2
+        assert second_target_by_type["APPRAISAL_FEE"].source_component_id == source_component.id
+        assert second_target_by_type["APPRAISAL_FEE"].amount == Decimal("295.00")
+        assert second_target_by_type["APPRAISAL_FEE"].paid_amount == Decimal("295.00")
+        assert second_target_by_type["COURSE_FEE"].amount == Decimal("985.00")
+        assert second_target_by_type["COURSE_FEE"].paid_amount == Decimal("985.00")
+        assert second_target_by_type["COURSE_FEE"].snapshot_json["targetFeeTotal"] == 1280.0
+        assert second_target_by_type["COURSE_FEE"].snapshot_json["trainingFeeRecalculatedAmount"] == 985.0
     finally:
         db.close()
 
@@ -2946,7 +3323,10 @@ def test_product_change_special_sync_uses_certificate_dimension_operation(monkey
         sync_applied_product_change_to_hanlian_academy(db, item.id, user)
 
         db.refresh(order)
-        assert order.legacy_class_id == 202
+        db.refresh(item)
+        target_order = db.query(COrder).filter(COrder.id == item.target_order_id).one()
+        assert order.legacy_class_id == 101
+        assert target_order.legacy_class_id == 202
         assert [call[0] for call in calls] == [
             "http://localhost:8082/api/suffix/new-system/synchronous/acceptSpecialSync",
         ]
@@ -3037,9 +3417,11 @@ def test_product_change_special_sync_failure_records_without_rollback(monkeypatc
 
         db.refresh(item)
         db.refresh(order)
+        target_order = db.query(COrder).filter(COrder.id == item.target_order_id).one()
         record = db.query(HanlianAcademyStudentSyncRecord).filter(HanlianAcademyStudentSyncRecord.sync_scene == f"PRODUCT_CHANGE_{item.id}").one()
         assert item.change_status == "APPLIED"
-        assert order.legacy_class_id == 303
+        assert order.legacy_class_id == 101
+        assert target_order.legacy_class_id == 303
         assert record.status == "FAILED"
         assert "special sync unavailable" in (record.last_error or "")
     finally:
@@ -3080,9 +3462,12 @@ def test_product_change_special_sync_missing_target_mapping_records_failure(monk
         sync_applied_product_change_to_hanlian_academy(db, item.id, user)
 
         db.refresh(order)
+        db.refresh(item)
+        target_order = db.query(COrder).filter(COrder.id == item.target_order_id).one()
         record = db.query(HanlianAcademyStudentSyncRecord).filter(HanlianAcademyStudentSyncRecord.sync_scene == f"PRODUCT_CHANGE_{item.id}").one()
         assert item.change_status == "APPLIED"
-        assert order.legacy_class_id is None
+        assert order.legacy_class_id == 101
+        assert target_order.legacy_class_id is None
         assert calls == []
         assert record.status == "FAILED"
         assert "new_product_class_id" in (record.last_error or "")
