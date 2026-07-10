@@ -132,14 +132,12 @@ const INVOICE_STATUS_VARIANT: Record<
   INVOICE_APPROVING: "warning",
   PARTIAL_INVOICED: "warning",
   INVOICED: "success",
-  RED_FLUSHED: "danger",
 };
 const INVOICE_STATUS_OPTIONS = [
   { label: "未开票", value: "NOT_INVOICED" },
   { label: "开票审批中", value: "INVOICE_APPROVING" },
   { label: "部分开票", value: "PARTIAL_INVOICED" },
   { label: "已开票", value: "INVOICED" },
-  { label: "已红冲", value: "RED_FLUSHED" },
 ];
 
 type DateRangeValue = [Dayjs | null, Dayjs | null] | null;

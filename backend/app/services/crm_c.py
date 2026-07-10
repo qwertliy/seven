@@ -450,39 +450,6 @@ def _order_effective_invoice_amount(db: Session | None, order_id: int | None) ->
     return _decimal_money(item_value) + _decimal_money(direct_value)
 
 
-def _order_has_red_flushed_invoice(db: Session | None, order_id: int | None) -> bool:
-    """Return whether one order has any completed red-flushed invoice application."""
-    if db is None or not order_id:
-        return False
-    item_exists = (
-        db.query(FinanceInvoiceApplication.id)
-        .join(FinanceInvoiceApplicationItem, FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
-        .filter(
-            FinanceInvoiceApplication.is_deleted.is_(False),
-            FinanceInvoiceApplicationItem.is_deleted.is_(False),
-            FinanceInvoiceApplicationItem.order_id == order_id,
-            FinanceInvoiceApplication.status == "RED_FLUSHED",
-        )
-        .first()
-    )
-    if item_exists is not None:
-        return True
-    direct_exists = (
-        db.query(FinanceInvoiceApplication.id)
-        .filter(
-            FinanceInvoiceApplication.is_deleted.is_(False),
-            FinanceInvoiceApplication.source_table == "c_orders",
-            FinanceInvoiceApplication.source_id == order_id,
-            FinanceInvoiceApplication.status == "RED_FLUSHED",
-            ~exists()
-            .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
-            .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
-        )
-        .first()
-    )
-    return direct_exists is not None
-
-
 def _order_approving_invoice_amount(db: Session | None, order_id: int | None) -> Decimal:
     """Return approval-request invoice amount that still occupies one order amount."""
     if db is None or not order_id:
@@ -506,17 +473,14 @@ def _derive_c_order_invoice_status(
     paid_amount: Decimal,
     issued_amount: Decimal,
     approving_amount: Decimal,
-    has_red_flushed_invoice: bool,
 ) -> str:
     """Derive the C-order invoice display status from live invoice amounts."""
     if approving_amount > Decimal("0.00"):
         return "INVOICE_APPROVING"
     if issued_amount <= Decimal("0.00"):
-        return "RED_FLUSHED" if has_red_flushed_invoice else "NOT_INVOICED"
+        return "NOT_INVOICED"
     if paid_amount > Decimal("0.00") and issued_amount >= paid_amount:
         return "INVOICED"
-    if stored_status == "RED_FLUSHED":
-        return "RED_FLUSHED"
     return "PARTIAL_INVOICED"
 
 
@@ -545,7 +509,6 @@ def _c_order_invoice_summary_map(db: Session, order_ids: list[int]) -> dict[int,
         order_id: {
             "issuedInvoiceAmount": Decimal("0.00"),
             "approvingInvoiceAmount": Decimal("0.00"),
-            "hasRedFlushedInvoice": False,
         }
         for order_id in normalized_order_ids
     }
@@ -606,36 +569,6 @@ def _c_order_invoice_summary_map(db: Session, order_ids: list[int]) -> dict[int,
     for order_id, amount in approving_rows:
         summary_map[order_id]["approvingInvoiceAmount"] = _decimal_money(amount)
 
-    red_item_order_ids = {
-        row[0]
-        for row in db.query(FinanceInvoiceApplicationItem.order_id)
-        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
-        .filter(
-            FinanceInvoiceApplication.is_deleted.is_(False),
-            FinanceInvoiceApplicationItem.is_deleted.is_(False),
-            FinanceInvoiceApplicationItem.order_id.in_(normalized_order_ids),
-            FinanceInvoiceApplication.status == "RED_FLUSHED",
-        )
-        .distinct()
-        .all()
-    }
-    direct_red_order_ids = {
-        row[0]
-        for row in db.query(FinanceInvoiceApplication.source_id)
-        .filter(
-            FinanceInvoiceApplication.is_deleted.is_(False),
-            FinanceInvoiceApplication.source_table == "c_orders",
-            FinanceInvoiceApplication.source_id.in_(normalized_order_ids),
-            FinanceInvoiceApplication.status == "RED_FLUSHED",
-            ~exists()
-            .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
-            .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
-        )
-        .distinct()
-        .all()
-    }
-    for order_id in red_item_order_ids | direct_red_order_ids:
-        summary_map[order_id]["hasRedFlushedInvoice"] = True
     return summary_map
 
 
@@ -2394,13 +2327,11 @@ def serialize_c_order(
     issued_invoice_amount = _decimal_money(invoice_summary.get("issuedInvoiceAmount")) if invoice_summary else _order_effective_invoice_amount(db, item.id)
     approving_invoice_amount = _decimal_money(invoice_summary.get("approvingInvoiceAmount")) if invoice_summary else _order_approving_invoice_amount(db, item.id)
     paid_amount = _decimal_money(item.paid_amount)
-    has_red_flushed_invoice = bool(invoice_summary.get("hasRedFlushedInvoice")) if invoice_summary else _order_has_red_flushed_invoice(db, item.id)
     invoice_status = _derive_c_order_invoice_status(
         item.invoice_status if item.invoice_status not in {None, "", "NONE"} else None,
         paid_amount,
         issued_invoice_amount,
         approving_invoice_amount,
-        has_red_flushed_invoice,
     )
     available_invoice_amount = max(
         paid_amount - issued_invoice_amount - approving_invoice_amount,
@@ -5775,71 +5706,6 @@ def _c_order_channel_map(db: Session, rows: list[COrder]) -> dict[int, SystemOrd
     }
 
 
-def _c_order_red_flushed_condition(db: Session):
-    """Return a query condition for orders whose invoice amount has been fully red-flushed."""
-    item_red_order_ids = (
-        db.query(FinanceInvoiceApplicationItem.order_id)
-        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
-        .filter(
-            FinanceInvoiceApplicationItem.is_deleted.is_(False),
-            FinanceInvoiceApplication.is_deleted.is_(False),
-            FinanceInvoiceApplicationItem.order_id.is_not(None),
-            FinanceInvoiceApplication.status == "RED_FLUSHED",
-        )
-        .distinct()
-    )
-    direct_red_order_ids = (
-        db.query(FinanceInvoiceApplication.source_id)
-        .filter(
-            FinanceInvoiceApplication.is_deleted.is_(False),
-            FinanceInvoiceApplication.source_table == "c_orders",
-            FinanceInvoiceApplication.source_id.is_not(None),
-            FinanceInvoiceApplication.status == "RED_FLUSHED",
-            ~exists()
-            .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
-            .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
-        )
-        .distinct()
-    )
-    active_order_ids = (
-        db.query(FinanceInvoiceApplicationItem.order_id)
-        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
-        .filter(
-            FinanceInvoiceApplicationItem.is_deleted.is_(False),
-            FinanceInvoiceApplication.is_deleted.is_(False),
-            FinanceInvoiceApplicationItem.order_id.is_not(None),
-            FinanceInvoiceApplication.status.in_(["PENDING_ISSUE", "ISSUED", "PENDING_RED_FLUSH", "PARTIAL_RED_FLUSHED", "EXCEPTION"]),
-        )
-        .distinct()
-    )
-    direct_active_order_ids = (
-        db.query(FinanceInvoiceApplication.source_id)
-        .filter(
-            FinanceInvoiceApplication.is_deleted.is_(False),
-            FinanceInvoiceApplication.source_table == "c_orders",
-            FinanceInvoiceApplication.source_id.is_not(None),
-            FinanceInvoiceApplication.status.in_(["PENDING_ISSUE", "ISSUED", "PENDING_RED_FLUSH", "PARTIAL_RED_FLUSHED", "EXCEPTION"]),
-            ~exists()
-            .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
-            .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
-        )
-        .distinct()
-    )
-    approving_order_ids = (
-        db.query(FinanceInvoiceApprovalRequest.order_id)
-        .filter(
-            FinanceInvoiceApprovalRequest.is_deleted.is_(False),
-            FinanceInvoiceApprovalRequest.order_id.is_not(None),
-            FinanceInvoiceApprovalRequest.approval_status.in_(["PENDING_APPROVAL", "APPROVING"]),
-        )
-        .distinct()
-    )
-    return and_(
-        or_(COrder.id.in_(item_red_order_ids), COrder.id.in_(direct_red_order_ids)),
-        not_(or_(COrder.id.in_(active_order_ids), COrder.id.in_(direct_active_order_ids), COrder.id.in_(approving_order_ids))),
-    )
-
-
 def _c_order_has_invoice_condition(db: Session, has_invoice: bool):
     """Return a query condition that reflects real invoice occupancy for C-end orders."""
     issued_order_ids = (
@@ -7791,8 +7657,6 @@ def list_c_orders(
     if invoice_status:
         if invoice_status == "NOT_INVOICED":
             invoice_filter = or_(COrder.invoice_status.is_(None), COrder.invoice_status.in_(["", "NONE", "NOT_INVOICED"]))
-        elif invoice_status == "RED_FLUSHED":
-            invoice_filter = or_(COrder.invoice_status == invoice_status, _c_order_red_flushed_condition(db))
         else:
             invoice_filter = COrder.invoice_status == invoice_status
         query = query.filter(invoice_filter)

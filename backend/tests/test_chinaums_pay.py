@@ -23,7 +23,7 @@ from app.models.education_lifecycle import EducationExamArrangement
 from app.models.product import CourseProduct, CourseProductFeeComponent
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentNotifyPayload, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.schemas.crm import CPaymentRecordCreateRequest
-from app.schemas.admin_manage import FinanceInvoiceOrderApprovalSubmitRequest
+from app.schemas.admin_manage import FinanceInvoiceOnlineRedFlushRequest, FinanceInvoiceOrderApprovalSubmitRequest, FinanceInvoiceRedFlushRequest
 from app.services.chinaums_pay import (
     create_appraisal_fee_advance_payment_qrcode,
     create_chinaums_payment_qrcode,
@@ -36,7 +36,7 @@ from app.services.chinaums_pay import (
 )
 from app.services.crm_c import cancel_c_order, create_c_payment_record, list_c_order_ledger_records, simulate_c_order_payment
 from app.services.c_order_refunds import _create_refund_fund_ledger
-from app.services.finance import create_finance_appraisal_fee_application_from_orders, handle_invoice_approval_finished, list_finance_invoice_order_candidates, preview_finance_appraisal_fee_application, submit_finance_invoice_order_approval_request
+from app.services.finance import create_finance_appraisal_fee_application_from_orders, handle_invoice_approval_finished, list_finance_invoice_order_candidates, online_red_flush_finance_invoice_application, preview_finance_appraisal_fee_application, red_flush_finance_invoice_application, submit_finance_invoice_order_approval_request
 from app.services.finance import create_payment_channel_config
 from app.schemas.admin_manage import SystemPaymentChannelConfigSaveRequest
 
@@ -1364,6 +1364,266 @@ def test_cancel_unpaid_invoiced_order_auto_red_flushes_and_closes_receivable(mon
         assert float(receivable.outstanding_amount) == 0.0
         assert receivable.source_snapshot["closedByOrderCancel"] is True
         assert red_flush_calls == [(application.id, adjustment.id)]
+    finally:
+        db.close()
+
+
+def test_manual_full_red_flush_releases_order_for_reinvoice() -> None:
+    """Verify a fully red-flushed C-order returns to not invoiced and can be invoiced again."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        _seed_business_subject(db, 1, "支付主体1")
+        order.paid_amount = order.amount
+        order.unpaid_amount = 0
+        order.payment_status = "PAID"
+        order.status = "PAID"
+        order.invoice_status = "INVOICED"
+        application = FinanceInvoiceApplication(
+            application_no="KP202607100001",
+            request_id=1,
+            application_mode="SINGLE",
+            source_type="C_ORDER",
+            source_table="c_orders",
+            source_id=order.id,
+            source_no=order.order_no,
+            order_id=order.id,
+            customer_id=order.customer_id,
+            invoice_title=order.customer_name,
+            title_type="PERSONAL",
+            invoice_type="NORMAL",
+            invoice_amount=1280,
+            issued_amount=1280,
+            red_flushed_amount=0,
+            status="ISSUED",
+            invoice_no="INV202607100001",
+            owner_id=order.owner_id,
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([order, application])
+        db.flush()
+        db.add(
+            FinanceInvoiceApplicationItem(
+                application_id=application.id,
+                item_type="ORDER",
+                source_table="c_orders",
+                source_id=order.id,
+                source_no=order.order_no,
+                order_id=order.id,
+                order_no=order.order_no,
+                customer_id=order.customer_id,
+                customer_name_snapshot=order.customer_name,
+                invoice_amount=1280,
+                issued_amount=1280,
+                red_flushed_amount=0,
+                is_deleted=False,
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        db.commit()
+
+        red_flush_finance_invoice_application(
+            db,
+            application.id,
+            FinanceInvoiceRedFlushRequest.model_validate({
+                "amount": 1280,
+                "redFlushInvoiceNo": "RED202607100001",
+                "redFlushFiles": [{"name": "red.pdf", "key": "finance/red.pdf"}],
+                "reason": "手动全额冲红",
+            }),
+            user,
+        )
+
+        db.refresh(order)
+        db.refresh(application)
+        candidates, total = list_finance_invoice_order_candidates(db, user, order_ids=[order.id])
+        assert application.status == "RED_FLUSHED"
+        assert order.invoice_status == "NOT_INVOICED"
+        assert total == 1
+        assert candidates[0]["invoiceStatus"] == "NOT_INVOICED"
+        assert candidates[0]["issuedAmount"] == 0.0
+        assert candidates[0]["availableAmount"] == 1280.0
+    finally:
+        db.close()
+
+
+def test_manual_partial_red_flush_releases_remaining_order_amount_for_reinvoice() -> None:
+    """Verify a partially red-flushed C-order is partially invoiced and exposes remaining amount."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        _seed_business_subject(db, 1, "支付主体1")
+        order.paid_amount = order.amount
+        order.unpaid_amount = 0
+        order.payment_status = "PAID"
+        order.status = "PAID"
+        order.invoice_status = "INVOICED"
+        application = FinanceInvoiceApplication(
+            application_no="KP202607100002",
+            request_id=1,
+            application_mode="SINGLE",
+            source_type="C_ORDER",
+            source_table="c_orders",
+            source_id=order.id,
+            source_no=order.order_no,
+            order_id=order.id,
+            customer_id=order.customer_id,
+            invoice_title=order.customer_name,
+            title_type="PERSONAL",
+            invoice_type="NORMAL",
+            invoice_amount=1280,
+            issued_amount=1280,
+            red_flushed_amount=0,
+            status="ISSUED",
+            invoice_no="INV202607100002",
+            owner_id=order.owner_id,
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([order, application])
+        db.flush()
+        db.add(
+            FinanceInvoiceApplicationItem(
+                application_id=application.id,
+                item_type="ORDER",
+                source_table="c_orders",
+                source_id=order.id,
+                source_no=order.order_no,
+                order_id=order.id,
+                order_no=order.order_no,
+                customer_id=order.customer_id,
+                customer_name_snapshot=order.customer_name,
+                invoice_amount=1280,
+                issued_amount=1280,
+                red_flushed_amount=0,
+                is_deleted=False,
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        db.commit()
+
+        red_flush_finance_invoice_application(
+            db,
+            application.id,
+            FinanceInvoiceRedFlushRequest.model_validate({
+                "amount": 300,
+                "redFlushInvoiceNo": "RED202607100002",
+                "redFlushFiles": [{"name": "red.pdf", "key": "finance/red-partial.pdf"}],
+                "reason": "手动部分冲红",
+            }),
+            user,
+        )
+
+        db.refresh(order)
+        db.refresh(application)
+        candidates, total = list_finance_invoice_order_candidates(db, user, order_ids=[order.id])
+        assert application.status == "PARTIAL_RED_FLUSHED"
+        assert order.invoice_status == "PARTIAL_INVOICED"
+        assert total == 1
+        assert candidates[0]["invoiceStatus"] == "PARTIAL_INVOICED"
+        assert candidates[0]["issuedAmount"] == 980.0
+        assert candidates[0]["availableAmount"] == 300.0
+    finally:
+        db.close()
+
+
+def test_online_red_flush_submits_fapiaoyun_adjustment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify online red flush creates a pending Fapiaoyun adjustment and calls the executor."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        _seed_business_subject(db, 1, "支付主体1")
+        order.paid_amount = order.amount
+        order.unpaid_amount = 0
+        order.payment_status = "PAID"
+        order.status = "PAID"
+        order.invoice_status = "INVOICED"
+        application = FinanceInvoiceApplication(
+            application_no="KP202607100003",
+            request_id=1,
+            application_mode="SINGLE",
+            source_type="C_ORDER",
+            source_table="c_orders",
+            source_id=order.id,
+            source_no=order.order_no,
+            order_id=order.id,
+            customer_id=order.customer_id,
+            invoice_title=order.customer_name,
+            title_type="PERSONAL",
+            invoice_type="NORMAL",
+            invoice_amount=1280,
+            issued_amount=1280,
+            red_flushed_amount=0,
+            status="ISSUED",
+            invoice_no="INV202607100003",
+            external_platform="FAPIAOYUN",
+            external_serial_no="FPY202607100003",
+            external_status="SUCCEEDED",
+            owner_id=order.owner_id,
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([order, application])
+        db.flush()
+        db.add(
+            FinanceInvoiceApplicationItem(
+                application_id=application.id,
+                item_type="ORDER",
+                source_table="c_orders",
+                source_id=order.id,
+                source_no=order.order_no,
+                order_id=order.id,
+                order_no=order.order_no,
+                customer_id=order.customer_id,
+                customer_name_snapshot=order.customer_name,
+                invoice_amount=1280,
+                issued_amount=1280,
+                red_flushed_amount=0,
+                is_deleted=False,
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        db.commit()
+        red_flush_calls: list[tuple[int, int, int | None]] = []
+
+        def fake_execute_auto_red_flush(_db, red_application, adjustment, operator_id=None):
+            red_flush_calls.append((red_application.id, adjustment.id, operator_id))
+            adjustment.external_status = "SUBMITTING"
+
+        monkeypatch.setattr("app.services.invoice_platform_service.execute_auto_red_flush", fake_execute_auto_red_flush)
+
+        online_red_flush_finance_invoice_application(
+            db,
+            application.id,
+            FinanceInvoiceOnlineRedFlushRequest.model_validate({
+                "amount": 1280,
+                "reason": "财务手动发起线上红冲",
+            }),
+            user,
+        )
+
+        db.refresh(application)
+        adjustment = db.query(FinanceInvoiceAdjustmentRecord).filter(FinanceInvoiceAdjustmentRecord.application_id == application.id).one()
+        assert application.status == "PENDING_RED_FLUSH"
+        assert application.red_flush_status == "PENDING_RED_FLUSH"
+        assert application.red_flush_reason == "财务手动发起线上红冲"
+        assert adjustment.trigger_type == "MANUAL_ONLINE"
+        assert adjustment.status == "PENDING"
+        assert adjustment.external_status == "SUBMITTING"
+        assert float(adjustment.amount) == 1280.0
+        assert adjustment.original_invoice_no == "INV202607100003"
+        assert adjustment.source_snapshot["itemAmounts"][0]["amount"] == 1280.0
+        assert red_flush_calls == [(application.id, adjustment.id, user.id)]
     finally:
         db.close()
 

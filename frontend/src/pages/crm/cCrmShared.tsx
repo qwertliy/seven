@@ -468,7 +468,6 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     INVOICE_APPROVING: "开票审批中",
     PARTIAL_INVOICED: "部分开票",
     INVOICED: "已开票",
-    RED_FLUSHED: "已红冲",
   },
   DEAL_PAY_METHOD: {
     ONLINE: "在线支付",

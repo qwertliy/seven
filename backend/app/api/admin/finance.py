@@ -21,6 +21,7 @@ from app.schemas.admin_manage import (
     FinanceFundLedgerIncomeCreateRequest,
     FinanceInvoiceContractApprovalSubmitRequest,
     FinanceInvoiceIssueRequest,
+    FinanceInvoiceOnlineRedFlushRequest,
     FinanceInvoiceOrderApprovalSubmitRequest,
     FinanceInvoiceRedFlushRequest,
     FinanceInvoiceVoidRequest,
@@ -74,6 +75,7 @@ from app.services.finance import (
     pay_finance_appraisal_fee_application,
     pay_finance_rebate_application,
     issue_finance_invoice_application,
+    online_red_flush_finance_invoice_application,
     retry_auto_issue_finance_invoice_application,
     retry_auto_red_flush_finance_invoice_application,
     sync_invoice_application_status,
@@ -533,6 +535,18 @@ def red_flush_finance_invoice_application_route(
 ):
     """Red-flush one invoice application."""
     return success_response(red_flush_finance_invoice_application(db, application_id, payload, current_user), get_request_id())
+
+
+@router.post("/finance/invoice-applications/{application_id}/online-red-flush")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="finance:invoice-application:red-flush", default_content="发起线上红冲", is_sensitive=True)
+def online_red_flush_finance_invoice_application_route(
+    application_id: int,
+    payload: FinanceInvoiceOnlineRedFlushRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("finance:invoice-application:red-flush")),
+):
+    """Submit one invoice application to the online invoice platform for red-flush."""
+    return success_response(online_red_flush_finance_invoice_application(db, application_id, payload, current_user), get_request_id())
 
 
 @router.post("/finance/invoice-applications/{application_id}/void")

@@ -22,10 +22,12 @@ from app.models.business import (
     COrder,
     FinanceFundLedger,
     FinanceFundLedgerAllocation,
+    FinanceInvoiceAdjustmentRecord,
     FinanceInvoiceApplication,
     FinanceInvoiceApplicationItem,
     FinanceInvoiceApprovalRequest,
     FinanceInvoiceApprovalRequestItem,
+    FinanceInvoiceExternalRecord,
     SystemInvoiceSubject,
 )
 from app.services.fund_ledger_allocation_release import release_order_fund_ledger_allocations_after_refund
@@ -474,6 +476,36 @@ def _invoice_application_item_info(item: FinanceInvoiceApplicationItem) -> dict[
         "issuedAmount": _money_text(item.issued_amount),
         "redFlushedAmount": _money_text(item.red_flushed_amount),
         "isDeleted": item.is_deleted,
+    }
+
+
+def _invoice_adjustment_info(row: FinanceInvoiceAdjustmentRecord) -> dict[str, Any]:
+    """Return a compact invoice adjustment payload for repair output."""
+    return {
+        "id": row.id,
+        "applicationId": row.application_id,
+        "adjustmentNo": row.adjustment_no,
+        "adjustmentType": row.adjustment_type,
+        "amount": _money_text(row.amount),
+        "originalInvoiceNo": row.original_invoice_no,
+        "adjustmentInvoiceNo": row.adjustment_invoice_no,
+        "status": row.status,
+        "externalStatus": row.external_status,
+        "isDeleted": row.is_deleted,
+    }
+
+
+def _invoice_external_record_info(row: FinanceInvoiceExternalRecord) -> dict[str, Any]:
+    """Return a compact invoice external record payload for repair output."""
+    return {
+        "id": row.id,
+        "applicationId": row.application_id,
+        "adjustmentId": row.adjustment_id,
+        "operationType": row.operation_type,
+        "serialNo": row.serial_no,
+        "requestId": row.request_id,
+        "status": row.status,
+        "remark": row.remark,
     }
 
 
@@ -1312,6 +1344,168 @@ def delete_invoice_application(
         db.close()
 
 
+def cancel_invoice_red_flush(
+    *,
+    application_id: int | None = None,
+    application_no: str | None = None,
+    operator_id: int = DEFAULT_OPERATOR_ID,
+    dry_run: bool = True,
+) -> dict[str, Any]:
+    """Cancel local red-flush state and restore one invoice application as an issued blue invoice."""
+    db = SessionLocal()
+    try:
+        application = _get_invoice_application(db, application_id=application_id, application_no=application_no)
+        application_items = _active_invoice_application_items(db, application.id)
+        if _money(application.red_flushed_amount) <= Decimal("0.00") and not any(
+            _money(item.red_flushed_amount) > Decimal("0.00") for item in application_items
+        ):
+            raise ValueError(f"开票申请【{application.application_no}】没有红冲金额，无需取消红冲")
+
+        request = (
+            db.query(FinanceInvoiceApprovalRequest)
+            .filter(FinanceInvoiceApprovalRequest.id == application.request_id, FinanceInvoiceApprovalRequest.is_deleted.is_(False))
+            .first()
+        )
+        request_items = _active_invoice_request_items(db, request.id) if request is not None else []
+        adjustments = (
+            db.query(FinanceInvoiceAdjustmentRecord)
+            .filter(
+                FinanceInvoiceAdjustmentRecord.application_id == application.id,
+                FinanceInvoiceAdjustmentRecord.adjustment_type == "RED_FLUSH",
+                FinanceInvoiceAdjustmentRecord.is_deleted.is_(False),
+            )
+            .order_by(FinanceInvoiceAdjustmentRecord.id.asc())
+            .all()
+        )
+        adjustment_ids = [row.id for row in adjustments]
+        red_applications = (
+            db.query(FinanceInvoiceApplication)
+            .filter(
+                FinanceInvoiceApplication.source_table == "finance_invoice_adjustment_records",
+                FinanceInvoiceApplication.source_id.in_(adjustment_ids or [-1]),
+                FinanceInvoiceApplication.is_deleted.is_(False),
+            )
+            .order_by(FinanceInvoiceApplication.id.asc())
+            .all()
+        )
+        red_application_items = (
+            db.query(FinanceInvoiceApplicationItem)
+            .filter(
+                FinanceInvoiceApplicationItem.application_id.in_([row.id for row in red_applications] or [-1]),
+                FinanceInvoiceApplicationItem.is_deleted.is_(False),
+            )
+            .order_by(FinanceInvoiceApplicationItem.id.asc())
+            .all()
+        )
+        external_records = (
+            db.query(FinanceInvoiceExternalRecord)
+            .filter(
+                or_(
+                    FinanceInvoiceExternalRecord.application_id == application.id,
+                    FinanceInvoiceExternalRecord.application_id.in_([row.id for row in red_applications] or [-1]),
+                    FinanceInvoiceExternalRecord.adjustment_id.in_(adjustment_ids or [-1]),
+                )
+            )
+            .order_by(FinanceInvoiceExternalRecord.id.asc())
+            .all()
+        )
+
+        affected_orders = _affected_orders_for_invoice_items(db, application_items)
+        before_orders = [_order_snapshot(order) for order in affected_orders]
+        before_invoice = _invoice_relationship_info(application, request, application_items, request_items)
+        before_red_applications = [
+            _invoice_relationship_info(row, None, [item for item in red_application_items if item.application_id == row.id], [])
+            for row in red_applications
+        ]
+        invoice_totals_by_order = {
+            order.id: {
+                "issued": _sum_invoice_item_amount(db, order_id=order.id),
+                "approving": _sum_invoice_request_amount(db, order_id=order.id),
+            }
+            for order in affected_orders
+        }
+        cancel_red_amount_by_order = {
+            order.id: sum(_money(item.red_flushed_amount) for item in application_items if item.order_id == order.id)
+            for order in affected_orders
+        }
+
+        for item in application_items:
+            item.red_flushed_amount = 0
+            item.updated_by = operator_id
+            db.add(item)
+        application.status = "ISSUED"
+        application.red_flushed_amount = 0
+        application.red_flush_status = None
+        application.red_flush_reason = None
+        application.red_flush_invoice_no = None
+        application.red_flush_files = None
+        application.red_flushed_at = None
+        application.red_flushed_by = None
+        application.red_confirm_uuid = None
+        application.red_info_no = None
+        application.red_issue_reason = None
+        application.updated_by = operator_id
+        db.add(application)
+
+        for adjustment in adjustments:
+            adjustment.is_deleted = True
+            adjustment.updated_by = operator_id
+            db.add(adjustment)
+        for red_item in red_application_items:
+            red_item.is_deleted = True
+            red_item.updated_by = operator_id
+            db.add(red_item)
+        for red_application in red_applications:
+            red_application.is_deleted = True
+            red_application.updated_by = operator_id
+            db.add(red_application)
+        for record in external_records:
+            record.status = "CANCELED"
+            record.remark = "历史数据修复：取消本地红冲状态，保留外部调用记录"
+            record.updated_by = operator_id
+            db.add(record)
+
+        if not dry_run:
+            db.flush()
+            for order in affected_orders:
+                _sync_order_invoice_status(db, order, operator_id)
+            db.flush()
+        else:
+            for order in affected_orders:
+                totals = invoice_totals_by_order[order.id]
+                issued = totals["issued"] + cancel_red_amount_by_order[order.id]
+                approving = totals["approving"]
+                order.invoice_status = _invoice_status_from_totals(
+                    order,
+                    issued=issued,
+                    approving=approving,
+                    has_red_flushed=False,
+                )
+
+        after_invoice = _invoice_relationship_info(application, request, application_items, request_items)
+        result = {
+            "dry_run": dry_run,
+            "action": "cancel-red-flush",
+            "message": f"已取消开票申请【{application.application_no}】的本地红冲状态，恢复为蓝票",
+            "before_orders": [asdict(item) for item in before_orders],
+            "after_orders": [asdict(_order_snapshot(order)) for order in affected_orders],
+            "before_invoice": before_invoice,
+            "after_invoice": after_invoice,
+            "red_applications": before_red_applications,
+            "red_adjustments": [_invoice_adjustment_info(row) for row in adjustments],
+            "external_records": [_invoice_external_record_info(row) for row in external_records],
+        }
+        if dry_run:
+            db.rollback()
+            result["message"] = f"[DRY-RUN 未写库] {result['message']}；确认无误后请追加 --execute 再执行。"
+        else:
+            db.commit()
+            result["message"] = f"[已写库] {result['message']}"
+        return result
+    finally:
+        db.close()
+
+
 def add_issued_invoice_application(
     *,
     order_id: int | None = None,
@@ -1608,6 +1802,12 @@ def _parse_args() -> argparse.Namespace:
     delete_invoice.add_argument("--operator-id", type=int, default=DEFAULT_OPERATOR_ID, help="Operator user ID")
     delete_invoice.add_argument("--execute", action="store_true", help="Commit changes; omitted means dry-run")
 
+    cancel_red_flush = subparsers.add_parser("cancel-red-flush", help="Cancel local red-flush state and restore the invoice as issued")
+    cancel_red_flush.add_argument("--application-id", type=int, help="Invoice application ID")
+    cancel_red_flush.add_argument("--application-no", help="Invoice application number")
+    cancel_red_flush.add_argument("--operator-id", type=int, default=DEFAULT_OPERATOR_ID, help="Operator user ID")
+    cancel_red_flush.add_argument("--execute", action="store_true", help="Commit changes; omitted means dry-run")
+
     add_invoice = subparsers.add_parser("add-issued-invoice-application", help="Create one issued legacy invoice application for an order")
     add_invoice.add_argument("--order-id", type=int, help="Order ID")
     add_invoice.add_argument("--order-no", help="Order number")
@@ -1674,6 +1874,13 @@ def main() -> None:
         )
     elif args.action == "delete-invoice-application":
         result = delete_invoice_application(
+            application_id=args.application_id,
+            application_no=args.application_no,
+            operator_id=args.operator_id,
+            dry_run=not args.execute,
+        )
+    elif args.action == "cancel-red-flush":
+        result = cancel_invoice_red_flush(
             application_id=args.application_id,
             application_no=args.application_no,
             operator_id=args.operator_id,

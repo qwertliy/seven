@@ -189,7 +189,16 @@ def _application_invoice_quantity(db: Session, application: FinanceInvoiceApplic
     return max(total, 1)
 
 
-def _first_invoice_detail_from_payload(payload: dict[str, Any] | None) -> dict[str, Any]:
+def _first_detail_from_key(payload: dict[str, Any], *keys: str) -> dict[str, Any]:
+    """Return the first detail row from one of the known detail-list keys."""
+    for key in keys:
+        details = payload.get(key)
+        if isinstance(details, list) and details and isinstance(details[0], dict):
+            return details[0]
+    return {}
+
+
+def _first_invoice_detail_from_response_payload(payload: dict[str, Any] | None) -> dict[str, Any]:
     """Return the first invoice detail row from one stored response payload."""
     if not isinstance(payload, dict):
         return {}
@@ -201,10 +210,100 @@ def _first_invoice_detail_from_payload(payload: dict[str, Any] | None) -> dict[s
     else:
         rows = []
     for row in rows:
-        details = row.get("invoiceDetailList")
-        if isinstance(details, list) and details and isinstance(details[0], dict):
-            return details[0]
+        detail = _first_detail_from_key(row, "invoiceDetailList", "invoiceDetail")
+        if detail:
+            return detail
     return {}
+
+
+def _first_invoice_detail_from_request_payload(payload: dict[str, Any] | None) -> dict[str, Any]:
+    """Return the first invoice detail row from one stored issue request payload."""
+    if not isinstance(payload, dict):
+        return {}
+    return _first_detail_from_key(payload, "invoiceDetail", "invoiceDetailList", "details")
+
+
+def _invoice_detail_from_application_items(db: Session, application: FinanceInvoiceApplication) -> dict[str, Any]:
+    """Build one invoice detail fallback from local application item snapshots."""
+    item = (
+        db.query(FinanceInvoiceApplicationItem)
+        .filter(
+            FinanceInvoiceApplicationItem.application_id == application.id,
+            FinanceInvoiceApplicationItem.is_deleted.is_(False),
+        )
+        .order_by(FinanceInvoiceApplicationItem.id.asc())
+        .first()
+    )
+    if item is None:
+        return {}
+    item_snapshot = item.source_snapshot if isinstance(item.source_snapshot, dict) else {}
+    invoice_info = item_snapshot.get("invoiceInfo") if isinstance(item_snapshot.get("invoiceInfo"), dict) else {}
+    snapshot = application.invoice_subject_snapshot if isinstance(application.invoice_subject_snapshot, dict) else {}
+    product_name = str(
+        invoice_info.get("goodsName")
+        or invoice_info.get("projectName")
+        or invoice_info.get("itemName")
+        or item.product_name_snapshot
+        or TRAINING_GOODS_NAME
+    ).strip()
+    if product_name and not product_name.startswith("*") and product_name != TRAINING_GOODS_NAME:
+        product_name = f"*非学历教育服务*{product_name}"
+    return {
+        "detailRowNo": "1",
+        "billSourceId": "1",
+        "goodsName": product_name or TRAINING_GOODS_NAME,
+        "revenueCode": snapshot.get("goodsCode"),
+        "specification": snapshot.get("specification") or "培训费",
+        "units": snapshot.get("units") or "次",
+        "quantity": _application_invoice_quantity(db, application),
+        "taxRate": snapshot.get("defaultTaxRate"),
+    }
+
+
+def _invoice_detail_from_issue_request(db: Session, application: FinanceInvoiceApplication) -> dict[str, Any]:
+    """Return the first invoice detail row from the original platform issue request."""
+    record = (
+        db.query(FinanceInvoiceExternalRecord)
+        .filter(
+            FinanceInvoiceExternalRecord.application_id == application.id,
+            FinanceInvoiceExternalRecord.operation_type == "ISSUE",
+            FinanceInvoiceExternalRecord.request_payload.isnot(None),
+        )
+        .order_by(FinanceInvoiceExternalRecord.id.asc())
+        .first()
+    )
+    if record is None:
+        return {}
+    return _first_invoice_detail_from_request_payload(record.request_payload)
+
+
+def _normalize_original_invoice_detail(detail: dict[str, Any]) -> dict[str, Any]:
+    """Normalize known issue-detail aliases to the names used by red-flush builders."""
+    if not detail:
+        return {}
+    normalized = dict(detail)
+    alias_map = {
+        "amount": ("amount", "goodsTotalPrice"),
+        "taxAmount": ("taxAmount", "goodsTotalTax"),
+        "quantity": ("quantity", "goodsQuantity"),
+        "price": ("price", "goodsPrice"),
+        "taxRate": ("taxRate", "taxRateValue"),
+        "goodsName": ("goodsName", "projectName", "itemName"),
+        "revenueCode": ("revenueCode", "goodsCode", "taxClassificationCode"),
+        "specification": ("specification", "specificationModel"),
+        "units": ("units", "unit"),
+    }
+    for target, aliases in alias_map.items():
+        if normalized.get(target) not in (None, ""):
+            continue
+        for alias in aliases:
+            value = detail.get(alias)
+            if value not in (None, ""):
+                normalized[target] = value
+                break
+    if normalized.get("originaldetailRowNo") in (None, ""):
+        normalized["originaldetailRowNo"] = normalized.get("detailRowNo") or normalized.get("goodsLineNo") or "1"
+    return normalized
 
 
 def _original_invoice_detail_snapshot(db: Session, application: FinanceInvoiceApplication) -> dict[str, Any]:
@@ -212,7 +311,7 @@ def _original_invoice_detail_snapshot(db: Session, application: FinanceInvoiceAp
     source_snapshot = application.source_snapshot if isinstance(application.source_snapshot, dict) else {}
     details = source_snapshot.get("invoiceDetailList")
     if isinstance(details, list) and details and isinstance(details[0], dict):
-        return details[0]
+        return _normalize_original_invoice_detail(details[0])
     records = (
         db.query(FinanceInvoiceExternalRecord)
         .filter(
@@ -225,10 +324,13 @@ def _original_invoice_detail_snapshot(db: Session, application: FinanceInvoiceAp
         .all()
     )
     for record in records:
-        detail = _first_invoice_detail_from_payload(record.response_payload)
+        detail = _first_invoice_detail_from_response_payload(record.response_payload)
         if detail:
-            return detail
-    return {}
+            return _normalize_original_invoice_detail(detail)
+    detail = _invoice_detail_from_issue_request(db, application)
+    if detail:
+        return _normalize_original_invoice_detail(detail)
+    return _normalize_original_invoice_detail(_invoice_detail_from_application_items(db, application))
 
 
 def _detail_money(detail: dict[str, Any], key: str) -> Decimal:

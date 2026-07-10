@@ -577,6 +577,8 @@ export type FinanceInvoiceApplication = {
   redFlushedAmount: number;
   redFlushStatus?: string;
   redFlushReason?: string;
+  redFlushInvoiceNo?: string;
+  redFlushFiles?: FileAsset[];
   voidedAt?: string;
   voidReason?: string;
   exceptionReason?: string;
@@ -872,13 +874,25 @@ export async function issueFinanceInvoiceApplication(id: number, payload: {
 
 export async function redFlushFinanceInvoiceApplication(id: number, payload: {
   amount: number;
-  redFlushInvoiceNo?: string;
-  redFlushFiles?: FileAsset[];
+  redFlushInvoiceNo: string;
+  redFlushFiles: FileAsset[];
   reason: string;
   triggerType?: string;
 }) {
   const response = await apiClient.post<ApiResponse<FinanceInvoiceApplication>>(
     `/api/admin/finance/invoice-applications/${id}/red-flush`,
+    payload,
+  );
+  notifyBadgeCountsRefresh();
+  return response.data.data;
+}
+
+export async function onlineRedFlushFinanceInvoiceApplication(id: number, payload: {
+  amount: number;
+  reason: string;
+}) {
+  const response = await apiClient.post<ApiResponse<FinanceInvoiceApplication>>(
+    `/api/admin/finance/invoice-applications/${id}/online-red-flush`,
     payload,
   );
   notifyBadgeCountsRefresh();

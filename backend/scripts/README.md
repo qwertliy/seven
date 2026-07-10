@@ -359,7 +359,36 @@ PYTHONPATH=. .venv/bin/python scripts/repair_legacy_fund_ledger_data.py delete-i
 - 如果开票申请或明细已有红冲金额，脚本会拒绝删除。
 - 删除后会重新计算受影响订单的发票状态。
 
-### 7. 给订单补已开票申请
+### 7. 取消本地红冲状态
+
+适用于历史数据误把蓝票红冲，需要把系统里的开票申请恢复成正常已开票蓝票的场景。该命令只修正本地数据，不调用发票云撤销红票。
+
+```bash
+cd backend
+PYTHONPATH=. .venv/bin/python scripts/repair_legacy_fund_ledger_data.py cancel-red-flush \
+  --application-no LPKPxxxxxxxx
+```
+
+确认输出无误后执行：
+
+```bash
+cd backend
+PYTHONPATH=. .venv/bin/python scripts/repair_legacy_fund_ledger_data.py cancel-red-flush \
+  --application-no LPKPxxxxxxxx \
+  --operator-id 1 \
+  --execute
+```
+
+修复内容：
+
+- 将原开票申请状态恢复为 `ISSUED`。
+- 清零原开票申请和明细的红冲金额、红冲状态、红票号码等本地红冲字段。
+- 软删该申请下的红冲调整记录。
+- 软删由红冲调整记录生成的独立红票申请和红票明细。
+- 外部调用记录不删除，仅标记为 `CANCELED` 并保留审计备注。
+- 重新计算相关订单的发票状态。
+
+### 8. 给订单补已开票申请
 
 适用于历史订单已经开过票，但系统缺少开票申请记录，需要补一张本地已开票申请的场景。该命令不走审批流、不提交发票云，只补本地申请、申请明细、开票申请和开票明细。
 
