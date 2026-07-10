@@ -22,6 +22,7 @@ import {
   batchConfirmOrderTailReceivables,
   confirmCDeal,
   cancelCDealOrder,
+  checkCDealPaymentQrCode,
   createBatchCDealPaymentQrCode,
   fetchCFieldOptions,
   fetchCCrmMetaOptions,
@@ -168,6 +169,34 @@ function canBatchLinkOrderTail(order: COrderItem) {
     Number(order.paidAmount || 0) > 0 &&
     orderTailAmount(order) > 0,
   );
+}
+
+function orderPaymentSubjectId(order: COrderItem) {
+  if (order.receiptAccountId || order.receiptAccountSnapshot) {
+    return order.receiptAccountSnapshot?.businessSubjectId;
+  }
+  return order.paymentBusinessSubjectId;
+}
+
+function orderOnlinePaymentAmount(order: COrderItem) {
+  if (Number(order.paidAmount || 0) > 0 && Number(order.unpaidAmount || 0) > 0) {
+    return Number(order.unpaidAmount || 0);
+  }
+  if (order.depositEnabled && Number(order.paidAmount || 0) <= 0) {
+    return order.depositAmount || undefined;
+  }
+  return undefined;
+}
+
+function orderOnlinePaymentTitle(order?: COrderItem | null) {
+  if (!order) return undefined;
+  if (Number(order.paidAmount || 0) > 0 && Number(order.unpaidAmount || 0) > 0) {
+    return "尾款支付";
+  }
+  if (order.depositEnabled && Number(order.paidAmount || 0) <= 0) {
+    return "定金支付";
+  }
+  return undefined;
 }
 
 function successLabel(value?: boolean | null) {
@@ -366,6 +395,7 @@ function CDealListPage() {
   const [exporting, setExporting] = useState(false);
   const [approvalOrder, setApprovalOrder] = useState<COrderItem | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<COrderItem | null>(null);
+  const [, setPaymentChecking] = useState(false);
   const [refundOrder, setRefundOrder] = useState<COrderItem | null>(null);
   const [productChangeOrder, setProductChangeOrder] =
     useState<COrderItem | null>(null);
@@ -1158,7 +1188,7 @@ function CDealListPage() {
             contractSigningOrderId={contractSigningOrderId}
             onView={setDetailOrder}
             onSign={(order) => void handleStartContractSign(order)}
-            onPay={setPaymentOrder}
+            onPay={(order) => void openPaymentOrder(order)}
             onCancel={handleCancelOrder}
             onRefund={setRefundOrder}
             onProductChange={setProductChangeOrder}
@@ -1380,6 +1410,24 @@ function CDealListPage() {
     }
   };
 
+  async function openPaymentOrder(order: COrderItem) {
+    setPaymentChecking(true);
+    try {
+      const paymentAmount = orderOnlinePaymentAmount(order);
+      await checkCDealPaymentQrCode(order.id, {
+        amountCent: paymentAmount ? Math.round(paymentAmount * 100) : undefined,
+        expireMinutes: 30,
+      });
+      setPaymentOrder(order);
+      return true;
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "当前订单不支持在线支付");
+      return false;
+    } finally {
+      setPaymentChecking(false);
+    }
+  }
+
   const openBatchOnlinePayment = async () => {
     if (!selectedOrdersCanBatchTail) {
       messageApi.warning("请选择可生成尾款支付单的部分支付订单");
@@ -1388,7 +1436,7 @@ function CDealListPage() {
     const subjectIds = Array.from(
       new Set(
         selectedOrders
-          .map((order) => order.paymentBusinessSubjectId)
+          .map((order) => orderPaymentSubjectId(order))
           .filter(Boolean),
       ),
     );
@@ -1396,7 +1444,6 @@ function CDealListPage() {
       messageApi.warning("请选择支付主体一致的订单生成同一在线支付单");
       return;
     }
-    setBatchPaymentOpen(true);
     setBatchPaymentLoading(true);
     setBatchPaymentResult(null);
     try {
@@ -1407,6 +1454,7 @@ function CDealListPage() {
         remark: "统一支付尾款",
       });
       setBatchPaymentResult(result);
+      setBatchPaymentOpen(true);
       messageApi.success("统一支付码已生成");
     } catch (error) {
       messageApi.error(
@@ -2031,28 +2079,8 @@ function CDealListPage() {
       <ChinaumsPaymentModal
         open={Boolean(paymentOrder)}
         order={paymentOrder}
-        paymentAmount={
-          paymentOrder
-            ? Number(paymentOrder.paidAmount || 0) > 0 &&
-              Number(paymentOrder.unpaidAmount || 0) > 0
-              ? Number(paymentOrder.unpaidAmount || 0)
-              : paymentOrder.depositEnabled &&
-                  Number(paymentOrder.paidAmount || 0) <= 0
-                ? paymentOrder.depositAmount || undefined
-                : undefined
-            : undefined
-        }
-        paymentTitle={
-          paymentOrder
-            ? Number(paymentOrder.paidAmount || 0) > 0 &&
-              Number(paymentOrder.unpaidAmount || 0) > 0
-              ? "尾款支付"
-              : paymentOrder.depositEnabled &&
-                  Number(paymentOrder.paidAmount || 0) <= 0
-                ? "定金支付"
-                : undefined
-            : undefined
-        }
+        paymentAmount={paymentOrder ? orderOnlinePaymentAmount(paymentOrder) : undefined}
+        paymentTitle={orderOnlinePaymentTitle(paymentOrder)}
         onClose={() => setPaymentOrder(null)}
         onViewSignedContract={(order) => void handleViewSignedContract(order)}
         onPaid={async () => {
@@ -2129,9 +2157,12 @@ function CDealListPage() {
         open={Boolean(detailOrder)}
         order={detailOrder}
         onClose={() => setDetailOrder(null)}
-        onPay={(order) => {
-          setPaymentOrder(order);
-          setDetailOrder(null);
+        onPay={async (order) => {
+          const opened = await openPaymentOrder(order);
+          if (opened) {
+            setDetailOrder(null);
+          }
+          return opened;
         }}
       />
       <StudentMaterialModal
@@ -2237,10 +2268,10 @@ function CDealListPage() {
             );
             setDealOpen(false);
             if (autoPaymentOrder) {
-              setPaymentOrder(autoPaymentOrder);
+              void openPaymentOrder(autoPaymentOrder);
               setQueryKey((previous) => previous + 1);
             } else if (result.order.paymentStatus === "PARTIAL") {
-              setPaymentOrder(result.order);
+              void openPaymentOrder(result.order);
             } else {
               navigate("/crm/deals", {
                 state: {

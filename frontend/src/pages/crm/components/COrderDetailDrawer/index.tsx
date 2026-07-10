@@ -99,7 +99,7 @@ function COrderDetailDrawer({
   open: boolean;
   payLoading?: boolean;
   onClose: () => void;
-  onPay?: (order: COrderItem) => void;
+  onPay?: (order: COrderItem) => boolean | void | Promise<boolean | void>;
 }) {
   const [messageApi, contextHolder] = message.useMessage();
   const [paying, setPaying] = useState(false);
@@ -209,7 +209,7 @@ function COrderDetailDrawer({
     if (!detailOrder) return;
     setPaying(true);
     try {
-      onPay?.(detailOrder);
+      await onPay?.(detailOrder);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "支付失败");
     } finally {
@@ -298,10 +298,12 @@ function COrderDetailDrawer({
     }
   }
 
-  function handleTailOnlinePay() {
+  async function handleTailOnlinePay() {
     if (!detailOrder) return;
-    setTailModalOpen(false);
-    onPay?.(detailOrder);
+    const handled = await onPay?.(detailOrder);
+    if (handled !== false) {
+      setTailModalOpen(false);
+    }
   }
 
   async function handleStartContractSign() {
@@ -1043,7 +1045,7 @@ function COrderDetailDrawer({
         footer={(_, { OkBtn, CancelBtn }) => (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <PermissionControl permission="crm:c-deal:pay">
-              <Button onClick={handleTailOnlinePay}>在线支付</Button>
+              <Button onClick={() => void handleTailOnlinePay()}>在线支付</Button>
             </PermissionControl>
             <Space>
               <CancelBtn />

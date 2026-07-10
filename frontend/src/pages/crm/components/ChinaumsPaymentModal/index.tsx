@@ -37,6 +37,11 @@ function paymentStatusVariant(status?: string) {
   return "info";
 }
 
+function receiptAccountSubjectId(order?: COrderItem | null) {
+  const value = order?.receiptAccountSnapshot?.businessSubjectId;
+  return value ? Number(value) : undefined;
+}
+
 /**
  * Render the Chinaums QR payment modal and local status polling controls.
  */
@@ -98,13 +103,22 @@ function ChinaumsPaymentModal({
   );
   const isDev = import.meta.env.DEV;
   const selectedBusinessSubjectName = businessSubjects.find((item) => item.id === selectedBusinessSubjectId)?.subjectName;
-  const fixedBusinessSubjectId = orderPaymentBusinessSubjectId;
-  const fixedBusinessSubjectName = order?.paymentBusinessSubjectName;
+  const receiptSubjectId = receiptAccountSubjectId(order);
+  const receiptSubjectName = order?.receiptAccountSnapshot?.businessSubjectName;
+  const hasReceiptAccount = Boolean(order?.receiptAccountId || order?.receiptAccountSnapshot);
+  const fixedBusinessSubjectId = hasReceiptAccount ? receiptSubjectId : orderPaymentBusinessSubjectId;
+  const fixedBusinessSubjectName = hasReceiptAccount ? receiptSubjectName : order?.paymentBusinessSubjectName;
+  const canSelectBusinessSubject = !fixedBusinessSubjectId && !hasReceiptAccount;
+  const requestBusinessSubjectId = fixedBusinessSubjectId || (canSelectBusinessSubject ? selectedBusinessSubjectId : undefined);
+  const paymentBusinessSubjectName =
+    payment?.order?.paymentBusinessSubjectName ||
+    selectedBusinessSubjectName ||
+    fixedBusinessSubjectName ||
+    order?.paymentBusinessSubjectName;
   const currentPaymentAmount = paymentAmount ?? Math.max(0, Number(order?.amount ?? 0) - Number(order?.paidAmount ?? 0));
-  const paymentBusinessSubjectId = fixedBusinessSubjectId || selectedBusinessSubjectId;
   const paymentAmountCent = Math.round(currentPaymentAmount * 100);
-  const paymentRequestKey = open && orderId && subjectLoaded && paymentBusinessSubjectId
-    ? `${orderId}:${paymentBusinessSubjectId}:${paymentAmountCent}`
+  const paymentRequestKey = open && orderId && subjectLoaded && (requestBusinessSubjectId || hasReceiptAccount)
+    ? `${orderId}:${requestBusinessSubjectId || "receipt-account"}:${paymentAmountCent}`
     : "";
   const expireText = useMemo(
     () => (payment?.expireAt ? formatDateTime(payment.expireAt) : "-"),
@@ -134,11 +148,10 @@ function ChinaumsPaymentModal({
       .then((items) => {
         if (ignore) return;
         setBusinessSubjects(items);
-        const orderSubjectAvailable = items.some((item) => item.id === orderPaymentBusinessSubjectId);
+        const orderSubjectAvailable = items.some((item) => item.id === fixedBusinessSubjectId);
         const initialSubjectId =
-          (orderSubjectAvailable ? orderPaymentBusinessSubjectId : undefined) ||
-          items.find((item) => item.isDefault)?.id ||
-          items[0]?.id;
+          (orderSubjectAvailable ? fixedBusinessSubjectId : undefined) ||
+          (hasReceiptAccount ? undefined : items.find((item) => item.isDefault)?.id || items[0]?.id);
         setSelectedBusinessSubjectId(initialSubjectId);
       })
       .catch(() => {
@@ -154,7 +167,7 @@ function ChinaumsPaymentModal({
     return () => {
       ignore = true;
     };
-  }, [open, orderId, orderPaymentBusinessSubjectId]);
+  }, [open, orderId, orderPaymentBusinessSubjectId, receiptSubjectId, hasReceiptAccount]);
 
   async function handlePaidOrder(paidOrder: COrderItem) {
     showCOrderHeadTeacherWechatModal(paidOrder);
@@ -162,7 +175,7 @@ function ChinaumsPaymentModal({
   }
 
   useEffect(() => {
-    if (!open || !orderId || !subjectLoaded || payment || !paymentBusinessSubjectId || !paymentRequestKey) {
+    if (!open || !orderId || !subjectLoaded || payment || !paymentRequestKey) {
       return;
     }
     if (createPaymentRequestKeyRef.current === paymentRequestKey) {
@@ -176,7 +189,7 @@ function ChinaumsPaymentModal({
       try {
         const result = await createCDealPaymentQrCode(orderId, {
           expireMinutes: 30,
-          businessSubjectId: paymentBusinessSubjectId,
+          businessSubjectId: requestBusinessSubjectId,
           amountCent: paymentAmountCent,
         });
         if (!ignore) {
@@ -203,7 +216,7 @@ function ChinaumsPaymentModal({
     return () => {
       ignore = true;
     };
-  }, [messageApi, open, orderId, payment, paymentAmountCent, paymentBusinessSubjectId, paymentRequestKey, subjectLoaded]);
+  }, [messageApi, open, orderId, payment, paymentAmountCent, paymentRequestKey, requestBusinessSubjectId, subjectLoaded]);
 
   useEffect(() => {
     if (!open || !orderId || paid) return;
@@ -241,12 +254,12 @@ function ChinaumsPaymentModal({
   }
 
   async function handleRefreshPaymentQrCode() {
-    if (!order || !paymentBusinessSubjectId) return;
+    if (!order) return;
     setRefreshing(true);
     try {
       const result = await refreshCDealPaymentQrCode(order.id, {
         expireMinutes: 30,
-        businessSubjectId: paymentBusinessSubjectId,
+        businessSubjectId: requestBusinessSubjectId,
         amountCent: paymentAmountCent,
       });
       setPayment(result);
@@ -333,9 +346,11 @@ function ChinaumsPaymentModal({
               <div className="md:col-span-2">
                 <div className="text-xs text-slate-500">支付主体</div>
                 {payment ? (
-                  <div className="mt-1 font-medium text-slate-900">{textOrDash(selectedBusinessSubjectName || fixedBusinessSubjectName || order?.paymentBusinessSubjectName)}</div>
+                  <div className="mt-1 font-medium text-slate-900">{textOrDash(paymentBusinessSubjectName)}</div>
                 ) : fixedBusinessSubjectId ? (
-                  <div className="mt-1 font-medium text-slate-900">{textOrDash(fixedBusinessSubjectName || selectedBusinessSubjectName)}</div>
+                  <div className="mt-1 font-medium text-slate-900">{textOrDash(fixedBusinessSubjectName || selectedBusinessSubjectName || order?.receiptAccountSnapshot?.accountName)}</div>
+                ) : hasReceiptAccount ? (
+                  <div className="mt-1 font-medium text-slate-900">{textOrDash(order?.receiptAccountSnapshot?.accountName || "按到账账户匹配")}</div>
                 ) : (
                   <Select
                     showSearch

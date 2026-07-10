@@ -1538,8 +1538,8 @@ export type CDealProductOption = {
 };
 
 export type ReceiptAccountSnapshot = {
-  id: number;
-  accountName: string;
+  id?: number;
+  accountName?: string;
   bankName?: string;
   accountNoMasked?: string;
   accountType?: string;
@@ -3279,6 +3279,22 @@ export async function createCDealPaymentQrCode(
   const response = await apiClient.post<ApiResponse<ChinaumsPaymentOrderStatus>>(
     `/api/admin/crm/c-deals/${id}/payment/qrcode`,
     payload ?? {},
+  );
+  return response.data.data;
+}
+
+export async function checkCDealPaymentQrCode(
+  id: number,
+  payload?: ChinaumsPaymentQrCodePayload,
+) {
+  const response = await apiClient.get<ApiResponse<{
+    supported: boolean;
+    businessSubjectId?: number;
+    businessSubjectName?: string;
+    paymentConfigId?: number;
+  }>>(
+    `/api/admin/crm/c-deals/${id}/payment/qrcode/check`,
+    { params: payload ?? {} },
   );
   return response.data.data;
 }
