@@ -35,6 +35,7 @@ PYTHONPATH=. python scripts/<script_name>.py --help
 | `generate_legacy_payment_migration_sql.py` | 历史缴费 SQL 生成 | 否 | 根据 dry-run 导入计划生成可复核的 PostgreSQL SQL 文件，不直接连接数据库。 |
 | `backfill_invoice_file_urls.py` | 发票文件补偿 | 是，支持 `--dry-run` | 从发票云回调 payload 或平台查询回填历史发票文件 URL。 |
 | `repair_legacy_fund_ledger_data.py` | 历史台账流水修复 | 是，默认 dry-run，需 `--execute` 写库 | 修复历史台账流水绑定订单错误、删除流水、订单金额、退款状态和历史开票申请订单关系。 |
+| `repair_qianjiang_2026_partial_orders.py` | 黔江2026补交费用订单修复 | 是，默认 dry-run，需 `--apply` 写库 | 读取黔江2026需补交费用学员 Excel，匹配订单并修正为部分支付、重建培训费/考试费明细、生成尾款应收。 |
 | `backfill_c_contract_approval_instances.py` | 审批实例补偿 | 是，支持 `--dry-run` | 给指定 C 端订单合同补发缺失的审批实例。 |
 | `backfill_product_fee_snapshots.py` | 产品费用快照补偿 | 是，支持 `--dry-run` | 给历史产品和 C 端订单补默认费用构成、费用快照和收入/提成基数。 |
 | `migrate_question_bank.py` | 题库迁移入口 | 是 | 调用 `app.services.question_bank_migration.migrate_question_bank_data` 执行题库迁移。 |
