@@ -33,6 +33,11 @@ function getRecordStatusTone(item: StudentInvoiceRecord) {
   return "gray";
 }
 
+function getInvoiceContentText(item: StudentInvoiceRecord) {
+  if (!item.invoiceType || item.invoiceType === "NORMAL" || item.invoiceType === "SPECIAL") return "培训费";
+  return item.invoiceType;
+}
+
 /** Render one student invoice record card. */
 function InvoiceRecordCard({ item, onView, onCheckProgress, onModifyTitle, onResubmit }: InvoiceRecordCardProps) {
   const isIssued = item.status === "ISSUED";
@@ -55,7 +60,7 @@ function InvoiceRecordCard({ item, onView, onCheckProgress, onModifyTitle, onRes
         </View>
         <View className="invoice-record-row">
           <Text className="invoice-record-label">开票内容</Text>
-          <Text className="invoice-record-value">{item.invoiceType || "培训费"}</Text>
+          <Text className="invoice-record-value">{getInvoiceContentText(item)}</Text>
         </View>
         <View className="invoice-record-row">
           <Text className="invoice-record-label">发票抬头</Text>
@@ -68,13 +73,13 @@ function InvoiceRecordCard({ item, onView, onCheckProgress, onModifyTitle, onRes
           </View>
         ) : null}
         <View className="invoice-record-row">
-          <Text className="invoice-record-label">开票金额</Text>
+          <Text className="invoice-record-label">申请金额</Text>
           <Text className={`invoice-record-value amount ${isRedFlushed ? "strike" : ""}`}>¥{Number(item.invoiceAmount || 0).toFixed(2)}</Text>
         </View>
         {isReject ? (
-          <View className="invoice-record-row reject">
-            <Text className="invoice-record-label">驳回原因</Text>
-            <Text className="invoice-record-value reject">{item.rejectReason || "暂无驳回原因"}</Text>
+          <View className="invoice-record-reject-box">
+            <Text className="invoice-record-reject-icon">△</Text>
+            <Text className="invoice-record-reject-text">驳回原因：{item.rejectReason || "暂无驳回原因"}</Text>
           </View>
         ) : null}
         {isIssued ? (

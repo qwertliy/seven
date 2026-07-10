@@ -103,17 +103,32 @@
   text-decoration-thickness: 2px;
 }
 
-.invoice-record-row.reject {
+.invoice-record-reject-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fff0f1;
+  display: flex;
   align-items: flex-start;
-  padding-top: 8px;
-  padding-bottom: 8px;
 }
 
-.invoice-record-value.reject {
+.invoice-record-reject-icon {
+  flex-shrink: 0;
+  margin-top: 1px;
+  margin-right: 6px;
   color: #f35b55;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+}
+
+.invoice-record-reject-text {
+  flex: 1;
+  min-width: 0;
+  color: #f35b55;
+  font-size: 13px;
+  line-height: 20px;
   white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
 }
 
 .invoice-record-actions {
@@ -127,7 +142,7 @@
   flex: 1;
   min-width: 0;
   min-height: 40px;
-  border-radius: 12px;
+  border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -138,7 +153,7 @@
 }
 
 .invoice-record-button.primary {
-  background: linear-gradient(90deg, #4b7ef5 0%, #2f8cff 100%);
+  background: #4b8fe8;
   color: #ffffff;
 }
 

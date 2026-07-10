@@ -178,12 +178,50 @@ function InvoicePage() {
       unavailable("当前不可申请开票");
       return;
     }
+    setTitleType("PERSONAL");
+    setInvoiceTitle("");
+    setPersonIdNo("");
+    setTaxNo("");
+    setInvoiceEmail("");
+    setInvoiceContent("培训费");
     setApplyingSummary(summary);
     setInvoiceAmount(summary.availableInvoiceAmount ? String(toMoneyNumber(summary.availableInvoiceAmount)) : "");
     setApplyVisible(true);
     requestAnimationFrame(() => {
       setApplyOpen(true);
     });
+  }
+
+  function openReapplySheet(record: StudentInvoiceRecord) {
+    const summary = invoiceSummaries.find((item) => item.orderId === record.orderId);
+    if (!summary) {
+      unavailable("未找到可重新申请的订单");
+      return;
+    }
+    setTitleType(record.invoiceTitle && /^[\u4e00-\u9fa5A-Za-z\s]+$/.test(record.invoiceTitle) ? "PERSONAL" : "ENTERPRISE");
+    setInvoiceTitle(record.invoiceTitle || "");
+    setPersonIdNo("");
+    setTaxNo("");
+    setInvoiceEmail(record.buyerEmail || "");
+    setInvoiceContent(record.invoiceType || "培训费");
+    setApplyingSummary(summary);
+    setInvoiceAmount(record.invoiceAmount ? String(toMoneyNumber(record.invoiceAmount)) : String(toMoneyNumber(summary.availableInvoiceAmount)));
+    setApplyVisible(true);
+    requestAnimationFrame(() => {
+      setApplyOpen(true);
+    });
+  }
+
+  function checkInvoiceProgress(item: StudentInvoiceRecord) {
+    if (item.status === "PENDING_APPROVAL" || item.status === "APPROVING") {
+      unavailable("待财务审核，审核通过后进入开票中");
+      return;
+    }
+    if (item.status === "APPROVED" || item.status === "PENDING_ISSUE") {
+      unavailable("财务审核已通过，开票系统出票中，预计1个工作日");
+      return;
+    }
+    unavailable("暂无新的进度信息");
   }
 
   function closeApplySheet() {
@@ -316,9 +354,9 @@ function InvoicePage() {
                     key={`${item.id}-${item.applicationNo}`}
                     item={item}
                     onView={() => unavailable("发票查看能力待接入")}
-                    onCheckProgress={() => unavailable("查看进度能力待接入")}
+                    onCheckProgress={checkInvoiceProgress}
                     onModifyTitle={() => unavailable("修改抬头能力待接入")}
-                    onResubmit={() => unavailable("修改后重新申请能力待接入")}
+                    onResubmit={openReapplySheet}
                   />
                 ))}
                 {!loading && (overview?.items || []).length === 0 ? (
