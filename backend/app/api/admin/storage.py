@@ -10,6 +10,7 @@ from app.core.response import success_response
 from app.models.auth import UnifiedUser
 from app.schemas.storage import FileAccessUrlRequest, FilePreviewHtmlRequest, UploadCredentialRequest
 from app.services.c_order_refunds import assert_refund_file_access
+from app.services.booking import assert_teaching_plan_sign_sheet_file_access
 from app.services.crm import assert_bidding_file_access, assert_contract_file_access
 from app.services.finance import assert_invoice_file_access, assert_rebate_file_access
 from app.services.storage import create_private_access_url, create_upload_credential, create_word_preview_html
@@ -64,6 +65,8 @@ def create_file_access_url_route(
         assert_invoice_file_access(db, payload.biz_id, payload.key, current_user)
     elif payload.biz_type == "finance_refund" and payload.biz_id:
         assert_refund_file_access(db, payload.biz_id, payload.key, current_user)
+    elif payload.biz_type == "education/teaching-plan/sign-sheet" and payload.biz_id:
+        assert_teaching_plan_sign_sheet_file_access(db, payload.biz_id, payload.key, current_user)
     elif visibility != "PUBLIC":
         raise AppError("STORAGE-FILE-CONTEXT-002", "当前业务文件暂未接入访问校验", 400)
     return success_response(
@@ -101,6 +104,8 @@ def create_file_preview_html_route(
         assert_invoice_file_access(db, payload.biz_id, payload.key, current_user)
     elif payload.biz_type == "finance_refund":
         assert_refund_file_access(db, payload.biz_id, payload.key, current_user)
+    elif payload.biz_type == "education/teaching-plan/sign-sheet":
+        assert_teaching_plan_sign_sheet_file_access(db, payload.biz_id, payload.key, current_user)
     else:
         raise AppError("STORAGE-FILE-CONTEXT-002", "当前业务文件暂未接入访问校验", 400)
     file_url = create_private_access_url(

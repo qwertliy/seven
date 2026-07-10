@@ -34,6 +34,8 @@ import {
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
 import DataTable from "@/components/DataTable";
+import FileAssetList from "@/components/FileAssetList";
+import FilePreviewModal from "@/components/FilePreviewModal";
 import FileUploader from "@/components/FileUploader";
 import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
@@ -268,6 +270,9 @@ function TeachingPlanPage() {
   const [qrPlan, setQrPlan] = useState<TeachingPlanItem | TeachingPlanDetail | null>(null);
   const [paperSheetOpen, setPaperSheetOpen] = useState(false);
   const [paperFiles, setPaperFiles] = useState<FileAsset[]>([]);
+  const [paperPreviewFiles, setPaperPreviewFiles] = useState<FileAsset[]>([]);
+  const [paperPreviewInitialFile, setPaperPreviewInitialFile] = useState<FileAsset | null>(null);
+  const [paperPreviewPlanId, setPaperPreviewPlanId] = useState<number | undefined>();
   const [paperSaving, setPaperSaving] = useState(false);
   const [attendanceOpen, setAttendanceOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<TeachingPlanStudent | null>(null);
@@ -490,6 +495,16 @@ function TeachingPlanPage() {
     setPaperSheetOpen(true);
   }
 
+  function openPaperSheetPreview(record: TeachingPlanItem | TeachingPlanDetail) {
+    const files = record.paperSignSheetFiles || [];
+    if (!files.length) {
+      return;
+    }
+    setPaperPreviewFiles(files);
+    setPaperPreviewInitialFile(files[0]);
+    setPaperPreviewPlanId(record.id);
+  }
+
   async function submitPaperSheet() {
     if (!activePlan) {
       return;
@@ -697,8 +712,22 @@ function TeachingPlanPage() {
     {
       title: "纸质签到表",
       dataIndex: "paperSignSheetFiles",
-      width: 120,
-      render: (value?: FileAsset[]) => (value?.length ? <Tag color="green">{value.length}份</Tag> : <Tag>未上传</Tag>),
+      width: 150,
+      render: (value: FileAsset[] | undefined, record) =>
+        value?.length ? (
+          <Space size={4}>
+            <Tag color="green">{value.length}份</Tag>
+            <Button
+              type="text"
+              size="small"
+              icon={<EyeOutlined />}
+              title="查看纸质签到表"
+              onClick={() => openPaperSheetPreview(record)}
+            />
+          </Space>
+        ) : (
+          <Tag>未上传</Tag>
+        ),
     },
     { title: "状态", dataIndex: "status", width: 100, render: (value: ScheduleStatus) => scheduleStatusTag(value) },
     { title: "创建时间", dataIndex: "createdAt", width: 170, render: (value) => formatDateTime(value) },
@@ -928,7 +957,16 @@ function TeachingPlanPage() {
               <Descriptions.Item label="拉取人数">{activePlan.pulledCount || 0}人</Descriptions.Item>
               <Descriptions.Item label="出勤人数">{activePlan.attendedCount || 0}人</Descriptions.Item>
               <Descriptions.Item label="出勤率">{activePlan.attendanceRate || 0}%</Descriptions.Item>
-              <Descriptions.Item label="纸质签到表">{activePlan.paperSignSheetFiles?.length ? `${activePlan.paperSignSheetFiles.length}份` : "未上传"}</Descriptions.Item>
+              <Descriptions.Item label="纸质签到表">
+                <FileAssetList
+                  files={activePlan.paperSignSheetFiles || []}
+                  bizType="education/teaching-plan/sign-sheet"
+                  bizId={activePlan.id}
+                  size="small"
+                  showThumb={false}
+                  emptyText="未上传"
+                />
+              </Descriptions.Item>
               <Descriptions.Item label="备注" span={2}>{activePlan.remark || "-"}</Descriptions.Item>
             </Descriptions>
 
@@ -1128,6 +1166,19 @@ function TeachingPlanPage() {
           onChange={setPaperFiles}
         />
       </Modal>
+
+      <FilePreviewModal
+        open={paperPreviewFiles.length > 0}
+        files={paperPreviewFiles}
+        initialFile={paperPreviewInitialFile}
+        bizType="education/teaching-plan/sign-sheet"
+        bizId={paperPreviewPlanId}
+        onClose={() => {
+          setPaperPreviewFiles([]);
+          setPaperPreviewInitialFile(null);
+          setPaperPreviewPlanId(undefined);
+        }}
+      />
 
       <Modal
         title="登记出勤"
