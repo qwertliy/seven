@@ -3,7 +3,6 @@ import {
   Button,
   DatePicker,
   Descriptions,
-  Drawer,
   Empty,
   Form,
   Input,
@@ -604,6 +603,30 @@ function TeachingPlanPage() {
     return students.filter((item) => item.academicTeacherId === detailTeacherId);
   }, [activePlan?.students, detailTeacherId]);
 
+  const detailAttendanceStats = useMemo(() => {
+    const students = activePlan?.students || [];
+    return students.reduce(
+      (stats, student) => {
+        const hasMorningAttendance = Boolean(student.morningSignTime);
+        const hasAfternoonAttendance = Boolean(student.afternoonSignTime);
+        return {
+          reservedCount: stats.reservedCount + 1,
+          attendedCount: stats.attendedCount + (hasMorningAttendance || hasAfternoonAttendance ? 1 : 0),
+          absentCount: stats.absentCount + (!hasMorningAttendance && !hasAfternoonAttendance ? 1 : 0),
+          morningAttendedCount: stats.morningAttendedCount + (hasMorningAttendance ? 1 : 0),
+          afternoonAttendedCount: stats.afternoonAttendedCount + (hasAfternoonAttendance ? 1 : 0),
+        };
+      },
+      {
+        reservedCount: 0,
+        attendedCount: 0,
+        absentCount: 0,
+        morningAttendedCount: 0,
+        afternoonAttendedCount: 0,
+      },
+    );
+  }, [activePlan?.students]);
+
   const columns: TableColumnsType<TeachingPlanItem> = [
     {
       title: "课程名称",
@@ -822,17 +845,20 @@ function TeachingPlanPage() {
         />
       </div>
 
-      <Drawer
+      <Modal
         title="课程详情"
-        width={1040}
+        className="teaching-plan-detail-modal"
+        width="min(1180px, calc(100vw - 32px))"
         open={detailOpen}
-        destroyOnClose
-        onClose={() => {
+        footer={null}
+        destroyOnHidden
+        onCancel={() => {
           setDetailOpen(false);
           setActivePlan(null);
         }}
-        extra={
-          activePlan ? (
+      >
+        <div className="teaching-plan-detail-modal-actions">
+          {activePlan ? (
             <Space wrap>
               <PermissionControl anyOf={["education:teaching-plan:pull-students", "education:teaching-service-plan:pull-students"]}>
                 <Button icon={<UserAddOutlined />} onClick={() => openPullStudentModal(activePlan)}>
@@ -856,11 +882,10 @@ function TeachingPlanPage() {
                 </Button>
               </PermissionControl>
             </Space>
-          ) : null
-        }
-      >
+          ) : null}
+        </div>
         {activePlan ? (
-          <div className="space-y-5">
+          <div className="teaching-plan-detail-modal-content space-y-5">
             <Descriptions bordered size="small" column={{ xs: 1, md: 2 }}>
               <Descriptions.Item label="课程名称">{activePlan.courseName}</Descriptions.Item>
               <Descriptions.Item label="课程类型">{COURSE_TYPE_LABELS[activePlan.courseType]}</Descriptions.Item>
@@ -878,6 +903,28 @@ function TeachingPlanPage() {
             </Descriptions>
 
             <div>
+              <div className="teaching-plan-detail-stats">
+                <div className="teaching-plan-detail-stat-item">
+                  <span>预约总人数</span>
+                  <strong>{detailAttendanceStats.reservedCount}</strong>
+                </div>
+                <div className="teaching-plan-detail-stat-item">
+                  <span>总出勤人数</span>
+                  <strong>{detailAttendanceStats.attendedCount}</strong>
+                </div>
+                <div className="teaching-plan-detail-stat-item">
+                  <span>未出勤人数</span>
+                  <strong>{detailAttendanceStats.absentCount}</strong>
+                </div>
+                <div className="teaching-plan-detail-stat-item">
+                  <span>上午出勤人数</span>
+                  <strong>{detailAttendanceStats.morningAttendedCount}</strong>
+                </div>
+                <div className="teaching-plan-detail-stat-item">
+                  <span>下午出勤人数</span>
+                  <strong>{detailAttendanceStats.afternoonAttendedCount}</strong>
+                </div>
+              </div>
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="text-base font-semibold text-slate-900">上课学员</div>
                 <Space wrap>
@@ -908,7 +955,7 @@ function TeachingPlanPage() {
         ) : (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无课程详情" />
         )}
-      </Drawer>
+      </Modal>
 
       <Modal
         title="拉取上课学员"
