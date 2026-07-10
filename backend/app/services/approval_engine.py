@@ -533,6 +533,18 @@ def _resolve_assignee_user_ids(
     return []
 
 
+def _deduplicate_user_ids(user_ids: list[int]) -> list[int]:
+    """Return user ids with duplicates removed while preserving configured order."""
+    unique_user_ids: list[int] = []
+    seen_user_ids: set[int] = set()
+    for user_id in user_ids:
+        if user_id in seen_user_ids:
+            continue
+        seen_user_ids.add(user_id)
+        unique_user_ids.append(user_id)
+    return unique_user_ids
+
+
 def _is_auto_approve_submitter_enabled(node: dict[str, Any]) -> bool:
     """Return whether one approval node can auto-approve submitter tasks."""
     actions = node.get("actions")
@@ -574,6 +586,28 @@ def _is_approval_node_complete(db: Session, instance_id: int, node_key: str, app
     return approved_count > 0
 
 
+def _has_user_approved_previous_node(
+    db: Session,
+    *,
+    instance_id: int,
+    current_node_key: str,
+    user_id: int,
+) -> bool:
+    """Return whether one user has already approved an earlier node in this instance."""
+    return (
+        db.query(ApprovalTask.id)
+        .filter(
+            ApprovalTask.instance_id == instance_id,
+            ApprovalTask.node_key != current_node_key,
+            ApprovalTask.assignee_id == user_id,
+            ApprovalTask.status == "APPROVED",
+            ApprovalTask.is_deleted.is_(False),
+        )
+        .first()
+        is not None
+    )
+
+
 def _skip_other_pending_node_tasks(
     db: Session,
     *,
@@ -610,8 +644,20 @@ def _create_approval_tasks_for_node(
     created_tasks: list[ApprovalTask] = []
     auto_approved_tasks: list[ApprovalTask] = []
     now = _now_iso()
-    for assignee_id in assignee_ids:
-        should_auto_approve = auto_approve_submitter and assignee_id == applicant.id
+    for assignee_id in _deduplicate_user_ids(assignee_ids):
+        is_submitter_auto_approval = auto_approve_submitter and assignee_id == applicant.id
+        is_repeated_approver_auto_approval = _has_user_approved_previous_node(
+            db,
+            instance_id=instance.id,
+            current_node_key=node["key"],
+            user_id=assignee_id,
+        )
+        should_auto_approve = is_submitter_auto_approval or is_repeated_approver_auto_approval
+        action_comment = None
+        if is_submitter_auto_approval:
+            action_comment = "提交人与审批人相同，系统自动通过"
+        elif is_repeated_approver_auto_approval:
+            action_comment = "审批人已在前序节点审批通过，系统自动通过"
         task = ApprovalTask(
             instance_id=instance.id,
             node_key=node["key"],
@@ -620,7 +666,7 @@ def _create_approval_tasks_for_node(
             assignee_id=assignee_id,
             status="APPROVED" if should_auto_approve else "PENDING",
             sequence_no=sequence_no,
-            action_comment="提交人与审批人相同，系统自动通过" if should_auto_approve else None,
+            action_comment=action_comment,
             acted_at=now if should_auto_approve else None,
             created_by=operator.id,
             updated_by=operator.id,
@@ -638,7 +684,7 @@ def _create_approval_tasks_for_node(
                 applicant.real_name,
                 "RUNNING",
                 "RUNNING",
-                "提交人与审批人相同，系统自动通过",
+                action_comment,
                 task_id=task.id,
                 extra_json={
                     "nodeKey": node["key"],

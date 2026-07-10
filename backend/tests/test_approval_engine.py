@@ -266,6 +266,130 @@ def _seed_submitter_auto_approval_flow(db, *, approval_mode: str = "ANY_ONE"):
     return applicant, reviewer
 
 
+def _seed_duplicate_approval_flow(db, *, same_node_duplicate: bool = False):
+    """Seed a contract approval flow with duplicate approver candidates."""
+    company = UnifiedCompany(id=1, code="C001", name="测试公司", status="ACTIVE", is_deleted=False)
+    department = UnifiedDepartment(
+        id=1,
+        company_id=1,
+        code="D001",
+        name="测试部门",
+        leader_user_id=2,
+        status="ACTIVE",
+        is_deleted=False,
+    )
+    applicant = UnifiedUser(
+        id=1,
+        username="applicant",
+        password_hash="hashed",
+        real_name="申请人",
+        department_id=1,
+        status="ACTIVE",
+        token_version=0,
+        is_deleted=False,
+    )
+    reviewer = UnifiedUser(
+        id=2,
+        username="reviewer",
+        password_hash="hashed",
+        real_name="审批人",
+        status="ACTIVE",
+        token_version=0,
+        is_deleted=False,
+    )
+    definition = ApprovalDefinition(
+        id=1,
+        code="CONTRACT_APPROVAL",
+        name="合同审批",
+        biz_type="crm_contract",
+        category="crm",
+        status="ACTIVE",
+        current_version_id=1,
+        feishu_approval_code="CONTRACT_APPROVAL",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    first_rule = {"type": "USER", "userIds": [2, 2]} if same_node_duplicate else {"type": "DEPT_LEADER"}
+    nodes = [
+        {"key": "start_1", "type": "start", "name": "开始"},
+        {
+            "key": "approve_department",
+            "type": "approval",
+            "name": "部门负责人审批",
+            "approvalMode": "ANY_ONE",
+            "assigneeRule": first_rule,
+            "actions": {"allowTransfer": True, "allowReject": True},
+        },
+    ]
+    edges = [
+        {"source": "start_1", "target": "approve_department"},
+    ]
+    if same_node_duplicate:
+        nodes.append({"key": "end_1", "type": "end", "name": "结束"})
+        edges.append({"source": "approve_department", "target": "end_1"})
+    else:
+        nodes.extend(
+            [
+                {
+                    "key": "approve_member",
+                    "type": "approval",
+                    "name": "指定成员审批",
+                    "approvalMode": "ANY_ONE",
+                    "assigneeRule": {"type": "USER", "userIds": [2]},
+                    "actions": {"allowTransfer": True, "allowReject": True},
+                },
+                {"key": "end_1", "type": "end", "name": "结束"},
+            ]
+        )
+        edges.extend(
+            [
+                {"source": "approve_department", "target": "approve_member"},
+                {"source": "approve_member", "target": "end_1"},
+            ]
+        )
+    dsl_json = {
+        "meta": {"definitionCode": "CONTRACT_APPROVAL", "version": 1, "bizType": "crm_contract"},
+        "nodes": nodes,
+        "edges": edges,
+        "variables": [{"field": "amount", "label": "合同金额", "type": "number", "required": True}],
+        "settings": {"allowCancelByApplicant": True, "rejectToApplicantOnly": True},
+    }
+    version = ApprovalDefinitionVersion(
+        id=1,
+        definition_id=1,
+        version_no=1,
+        status="PUBLISHED",
+        dsl_json=dsl_json,
+        variables_schema=dsl_json["variables"],
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    contract = Contract(
+        id=1,
+        contract_no="HT-2026-001",
+        contract_name="测试合同",
+        contract_type="培训合同",
+        amount=60000,
+        status="ACTIVE",
+        owner_id=1,
+        is_deleted=False,
+    )
+    contract_product = ContractProduct(
+        id=1,
+        contract_id=1,
+        product_id=1,
+        product_name_snapshot="测试产品",
+        contract_price=60000,
+        channel_base_price=50000,
+        is_deleted=False,
+    )
+    db.add_all([company, department, applicant, reviewer, definition, version, contract, contract_product])
+    db.commit()
+    return applicant, reviewer
+
+
 def _seed_c_order_fund_ledger_auto_approval_flow(db):
     """Seed a C-end order fund-ledger flow that auto approves the submitter."""
     company = UnifiedCompany(id=1, code="C001", name="测试公司", status="ACTIVE", is_deleted=False)
@@ -520,6 +644,67 @@ def test_submitter_auto_approval_keeps_other_all_approver_pending(monkeypatch) -
         assert instance.status == "RUNNING"
         assert instance.current_node_key == "approve_submitter"
         assert db.query(Notification).filter(Notification.receiver_id == reviewer.id).count() == 1
+    finally:
+        db.close()
+
+
+def test_duplicate_assignees_in_same_node_create_one_task(monkeypatch) -> None:
+    """Verify duplicate assignees in one approval node only create one runtime task."""
+    db = _db_session()
+    try:
+        monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+        applicant, reviewer = _seed_duplicate_approval_flow(db, same_node_duplicate=True)
+
+        instance = submit_contract_for_approval(
+            db,
+            contract_id=1,
+            operator=applicant,
+            submit_source="MANUAL",
+            comment="提交审批",
+        )
+
+        tasks = db.query(ApprovalTask).filter(ApprovalTask.instance_id == instance.id).all()
+        assert len(tasks) == 1
+        assert tasks[0].assignee_id == reviewer.id
+        assert tasks[0].status == "PENDING"
+        assert db.query(Notification).filter(Notification.receiver_id == reviewer.id).count() == 1
+    finally:
+        db.close()
+
+
+def test_repeated_approver_in_later_node_auto_approves(monkeypatch) -> None:
+    """Verify a user who approved an earlier node does not need to approve again."""
+    db = _db_session()
+    try:
+        monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+        applicant, reviewer = _seed_duplicate_approval_flow(db)
+
+        instance = submit_contract_for_approval(
+            db,
+            contract_id=1,
+            operator=applicant,
+            submit_source="MANUAL",
+            comment="提交审批",
+        )
+        first_task = (
+            db.query(ApprovalTask)
+            .filter(ApprovalTask.instance_id == instance.id, ApprovalTask.node_key == "approve_department")
+            .one()
+        )
+
+        approve_task(db, task_id=first_task.id, comment="同意", operator=reviewer)
+
+        repeated_task = (
+            db.query(ApprovalTask)
+            .filter(ApprovalTask.instance_id == instance.id, ApprovalTask.node_key == "approve_member")
+            .one()
+        )
+        db.refresh(instance)
+        assert repeated_task.assignee_id == reviewer.id
+        assert repeated_task.status == "APPROVED"
+        assert repeated_task.action_comment == "审批人已在前序节点审批通过，系统自动通过"
+        assert instance.status == "APPROVED"
+        assert db.query(Notification).filter(Notification.biz_id == repeated_task.id).count() == 0
     finally:
         db.close()
 
