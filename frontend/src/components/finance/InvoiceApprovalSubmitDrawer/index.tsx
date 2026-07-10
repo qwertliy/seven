@@ -83,7 +83,20 @@ const advanceInvoiceOptions = [
   { label: "是", value: true },
 ];
 
+const TAX_NO_PATTERN = /^[0-9A-Z]{15}$|^[0-9A-Z]{18}$|^[0-9A-Z]{20}$/;
+const TAX_NO_FORMAT_MESSAGE =
+  "纳税识别号格式不正确，请输入 15、18 或 20 位大写字母或数字";
+
 const EMPTY_ORDERS: COrderItem[] = [];
+
+function normalizeTaxNo(value?: string) {
+  return (value || "").trim().toUpperCase();
+}
+
+function validateTaxNoFormat(value?: string) {
+  const taxNo = normalizeTaxNo(value);
+  return !taxNo || TAX_NO_PATTERN.test(taxNo);
+}
 
 function validateInvoiceInfoComplete(
   info: InvoiceInfoValues,
@@ -110,12 +123,18 @@ function validateInvoiceInfoComplete(
   if (titleType === "ENTERPRISE" && !info.taxNo?.trim()) {
     return "企业抬头必须填写纳税识别号";
   }
+  if (titleType === "ENTERPRISE" && !validateTaxNoFormat(info.taxNo)) {
+    return TAX_NO_FORMAT_MESSAGE;
+  }
   if (invoiceType === "SPECIAL") {
     if (titleType !== "ENTERPRISE") {
       return "专票必须选择企业抬头";
     }
     if (!info.taxNo?.trim()) {
       return "专票必须填写纳税识别号";
+    }
+    if (!validateTaxNoFormat(info.taxNo)) {
+      return TAX_NO_FORMAT_MESSAGE;
     }
   }
   return "";
@@ -556,7 +575,9 @@ function InvoiceApprovalSubmitDrawer({
             value={value.taxNo}
             maxLength={64}
             placeholder="请输入纳税识别号"
-            onChange={(event) => onChange({ taxNo: event.target.value })}
+            onChange={(event) =>
+              onChange({ taxNo: event.target.value.toUpperCase() })
+            }
           />
         </div>
       ) : (
@@ -1040,7 +1061,14 @@ function InvoiceApprovalSubmitDrawer({
                       rules={[
                         { required: true, message: "请输入纳税识别号" },
                         { max: 64, message: "纳税识别号不能超过 64 个字符" },
+                        {
+                          validator: (_, value) =>
+                            validateTaxNoFormat(value)
+                              ? Promise.resolve()
+                              : Promise.reject(new Error(TAX_NO_FORMAT_MESSAGE)),
+                        },
                       ]}
+                      normalize={(value) => normalizeTaxNo(value)}
                     >
                       <Input placeholder="请输入纳税识别号" />
                     </Form.Item>

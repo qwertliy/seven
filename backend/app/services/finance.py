@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 import json
+import re
 
 from sqlalchemy import and_, case, exists, func, or_
 from sqlalchemy.exc import IntegrityError
@@ -78,6 +79,8 @@ from app.services.c_order_refunds import (
     handle_refund_approval_finished,
     list_finance_refund_applications,
 )
+
+INVOICE_TAX_NO_PATTERN = re.compile(r"^(?:[0-9A-Z]{15}|[0-9A-Z]{18}|[0-9A-Z]{20})$")
 
 FUND_DIRECTION_LABELS = {
     "INCOME": "收入",
@@ -2595,20 +2598,23 @@ def _validate_invoice_tax_fields(payload, seller_snapshot: dict[str, Any] | None
     _ = seller_snapshot
     title_type = (payload.title_type or "PERSONAL").upper()
     invoice_type = (payload.invoice_type or "").upper()
+    tax_no = _normalize_text(payload.tax_no)
     if not _normalize_text(payload.invoice_title):
         raise AppError("FINANCE-INVOICE-TITLE-001", "请填写发票抬头", 400)
     if invoice_type not in INVOICE_TYPE_LABELS:
         raise AppError("FINANCE-INVOICE-TYPE-001", "发票类型不支持", 400)
     if title_type == "PERSONAL" and not _normalize_text(getattr(payload, "person_id_no", None)):
         raise AppError("FINANCE-INVOICE-IDNO-001", "个人抬头必须填写身份证号", 400)
-    if title_type == "ENTERPRISE" and not _normalize_text(payload.tax_no):
+    if title_type == "ENTERPRISE" and not tax_no:
         raise AppError("FINANCE-INVOICE-TAX-001", "企业抬头必须填写纳税人识别号", 400)
+    if title_type == "ENTERPRISE" and tax_no and not INVOICE_TAX_NO_PATTERN.fullmatch(tax_no.upper()):
+        raise AppError("FINANCE-INVOICE-TAX-003", "纳税人识别号格式不正确，请输入 15、18 或 20 位大写字母或数字", 400)
     if invoice_type == "SPECIAL":
         missing = []
         if title_type != "ENTERPRISE":
             missing.append("专票必须选择企业抬头")
         for value, label in [
-            (payload.tax_no, "纳税人识别号"),
+            (tax_no, "纳税人识别号"),
         ]:
             if not _normalize_text(value):
                 missing.append(label)
@@ -3363,7 +3369,7 @@ def _invoice_tax_payload(payload, seller_snapshot: dict[str, Any] | None = None)
     return {
         "invoiceTitle": _normalize_text(payload.invoice_title),
         "titleType": (payload.title_type or "PERSONAL").upper(),
-        "taxNo": _normalize_text(payload.tax_no),
+        "taxNo": (_normalize_text(payload.tax_no) or "").upper() or None,
         "personIdNo": _normalize_text(getattr(payload, "person_id_no", None)),
         "invoiceType": (payload.invoice_type or "").upper(),
         "invoiceTypeLabel": INVOICE_TYPE_LABELS.get((payload.invoice_type or "").upper(), payload.invoice_type),
@@ -3382,7 +3388,7 @@ def _apply_invoice_tax_fields(row, payload, seller_snapshot: dict[str, Any] | No
     seller_snapshot = seller_snapshot or {}
     row.invoice_title = _normalize_text(payload.invoice_title) or ""
     row.title_type = (payload.title_type or "PERSONAL").upper()
-    row.tax_no = _normalize_text(payload.tax_no)
+    row.tax_no = (_normalize_text(payload.tax_no) or "").upper() or None
     row.person_id_no = _normalize_text(getattr(payload, "person_id_no", None))
     row.invoice_type = (payload.invoice_type or "").upper()
     row.buyer_address = _normalize_text(payload.buyer_address)
@@ -3587,7 +3593,7 @@ def _invoice_info_snapshot(payload) -> dict[str, Any]:
     return {
         "invoiceTitle": _normalize_text(payload.invoice_title),
         "titleType": (payload.title_type or "PERSONAL").upper(),
-        "taxNo": _normalize_text(payload.tax_no),
+        "taxNo": (_normalize_text(payload.tax_no) or "").upper() or None,
         "personIdNo": _normalize_text(getattr(payload, "person_id_no", None)),
         "invoiceType": (payload.invoice_type or "").upper(),
         "buyerAddress": _normalize_text(payload.buyer_address),
@@ -3605,7 +3611,7 @@ def _invoice_info_snapshot_from_order_item(base_payload, payload_item, *, use_ba
     source = {
         "invoiceTitle": _normalize_text(payload_item.invoice_title) or (fallback and _normalize_text(fallback.invoice_title)),
         "titleType": (payload_item.title_type or (fallback and fallback.title_type) or "PERSONAL").upper(),
-        "taxNo": _normalize_text(payload_item.tax_no) or (fallback and _normalize_text(fallback.tax_no)),
+        "taxNo": ((_normalize_text(payload_item.tax_no) or (fallback and _normalize_text(fallback.tax_no))) or "").upper() or None,
         "personIdNo": _normalize_text(getattr(payload_item, "person_id_no", None)) or (fallback and _normalize_text(getattr(fallback, "person_id_no", None))),
         "invoiceType": (payload_item.invoice_type or (fallback and fallback.invoice_type) or "").upper(),
         "buyerAddress": _normalize_text(payload_item.buyer_address) or (fallback and _normalize_text(fallback.buyer_address)),
