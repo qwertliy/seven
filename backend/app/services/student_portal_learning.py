@@ -17,6 +17,7 @@ from app.models.business import (
     FinanceInvoiceApplication,
     FinanceInvoiceApplicationItem,
     FinanceInvoiceApprovalRequest,
+    FinanceInvoiceApprovalRequestItem,
     Student,
 )
 from app.models.product import (
@@ -42,7 +43,12 @@ from app.services.booking import (
 )
 from app.schemas.admin_manage import FinanceInvoiceOrderApprovalSubmitRequest
 from app.schemas.student_portal import StudentInvoiceApplyRequest
-from app.services.finance import list_finance_invoice_order_candidates, submit_finance_invoice_order_approval_request
+from app.services.finance import (
+    _invoice_info_snapshot_from_order_item,
+    _submit_invoice_approval,
+    list_finance_invoice_order_candidates,
+    submit_finance_invoice_order_approval_request,
+)
 from app.services.student_portal import _student_display_name, _student_login_order_previews, _student_material_status, serialize_student
 from app.services.students import EFFECTIVE_ORDER_STATUSES
 
@@ -1040,6 +1046,178 @@ def submit_student_invoice_application(db: Session, student: Student, order_id: 
     set_audit_content(f"学员【{student.student_name}】提交开票申请【{result.get('requestNo')}】，金额：¥{float(requested_amount):.2f}")
     set_audit_diff({"orderId": order.id, "requestNo": result.get("requestNo"), "requestedAmount": float(requested_amount)})
     return result
+
+
+class _StudentInvoiceItemPayload:
+    """Provide the fields needed by finance invoice snapshot helpers."""
+
+    def __init__(self, order_id: int, payload: StudentInvoiceApplyRequest, amount: Decimal, buyer_mobile: str | None) -> None:
+        self.order_id = order_id
+        self.requested_amount = float(amount)
+        self.invoice_title = payload.invoice_title
+        self.title_type = payload.title_type
+        self.tax_no = payload.tax_no
+        self.person_id_no = payload.person_id_no
+        self.invoice_type = "NORMAL"
+        self.buyer_address = None
+        self.buyer_phone = None
+        self.buyer_bank_name = None
+        self.buyer_bank_account = None
+        self.buyer_email = payload.buyer_email
+        self.buyer_mobile = buyer_mobile
+        self.remark = payload.remark
+
+
+def _student_invoice_remark(student: Student, order: COrder, payload: StudentInvoiceApplyRequest, prefix: str = "学员端提交") -> str:
+    """Build the finance invoice remark shown in approval details."""
+    student_remark = f"{prefix}：{student.student_name or order.customer_name}"
+    if payload.invoice_content:
+        student_remark += f"；开票内容：{payload.invoice_content}"
+    if payload.remark:
+        student_remark += f"；备注：{payload.remark}"
+    return student_remark
+
+
+def _assert_student_rejected_invoice_request(
+    db: Session,
+    student: Student,
+    order: COrder,
+    request_id: int,
+) -> FinanceInvoiceApprovalRequest:
+    """Return a rejected invoice approval request owned by the current student."""
+    request = (
+        db.query(FinanceInvoiceApprovalRequest)
+        .filter(
+            FinanceInvoiceApprovalRequest.id == request_id,
+            FinanceInvoiceApprovalRequest.order_id == order.id,
+            FinanceInvoiceApprovalRequest.student_id == student.id,
+            FinanceInvoiceApprovalRequest.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if request is None:
+        raise AppError("STUDENT-INVOICE-REQUEST-NOT-FOUND", "开票申请不存在", 404)
+    if request.approval_status != "APPROVAL_REJECTED":
+        raise AppError("STUDENT-INVOICE-REQUEST-STATUS", "只有已驳回的开票申请可以重新申请", 400)
+    if request.application_id is not None:
+        raise AppError("STUDENT-INVOICE-REQUEST-CONVERTED", "该开票申请已生成正式开票单，不能重新申请", 400)
+    return request
+
+
+def resubmit_student_invoice_application(
+    db: Session,
+    student: Student,
+    order_id: int,
+    request_id: int,
+    payload: StudentInvoiceApplyRequest,
+) -> dict[str, Any]:
+    """Update and resubmit a rejected student-side invoice request, keeping its request number."""
+    order = _assert_student_order(db, student, order_id)
+    request = _assert_student_rejected_invoice_request(db, student, order, request_id)
+    requested_amount = _decimal_money(payload.requested_amount)
+    if requested_amount <= Decimal("0.00"):
+        raise AppError("STUDENT-INVOICE-AMOUNT-INVALID", "本次申请金额必须大于0", 400)
+
+    applicant = _student_invoice_applicant(db, order)
+    candidates, _total = list_finance_invoice_order_candidates(db, applicant, order_ids=[order.id], page=1, page_size=10)
+    if len(candidates) != 1:
+        raise AppError("STUDENT-INVOICE-SOURCE-AMBIGUOUS", "该订单存在多笔收款来源，请联系班主任或财务协助开票", 400)
+    candidate = candidates[0]
+    candidate_available = _decimal_money(candidate.get("availableAmount"))
+    if requested_amount > candidate_available:
+        raise AppError("STUDENT-INVOICE-AMOUNT-EXCEED", "申请金额不能超过剩余可开金额", 400)
+
+    buyer_mobile = payload.buyer_mobile or order.phone or student.phone
+    student_remark = _student_invoice_remark(student, order, payload, "学员端修改后重新提交")
+    item_payload = _StudentInvoiceItemPayload(order.id, payload, requested_amount, buyer_mobile)
+    items = (
+        db.query(FinanceInvoiceApprovalRequestItem)
+        .filter(
+            FinanceInvoiceApprovalRequestItem.request_id == request.id,
+            FinanceInvoiceApprovalRequestItem.is_deleted.is_(False),
+        )
+        .order_by(FinanceInvoiceApprovalRequestItem.id.asc())
+        .all()
+    )
+    if len(items) != 1:
+        raise AppError("STUDENT-INVOICE-REQUEST-ITEM", "该开票申请来源异常，请联系班主任或财务协助处理", 400)
+    item = items[0]
+
+    request.invoice_title = payload.invoice_title
+    request.title_type = payload.title_type
+    request.tax_no = payload.tax_no
+    request.person_id_no = payload.person_id_no
+    request.invoice_type = "NORMAL"
+    request.buyer_email = payload.buyer_email
+    request.buyer_mobile = buyer_mobile
+    request.received_amount = candidate["receivedAmount"]
+    request.issued_amount = candidate["issuedAmount"]
+    request.approving_amount = candidate["approvingAmount"]
+    request.available_amount = candidate["availableAmount"]
+    request.requested_amount = float(requested_amount)
+    request.advance_invoice = False
+    request.advance_amount = 0
+    request.advance_reason = None
+    request.approval_instance_id = None
+    request.application_id = None
+    request.applied_at = datetime.now(UTC)
+    request.updated_by = applicant.id
+    request.remark = student_remark
+    source_snapshot = request.source_snapshot if isinstance(request.source_snapshot, dict) else {}
+    source_snapshot.pop("convertError", None)
+    request.source_snapshot = {
+        **source_snapshot,
+        "tax": {
+            "invoiceTitle": payload.invoice_title,
+            "titleType": payload.title_type,
+            "taxNo": payload.tax_no,
+            "personIdNo": payload.person_id_no,
+            "invoiceType": "NORMAL",
+            "buyerEmail": payload.buyer_email,
+            "buyerMobile": buyer_mobile,
+        },
+        "resubmittedFromStudent": True,
+    }
+
+    item.item_type = "ORDER_LEDGER" if candidate.get("fundLedgerId") else "ORDER"
+    item.source_table = "finance_fund_ledgers" if candidate.get("fundLedgerId") else "c_orders"
+    item.source_id = candidate.get("fundLedgerId") or order.id
+    item.source_no = candidate.get("ledgerNo") or order.order_no
+    item.order_id = order.id
+    item.order_no = order.order_no
+    item.student_id = order.student_id
+    item.student_name_snapshot = order.customer_name
+    item.phone_snapshot = order.phone
+    item.customer_id = order.customer_id
+    item.customer_name_snapshot = order.customer_name
+    item.product_id = order.product_id
+    item.product_name_snapshot = order.product_name
+    item.fund_ledger_id = candidate.get("fundLedgerId")
+    item.ledger_no = candidate.get("ledgerNo")
+    item.allocation_id = candidate.get("allocationId")
+    item.received_amount = candidate["receivedAmount"]
+    item.issued_amount = candidate["issuedAmount"]
+    item.approving_amount = candidate["approvingAmount"]
+    item.available_amount = candidate["availableAmount"]
+    item.requested_amount = float(requested_amount)
+    item.updated_by = applicant.id
+    item.remark = student_remark
+    item.source_snapshot = {
+        **candidate,
+        "invoiceInfo": _invoice_info_snapshot_from_order_item(item_payload, item_payload),
+    }
+
+    try:
+        instance = _submit_invoice_approval(db, request, applicant, [item])
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    db.refresh(request)
+    set_audit_target("finance_invoice_approval_request", request.id, request.request_no)
+    set_audit_content(f"学员【{student.student_name}】修改后重新提交开票申请【{request.request_no}】，金额：¥{float(requested_amount):.2f}")
+    set_audit_diff({"orderId": order.id, "requestId": request.id, "requestNo": request.request_no, "approvalInstanceId": instance.id, "requestedAmount": float(requested_amount)})
+    return _serialize_student_invoice_request(db, request, order)
 
 
 def _merge_invoice_summaries(summaries: list[dict[str, Any]], fallback: dict[str, Any]) -> dict[str, Any]:

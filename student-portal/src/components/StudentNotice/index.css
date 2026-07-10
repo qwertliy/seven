@@ -1,0 +1,86 @@
+.student-notice {
+  position: fixed;
+  z-index: 80;
+  left: 16px;
+  right: 16px;
+  top: 12px;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  max-width: 448px;
+  min-height: 44px;
+  margin: 0 auto;
+  padding: 9px 12px;
+  border-radius: 12px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  box-shadow: 0 8px 22px rgba(31, 36, 48, 0.14);
+}
+
+.student-notice-icon {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin-right: 8px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 700;
+}
+
+.student-notice-text {
+  flex: 1;
+  min-width: 0;
+  color: #1f2430;
+  font-size: 13px;
+  line-height: 19px;
+  font-weight: 500;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.student-notice-info {
+  border: 1px solid #dbe8ff;
+  background: #f4f8ff;
+}
+
+.student-notice-info .student-notice-icon {
+  background: #4b7ef5;
+}
+
+.student-notice-success {
+  border: 1px solid #ccefdc;
+  background: #f0fbf5;
+}
+
+.student-notice-success .student-notice-icon {
+  background: #25b86f;
+}
+
+.student-notice-warning {
+  border: 1px solid #ffe0b8;
+  background: #fff8ed;
+}
+
+.student-notice-warning .student-notice-icon {
+  background: #ff9d2e;
+}
+
+.student-notice-error {
+  border: 1px solid #ffd2d0;
+  background: #fff3f3;
+}
+
+.student-notice-error .student-notice-icon {
+  background: #f35b55;
+}
+
+@media (max-width: 359px) {
+  .student-notice {
+    left: 12px;
+    right: 12px;
+  }
+}

@@ -4,9 +4,10 @@ import AppPage from "@/components/AppPage";
 import InvoiceRecordCard from "@/components/InvoiceRecordCard";
 import StudentTabBar from "@/components/StudentTabBar";
 import StudentPageHeader from "@/components/StudentPageHeader";
-import Toast from "@/components/Toast";
+import StudentNotice from "@/components/StudentNotice";
 import {
   fetchStudentInvoiceOverview,
+  resubmitStudentInvoiceApplication,
   submitStudentInvoiceApplication,
   type StudentInvoiceOrderSummary,
   type StudentInvoiceOverview,
@@ -47,7 +48,7 @@ function readSelectedArchive() {
 function InvoicePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [toast, setToast] = useState("");
+  const [notice, setNotice] = useState("");
   const [overview, setOverview] = useState<StudentInvoiceOverview | null>(null);
   const [activePane, setActivePane] = useState<InvoicePane>("available");
   const [titleType, setTitleType] = useState<InvoiceTitleType>("PERSONAL");
@@ -61,6 +62,7 @@ function InvoicePage() {
   const [applyOpen, setApplyOpen] = useState(false);
   const [applyVisible, setApplyVisible] = useState(false);
   const [applyingSummary, setApplyingSummary] = useState<StudentInvoiceOrderSummary | null>(null);
+  const [reapplyingRecord, setReapplyingRecord] = useState<StudentInvoiceRecord | null>(null);
   const selectedArchive = useMemo(() => readSelectedArchive(), []);
 
   useEffect(() => {
@@ -85,7 +87,7 @@ function InvoicePage() {
   }, []);
 
   function unavailable(message: string) {
-    setToast(message);
+    setNotice(message);
     showToast(message);
   }
 
@@ -145,7 +147,7 @@ function InvoicePage() {
     }
     setSubmittingApply(true);
     try {
-      await submitStudentInvoiceApplication(activeApplySummary.orderId, {
+      const payload = {
         invoiceTitle: invoiceTitle.trim(),
         titleType,
         taxNo: titleType === "ENTERPRISE" ? taxNo.trim() : undefined,
@@ -153,9 +155,15 @@ function InvoicePage() {
         buyerEmail: invoiceEmail.trim(),
         invoiceContent,
         requestedAmount: amount,
-      });
-      setToast("开票申请已提交");
-      showToast("开票申请已提交");
+      };
+      if (reapplyingRecord?.id) {
+        await resubmitStudentInvoiceApplication(activeApplySummary.orderId, reapplyingRecord.id, payload);
+      } else {
+        await submitStudentInvoiceApplication(activeApplySummary.orderId, payload);
+      }
+      const successMessage = reapplyingRecord ? "开票申请已重新提交" : "开票申请已提交";
+      setNotice(successMessage);
+      showToast(successMessage);
       closeApplySheet();
       setActivePane("records");
       await loadInvoiceOverview();
@@ -185,6 +193,7 @@ function InvoicePage() {
     setInvoiceEmail("");
     setInvoiceContent("培训费");
     setApplyingSummary(summary);
+    setReapplyingRecord(null);
     setInvoiceAmount(summary.availableInvoiceAmount ? String(toMoneyNumber(summary.availableInvoiceAmount)) : "");
     setApplyVisible(true);
     requestAnimationFrame(() => {
@@ -203,8 +212,9 @@ function InvoicePage() {
     setPersonIdNo("");
     setTaxNo("");
     setInvoiceEmail(record.buyerEmail || "");
-    setInvoiceContent(record.invoiceType || "培训费");
+    setInvoiceContent("培训费");
     setApplyingSummary(summary);
+    setReapplyingRecord(record);
     setInvoiceAmount(record.invoiceAmount ? String(toMoneyNumber(record.invoiceAmount)) : String(toMoneyNumber(summary.availableInvoiceAmount)));
     setApplyVisible(true);
     requestAnimationFrame(() => {
@@ -229,6 +239,7 @@ function InvoicePage() {
     setTimeout(() => {
       setApplyVisible(false);
       setApplyingSummary(null);
+      setReapplyingRecord(null);
       setSubmittingApply(false);
     }, 220);
   }
@@ -247,7 +258,7 @@ function InvoicePage() {
 
   return (
     <AppPage className="invoice-page" showBack={false} title="我的发票">
-      <Toast message={toast} />
+      <StudentNotice message={notice} tone="info" onClose={() => setNotice("")} />
       <View className="invoice-shell">
         <View className="invoice-hero">
           <StudentPageHeader title="我的发票" />

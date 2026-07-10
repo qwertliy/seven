@@ -229,3 +229,13 @@ export async function submitStudentInvoiceApplication(orderId: number, payload: 
   });
   return response.data;
 }
+
+/** Resubmit one rejected student-side invoice application without changing its application number. */
+export async function resubmitStudentInvoiceApplication(orderId: number, requestId: number, payload: StudentInvoiceApplyPayload) {
+  const response = await apiRequest<ApiEnvelope<StudentInvoiceRecord>>({
+    url: `/api/student/services/${orderId}/invoices/${requestId}/resubmit`,
+    method: "POST",
+    data: payload,
+  });
+  return response.data;
+}

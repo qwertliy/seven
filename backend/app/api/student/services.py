@@ -14,6 +14,7 @@ from app.services.student_portal_learning import (
     get_student_service_overview,
     list_student_booking_schedules,
     list_student_bookings,
+    resubmit_student_invoice_application,
     submit_student_invoice_application,
 )
 
@@ -130,6 +131,26 @@ def submit_invoice_application_route(
 ):
     """Submit one student-side invoice application to backend approval."""
     return success_response(submit_student_invoice_application(db, current_student, order_id, payload), get_request_id(), status_code=201)
+
+
+@router.post("/{order_id}/invoices/{request_id}/resubmit")
+@audit_log(
+    module="student",
+    module_name="学员端",
+    operation_type="UPDATE",
+    action="student:service:invoice:resubmit",
+    default_content="学员修改后重新提交开票申请",
+    source="WEB_STUDENT",
+)
+def resubmit_invoice_application_route(
+    order_id: int,
+    request_id: int,
+    payload: StudentInvoiceApplyRequest,
+    db: Session = Depends(db_dependency),
+    current_student: Student = Depends(get_current_student),
+):
+    """Resubmit a rejected student-side invoice request without changing its request number."""
+    return success_response(resubmit_student_invoice_application(db, current_student, order_id, request_id, payload), get_request_id())
 
 
 @router.get("/invoices/overview")
