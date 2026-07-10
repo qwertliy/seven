@@ -163,7 +163,6 @@ function orderTailAmount(order: COrderItem) {
 
 function canBatchLinkOrderTail(order: COrderItem) {
   return Boolean(
-    !order.depositEnabled &&
     order.status === "PARTIAL_PAID" &&
     Number(order.paidAmount || 0) > 0 &&
     orderTailAmount(order) > 0,
@@ -2239,7 +2238,11 @@ function CDealListPage() {
             if (autoPaymentOrder) {
               setPaymentOrder(autoPaymentOrder);
               setQueryKey((previous) => previous + 1);
-            } else if (result.order.paymentStatus === "PARTIAL") {
+            } else if (
+              result.order.paymentStatus === "PARTIAL" &&
+              (result.order.dealPayMethod || payload.dealPayMethod || "ONLINE") ===
+                "ONLINE"
+            ) {
               setPaymentOrder(result.order);
             } else {
               navigate("/crm/deals", {

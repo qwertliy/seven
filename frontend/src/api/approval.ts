@@ -454,7 +454,7 @@ export async function submitPublicFeishuApprovalAction(payload: {
   }>(response);
 }
 
-export async function cancelApprovalInstance(instanceId: number, comment?: string) {
+export async function cancelApprovalInstance(instanceId: number, comment: string) {
   const response = await apiClient.post<ApiResponse<ApprovalInstanceItem>>(
     `/api/admin/approval/instances/${instanceId}/cancel`,
     { comment },

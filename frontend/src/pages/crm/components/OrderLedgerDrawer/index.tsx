@@ -24,6 +24,7 @@ function statusLabel(record: COrderLedgerRecordItem) {
     SUPPLIER_EXPENSE: ["SUPPLIER_EXPENSE_PAYMENT_STATUS"],
     REBATE_APPLICATION: ["REBATE_PAYMENT_STATUS"],
     APPRAISAL_FEE_APPLICATION: ["APPRAISAL_PAYMENT_STATUS", "REBATE_PAYMENT_STATUS"],
+    PAYMENT_RECORD: ["C_PAYMENT_STATUS"],
     RECEIVABLE: ["RECEIVABLE_STATUS"],
   };
   const codes = statusCodesByType[record.recordType] || ["FUND_CONFIRM_STATUS", "RECEIVABLE_STATUS"];
@@ -46,25 +47,23 @@ function netAmount(items: COrderLedgerRecordItem[]) {
  */
 function OrderLedgerDrawer({ open, order, onClose }: OrderLedgerDrawerProps) {
   const [messageApi, contextHolder] = message.useMessage();
-  const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<COrderLedgerRecordItem[]>([]);
+  const [loadedOrderId, setLoadedOrderId] = useState<number | null>(null);
 
   useEffect(() => {
     if (!open || !order) return;
     let active = true;
-    setLoading(true);
     fetchCOrderLedgerRecords(order.id)
       .then((response) => {
         if (!active) return;
         setItems(response.items);
+        setLoadedOrderId(order.id);
       })
       .catch((error) => {
         if (!active) return;
         setItems([]);
+        setLoadedOrderId(order.id);
         messageApi.error(error instanceof Error ? error.message : "加载订单流水失败");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
       });
     return () => {
       active = false;
@@ -96,8 +95,17 @@ function OrderLedgerDrawer({ open, order, onClose }: OrderLedgerDrawerProps) {
     [],
   );
 
-  const summaryAmount = useMemo(() => netAmount(items), [items]);
-  const financialItems = useMemo(() => items.filter((item) => item.recordType === "FUND_LEDGER" || item.recordType === "APPRAISAL_FEE_ADVANCE" || item.recordType === "SUPPLIER_EXPENSE" || item.recordType === "REBATE_APPLICATION" || item.recordType === "APPRAISAL_FEE_APPLICATION" || item.recordType === "RECEIVABLE"), [items]);
+  const financialItems = useMemo(() => {
+    const hasOrderPaymentLedger = items.some(
+      (item) => item.recordType === "FUND_LEDGER" && item.paymentPhase,
+    );
+    return items.filter((item) => {
+      if (item.recordType === "PAYMENT_RECORD") return !hasOrderPaymentLedger;
+      return item.recordType === "FUND_LEDGER" || item.recordType === "APPRAISAL_FEE_ADVANCE" || item.recordType === "SUPPLIER_EXPENSE" || item.recordType === "REBATE_APPLICATION" || item.recordType === "APPRAISAL_FEE_APPLICATION" || item.recordType === "RECEIVABLE";
+    });
+  }, [items]);
+  const summaryAmount = useMemo(() => netAmount(financialItems), [financialItems]);
+  const loading = Boolean(open && order && loadedOrderId !== order.id);
 
   return (
     <Drawer

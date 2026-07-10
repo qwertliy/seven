@@ -1426,6 +1426,12 @@ export function ConfirmDealModal({
     setStudentBindError(undefined);
     const normalizedDealPayMethod = values.dealPayMethod || "ONLINE";
     const usesChannelDeal = Boolean(values.channelId);
+    const fundLedgerMatchAmount =
+      values.depositEnabled && values.depositAmount !== undefined
+        ? values.depositAmount
+        : normalizedDealPayMethod === "FREE_SERVICE"
+          ? 0
+          : values.amount;
     const nextValues: CConfirmDealPayload = {
       ...values,
       studentDealMode: dealMode,
@@ -1448,7 +1454,10 @@ export function ConfirmDealModal({
         normalizedDealPayMethod === "BANK_TRANSFER"
           ? !values.fundLedgerId
           : false,
-      fundLedgerAllocatedAmount: undefined,
+      fundLedgerAllocatedAmount:
+        normalizedDealPayMethod === "BANK_TRANSFER" && values.fundLedgerId
+          ? fundLedgerMatchAmount
+          : undefined,
       serviceFirst: Boolean(values.serviceFirst),
       serviceFirstReason: values.serviceFirst
         ? values.serviceFirstReason
@@ -1683,6 +1692,15 @@ export function ConfirmDealModal({
     () => fundLedgerOptions.find((item) => item.id === selectedFundLedgerId),
     [fundLedgerOptions, selectedFundLedgerId],
   );
+  const fundLedgerMatchAmount = useMemo(() => {
+    if (selectedDepositEnabled && selectedDepositAmount !== undefined) {
+      return Number(selectedDepositAmount || 0);
+    }
+    return Number(dealAmount || 0);
+  }, [dealAmount, selectedDepositAmount, selectedDepositEnabled]);
+  const fundLedgerMatchAmountLabel = selectedDepositEnabled
+    ? "本次匹配金额（定金）"
+    : "本次匹配金额";
   const confirmDealStepItems = useMemo(
     () => [
       { title: "学员信息" },
@@ -1916,7 +1934,7 @@ export function ConfirmDealModal({
           ];
     }
     if (step === 1) {
-      return selectedChannelId
+      const names = selectedChannelId
         ? [
             "siteId",
             "productId",
@@ -1933,6 +1951,10 @@ export function ConfirmDealModal({
             "trainingFeeAmount",
             "amount",
           ];
+      if (selectedDepositEnabled) {
+        names.push("depositAmount");
+      }
+      return names;
     }
     if (step === 2) {
       const names = [
@@ -1940,9 +1962,6 @@ export function ConfirmDealModal({
         "depositEnabled",
         "serviceFirst",
       ] as string[];
-      if (selectedDepositEnabled) {
-        names.push("depositAmount");
-      }
       if (effectiveDealPayMethod === "ONLINE") {
         names.push("businessSubjectId");
       }
@@ -3048,6 +3067,10 @@ export function ConfirmDealModal({
                         剩余可匹配：
                         {formatCurrency(selectedFundLedger.unsettledAmount)}
                       </span>
+                      <span className="font-semibold text-slate-800">
+                        {fundLedgerMatchAmountLabel}：
+                        {formatCurrency(fundLedgerMatchAmount)}
+                      </span>
                       <span>
                         {selectedFundLedger.channelName ||
                           (selectedFundLedger.channelId
@@ -3063,6 +3086,14 @@ export function ConfirmDealModal({
                         </span>
                       ) : null}
                     </div>
+                    {Number(selectedFundLedger.unsettledAmount || 0) <
+                    fundLedgerMatchAmount ? (
+                      <div className="mt-2 text-xs font-medium text-red-600">
+                        流水剩余可匹配金额不足，请选择金额不小于
+                        {formatCurrency(fundLedgerMatchAmount)}
+                        的收款流水。
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
               </>
