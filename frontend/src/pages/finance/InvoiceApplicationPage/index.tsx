@@ -816,16 +816,17 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
       {
         title: "操作",
         key: "actions",
-        width: isMineMode ? 88 : 132,
+        width: isMineMode ? 112 : 132,
         fixed: "right",
         render: (_, record) => (
           <div className="prototype-table-actions justify-end pr-2">
-            {!isMineMode ? (
+            {isMineMode ? renderInvoiceDownloadButton(record) : (
               <Button size="small" color="default" variant="filled" onClick={() => void openDetail(record)}>
                 详情
               </Button>
-            ) : null}
+            )}
             {(() => {
+              if (isMineMode) return null;
               const rowMoreItems = moreItems(record);
               return rowMoreItems?.length ? (
                 <Dropdown menu={{ items: rowMoreItems, onClick: ({ key }) => handleMore(record, key) }} trigger={["hover"]}>
