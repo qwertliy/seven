@@ -1119,7 +1119,7 @@ function TeachingPlanPage() {
       <Modal title="签到二维码" open={Boolean(qrPlan)} footer={null} destroyOnHidden onCancel={() => setQrPlan(null)}>
         {qrPlan ? (
           <div className="flex flex-col items-center gap-4 py-2">
-            <QRCode value={getSignUrl(qrPlan)} size={220} />
+            <QRCode value={getSignUrl(qrPlan)} size={350} />
             <div className="text-center">
               <div className="font-medium text-slate-900">{qrPlan.courseName}</div>
               <div className="mt-1 text-sm text-slate-500">
