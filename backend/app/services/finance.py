@@ -1479,6 +1479,37 @@ def _sum_invoice_item_amount(db: Session, *, order_id: int | None = None, alloca
     return total
 
 
+def _order_has_red_flushed_invoice(db: Session, order_id: int) -> bool:
+    """Return whether one order has completed red-flush invoice records."""
+    item_exists = (
+        db.query(FinanceInvoiceApplicationItem.id)
+        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
+        .filter(
+            FinanceInvoiceApplicationItem.is_deleted.is_(False),
+            FinanceInvoiceApplicationItem.order_id == order_id,
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.status == "RED_FLUSHED",
+        )
+        .first()
+    )
+    if item_exists is not None:
+        return True
+    direct_exists = (
+        db.query(FinanceInvoiceApplication.id)
+        .filter(
+            FinanceInvoiceApplication.is_deleted.is_(False),
+            FinanceInvoiceApplication.source_table == "c_orders",
+            FinanceInvoiceApplication.source_id == order_id,
+            FinanceInvoiceApplication.status == "RED_FLUSHED",
+            ~exists()
+            .where(FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
+            .where(FinanceInvoiceApplicationItem.is_deleted.is_(False)),
+        )
+        .first()
+    )
+    return direct_exists is not None
+
+
 def _sum_direct_ledger_invoice_item_amount(db: Session, fund_ledger_id: int) -> Decimal:
     """Sum issued invoice amount for a direct channel ledger."""
     query = (
@@ -1664,6 +1695,8 @@ def _sync_order_invoice_status(db: Session, order_id: int | None, operator_id: i
     base_amount = _to_decimal(order.amount if order.payment_status == "UNPAID" else order.paid_amount)
     if approving > Decimal("0"):
         status = "INVOICE_APPROVING"
+    elif issued <= Decimal("0") and _order_has_red_flushed_invoice(db, order.id):
+        status = "RED_FLUSHED"
     elif issued <= Decimal("0"):
         status = "NOT_INVOICED"
     elif issued >= base_amount and base_amount > Decimal("0"):

@@ -477,6 +477,8 @@ def _derive_c_order_invoice_status(
     """Derive the C-order invoice display status from live invoice amounts."""
     if approving_amount > Decimal("0.00"):
         return "INVOICE_APPROVING"
+    if stored_status == "RED_FLUSHED" and issued_amount <= Decimal("0.00"):
+        return "RED_FLUSHED"
     if issued_amount <= Decimal("0.00"):
         return "NOT_INVOICED"
     if paid_amount > Decimal("0.00") and issued_amount >= paid_amount:
@@ -1047,6 +1049,11 @@ def _order_blocks_certificate_redeal(order: COrder) -> bool:
     if order.refund_status in {"REFUNDED", "REFUND_SUCCESS"}:
         return False
     return True
+
+
+def _is_product_change_invalid_order(order: COrder) -> bool:
+    """Return whether one order is invalid only because of product change."""
+    return order.order_effect_status == "INVALID" and order.order_effect_reason == "PRODUCT_CHANGED"
 
 
 def _blocking_certificate_order_filter():
@@ -8564,6 +8571,7 @@ def get_c_order_detail(db: Session, current_user: UnifiedUser, order_id: int) ->
     fee_item_map = order_fee_item_map(db, [order.id])
     advance_payment_orders = _advance_payment_orders_for_order(db, order.id)
     student_replacement = _c_order_student_replacement_detail(db, current_user, order)
+    product_change_relation = _c_order_product_change_relation_detail(db, current_user, order)
     owner_map = _get_user_profile_map(db, {order.owner_id} if order.owner_id else set())
     return {
         "order": serialize_c_order(
@@ -8580,6 +8588,103 @@ def get_c_order_detail(db: Session, current_user: UnifiedUser, order_id: int) ->
         "advancePayments": [_serialize_advance_payment_document(item) for item in advance_payment_orders],
         "advancePaymentOrders": [_serialize_advance_payment_document(item) for item in advance_payment_orders],
         "studentReplacement": student_replacement,
+        "productChangeRelation": product_change_relation,
+    }
+
+
+def _can_access_c_order(db: Session, current_user: UnifiedUser, order: COrder) -> bool:
+    """Return whether current user can access one C-order."""
+    try:
+        _assert_c_order_access(db, current_user, order)
+    except AppError:
+        return False
+    return True
+
+
+def _limited_product_change_order_summary(db: Session, order: COrder | None) -> dict[str, Any] | None:
+    """Serialize a limited order summary for product-change relation cards."""
+    if order is None:
+        return None
+    owner_map = _get_user_profile_map(db, {order.owner_id} if order.owner_id else set())
+    return {
+        "id": order.id,
+        "orderNo": order.order_no,
+        "customerName": order.customer_name,
+        "phone": order.phone,
+        "productName": order.product_name,
+        "amount": _money(order.amount),
+        "paidAmount": _money(order.paid_amount),
+        "status": order.status,
+        "paymentStatus": order.payment_status,
+        "orderEffectStatus": order.order_effect_status,
+        "orderEffectReason": order.order_effect_reason,
+        "ownerId": order.owner_id,
+        "ownerName": owner_map.get(order.owner_id, {}).get("name"),
+    }
+
+
+def _c_order_product_change_relation_detail(db: Session, current_user: UnifiedUser, order: COrder) -> dict[str, Any] | None:
+    """Return product-change source/target order relation for order detail."""
+    item = None
+    relation_type = None
+    if order.order_effect_status == "INVALID" and order.order_effect_reason == "PRODUCT_CHANGED":
+        item = (
+            db.query(COrderProductChangeApplication)
+            .filter(
+                COrderProductChangeApplication.order_id == order.id,
+                COrderProductChangeApplication.is_deleted.is_(False),
+            )
+            .order_by(COrderProductChangeApplication.applied_at.desc().nullslast(), COrderProductChangeApplication.id.desc())
+            .first()
+        )
+        relation_type = "SOURCE"
+    if item is None and order.source_type == "PRODUCT_CHANGE" and order.source_id:
+        item = (
+            db.query(COrderProductChangeApplication)
+            .filter(
+                COrderProductChangeApplication.id == order.source_id,
+                COrderProductChangeApplication.is_deleted.is_(False),
+            )
+            .first()
+        )
+        relation_type = "TARGET"
+    if item is None:
+        return None
+    source_order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+    target_order = db.query(COrder).filter(COrder.id == item.target_order_id, COrder.is_deleted.is_(False)).first() if item.target_order_id else None
+    source_accessible = _can_access_c_order(db, current_user, source_order) if source_order else False
+    target_accessible = _can_access_c_order(db, current_user, target_order) if target_order else False
+    target_contract = db.query(CContract).filter(CContract.order_id == target_order.id, CContract.is_deleted.is_(False)).first() if target_order and target_accessible else None
+    target_channel_map = _c_order_channel_map(db, [target_order]) if target_order and target_accessible else {}
+    source_contract = db.query(CContract).filter(CContract.order_id == source_order.id, CContract.is_deleted.is_(False)).first() if source_order and source_accessible else None
+    source_channel_map = _c_order_channel_map(db, [source_order]) if source_order and source_accessible else {}
+    return {
+        "relationType": relation_type,
+        "applicationId": item.id,
+        "applicationNo": item.application_no,
+        "approvalInstanceId": item.approval_instance_id,
+        "changeStatus": item.change_status,
+        "sourceProductName": item.source_product_name,
+        "targetProductName": item.target_product_name,
+        "extraPaymentAmount": _money(item.extra_payment_amount),
+        "refundAmount": _money(item.refund_amount),
+        "internalReferrerId": item.internal_referrer_id,
+        "internalReferrerName": item.internal_referrer_name_snapshot,
+        "appliedAt": _serialize_timestamp(item.applied_at),
+        "sourceOrderAccessible": source_accessible,
+        "targetOrderAccessible": target_accessible,
+        "sourceOrder": serialize_c_order(
+            source_order,
+            contract=source_contract,
+            channel=source_channel_map.get(source_order.channel_id) if source_order else None,
+            db=db,
+        ) if source_order and source_accessible else _limited_product_change_order_summary(db, source_order),
+        "targetOrder": serialize_c_order(
+            target_order,
+            contract=target_contract,
+            channel=target_channel_map.get(target_order.channel_id) if target_order else None,
+            db=db,
+        ) if target_order and target_accessible else _limited_product_change_order_summary(db, target_order),
     }
 
 

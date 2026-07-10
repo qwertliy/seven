@@ -487,6 +487,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
   ORDER_EFFECT_REASON: {
     REFUND_STUDENT: "订单失效",
     STUDENT_REPLACED: "换人",
+    PRODUCT_CHANGED: "产品变更",
     LOW_PRICE_APPROVAL: "低价审批中",
     LOW_PRICE_REJECTED: "低价审批驳回",
     LOW_PRICE_CANCELED: "低价审批撤回",
