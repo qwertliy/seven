@@ -1,34 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { Input, Text, View } from "@tarojs/components";
 import AppPage from "@/components/AppPage";
+import InvoiceRecordCard from "@/components/InvoiceRecordCard";
 import StudentTabBar from "@/components/StudentTabBar";
 import StudentPageHeader from "@/components/StudentPageHeader";
 import Toast from "@/components/Toast";
-import { fetchStudentInvoiceOverview, type StudentInvoiceOrderSummary, type StudentInvoiceOverview, type StudentInvoiceRecord } from "@/api/service";
-import { formatDateTime } from "@/utils/date";
+import {
+  fetchStudentInvoiceOverview,
+  submitStudentInvoiceApplication,
+  type StudentInvoiceOrderSummary,
+  type StudentInvoiceOverview,
+  type StudentInvoiceRecord,
+} from "@/api/service";
 import { getStorageText, showToast, STUDENT_PORTAL_SELECTED_ARCHIVE_KEY } from "@/utils/platform";
-
-const STATUS_LABELS: Record<string, string> = {
-  PENDING_APPROVAL: "待审核",
-  APPROVING: "开票中",
-  ISSUED: "已开票",
-  PENDING_RED_FLUSH: "待红冲",
-  PARTIAL_RED_FLUSHED: "部分红冲",
-  RED_FLUSHED: "已红冲",
-  VOIDED: "已作废",
-  EXCEPTION: "异常",
-};
-
-const STATUS_TONE: Record<string, string> = {
-  PENDING_APPROVAL: "gray",
-  APPROVING: "orange",
-  ISSUED: "green",
-  PENDING_RED_FLUSH: "orange",
-  PARTIAL_RED_FLUSHED: "orange",
-  RED_FLUSHED: "red",
-  VOIDED: "gray",
-  EXCEPTION: "red",
-};
 
 function money(value?: number | null) {
   return `¥${Number(value || 0).toFixed(2)}`;
@@ -68,9 +52,12 @@ function InvoicePage() {
   const [activePane, setActivePane] = useState<InvoicePane>("available");
   const [titleType, setTitleType] = useState<InvoiceTitleType>("PERSONAL");
   const [invoiceTitle, setInvoiceTitle] = useState("");
+  const [personIdNo, setPersonIdNo] = useState("");
+  const [taxNo, setTaxNo] = useState("");
   const [invoiceEmail, setInvoiceEmail] = useState("");
   const [invoiceContent, setInvoiceContent] = useState("培训费");
   const [invoiceAmount, setInvoiceAmount] = useState("");
+  const [submittingApply, setSubmittingApply] = useState(false);
   const [applyOpen, setApplyOpen] = useState(false);
   const [applyVisible, setApplyVisible] = useState(false);
   const [applyingSummary, setApplyingSummary] = useState<StudentInvoiceOrderSummary | null>(null);
@@ -111,7 +98,42 @@ function InvoicePage() {
     }
   }
 
-  function handleSubmitApply() {
+  function loadInvoiceOverview() {
+    setLoading(true);
+    return fetchStudentInvoiceOverview()
+      .then((data) => {
+        setOverview(data);
+        setError("");
+      })
+      .catch((err: Error) => {
+        setError(err.message || "我的发票数据加载失败");
+      })
+      .finally(() => {
+        setLoading(false);
+      });
+  }
+
+  async function handleSubmitApply() {
+    if (!activeApplySummary?.orderId) {
+      unavailable("未找到可申请开票的订单");
+      return;
+    }
+    if (!invoiceTitle.trim()) {
+      unavailable("请输入发票抬头");
+      return;
+    }
+    if (titleType === "PERSONAL" && !personIdNo.trim()) {
+      unavailable("请输入身份证号");
+      return;
+    }
+    if (titleType === "ENTERPRISE" && !taxNo.trim()) {
+      unavailable("请输入纳税人识别号");
+      return;
+    }
+    if (!invoiceEmail.trim()) {
+      unavailable("请输入收票邮箱");
+      return;
+    }
     const amount = toMoneyNumber(invoiceAmount);
     if (amount <= 0) {
       unavailable("请输入大于 0 的申请金额");
@@ -121,7 +143,27 @@ function InvoicePage() {
       unavailable(`申请金额不能超过剩余可开额 ${money(availableAmount)}`);
       return;
     }
-    unavailable("发票申请提交能力待接入");
+    setSubmittingApply(true);
+    try {
+      await submitStudentInvoiceApplication(activeApplySummary.orderId, {
+        invoiceTitle: invoiceTitle.trim(),
+        titleType,
+        taxNo: titleType === "ENTERPRISE" ? taxNo.trim() : undefined,
+        personIdNo: titleType === "PERSONAL" ? personIdNo.trim() : undefined,
+        buyerEmail: invoiceEmail.trim(),
+        invoiceContent,
+        requestedAmount: amount,
+      });
+      setToast("开票申请已提交");
+      showToast("开票申请已提交");
+      closeApplySheet();
+      setActivePane("records");
+      await loadInvoiceOverview();
+    } catch (err) {
+      unavailable(err instanceof Error ? err.message : "开票申请提交失败");
+    } finally {
+      setSubmittingApply(false);
+    }
   }
 
   function switchPane(nextPane: InvoicePane) {
@@ -137,6 +179,7 @@ function InvoicePage() {
       return;
     }
     setApplyingSummary(summary);
+    setInvoiceAmount(summary.availableInvoiceAmount ? String(toMoneyNumber(summary.availableInvoiceAmount)) : "");
     setApplyVisible(true);
     requestAnimationFrame(() => {
       setApplyOpen(true);
@@ -148,6 +191,7 @@ function InvoicePage() {
     setTimeout(() => {
       setApplyVisible(false);
       setApplyingSummary(null);
+      setSubmittingApply(false);
     }, 220);
   }
 
@@ -156,11 +200,12 @@ function InvoicePage() {
   const activeApplySummary = applyingSummary || overview?.summary || null;
   const activeProductName = activeApplySummary?.certificateName || activeApplySummary?.productName || productName;
   const activePaymentStatusText = (activeApplySummary?.paidAmount || 0) > 0 ? "已支付" : "待支付";
-  const availableAmount = activeApplySummary?.availableInvoiceAmount || 0;
-  const baseAmount = activeApplySummary?.invoiceBaseAmount ?? activeApplySummary?.availableInvoiceAmount ?? 0;
+  const availableAmount = activeApplySummary?.availableInvoiceAmount ?? overview?.summary?.availableInvoiceAmount ?? 0;
+  const baseAmount = activeApplySummary?.invoiceBaseAmount ?? overview?.summary?.invoiceBaseAmount ?? 0;
   const amountInputValue = toMoneyNumber(invoiceAmount);
   const amountError = amountInputValue > availableAmount ? `申请金额不可超过剩余可开额 ${money(availableAmount)}` : "";
   const contentOptions = ["培训费", "资料费", "培训服务"];
+  const canApplyInvoice = Boolean(activeApplySummary?.canApply);
 
   return (
     <AppPage className="invoice-page" showBack={false} title="我的发票">
@@ -246,7 +291,7 @@ function InvoicePage() {
                   </View>
                 </View>
                 <View className="invoice-action-grid">
-                  <View className="invoice-action primary" onClick={() => openApplySheet(summary)}>
+                  <View className={`invoice-action primary ${summary.canApply ? "" : "disabled"}`} onClick={summary.canApply ? () => openApplySheet(summary) : undefined}>
                     <Text>申请开票</Text>
                   </View>
                   <View className="invoice-action ghost" onClick={() => unavailable("费用明细能力待接入")}>
@@ -267,47 +312,14 @@ function InvoicePage() {
             <View className="invoice-pane">
               <View className="invoice-section">
                 {(overview?.items || []).map((item: StudentInvoiceRecord) => (
-                  <View key={item.id} className="invoice-card record">
-                    <View className="invoice-card-head">
-                      <Text className="invoice-card-title">{item.applicationNo}</Text>
-                      <View className={`invoice-status ${STATUS_TONE[item.status] || "gray"}`}>{STATUS_LABELS[item.status] || item.status}</View>
-                    </View>
-                    <View className="invoice-detail-grid">
-                      <View className="invoice-detail-row">
-                        <Text className="invoice-detail-label">关联订单</Text>
-                        <Text className="invoice-detail-value">{item.orderNo || item.sourceNo || "-"}</Text>
-                      </View>
-                      <View className="invoice-detail-row">
-                        <Text className="invoice-detail-label">关联产品</Text>
-                        <Text className="invoice-detail-value">{item.certificateName || item.productName || "-"}</Text>
-                      </View>
-                      <View className="invoice-detail-row">
-                        <Text className="invoice-detail-label">开票内容</Text>
-                        <Text className="invoice-detail-value">{item.invoiceType || "培训费"}</Text>
-                      </View>
-                      <View className="invoice-detail-row">
-                        <Text className="invoice-detail-label">发票抬头</Text>
-                        <Text className="invoice-detail-value">{item.invoiceTitle || "待更新"}</Text>
-                      </View>
-                      <View className="invoice-detail-row">
-                        <Text className="invoice-detail-label">开票金额</Text>
-                        <Text className="invoice-detail-value strong">{money(item.invoiceAmount)}</Text>
-                      </View>
-                      <View className="invoice-detail-row">
-                        <Text className="invoice-detail-label">交付邮箱</Text>
-                        <Text className="invoice-detail-value">{item.eInvoiceUrl ? "已配置" : "待更新"}</Text>
-                      </View>
-                      <View className="invoice-detail-row">
-                        <Text className="invoice-detail-label">交付时间</Text>
-                        <Text className="invoice-detail-value">{formatDateTime(item.issuedAt || item.createdAt) || "待更新"}</Text>
-                      </View>
-                    </View>
-                    <View className="invoice-action-grid single">
-                      <View className="invoice-action primary" onClick={() => unavailable("发票查看能力待接入")}>
-                        <Text>查看</Text>
-                      </View>
-                    </View>
-                  </View>
+                  <InvoiceRecordCard
+                    key={`${item.id}-${item.applicationNo}`}
+                    item={item}
+                    onView={() => unavailable("发票查看能力待接入")}
+                    onCheckProgress={() => unavailable("查看进度能力待接入")}
+                    onModifyTitle={() => unavailable("修改抬头能力待接入")}
+                    onResubmit={() => unavailable("修改后重新申请能力待接入")}
+                  />
                 ))}
                 {!loading && (overview?.items || []).length === 0 ? (
                   <View className="invoice-empty-card">
@@ -370,6 +382,18 @@ function InvoicePage() {
                   <Text className="invoice-detail-label">发票抬头<Text className="invoice-required">*</Text></Text>
                   <Input className="invoice-input" value={invoiceTitle} onInput={(event) => setInvoiceTitle(event.detail.value)} placeholder="请输入姓名或公司名称" />
                 </View>
+                {titleType === "PERSONAL" ? (
+                  <View className="invoice-form-field">
+                    <Text className="invoice-detail-label">身份证号<Text className="invoice-required">*</Text></Text>
+                    <Input className="invoice-input" value={personIdNo} onInput={(event) => setPersonIdNo(event.detail.value)} placeholder="请输入身份证号" />
+                  </View>
+                ) : null}
+                {titleType === "ENTERPRISE" ? (
+                  <View className="invoice-form-field">
+                    <Text className="invoice-detail-label">纳税人识别号<Text className="invoice-required">*</Text></Text>
+                    <Input className="invoice-input" value={taxNo} onInput={(event) => setTaxNo(event.detail.value)} placeholder="请输入纳税人识别号" />
+                  </View>
+                ) : null}
                 <View className="invoice-form-field">
                   <Text className="invoice-detail-label">收票邮箱<Text className="invoice-required">*</Text></Text>
                   <Input className="invoice-input" value={invoiceEmail} onInput={(event) => setInvoiceEmail(event.detail.value)} placeholder="用于接收电子发票 PDF" />
@@ -407,8 +431,11 @@ function InvoicePage() {
               </View>
             </View>
             <View className="invoice-sheet-footer">
-              <View className="invoice-action primary" onClick={handleSubmitApply}>
-                <Text>提交申请</Text>
+              <View
+                className={`invoice-submit-button ${submittingApply || !canApplyInvoice ? "disabled" : ""}`}
+                onClick={submittingApply || !canApplyInvoice ? undefined : () => void handleSubmitApply()}
+              >
+                <Text>{submittingApply ? "提交中..." : canApplyInvoice ? "提交申请" : "不可申请开票"}</Text>
               </View>
             </View>
           </View>

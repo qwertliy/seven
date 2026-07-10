@@ -94,6 +94,20 @@ class StudentBookingCancelRequest(BaseModel):
     handle_remark: str | None = Field(default=None, alias="handleRemark", max_length=1000)
 
 
+class StudentInvoiceApplyRequest(BaseModel):
+    """Validate one student-side invoice application request."""
+
+    invoice_title: str = Field(alias="invoiceTitle", min_length=1, max_length=200)
+    title_type: str = Field(default="PERSONAL", alias="titleType", max_length=32)
+    tax_no: str | None = Field(default=None, alias="taxNo", max_length=64)
+    person_id_no: str | None = Field(default=None, alias="personIdNo", max_length=64)
+    buyer_email: str | None = Field(default=None, alias="buyerEmail", max_length=200)
+    buyer_mobile: str | None = Field(default=None, alias="buyerMobile", max_length=64)
+    invoice_content: str | None = Field(default=None, alias="invoiceContent", max_length=64)
+    requested_amount: float = Field(alias="requestedAmount", gt=0)
+    remark: str | None = Field(default=None, max_length=1000)
+
+
 class StudentOptionRequest(BaseModel):
     """Describe a student option item."""
 

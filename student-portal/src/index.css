@@ -5793,6 +5793,7 @@ page {
 
 .booking-action,
 .invoice-action {
+  flex: 1 1 0;
   min-width: 76px;
   padding: 8px 12px;
   border-radius: 10px;
@@ -5810,6 +5811,16 @@ page {
 .invoice-action.ghost {
   background: #f3f4f6;
   color: #374151;
+}
+
+.invoice-action.disabled,
+.invoice-submit-button.disabled {
+  background: #e5e7eb;
+  color: #9ca3af;
+}
+
+.invoice-action.disabled {
+  pointer-events: none;
 }
 
 .invoice-notice {
@@ -5862,6 +5873,123 @@ page {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.invoice-section {
+  display: grid;
+  gap: 12px;
+}
+
+.invoice-record-card {
+  padding: 14px 14px 12px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid #e5eaf2;
+  box-shadow: 0 4px 16px rgba(39, 87, 166, 0.06);
+}
+
+.invoice-record-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.invoice-record-no {
+  flex: 1;
+  min-width: 0;
+  color: #111827;
+  font-size: 17px;
+  line-height: 1.35;
+  font-weight: 800;
+}
+
+.invoice-record-status {
+  flex-shrink: 0;
+  min-height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 24px;
+  font-weight: 700;
+}
+
+.invoice-record-status.green {
+  background: #e8f7ee;
+  color: #1e9e57;
+}
+
+.invoice-record-status.blue {
+  background: #eaf2ff;
+  color: #2f7fd6;
+}
+
+.invoice-record-status.orange {
+  background: #fff4e6;
+  color: #e67e22;
+}
+
+.invoice-record-status.gray {
+  background: #f3f4f6;
+  color: #8b94a3;
+}
+
+.invoice-record-status.red {
+  background: #fdecec;
+  color: #d64545;
+}
+
+.invoice-record-grid {
+  border-top: 1px solid #eef1f6;
+}
+
+.invoice-record-row {
+  min-height: 42px;
+  border-bottom: 1px solid #eef1f6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.invoice-record-row:last-child {
+  border-bottom: 0;
+}
+
+.invoice-record-label {
+  flex-shrink: 0;
+  color: #5b6472;
+}
+
+.invoice-record-value {
+  flex: 1;
+  min-width: 0;
+  color: #1f2430;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.invoice-record-value.strong {
+  color: #2f7fd6;
+  font-weight: 700;
+}
+
+.invoice-record-action {
+  margin-top: 12px;
+  min-height: 44px;
+  border-radius: 12px;
+  background: linear-gradient(90deg, #4b7ef5 0%, #2f8cff 100%);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .invoice-apply-card {
@@ -6028,9 +6156,18 @@ page {
   color: #ffffff;
   font-size: 15px;
   font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
 }
 
 .invoice-submit-button[disabled] {
+  background: #d4dae5;
+  color: #ffffff;
+}
+
+.invoice-submit-button.disabled {
   background: #d4dae5;
   color: #ffffff;
 }

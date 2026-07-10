@@ -6,7 +6,7 @@ from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.business import Student
-from app.schemas.student_portal import StudentBookingCancelRequest, StudentBookingCreateRequest
+from app.schemas.student_portal import StudentBookingCancelRequest, StudentBookingCreateRequest, StudentInvoiceApplyRequest
 from app.services.student_portal_learning import (
     cancel_student_booking,
     create_student_booking,
@@ -14,6 +14,7 @@ from app.services.student_portal_learning import (
     get_student_service_overview,
     list_student_booking_schedules,
     list_student_bookings,
+    submit_student_invoice_application,
 )
 
 router = APIRouter(prefix="/services")
@@ -110,6 +111,25 @@ def get_invoice_overview_route(
 ):
     """Return invoice summaries and records for current student's orders."""
     return success_response(get_student_invoice_overview(db, current_student, order_id), get_request_id())
+
+
+@router.post("/{order_id}/invoices/apply")
+@audit_log(
+    module="student",
+    module_name="学员端",
+    operation_type="CREATE",
+    action="student:service:invoice:apply",
+    default_content="学员提交开票申请",
+    source="WEB_STUDENT",
+)
+def submit_invoice_application_route(
+    order_id: int,
+    payload: StudentInvoiceApplyRequest,
+    db: Session = Depends(db_dependency),
+    current_student: Student = Depends(get_current_student),
+):
+    """Submit one student-side invoice application to backend approval."""
+    return success_response(submit_student_invoice_application(db, current_student, order_id, payload), get_request_id(), status_code=201)
 
 
 @router.get("/invoices/overview")
