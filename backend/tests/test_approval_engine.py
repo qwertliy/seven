@@ -5,12 +5,13 @@ from sqlalchemy.orm import sessionmaker
 
 import app.models.approval  # noqa: F401
 from app.db.base import Base
-from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance, ApprovalSyncLog, ApprovalTask
+from app.models.approval import ApprovalActionLog, ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance, ApprovalSyncLog, ApprovalTask
 from app.models.auth import DataPermissionRule, OperationPermissionRule, UnifiedCompany, UnifiedDepartment, UnifiedPermission, UnifiedRole, UnifiedRolePermission, UnifiedUser, UnifiedUserRole
-from app.models.business import COrder, Contract, ContractProduct, Customer, FinanceFundLedger, FinanceFundLedgerAllocation, Notification
+from app.models.business import COrder, Contract, ContractProduct, Customer, FinanceFundLedger, FinanceFundLedgerAllocation, Notification, COrderRefundApplication
 from app.services import feishu_approval
 from app.services.approval_engine import (
     approve_task,
+    cancel_approval_instance,
     get_approval_instance_detail,
     get_approval_instance_stats,
     list_approval_instances,
@@ -390,6 +391,157 @@ def _seed_duplicate_approval_flow(db, *, same_node_duplicate: bool = False):
     return applicant, reviewer
 
 
+def _seed_running_refund_approval(db):
+    """Seed a running refund approval instance with business rows in approving state."""
+    company = UnifiedCompany(id=1, code="C001", name="测试公司", status="ACTIVE", is_deleted=False)
+    department = UnifiedDepartment(
+        id=1,
+        company_id=1,
+        code="D001",
+        name="测试部门",
+        leader_user_id=2,
+        status="ACTIVE",
+        is_deleted=False,
+    )
+    applicant = UnifiedUser(
+        id=1,
+        username="applicant",
+        password_hash="hashed",
+        real_name="申请人",
+        department_id=1,
+        status="ACTIVE",
+        token_version=0,
+        is_deleted=False,
+    )
+    reviewer = UnifiedUser(
+        id=2,
+        username="reviewer",
+        password_hash="hashed",
+        real_name="审批人",
+        department_id=1,
+        status="ACTIVE",
+        token_version=0,
+        is_deleted=False,
+    )
+    definition = ApprovalDefinition(
+        id=1,
+        code="FINANCE_REFUND_APPROVAL",
+        name="退费审批",
+        biz_type="finance_refund",
+        category="finance",
+        status="ACTIVE",
+        current_version_id=1,
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    version = ApprovalDefinitionVersion(
+        id=1,
+        definition_id=1,
+        version_no=1,
+        status="PUBLISHED",
+        dsl_json={
+            "meta": {"definitionCode": "FINANCE_REFUND_APPROVAL", "version": 1, "bizType": "finance_refund"},
+            "nodes": [
+                {"key": "start_1", "type": "start", "name": "开始"},
+                {
+                    "key": "approve_refund",
+                    "type": "approval",
+                    "name": "退费审核",
+                    "approvalMode": "ANY_ONE",
+                    "assigneeRule": {"type": "USER", "userIds": [2]},
+                },
+                {"key": "end_1", "type": "end", "name": "结束"},
+            ],
+            "edges": [
+                {"source": "start_1", "target": "approve_refund"},
+                {"source": "approve_refund", "target": "end_1"},
+            ],
+            "variables": [],
+        },
+        variables_schema=[],
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    order = COrder(
+        id=1,
+        order_no="CO202607100001",
+        customer_id=1,
+        owner_id=1,
+        customer_name="张三",
+        phone="13800138000",
+        product_name="测试产品",
+        amount=1000,
+        paid_amount=1000,
+        refunded_amount=0,
+        payment_status="PAID",
+        status="PAID",
+        refund_status="APPROVING",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    refund = COrderRefundApplication(
+        id=1,
+        application_no="RA202607100001",
+        order_id=1,
+        order_no=order.order_no,
+        customer_id=1,
+        owner_id=1,
+        refund_source_type="C_ORDER",
+        refund_method="ORIGINAL_ROUTE",
+        refund_amount=1000,
+        refundable_amount=1000,
+        paid_amount=1000,
+        refund_reason="测试退费",
+        approval_status="APPROVING",
+        refund_status="APPROVING",
+        payment_status="PENDING_PAYMENT",
+        is_deleted=False,
+        created_by=1,
+        updated_by=1,
+    )
+    instance = ApprovalInstance(
+        id=1,
+        instance_no="AP202607100001",
+        definition_id=1,
+        version_id=1,
+        biz_type="finance_refund",
+        biz_id=1,
+        biz_code=refund.application_no,
+        title="退费审批 - CO202607100001 - RA202607100001",
+        status="RUNNING",
+        current_node_key="approve_refund",
+        current_node_name="退费审核",
+        applicant_id=1,
+        applicant_department_id=1,
+        submit_source="MANUAL",
+        snapshot_json={},
+        variables_json={},
+        latest_action="SUBMIT",
+        submitted_at="2026-07-10T00:00:00+00:00",
+        created_by=1,
+        updated_by=1,
+    )
+    refund.approval_instance_id = instance.id
+    task = ApprovalTask(
+        id=1,
+        instance_id=1,
+        node_key="approve_refund",
+        node_name="退费审核",
+        assignee_type="USER",
+        assignee_id=2,
+        status="PENDING",
+        sequence_no=1,
+        created_by=1,
+        updated_by=1,
+    )
+    db.add_all([company, department, applicant, reviewer, definition, version, order, refund, instance, task])
+    db.commit()
+    return applicant, order, refund, instance
+
+
 def _seed_c_order_fund_ledger_auto_approval_flow(db):
     """Seed a C-end order fund-ledger flow that auto approves the submitter."""
     company = UnifiedCompany(id=1, code="C001", name="测试公司", status="ACTIVE", is_deleted=False)
@@ -705,6 +857,75 @@ def test_repeated_approver_in_later_node_auto_approves(monkeypatch) -> None:
         assert repeated_task.action_comment == "审批人已在前序节点审批通过，系统自动通过"
         assert instance.status == "APPROVED"
         assert db.query(Notification).filter(Notification.biz_id == repeated_task.id).count() == 0
+    finally:
+        db.close()
+
+
+def test_cancel_approval_instance_requires_reason(monkeypatch) -> None:
+    """Verify canceling an approval instance requires a non-empty reason."""
+    db = _db_session()
+    try:
+        monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+        applicant, _manager, _general_manager = _seed_approval_contract_flow(db)
+        instance = submit_contract_for_approval(
+            db,
+            contract_id=1,
+            operator=applicant,
+            submit_source="MANUAL",
+            comment="提交审批",
+        )
+
+        try:
+            cancel_approval_instance(db, instance_id=instance.id, comment="  ", operator=applicant)
+            assert False, "Expected empty cancel reason to be rejected"
+        except AppError as exc:
+            assert exc.code == "APPROVAL-INSTANCE-CANCEL-001"
+    finally:
+        db.close()
+
+
+def test_cancel_approval_instance_records_reason(monkeypatch) -> None:
+    """Verify canceling an approval instance stores the reason on tasks and logs."""
+    db = _db_session()
+    try:
+        monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+        applicant, manager, _general_manager = _seed_approval_contract_flow(db)
+        instance = submit_contract_for_approval(
+            db,
+            contract_id=1,
+            operator=applicant,
+            submit_source="MANUAL",
+            comment="提交审批",
+        )
+
+        canceled = cancel_approval_instance(db, instance_id=instance.id, comment="资料填写有误", operator=applicant)
+
+        task = db.query(ApprovalTask).filter(ApprovalTask.assignee_id == manager.id).one()
+        cancel_log = db.query(ApprovalActionLog).filter(ApprovalActionLog.instance_id == instance.id, ApprovalActionLog.action == "CANCEL").one()
+        assert canceled.status == "CANCELED"
+        assert task.status == "CANCELED"
+        assert task.action_comment == "资料填写有误"
+        assert cancel_log.comment == "资料填写有误"
+    finally:
+        db.close()
+
+
+def test_cancel_refund_approval_restores_business_status(monkeypatch) -> None:
+    """Verify canceling a refund approval also updates refund application and order status."""
+    db = _db_session()
+    try:
+        monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+        applicant, order, refund, instance = _seed_running_refund_approval(db)
+
+        cancel_approval_instance(db, instance_id=instance.id, comment="退费信息填写有误", operator=applicant)
+
+        db.refresh(order)
+        db.refresh(refund)
+        db.refresh(instance)
+        assert instance.status == "CANCELED"
+        assert refund.approval_status == "CANCELLED"
+        assert refund.refund_status == "CANCELLED"
+        assert order.refund_status == "CANCELLED"
     finally:
         db.close()
 

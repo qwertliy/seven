@@ -45,6 +45,8 @@ type ApprovalDetailDrawerProps = {
   instanceId?: number;
   onClose: () => void;
   onActionSuccess?: () => void | Promise<void>;
+  onCancelInstance?: (instance: ApprovalInstanceItem) => void | Promise<void>;
+  canCancelInstance?: (instance: ApprovalInstanceItem) => boolean;
 };
 
 type ApprovalDetailData = {
@@ -1085,6 +1087,8 @@ function ApprovalDetailDrawer({
   instanceId,
   onClose,
   onActionSuccess,
+  onCancelInstance,
+  canCancelInstance,
 }: ApprovalDetailDrawerProps) {
   const [messageApi, contextHolder] = message.useMessage();
   const { user } = useAuth();
@@ -1154,6 +1158,12 @@ function ApprovalDetailDrawer({
   }, [instanceId, messageApi, open]);
 
   const instance = detail?.instance;
+  const canCancelCurrentInstance = Boolean(
+    instance &&
+      onCancelInstance &&
+      instance.status === "RUNNING" &&
+      (!canCancelInstance || canCancelInstance(instance)),
+  );
   const snapshotItems = useMemo(
     () => buildApprovalSnapshotDisplayItems(instance),
     [instance],
@@ -2334,6 +2344,13 @@ function ApprovalDetailDrawer({
     }
   }
 
+  function handleCancelInstance() {
+    if (!instance || !onCancelInstance) {
+      return;
+    }
+    void onCancelInstance(instance);
+  }
+
   return (
     <>
       {contextHolder}
@@ -2354,6 +2371,15 @@ function ApprovalDetailDrawer({
             >
               打印
             </Button>
+            {canCancelCurrentInstance ? (
+              <Button
+                danger
+                className="h-9 min-w-[82px] rounded-[4px]"
+                onClick={handleCancelInstance}
+              >
+                撤回
+              </Button>
+            ) : null}
             {currentTask ? (
               <>
                 <Button

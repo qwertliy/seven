@@ -1,9 +1,10 @@
 ﻿import { useEffect, useState } from "react";
 import DataTable from "@/components/DataTable";
-import { Button, Input, message, type TableColumnsType } from "antd";
+import { Button, Input, Modal, message, type TableColumnsType } from "antd";
 import { Printer } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import {
+  cancelApprovalInstance,
   fetchApprovalInstances,
   fetchApprovalInstanceDetail,
   fetchApprovalInstanceStats,
@@ -38,7 +39,7 @@ type ApprovalInstanceQuery = {
  * Render approval instance list page.
  */
 function ApprovalInstanceListPage() {
-  const { user } = useAuth();
+  const { user, permissionCodes } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [messageApi, contextHolder] = message.useMessage();
   const [loading, setLoading] = useState(false);
@@ -59,6 +60,12 @@ function ApprovalInstanceListPage() {
   const [detailInstanceId, setDetailInstanceId] = useState<number>();
   const [detailOpen, setDetailOpen] = useState(false);
   const [printingId, setPrintingId] = useState<number>();
+  const [cancelingId, setCancelingId] = useState<number>();
+
+  const canCancelApproval = (record: ApprovalInstanceItem) =>
+    record.status === "RUNNING" &&
+    record.applicantId === user?.id &&
+    permissionCodes.includes("approval:instance:cancel");
 
   async function loadData(query: ApprovalInstanceQuery) {
     setLoading(true);
@@ -183,6 +190,59 @@ function ApprovalInstanceListPage() {
     }
   }
 
+  function refreshCurrentPage() {
+    void loadData({
+      keyword: keyword.trim(),
+      bizType,
+      status,
+      page,
+      pageSize,
+    });
+  }
+
+  function handleCancelApproval(record: ApprovalInstanceItem) {
+    let reason = "";
+    Modal.confirm({
+      title: "撤回审批",
+      content: (
+        <Input.TextArea
+          rows={4}
+          maxLength={500}
+          showCount
+          placeholder="请输入撤回原因"
+          onChange={(event) => {
+            reason = event.target.value;
+          }}
+        />
+      ),
+      okText: "撤回",
+      cancelText: "取消",
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        const normalizedReason = reason.trim();
+        if (!normalizedReason) {
+          messageApi.warning("请填写撤回原因");
+          throw new Error("请填写撤回原因");
+        }
+        setCancelingId(record.id);
+        try {
+          await cancelApprovalInstance(record.id, normalizedReason);
+          messageApi.success("审批已撤回");
+          setDetailOpen(false);
+          setDetailInstanceId(undefined);
+          refreshCurrentPage();
+        } catch (error) {
+          messageApi.error(
+            error instanceof Error ? error.message : "审批撤回失败",
+          );
+          throw error;
+        } finally {
+          setCancelingId(undefined);
+        }
+      },
+    });
+  }
+
   const columns: TableColumnsType<ApprovalInstanceItem> = [
     { title: "审批标题", dataIndex: "title", width: 280 },
     {
@@ -235,7 +295,7 @@ function ApprovalInstanceListPage() {
     {
       title: "操作",
       key: "actions",
-      width: 150,
+      width: 210,
       fixed: "right",
       render: (_, record) => (
         <div className="prototype-table-actions">
@@ -250,6 +310,17 @@ function ApprovalInstanceListPage() {
           >
             详情
           </Button>
+          {canCancelApproval(record) ? (
+            <Button
+              size="small"
+              color="danger"
+              variant="filled"
+              loading={cancelingId === record.id}
+              onClick={() => handleCancelApproval(record)}
+            >
+              撤回
+            </Button>
+          ) : null}
           <Button
             size="small"
             color="default"
@@ -351,7 +422,7 @@ function ApprovalInstanceListPage() {
           dataSource={items}
           loading={loading}
           pagination={{ current: page, pageSize, total, showSizeChanger: true }}
-          scroll={{ x: 1280 }}
+          scroll={{ x: 1360 }}
           onChange={(pagination) => {
             const nextPage = pagination.current || 1;
             const nextPageSize = pagination.pageSize || DEFAULT_PAGE_SIZE;
@@ -371,11 +442,15 @@ function ApprovalInstanceListPage() {
         open={detailOpen}
         instanceId={detailInstanceId}
         onClose={closeDetailDrawer}
+        onCancelInstance={(instance) => {
+          if (canCancelApproval(instance)) {
+            handleCancelApproval(instance);
+          }
+        }}
+        canCancelInstance={canCancelApproval}
       />
     </div>
   );
 }
 
 export default ApprovalInstanceListPage;
-
-

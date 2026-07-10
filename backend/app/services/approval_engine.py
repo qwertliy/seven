@@ -8,6 +8,7 @@ from sqlalchemy import false, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
+from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.approval import (
     ApprovalActionLog,
     ApprovalCcRecord,
@@ -4375,6 +4376,9 @@ def cancel_approval_instance(
 ) -> ApprovalInstance:
     """Cancel one running approval instance."""
     instance = _get_instance_or_404(db, instance_id)
+    cancel_comment = _normalize_text(comment)
+    if not cancel_comment:
+        raise AppError("APPROVAL-INSTANCE-CANCEL-001", "请填写撤销原因", 400)
     if instance.status != "RUNNING":
         raise AppError("APPROVAL-INSTANCE-001", "当前审批实例不可撤回", 400)
     pending_task_count = (
@@ -4397,7 +4401,6 @@ def cancel_approval_instance(
     instance.finished_at = instance.latest_action_at
     instance.updated_by = operator.id
     db.add(instance)
-    cancel_comment = _normalize_text(comment)
     (
         db.query(ApprovalTask)
         .filter(
@@ -4424,72 +4427,19 @@ def cancel_approval_instance(
         "CANCELED",
         comment,
     )
-    if instance.biz_type == "crm_c_free_service":
-        order = (
-            db.query(COrder)
-            .filter(COrder.id == instance.biz_id, COrder.is_deleted.is_(False))
-            .first()
-        )
-        if order is not None:
-            _sync_c_free_service_approval_state(
-                db,
-                order,
-                approval_status="CANCELED",
-                operator_id=operator.id,
-            )
-    elif instance.biz_type == "crm_c_order_low_price":
-        order = db.query(COrder).filter(COrder.id == instance.biz_id, COrder.is_deleted.is_(False)).first()
-        if order is not None:
-            _sync_c_order_low_price_approval_state(
-                db,
-                order,
-                approval_status="CANCELED",
-                operator_id=operator.id,
-            )
-    elif instance.biz_type == "crm_c_service_first":
-        order = db.query(COrder).filter(COrder.id == instance.biz_id, COrder.is_deleted.is_(False)).first()
-        if order is not None:
-            _sync_c_service_first_approval_state(
-                db,
-                order,
-                approval_status="CANCELED",
-                operator_id=operator.id,
-            )
-    elif instance.biz_type == "crm_c_order_fund_ledger":
-        order = db.query(COrder).filter(COrder.id == instance.biz_id, COrder.is_deleted.is_(False)).first()
-        if order is not None:
-            _sync_c_order_fund_ledger_approval_state(
-                db,
-                order,
-                approval_status="CANCELED",
-                operator_id=operator.id,
-            )
-    elif instance.biz_type == "crm_c_contract":
-        contract = (
-            db.query(CContract)
-            .filter(CContract.id == instance.biz_id, CContract.is_deleted.is_(False))
-            .first()
-        )
-        if contract is not None:
-            _sync_c_contract_approval_state(
-                db,
-                contract,
-                approval_status="CANCELED",
-                operator_id=operator.id,
-            )
-    elif instance.biz_type == "crm_contract":
-        contract = (
-            db.query(Contract)
-            .filter(Contract.id == instance.biz_id, Contract.is_deleted.is_(False))
-            .first()
-        )
-        if contract is not None:
-            _sync_contract_approval_state(
-                db,
-                contract,
-                approval_status="CANCELED",
-                operator_id=operator.id,
-            )
+    set_audit_target("approval_instance", instance.id, instance.instance_no)
+    set_audit_content(f"撤回审批【{instance.title}】")
+    set_audit_diff(
+        {
+            "instanceNo": instance.instance_no,
+            "bizType": instance.biz_type,
+            "bizId": instance.biz_id,
+            "beforeStatus": "RUNNING",
+            "afterStatus": "CANCELED",
+            "cancelReason": cancel_comment,
+        }
+    )
+    _finish_contract_instance(db, instance, "CANCELED", operator)
     db.commit()
     db.refresh(instance)
     if is_feishu_approval_enabled():
