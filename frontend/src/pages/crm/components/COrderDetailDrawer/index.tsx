@@ -71,14 +71,13 @@ function productChangeExtraPaymentLabel(item: COrderProductChangeApplication) {
 const HIDDEN_PRODUCT_CHANGE_STATUSES = new Set(["APPROVAL_REJECTED"]);
 const PRODUCT_CHANGE_EXTRA_PAYMENT_STATUSES = new Set(["PENDING_EXTRA_PAYMENT", "EXTRA_PAYMENT_PENDING_CONFIRM"]);
 
-function isOrdinaryTailPaymentOrder(order?: COrderItem | null) {
-  // Non-deposit partial orders use tail-payment linking instead of deposit wording.
+function canLinkTailPaymentOrder(order?: COrderItem | null) {
+  // Partial orders, including deposit-paid orders, use tail-payment linking.
   const amount = Number(order?.amount || 0);
   const paidAmount = Number(order?.paidAmount || 0);
   const unpaidAmount = Number(order?.unpaidAmount ?? Math.max(amount - paidAmount, 0));
   return Boolean(
     order &&
-      !order.depositEnabled &&
       order.status === "PARTIAL_PAID" &&
       paidAmount > 0 &&
       unpaidAmount > 0,
@@ -130,7 +129,7 @@ function COrderDetailDrawer({
   const product = detailOrder?.productDetail;
   const visibleProductChangeApplications = productChangeApplications.filter((item) => !HIDDEN_PRODUCT_CHANGE_STATUSES.has(item.changeStatus));
   const hasProductChangeExtraPayment = visibleProductChangeApplications.some((item) => PRODUCT_CHANGE_EXTRA_PAYMENT_STATUSES.has(item.changeStatus));
-  const canLinkTailPayment = isOrdinaryTailPaymentOrder(detailOrder);
+  const canLinkTailPayment = canLinkTailPaymentOrder(detailOrder);
   const canPay = canShowCOrderOnlinePay(detailOrder) && !canLinkTailPayment && !hasProductChangeExtraPayment;
   const canStartContractSign = canStartCOrderContractSign(detailOrder);
   const canStartContractSignAction = canStartContractSign && !canLinkTailPayment;

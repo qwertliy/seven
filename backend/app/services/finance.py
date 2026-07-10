@@ -62,6 +62,7 @@ from app.services.crm import _get_scope_user_ids, _get_user_profile_map
 from app.services.crm_c import (
     _apply_related_scope,
     _scope_visible_user_ids_from_payload,
+    c_order_fund_ledger_match_amount,
     ensure_c_order_effective_side_effects,
     _generate_biz_no,
     _money,
@@ -509,9 +510,15 @@ def sync_order_receivable_after_payment(db: Session, order: COrder, operator: Un
         .first()
     )
     if receivable is None:
-        if not order.service_first:
+        if not (
+            order.service_first or (_to_decimal(order.paid_amount) > Decimal("0") and _to_decimal(order.unpaid_amount) > Decimal("0"))
+        ):
             return None
-        receivable = create_or_update_service_first_receivable(db, order, operator)
+        receivable = (
+            create_or_update_service_first_receivable(db, order, operator)
+            if order.service_first
+            else create_or_update_order_receivable(db, order, operator, trigger="PARTIAL_PAYMENT_TAIL")
+        )
     else:
         total_amount = _to_decimal(order.amount)
         received_amount = _to_decimal(order.paid_amount)
@@ -960,8 +967,7 @@ def _sync_target_after_allocation(db: Session, target_type: str, target: object,
             ensure_c_order_effective_side_effects(db, order, operator, source="FUND_LEDGER_ALLOCATION")
         order.updated_by = operator.id
         db.add(order)
-        if order.payment_status == "PAID":
-            sync_order_receivable_after_payment(db, order, fund_ledger=ledger)
+        sync_order_receivable_after_payment(db, order, fund_ledger=ledger)
     elif target_type == "FINANCE_RECEIVABLE":
         receivable = target
         receivable.received_amount = float(_to_decimal(receivable.received_amount) + amount)
@@ -1171,8 +1177,9 @@ def submit_c_order_fund_ledger_approval(
         raise AppError("FINANCE-C-ORDER-FUND-LEDGER-006", "请选择未关联渠道或当前成交渠道下的收款流水", 400)
     if _to_decimal(ledger.unsettled_amount) <= Decimal("0"):
         raise AppError("FINANCE-C-ORDER-FUND-LEDGER-007", "流水剩余可匹配金额不足", 400)
-    if _to_decimal(ledger.unsettled_amount) < _to_decimal(order.amount):
-        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-008", "流水剩余可匹配金额不足以覆盖订单金额", 400)
+    match_amount = _to_decimal(c_order_fund_ledger_match_amount(order))
+    if _to_decimal(ledger.unsettled_amount) < match_amount:
+        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-008", "流水剩余可匹配金额不足以覆盖本次匹配金额", 400)
     order.fund_ledger_id = ledger.id
     order.fund_ledger_snapshot = {
         "id": ledger.id,
@@ -1192,19 +1199,19 @@ def submit_c_order_fund_ledger_approval(
         order,
         channel,
         fund_ledger_id=ledger.id,
-        allocated_amount=_to_decimal(order.amount),
+        allocated_amount=match_amount,
         current_user=current_user,
         remark=_normalize_text(remark),
         commit=False,
     )
     set_audit_target("c_order", order.id, order.order_no)
-    set_audit_content(f"关联订单【{order.order_no}】收款流水【{ledger.ledger_no}】，金额 {_money(order.amount):.2f} 元")
+    set_audit_content(f"关联订单【{order.order_no}】收款流水【{ledger.ledger_no}】，金额 {float(match_amount):.2f} 元")
     set_audit_diff(
         {
             "orderNo": order.order_no,
             "fundLedgerId": ledger.id,
             "fundLedgerNo": ledger.ledger_no,
-            "allocatedAmount": _money(order.amount),
+            "allocatedAmount": float(match_amount),
             "remark": _normalize_text(remark),
         }
     )
@@ -1258,7 +1265,7 @@ def batch_submit_c_order_fund_ledger_approval(
                 raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-006", f"订单【{order.order_no}】请选择当前到账账户下的收款流水", 400)
         if channel is not None and ledger.channel_id is not None and ledger.channel_id != channel.id:
             raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-007", f"订单【{order.order_no}】请选择当前成交渠道下的收款流水", 400)
-        total_amount += _to_decimal(order.amount)
+        total_amount += _to_decimal(c_order_fund_ledger_match_amount(order))
     if _to_decimal(ledger.unsettled_amount) < total_amount:
         raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-008", "流水剩余可匹配金额不足以覆盖所选订单金额", 400)
     for order_id in normalized_order_ids:
@@ -1277,12 +1284,13 @@ def batch_submit_c_order_fund_ledger_approval(
         }
         order.fund_ledger_approval_status = "APPROVED"
         db.add(order)
+        match_amount = _to_decimal(c_order_fund_ledger_match_amount(order))
         allocation = allocate_order_bank_transfer_ledger(
             db,
             order,
             channel,
             fund_ledger_id=ledger.id,
-            allocated_amount=_to_decimal(order.amount),
+            allocated_amount=match_amount,
             current_user=current_user,
             remark=_normalize_text(remark),
             commit=False,
@@ -1292,7 +1300,7 @@ def batch_submit_c_order_fund_ledger_approval(
             "orderNo": order.order_no,
             "fundLedgerId": ledger.id,
             "allocationId": allocation.id,
-            "allocatedAmount": _money(order.amount),
+            "allocatedAmount": float(match_amount),
         })
     set_audit_target("c_order", None, f"批量关联订单流水{len(results)}单")
     set_audit_content(f"批量关联订单流水【{ledger.ledger_no}】，订单 {len(results)} 单，金额 {float(total_amount):.2f} 元")

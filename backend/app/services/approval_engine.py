@@ -2356,6 +2356,7 @@ def _sync_c_order_fund_ledger_approval_state(
     if approval_status == "PENDING_REVIEW":
         order.fund_ledger_approval_status = "APPROVING"
     elif approval_status == "APPROVED":
+        from app.services.crm_c import c_order_fund_ledger_match_amount
         from app.services.finance import allocate_order_bank_transfer_ledger
 
         operator = db.query(UnifiedUser).filter(UnifiedUser.id == operator_id).first() if operator_id else None
@@ -2369,7 +2370,7 @@ def _sync_c_order_fund_ledger_approval_state(
             order,
             channel,
             fund_ledger_id=order.fund_ledger_id,
-            allocated_amount=order.amount,
+            allocated_amount=c_order_fund_ledger_match_amount(order),
             current_user=operator,
             remark=f"订单流水确认审批通过【{order.order_no}】",
             commit=False,

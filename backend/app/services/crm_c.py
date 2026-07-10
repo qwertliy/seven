@@ -414,6 +414,15 @@ def _money(value: object | None) -> float:
     return float(value or 0)
 
 
+def c_order_fund_ledger_match_amount(order: COrder) -> float:
+    """Return the amount a bank-transfer ledger should match for one C-end order."""
+    if getattr(order, "deposit_enabled", False) and _money(getattr(order, "paid_amount", 0)) <= 0:
+        deposit_amount = _money(getattr(order, "deposit_amount", None))
+        if deposit_amount > 0:
+            return deposit_amount
+    return _money(getattr(order, "amount", 0))
+
+
 def _decimal_money(value: object | None) -> Decimal:
     """Convert one nullable amount into Decimal with two-decimal business precision."""
     return Decimal(str(value or 0))
@@ -7130,9 +7139,9 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             raise AppError("CRM-C-DEAL-FUND-LEDGER-004", "选择的收款流水不存在", 404)
         if channel is not None and ledger.channel_id is not None and ledger.channel_id != channel.id:
             raise AppError("CRM-C-DEAL-FUND-LEDGER-006", "请选择未关联渠道或当前成交渠道下的收款流水", 400)
-        expected_amount = calculated_order_amount if calculated_order_amount is not None else payload.amount
+        expected_amount = deposit_amount if deposit_enabled and deposit_amount is not None else (calculated_order_amount if calculated_order_amount is not None else payload.amount)
         if _money(ledger.unsettled_amount) < _money(expected_amount):
-            raise AppError("CRM-C-DEAL-FUND-LEDGER-005", "流水剩余可匹配金额不足以覆盖本次成交金额", 400)
+            raise AppError("CRM-C-DEAL-FUND-LEDGER-005", "流水剩余可匹配金额不足以覆盖本次匹配金额", 400)
     if receipt_account is not None:
         if receipt_account.business_subject_id is None:
             raise AppError("CRM-C-DEAL-BUSINESS-SUBJECT-001", "到账账户未配置主体，请先到主体管理补充", 400)

@@ -1908,6 +1908,10 @@ def test_partial_payment_creates_fund_ledger_and_leaves_order_partial() -> None:
         assert float(order.unpaid_amount) == 8300
         assert ledger.amount == 500
         assert ledger.transaction_no == "SIM-DEPOSIT-500"
+        receivable = db.query(FinanceReceivable).filter(FinanceReceivable.order_id == order.id, FinanceReceivable.is_deleted.is_(False)).one()
+        assert receivable.source_snapshot["receivableTrigger"] == "PARTIAL_PAYMENT_TAIL"
+        assert float(receivable.received_amount) == 500
+        assert float(receivable.outstanding_amount) == 8300
     finally:
         db.close()
 
