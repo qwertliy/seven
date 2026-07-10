@@ -832,6 +832,11 @@ export const phoneRules = [
   { pattern: /^1\d{10}$/, message: "请输入 11 位手机号" },
 ];
 
+const optionalIdCardRules = [
+  { pattern: /(^\d{15}$)|(^\d{17}[\dXx]$)/, message: "请输入正确的身份证号" },
+  { max: 32, message: "身份证号不能超过 32 个字符" },
+];
+
 export function clueLevelTone(value?: string | number | null) {
   const normalizedValue = String(value ?? "").toUpperCase();
   if (["A", "HIGH", "高意向"].includes(normalizedValue)) {
@@ -1114,6 +1119,7 @@ export function CustomerFormModal({
     form.setFieldsValue({
       customerName: initialValues?.customerName ?? "",
       phone: initialValues?.phone,
+      idCardNo: initialValues?.idCardNo,
       customerType: initialValues?.customerType,
       ownerId: initialValues?.ownerId,
       sex: initialValues?.sex || "0",
@@ -1157,6 +1163,9 @@ export function CustomerFormModal({
           </Form.Item>
           <Form.Item label="手机号" name="phone" rules={phoneRules}>
             <Input placeholder="手机号用于客户去重" />
+          </Form.Item>
+          <Form.Item label="身份证号" name="idCardNo" rules={optionalIdCardRules}>
+            <Input placeholder="请输入身份证号（非必填）" />
           </Form.Item>
           <Form.Item label="状态" name="status">
             <Select

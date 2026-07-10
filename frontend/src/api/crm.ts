@@ -355,6 +355,7 @@ export type CCustomerItem = {
   ownerId?: number;
   ownerName?: string;
   phone?: string;
+  idCardNo?: string;
   sex?: string;
   age?: number;
   wechat?: string;
@@ -2656,6 +2657,7 @@ export type CLeadFormPayload = {
 export type CCustomerFormPayload = {
   customerName: string;
   phone?: string;
+  idCardNo?: string;
   customerType?: string;
   ownerId?: number;
   sex?: string;

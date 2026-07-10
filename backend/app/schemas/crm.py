@@ -191,6 +191,7 @@ class CLeadReleaseRequest(BaseModel):
 class CCustomerCreateRequest(BaseModel):
     customer_name: str = Field(alias="customerName", min_length=1, max_length=128)
     phone: str | None = Field(default=None, max_length=32)
+    id_card_no: str | None = Field(default=None, alias="idCardNo", max_length=32)
     customer_type: str | None = Field(default=None, alias="customerType", max_length=64)
     owner_id: int | None = Field(default=None, alias="ownerId")
     sex: str | None = Field(default=None, max_length=16)

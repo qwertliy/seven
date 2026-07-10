@@ -798,6 +798,12 @@ def _normalize_id_card_no(value: str | None) -> str:
     return normalized
 
 
+def _normalize_optional_id_card_no(value: str | None) -> str | None:
+    """Normalize an optional resident identity card number."""
+    normalized = _normalize_text(value)
+    return normalized.upper() if normalized else None
+
+
 def _student_region_label(value: str) -> str:
     """Return the Chinese label for one student region type."""
     if value not in STUDENT_REGION_LABELS:
@@ -2232,6 +2238,7 @@ def serialize_c_customer(
         "ownerId": item.owner_id,
         "ownerName": owner_name,
         "phone": item.phone,
+        "idCardNo": item.id_card_no,
         "sex": item.sex,
         "age": item.age,
         "wechat": item.wechat,
@@ -2290,6 +2297,7 @@ def _build_c_customer_export_row(item: dict, labels: dict[str, dict[str, str]]) 
         "客户ID": f"K{int(item.get('id') or 0):06d}",
         "客户姓名": _export_text(item.get("customerName")),
         "手机号": _export_text(item.get("phone")),
+        "身份证号": _export_text(item.get("idCardNo")),
         "微信": _export_text(item.get("wechat")),
         "负责人": _export_text(item.get("ownerName")),
         "客户状态": _label(labels, "CUSTOMER_STATUS", item.get("status")),
@@ -4372,6 +4380,7 @@ def create_c_customer(db: Session, payload: CCustomerCreateRequest, current_user
     item = Customer(
         customer_name=data["customer_name"],
         phone=phone,
+        id_card_no=_normalize_optional_id_card_no(data.get("id_card_no")),
         customer_type=data.get("customer_type"),
         owner_id=owner_id,
         sex=data.get("sex"),
@@ -4421,6 +4430,7 @@ def update_c_customer(db: Session, customer_id: int, payload: CCustomerUpdateReq
     before = {
         "customerName": item.customer_name,
         "phone": item.phone,
+        "idCardNo": item.id_card_no,
         "ownerId": item.owner_id,
         "status": item.status,
         "tags": _tag_names(item.tags),
@@ -4428,6 +4438,7 @@ def update_c_customer(db: Session, customer_id: int, payload: CCustomerUpdateReq
     owner_id = _resolve_customer_owner_for_payload(db, current_user, data.get("owner_id"))
     for field in [
         "customer_name",
+        "id_card_no",
         "customer_type",
         "sex",
         "age",
@@ -4442,7 +4453,13 @@ def update_c_customer(db: Session, customer_id: int, payload: CCustomerUpdateReq
         "status",
         "remark",
     ]:
-        setattr(item, field, _normalize_region_codes(data.get(field)) if field == "city" else data.get(field))
+        if field == "city":
+            value = _normalize_region_codes(data.get(field))
+        elif field == "id_card_no":
+            value = _normalize_optional_id_card_no(data.get(field))
+        else:
+            value = data.get(field)
+        setattr(item, field, value)
     item.owner_id = owner_id
     item.phone = phone
     item.tags = tag_snapshots
@@ -4460,6 +4477,7 @@ def update_c_customer(db: Session, customer_id: int, payload: CCustomerUpdateReq
             "after": {
                 "customerName": item.customer_name,
                 "phone": item.phone,
+                "idCardNo": item.id_card_no,
                 "ownerId": item.owner_id,
                 "status": item.status,
                 "tags": _tag_names(item.tags),

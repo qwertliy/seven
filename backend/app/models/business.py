@@ -23,6 +23,7 @@ class Customer(AuditMixin, Base):
     customer_type: Mapped[str | None] = mapped_column(String(64))
     owner_id: Mapped[int | None] = mapped_column(Integer)
     phone: Mapped[str | None] = mapped_column(String(32))
+    id_card_no: Mapped[str | None] = mapped_column(String(32), index=True, comment="身份证号")
     sex: Mapped[str | None] = mapped_column(String(16))
     age: Mapped[int | None] = mapped_column(Integer)
     wechat: Mapped[str | None] = mapped_column(String(100))
