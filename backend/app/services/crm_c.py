@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from html import escape
 from pathlib import Path
 
-from sqlalchemy import String, and_, case, cast, exists, func, inspect, not_, or_, text, tuple_
+from sqlalchemy import DateTime, String, and_, case, cast, exists, func, inspect, not_, or_, text, tuple_
 from sqlalchemy.orm import Session, load_only
 
 from app.core.config import get_settings
@@ -724,6 +724,29 @@ def _format_order_paid_at_boundary(value: str | None) -> str | None:
     """Normalize paid_at query boundaries to comparable ISO datetime text."""
     parsed = _parse_datetime_text(value)
     return parsed.isoformat() if parsed else value
+
+
+def _format_c_payment_paid_at_boundary(value: str | None) -> str | None:
+    """Normalize C-end payment paid_at query boundaries to comparable text."""
+    parsed = _parse_datetime_text(value)
+    if parsed is None:
+        return value
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
+    return parsed.isoformat(timespec="microseconds")
+
+
+def _is_postgresql_session(db: Session) -> bool:
+    """Return whether the current session is bound to PostgreSQL."""
+    bind = db.get_bind()
+    return bool(bind is not None and bind.dialect.name == "postgresql")
+
+
+def _c_payment_paid_at_filter_column(db: Session):
+    """Return the comparable paid_at expression for C-end payment record queries."""
+    if _is_postgresql_session(db):
+        return cast(func.nullif(CPaymentRecord.paid_at, ""), DateTime(timezone=True))
+    return CPaymentRecord.paid_at
 
 
 def _normalize_phone(value: str | None) -> str | None:
@@ -8222,16 +8245,32 @@ def list_c_payment_records(
     if status:
         query = query.filter(CPaymentRecord.status == status)
         summary_query = summary_query.filter(CPaymentRecord.status == status)
-    paid_start = _parse_datetime_text(paid_from)
+    paid_at_column = _c_payment_paid_at_filter_column(db)
+    use_datetime_boundary = _is_postgresql_session(db)
+    paid_start = _parse_datetime_text(paid_from) if use_datetime_boundary else _format_c_payment_paid_at_boundary(paid_from)
     if paid_start:
-        query = query.filter(CPaymentRecord.paid_at >= paid_start)
-        summary_query = summary_query.filter(CPaymentRecord.paid_at >= paid_start)
-    paid_end = _parse_datetime_text(paid_to)
+        query = query.filter(paid_at_column >= paid_start)
+        summary_query = summary_query.filter(paid_at_column >= paid_start)
+    paid_end = _parse_datetime_text(paid_to) if use_datetime_boundary else _format_c_payment_paid_at_boundary(paid_to)
     if paid_end:
         if len(paid_to or "") <= 10:
-            paid_end = paid_end + timedelta(days=1) - timedelta(microseconds=1)
-        query = query.filter(CPaymentRecord.paid_at <= paid_end)
-        summary_query = summary_query.filter(CPaymentRecord.paid_at <= paid_end)
+            parsed_end = _parse_datetime_text(paid_to)
+            if parsed_end:
+                if use_datetime_boundary:
+                    paid_end = parsed_end + timedelta(days=1) - timedelta(microseconds=1)
+                else:
+                    if parsed_end.tzinfo is not None:
+                        parsed_end = parsed_end.astimezone(UTC).replace(tzinfo=None)
+                    paid_end = (parsed_end + timedelta(days=1) - timedelta(microseconds=1)).isoformat(timespec="microseconds")
+            elif not use_datetime_boundary and isinstance(paid_end, str):
+                paid_end = f"{paid_end}T23:59:59.999999"
+        elif not use_datetime_boundary and isinstance(paid_end, str):
+            parsed_end = _parse_datetime_text(paid_to)
+            if parsed_end and parsed_end.tzinfo is not None:
+                parsed_end = parsed_end.astimezone(UTC).replace(tzinfo=None)
+                paid_end = parsed_end.isoformat(timespec="microseconds")
+        query = query.filter(paid_at_column <= paid_end)
+        summary_query = summary_query.filter(paid_at_column <= paid_end)
     total = query.count()
     rows = query.order_by(CPaymentRecord.created_at.desc(), CPaymentRecord.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     order_map = {item.id: item for item in _c_order_query(db).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}

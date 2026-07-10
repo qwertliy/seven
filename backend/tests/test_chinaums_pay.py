@@ -35,7 +35,7 @@ from app.services.chinaums_pay import (
     refresh_chinaums_payment_qrcode,
     sync_chinaums_payment_status,
 )
-from app.services.crm_c import cancel_c_order, create_c_payment_record, list_c_order_ledger_records, simulate_c_order_payment
+from app.services.crm_c import cancel_c_order, create_c_payment_record, list_c_order_ledger_records, list_c_payment_records, simulate_c_order_payment
 from app.services.c_order_refunds import _create_refund_fund_ledger
 from app.services.finance import create_finance_appraisal_fee_application_from_orders, handle_invoice_approval_finished, list_finance_invoice_order_candidates, online_red_flush_finance_invoice_application, preview_finance_appraisal_fee_application, red_flush_finance_invoice_application, submit_finance_invoice_order_approval_request
 from app.services.finance import create_payment_channel_config
@@ -2098,6 +2098,64 @@ def test_bank_transfer_payment_sends_feishu_deal_success_card(monkeypatch) -> No
         assert log.send_status == "SUCCESS"
         assert log.trigger_scene == "BANK_TRANSFER_PAID"
         assert log.payload["data"]["template_variable"]["amount"] == "1680.00"
+    finally:
+        db.close()
+
+
+def test_list_c_payment_records_filters_paid_at_iso_z_window() -> None:
+    """Verify C-end payment list filters string paid_at by ISO Z time window."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        included = CPaymentRecord(
+            payment_no="CP202607060001",
+            order_id=order.id,
+            target_type="C_ORDER",
+            target_id=order.id,
+            target_no=order.order_no,
+            customer_id=order.customer_id,
+            owner_id=order.owner_id,
+            amount=100,
+            pay_method="BANK_TRANSFER",
+            transaction_no="TXN202607060001",
+            paid_at="2026-07-06T08:00:00",
+            status="PAID",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        excluded = CPaymentRecord(
+            payment_no="CP202607130001",
+            order_id=order.id,
+            target_type="C_ORDER",
+            target_id=order.id,
+            target_no=order.order_no,
+            customer_id=order.customer_id,
+            owner_id=order.owner_id,
+            amount=200,
+            pay_method="BANK_TRANSFER",
+            transaction_no="TXN202607130001",
+            paid_at="2026-07-13T00:00:00",
+            status="PAID",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([included, excluded])
+        db.commit()
+
+        items, total, stats = list_c_payment_records(
+            db,
+            user,
+            paid_from="2026-07-05T16:00:00.000Z",
+            paid_to="2026-07-12T15:59:59.999Z",
+        )
+
+        assert total == 1
+        assert [item["paymentNo"] for item in items] == ["CP202607060001"]
+        assert stats["total"] == 1
+        assert stats["totalAmount"] == 100.0
     finally:
         db.close()
 
