@@ -7124,6 +7124,7 @@ def _sync_customer_basic_info_from_deal(customer: Customer, payload: CConfirmDea
     """Apply the editable basic deal fields back to the customer record."""
     customer.customer_name = payload.customer_name or customer.customer_name
     customer.phone = payload.phone or customer.phone
+    customer.id_card_no = _normalize_optional_id_card_no(payload.id_card_no) or customer.id_card_no
     customer.sex = payload.sex or customer.sex
     customer.wechat = _normalize_text(payload.wechat) or customer.wechat
     customer.city = _normalize_region_codes(payload.city) or customer.city
@@ -7341,6 +7342,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         customer = Customer(
             customer_name=customer_name,
             phone=phone,
+            id_card_no=id_card_no,
             owner_id=deal_owner_id,
             customer_type=lead.customer_type if lead else None,
             sex=sex,
