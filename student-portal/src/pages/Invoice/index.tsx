@@ -145,7 +145,7 @@ function InvoicePage() {
 
   function closeApplySheet() {
     setApplyOpen(false);
-    window.setTimeout(() => {
+    setTimeout(() => {
       setApplyVisible(false);
       setApplyingSummary(null);
     }, 220);

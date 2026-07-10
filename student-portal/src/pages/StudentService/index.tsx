@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Text, View } from "@tarojs/components";
+import Taro from "@tarojs/taro";
 import AppPage from "@/components/AppPage";
 import StudentTabBar from "@/components/StudentTabBar";
 import Toast from "@/components/Toast";
@@ -193,7 +194,9 @@ function StudentServicePage() {
       showToast("暂无电子发票链接");
       return;
     }
-    window.open(url, "_blank", "noopener,noreferrer");
+    void Taro.setClipboardData({ data: url }).then(() => {
+      showToast("发票链接已复制，请在浏览器中打开");
+    });
   }
 
   function openServiceDetail(service: StudentServiceItem) {
