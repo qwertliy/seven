@@ -10,6 +10,11 @@
 - 新增或修改数据库表、字段时，必须同步补充中文 comment：SQLAlchemy 模型 metadata、Alembic 迁移和现有库落地结果都要保持一致；优先维护 `backend/app/db/comments.py` 中的集中注释映射，确保新建表和新增字段默认具备可读中文注释，并通过 `backend/tests/test_model_comments.py` 校验。对于重命名表、旧表迁移表、别名表等高风险场景，必须在模型和迁移里显式写入中文 table comment，不能只依赖 `default_table_comment` 的兜底回退，避免表注释落回表名或英文名。
 - Alembic 尽量只处理表结构、索引、约束、注释、权限种子等结构性或基础配置变更；涉及业务数据修正、历史数据补齐、编码重算、迁移数据清洗等数据相关更新时，优先使用明确的 SQL 脚本或一次性 SQL 直接执行，并记录执行 SQL、影响范围和校验结果。
 - 新增 Alembic 迁移必须使用 `cd backend && .venv/bin/alembic revision -m "说明"` 生成唯一 revision，禁止手写日期流水号或复制旧迁移文件后只改文件名，避免多人并行开发产生重复 `revision`。
+- 新增或调整结构类 Alembic 迁移必须写成幂等迁移：新增字段、索引、外键、唯一约束、表注释和字段注释前，必须先通过 `sa.inspect(connection)` 或等价查询判断是否已存在；已存在时补齐中文 comment 或必要属性后跳过新增，避免共享库已经提前执行过结构变更时 `alembic upgrade head` 因 `DuplicateColumn`、`DuplicateTable`、`DuplicateObject` 中断。
+- 已经合并或已经被别人拉取执行过的 Alembic 文件，原则上不得重写 revision、down_revision 或删除重建；只能做向后兼容的幂等补强，或新增后续修复迁移。尚未合并、未在任何共享库执行的个人分支迁移，才允许在本分支内整理。
+- 禁止绕过 Alembic 直接在共享开发库、测试库、预发布库、生产库手工执行结构 DDL。确需紧急 SQL 修复时，必须同步补一个等价且幂等的 Alembic 迁移，并记录执行库、SQL、影响范围和校验结果，避免出现“数据库结构已变但 alembic_version 没变”的假冲突。
+- 遇到 `DuplicateColumn` / `DuplicateTable` / `DuplicateObject` 等“对象已存在”迁移报错时，不要回滚删除线上字段，也不要手工改 `alembic_version` 硬跳过；先确认对象结构是否与模型/迁移一致，再把对应迁移改成幂等或新增修复迁移，然后重新执行 `alembic upgrade head`。
+- 每个功能分支完成数据库变更后，必须至少在一个从当前共享开发库复制出来的临时库或最新共享开发库上验证 `cd backend && .venv/bin/alembic upgrade head`；合并前同时确认 `alembic current -v` 与 `alembic heads` 能正常解析，不能只在本地空库验证。
 - 功能分支允许因为并行开发产生多个 Alembic head，但不允许存在重复 revision id；合并或发布前必须执行 `cd backend && .venv/bin/alembic heads` 和迁移 revision 唯一性检查，发现重复 revision、缺失 down_revision 或迁移图异常时必须先修复再继续开发/发布。
 - 多个功能分支合入同一发布分支后，必须由发布负责人创建 Alembic merge revision 收敛迁移图，例如 `cd backend && .venv/bin/alembic merge -m "merge release migrations" head1 head2`；发布分支原则上只能保留一个主线 head，生产发布只执行 `alembic upgrade head`。
 - 生产环境禁止现场通过修改 `alembic_version`、跳过冲突迁移或直接执行 `upgrade heads` 来“碰运气”解决迁移冲突；如发布前发现冲突，必须先在代码分支整理迁移链，或编写经过预发布验证的幂等修复 SQL/脚本，并记录备份、执行 SQL、影响范围和校验结果。
