@@ -74,6 +74,47 @@ def _subject_snapshot(application: FinanceInvoiceApplication) -> dict[str, Any]:
     return snapshot
 
 
+def _invoice_download_url(success: dict[str, Any]) -> str | None:
+    """Return the best default download URL from one invoice success payload."""
+    for key in ("invoicePdfFileUrl", "invoiceFileUrl", "pdfUrl", "eInvoiceUrl", "invoiceImageUrl", "invoiceXmlFileUrl", "xmlFileUrl", "ofdFileUrl"):
+        value = str(success.get(key) or "").strip()
+        if value:
+            return value
+    return None
+
+
+def _first_invoice_file_url(success: dict[str, Any], *keys: str) -> str:
+    """Return the first non-empty invoice file URL from known platform aliases."""
+    for key in keys:
+        value = str(success.get(key) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def _invoice_file_assets(success: dict[str, Any]) -> list[dict[str, Any]]:
+    """Normalize invoice file urls into a reusable file asset list."""
+    file_specs = [
+        ("invoicePdfFileUrl", "发票PDF", "PDF", ("invoicePdfFileUrl", "pdfUrl", "eInvoiceUrl")),
+        ("invoiceImageUrl", "发票图片", "IMAGE", ("invoiceImageUrl",)),
+        ("invoiceXmlFileUrl", "发票XML", "XML", ("invoiceXmlFileUrl", "xmlFileUrl")),
+        ("ofdFileUrl", "发票OFD", "OFD", ("ofdFileUrl",)),
+        ("invoiceFileUrl", "原始文件", "FILE", ("invoiceFileUrl",)),
+    ]
+    assets: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+    for source_key, name, file_type, aliases in file_specs:
+        value = _first_invoice_file_url(success, *aliases)
+        if not value or value in seen_urls:
+            continue
+        seen_urls.add(value)
+        assets.append({"name": name, "url": value, "type": file_type, "sourceKey": source_key})
+    default_url = _invoice_download_url(success)
+    if default_url and default_url not in seen_urls:
+        assets.append({"name": "发票文件", "url": default_url, "type": "FILE", "sourceKey": "eInvoiceUrl"})
+    return assets
+
+
 def _amounts(amount: object, tax_rate: object) -> tuple[Decimal, Decimal, Decimal]:
     """Split one tax-inclusive amount into price, tax and price-tax total."""
     total = _money(amount)
@@ -148,7 +189,16 @@ def _application_invoice_quantity(db: Session, application: FinanceInvoiceApplic
     return max(total, 1)
 
 
-def _first_invoice_detail_from_payload(payload: dict[str, Any] | None) -> dict[str, Any]:
+def _first_detail_from_key(payload: dict[str, Any], *keys: str) -> dict[str, Any]:
+    """Return the first detail row from one of the known detail-list keys."""
+    for key in keys:
+        details = payload.get(key)
+        if isinstance(details, list) and details and isinstance(details[0], dict):
+            return details[0]
+    return {}
+
+
+def _first_invoice_detail_from_response_payload(payload: dict[str, Any] | None) -> dict[str, Any]:
     """Return the first invoice detail row from one stored response payload."""
     if not isinstance(payload, dict):
         return {}
@@ -160,10 +210,100 @@ def _first_invoice_detail_from_payload(payload: dict[str, Any] | None) -> dict[s
     else:
         rows = []
     for row in rows:
-        details = row.get("invoiceDetailList")
-        if isinstance(details, list) and details and isinstance(details[0], dict):
-            return details[0]
+        detail = _first_detail_from_key(row, "invoiceDetailList", "invoiceDetail")
+        if detail:
+            return detail
     return {}
+
+
+def _first_invoice_detail_from_request_payload(payload: dict[str, Any] | None) -> dict[str, Any]:
+    """Return the first invoice detail row from one stored issue request payload."""
+    if not isinstance(payload, dict):
+        return {}
+    return _first_detail_from_key(payload, "invoiceDetail", "invoiceDetailList", "details")
+
+
+def _invoice_detail_from_application_items(db: Session, application: FinanceInvoiceApplication) -> dict[str, Any]:
+    """Build one invoice detail fallback from local application item snapshots."""
+    item = (
+        db.query(FinanceInvoiceApplicationItem)
+        .filter(
+            FinanceInvoiceApplicationItem.application_id == application.id,
+            FinanceInvoiceApplicationItem.is_deleted.is_(False),
+        )
+        .order_by(FinanceInvoiceApplicationItem.id.asc())
+        .first()
+    )
+    if item is None:
+        return {}
+    item_snapshot = item.source_snapshot if isinstance(item.source_snapshot, dict) else {}
+    invoice_info = item_snapshot.get("invoiceInfo") if isinstance(item_snapshot.get("invoiceInfo"), dict) else {}
+    snapshot = application.invoice_subject_snapshot if isinstance(application.invoice_subject_snapshot, dict) else {}
+    product_name = str(
+        invoice_info.get("goodsName")
+        or invoice_info.get("projectName")
+        or invoice_info.get("itemName")
+        or item.product_name_snapshot
+        or TRAINING_GOODS_NAME
+    ).strip()
+    if product_name and not product_name.startswith("*") and product_name != TRAINING_GOODS_NAME:
+        product_name = f"*非学历教育服务*{product_name}"
+    return {
+        "detailRowNo": "1",
+        "billSourceId": "1",
+        "goodsName": product_name or TRAINING_GOODS_NAME,
+        "revenueCode": snapshot.get("goodsCode"),
+        "specification": snapshot.get("specification") or "培训费",
+        "units": snapshot.get("units") or "次",
+        "quantity": _application_invoice_quantity(db, application),
+        "taxRate": snapshot.get("defaultTaxRate"),
+    }
+
+
+def _invoice_detail_from_issue_request(db: Session, application: FinanceInvoiceApplication) -> dict[str, Any]:
+    """Return the first invoice detail row from the original platform issue request."""
+    record = (
+        db.query(FinanceInvoiceExternalRecord)
+        .filter(
+            FinanceInvoiceExternalRecord.application_id == application.id,
+            FinanceInvoiceExternalRecord.operation_type == "ISSUE",
+            FinanceInvoiceExternalRecord.request_payload.isnot(None),
+        )
+        .order_by(FinanceInvoiceExternalRecord.id.asc())
+        .first()
+    )
+    if record is None:
+        return {}
+    return _first_invoice_detail_from_request_payload(record.request_payload)
+
+
+def _normalize_original_invoice_detail(detail: dict[str, Any]) -> dict[str, Any]:
+    """Normalize known issue-detail aliases to the names used by red-flush builders."""
+    if not detail:
+        return {}
+    normalized = dict(detail)
+    alias_map = {
+        "amount": ("amount", "goodsTotalPrice"),
+        "taxAmount": ("taxAmount", "goodsTotalTax"),
+        "quantity": ("quantity", "goodsQuantity"),
+        "price": ("price", "goodsPrice"),
+        "taxRate": ("taxRate", "taxRateValue"),
+        "goodsName": ("goodsName", "projectName", "itemName"),
+        "revenueCode": ("revenueCode", "goodsCode", "taxClassificationCode"),
+        "specification": ("specification", "specificationModel"),
+        "units": ("units", "unit"),
+    }
+    for target, aliases in alias_map.items():
+        if normalized.get(target) not in (None, ""):
+            continue
+        for alias in aliases:
+            value = detail.get(alias)
+            if value not in (None, ""):
+                normalized[target] = value
+                break
+    if normalized.get("originaldetailRowNo") in (None, ""):
+        normalized["originaldetailRowNo"] = normalized.get("detailRowNo") or normalized.get("goodsLineNo") or "1"
+    return normalized
 
 
 def _original_invoice_detail_snapshot(db: Session, application: FinanceInvoiceApplication) -> dict[str, Any]:
@@ -171,7 +311,7 @@ def _original_invoice_detail_snapshot(db: Session, application: FinanceInvoiceAp
     source_snapshot = application.source_snapshot if isinstance(application.source_snapshot, dict) else {}
     details = source_snapshot.get("invoiceDetailList")
     if isinstance(details, list) and details and isinstance(details[0], dict):
-        return details[0]
+        return _normalize_original_invoice_detail(details[0])
     records = (
         db.query(FinanceInvoiceExternalRecord)
         .filter(
@@ -184,10 +324,13 @@ def _original_invoice_detail_snapshot(db: Session, application: FinanceInvoiceAp
         .all()
     )
     for record in records:
-        detail = _first_invoice_detail_from_payload(record.response_payload)
+        detail = _first_invoice_detail_from_response_payload(record.response_payload)
         if detail:
-            return detail
-    return {}
+            return _normalize_original_invoice_detail(detail)
+    detail = _invoice_detail_from_issue_request(db, application)
+    if detail:
+        return _normalize_original_invoice_detail(detail)
+    return _normalize_original_invoice_detail(_invoice_detail_from_application_items(db, application))
 
 
 def _detail_money(detail: dict[str, Any], key: str) -> Decimal:
@@ -327,8 +470,9 @@ def _apply_issue_success(db: Session, application: FinanceInvoiceApplication, su
     application.issuer_id = operator_id
     application.status = "ISSUED"
     application.external_status = "SUCCEEDED"
-    application.e_invoice_url = str(success.get("eInvoiceUrl") or success.get("pdfUrl") or "") or None
+    application.e_invoice_url = _invoice_download_url(success)
     application.invoice_qr_code = str(success.get("invoiceQrCode") or "") or None
+    application.invoice_files = _invoice_file_assets(success)
     details = success.get("invoiceDetailList")
     if isinstance(details, list) and details:
         source_snapshot = application.source_snapshot if isinstance(application.source_snapshot, dict) else {}
@@ -467,9 +611,10 @@ def _copy_application_header_for_red_flush(
     row.external_error_code = adjustment.external_error_code
     row.external_error_message = adjustment.external_error_message
     row.exception_reason = adjustment.external_error_message if status == "EXCEPTION" else None
-    row.e_invoice_url = str(success.get("eInvoiceUrl") or success.get("pdfUrl") or "") or None
+    row.e_invoice_url = _invoice_download_url(success)
     row.pdf_status = "PDF_READY" if row.e_invoice_url else ("NOT_REQUESTED" if status == "RED_FLUSHED" else "PDF_PENDING")
     row.pdf_fetched_at = _now() if row.e_invoice_url else None
+    row.invoice_files = _invoice_file_assets(success)
     row.red_flush_status = "RED_FLUSHED" if status == "RED_FLUSHED" else "PENDING_RED_FLUSH"
     row.red_flush_reason = adjustment.reason
     row.red_flush_invoice_no = row.invoice_no
@@ -619,7 +764,10 @@ def _apply_red_invoice_number(application: FinanceInvoiceApplication, adjustment
             application.issued_at = datetime.fromisoformat(str(success.get("invoiceTime")).replace("Z", "+00:00"))
         except ValueError:
             application.issued_at = application.issued_at or _now()
-    application.e_invoice_url = str(success.get("eInvoiceUrl") or success.get("pdfUrl") or "") or application.e_invoice_url
+    application.e_invoice_url = _invoice_download_url(success) or application.e_invoice_url
+    invoice_files = _invoice_file_assets(success)
+    if invoice_files:
+        application.invoice_files = invoice_files
     application.pdf_status = "PDF_READY" if application.e_invoice_url else application.pdf_status
     application.pdf_fetched_at = _now() if application.e_invoice_url else application.pdf_fetched_at
     application.updated_by = operator_id

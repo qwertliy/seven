@@ -49,6 +49,12 @@ def is_feishu_approval_enabled() -> bool:
     return bool(settings.feishu_app_id and settings.feishu_app_secret)
 
 
+def is_feishu_approval_sync_enabled() -> bool:
+    """Return whether local approval definitions and instances may sync to Feishu."""
+    settings = get_settings()
+    return settings.app_env.strip().lower() == "prod" and is_feishu_approval_enabled()
+
+
 def require_feishu_enabled() -> None:
     """Ensure Feishu approval integration is configured before remote sync."""
     if not is_feishu_approval_enabled():
@@ -671,6 +677,11 @@ def sync_feishu_approval_definition(
     form_items: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """Create or update one Feishu third-party approval definition."""
+    if not is_feishu_approval_sync_enabled():
+        return {
+            "skipped": True,
+            "reason": "APP_ENV 非 prod，跳过飞书审批定义同步",
+        }
     require_feishu_enabled()
     settings = get_settings()
     detail_base_url = resolve_feishu_detail_base_url()
@@ -754,7 +765,7 @@ def sync_feishu_approval_instance(
     tasks: list[ApprovalTask] | None = None,
 ) -> dict[str, Any] | None:
     """Sync one local approval instance into Feishu third-party approval center."""
-    if not is_feishu_approval_enabled():
+    if not is_feishu_approval_sync_enabled():
         return None
 
     if not instance.feishu_approval_code:
@@ -786,7 +797,7 @@ def update_feishu_approval_instance_status(
     comment: str | None = None,
 ) -> dict[str, Any] | None:
     """Resync one local final status change back to Feishu."""
-    if not is_feishu_approval_enabled():
+    if not is_feishu_approval_sync_enabled():
         return None
     applicant = db.query(UnifiedUser).filter(UnifiedUser.id == instance.applicant_id).first()
     if applicant is None:
@@ -804,7 +815,7 @@ def sync_feishu_approval_task_action(
     comment: str | None = None,
 ) -> dict[str, Any] | None:
     """Resync one local approval task change to Feishu task center."""
-    if not is_feishu_approval_enabled():
+    if not is_feishu_approval_sync_enabled():
         return None
     applicant = db.query(UnifiedUser).filter(UnifiedUser.id == instance.applicant_id).first()
     if applicant is None:

@@ -9,9 +9,31 @@ type ApprovalSnapshotDisplayItem = {
 };
 
 const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
-  crm_contract: ["contractNo", "contractName", "enterpriseName", "amount", "signDate", "applicantName"],
-  crm_c_contract: ["contractNo", "contractName", "orderNo", "customerName", "productName", "amount"],
-  system_order_channel: ["requestNo", "requestTypeLabel", "channelCode", "channelName", "channelTypeLabel", "priceCount", "productPrices"],
+  crm_contract: [
+    "contractNo",
+    "contractName",
+    "enterpriseName",
+    "amount",
+    "signDate",
+    "applicantName",
+  ],
+  crm_c_contract: [
+    "contractNo",
+    "contractName",
+    "orderNo",
+    "customerName",
+    "productName",
+    "amount",
+  ],
+  system_order_channel: [
+    "requestNo",
+    "requestTypeLabel",
+    "channelCode",
+    "channelName",
+    "channelTypeLabel",
+    "priceCount",
+    "productPrices",
+  ],
   finance_refund: [
     "applicationNo",
     "orderNo",
@@ -175,6 +197,9 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "specialApprovalRequired",
     "riskMessages",
     "internalReferrerName",
+    "sourceOwnerName",
+    "targetOwnerName",
+    "appliedModeLabel",
     "changeReason",
   ],
   crm_c_order_student_replacement: [
@@ -475,12 +500,18 @@ const C_ORDER_PRODUCT_CHANGE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   riskMessages: "风险提示",
   riskSnapshot: "风险快照",
   internalReferrerName: "内部推荐员工",
+  sourceOwnerName: "原订单所属人",
+  targetOwnerName: "新订单所属人",
+  appliedModeLabel: "生效方式",
   changeReason: "变更原因",
   feeDiffItems: "费用差额明细",
   applicantName: "提交人",
 };
 
-const C_ORDER_STUDENT_REPLACEMENT_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+const C_ORDER_STUDENT_REPLACEMENT_SNAPSHOT_FIELD_LABELS: Record<
+  string,
+  string
+> = {
   applicationNo: "申请单号",
   orderNo: "原订单编号",
   sourceStudentName: "原学员姓名",
@@ -539,18 +570,18 @@ const FINANCE_REFUND_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   original_invoice_no: "原始发票号码",
   attachmentFiles: "退款附件",
   attachment_files: "退款附件",
-  unableRecoverRebate: "是否无法追回反费",
-  unable_recover_rebate: "是否无法追回反费",
+  unableRecoverRebate: "是否无法追回返费",
+  unable_recover_rebate: "是否无法追回返费",
   unableRecoverRebateFiles: "特殊说明文件",
   unable_recover_rebate_files: "特殊说明文件",
-  refundRebateApplicationNo: "反费申请单号",
-  refund_rebate_application_no: "反费申请单号",
-  rebateApprovalStatus: "反费审批状态",
-  rebate_approval_status: "反费审批状态",
-  rebatePaymentStatus: "反费付款状态",
-  rebate_payment_status: "反费付款状态",
-  rebatePayeeName: "反费收款对象",
-  rebate_payee_name: "反费收款对象",
+  refundRebateApplicationNo: "返费申请单号",
+  refund_rebate_application_no: "返费申请单号",
+  rebateApprovalStatus: "返费审批状态",
+  rebate_approval_status: "返费审批状态",
+  rebatePaymentStatus: "返费付款状态",
+  rebate_payment_status: "返费付款状态",
+  rebatePayeeName: "返费收款对象",
+  rebate_payee_name: "返费收款对象",
   rebateRecoveryReceivableNo: "追回应收单号",
   rebate_recovery_receivable_no: "追回应收单号",
   rebateRecoveryReceivableAmount: "追回应收金额",
@@ -567,8 +598,8 @@ const FINANCE_REFUND_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   payee_type: "收款对象类型",
   rebateType: "返费类型",
   rebate_type: "返费类型",
-  rebateAmount: "反费金额",
-  rebate_amount: "反费金额",
+  rebateAmount: "返费金额",
+  rebate_amount: "返费金额",
   baseAmount: "返费基数",
   base_amount: "返费基数",
   rebateRate: "返费比例",
@@ -661,7 +692,7 @@ const SYSTEM_ORDER_CHANNEL_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   productNameSnapshot: "产品名称",
   productPrice: "产品价格",
   basePrice: "底价",
-  rebateAmount: "反费金额",
+  rebateAmount: "返费金额",
   sort: "序号",
 };
 
@@ -751,7 +782,8 @@ const SNAPSHOT_LABEL_MAP_BY_BIZ_TYPE: Record<string, Record<string, string>> = {
   crm_c_service_first: C_SERVICE_FIRST_SNAPSHOT_FIELD_LABELS,
   crm_c_order_fund_ledger: C_ORDER_FUND_LEDGER_SNAPSHOT_FIELD_LABELS,
   crm_c_order_product_change: C_ORDER_PRODUCT_CHANGE_SNAPSHOT_FIELD_LABELS,
-  crm_c_order_student_replacement: C_ORDER_STUDENT_REPLACEMENT_SNAPSHOT_FIELD_LABELS,
+  crm_c_order_student_replacement:
+    C_ORDER_STUDENT_REPLACEMENT_SNAPSHOT_FIELD_LABELS,
   education_student_basic_change: STUDENT_CHANGE_SNAPSHOT_FIELD_LABELS,
   education_student_replacement: STUDENT_CHANGE_SNAPSHOT_FIELD_LABELS,
   finance_refund: FINANCE_REFUND_SNAPSHOT_FIELD_LABELS,
@@ -1020,47 +1052,102 @@ const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
 
 function formatRefundSkuItem(value: Record<string, unknown>) {
   const name = value.displayName || value.skuName || value.skuCode || "SKU";
-  const amount = typeof value.amount === "number" ? formatCurrency(value.amount) : value.amount;
+  const amount =
+    typeof value.amount === "number"
+      ? formatCurrency(value.amount)
+      : value.amount;
   return amount ? `${name}（${amount}）` : String(name);
 }
 
 function formatProductPriceItem(value: Record<string, unknown>, index: number) {
-  const productName = value.productName || value.productNameSnapshot || "未命名产品";
+  const productName =
+    value.productName || value.productNameSnapshot || "未命名产品";
   const productCode = value.productCode ? `（${value.productCode}）` : "";
-  const productPrice = typeof value.productPrice === "number" ? formatCurrency(value.productPrice) : value.productPrice || "-";
-  const basePrice = typeof value.basePrice === "number" ? formatCurrency(value.basePrice) : value.basePrice || "-";
-  const rebateAmount = typeof value.rebateAmount === "number" ? formatCurrency(value.rebateAmount) : value.rebateAmount || "-";
-  return `${index + 1}. ${productName}${productCode}，产品价格：${productPrice}，底价：${basePrice}，反费金额：${rebateAmount}`;
+  const productPrice =
+    typeof value.productPrice === "number"
+      ? formatCurrency(value.productPrice)
+      : value.productPrice || "-";
+  const basePrice =
+    typeof value.basePrice === "number"
+      ? formatCurrency(value.basePrice)
+      : value.basePrice || "-";
+  const rebateAmount =
+    typeof value.rebateAmount === "number"
+      ? formatCurrency(value.rebateAmount)
+      : value.rebateAmount || "-";
+  return `${index + 1}. ${productName}${productCode}，产品价格：${productPrice}，底价：${basePrice}，返费金额：${rebateAmount}`;
 }
 
-function formatContractProductItem(value: Record<string, unknown>, index: number) {
-  const productName = value.productNameSnapshot || value.productName || "未命名产品";
-  const productPrice = typeof value.productPrice === "number" ? formatCurrency(value.productPrice) : value.productPrice || "-";
-  const contractPrice = typeof value.contractPrice === "number" ? formatCurrency(value.contractPrice) : value.contractPrice || "-";
-  const channelBasePrice = typeof value.channelBasePrice === "number" ? formatCurrency(value.channelBasePrice) : value.channelBasePrice || "-";
+function formatContractProductItem(
+  value: Record<string, unknown>,
+  index: number,
+) {
+  const productName =
+    value.productNameSnapshot || value.productName || "未命名产品";
+  const productPrice =
+    typeof value.productPrice === "number"
+      ? formatCurrency(value.productPrice)
+      : value.productPrice || "-";
+  const contractPrice =
+    typeof value.contractPrice === "number"
+      ? formatCurrency(value.contractPrice)
+      : value.contractPrice || "-";
+  const channelBasePrice =
+    typeof value.channelBasePrice === "number"
+      ? formatCurrency(value.channelBasePrice)
+      : value.channelBasePrice || "-";
   return `${index + 1}. ${productName}，产品价格：${productPrice}，合同价：${contractPrice}，渠道底价：${channelBasePrice}`;
 }
 
 function formatFileAssetItem(value: Record<string, unknown>, index: number) {
   const name = value.name || value.key || `合同文件${index + 1}`;
-  const visibility = value.visibility === "PRIVATE" ? "私有" : value.visibility === "PUBLIC" ? "公开" : "";
-  return visibility ? `${index + 1}. ${name}（${visibility}）` : `${index + 1}. ${name}`;
+  const visibility =
+    value.visibility === "PRIVATE"
+      ? "私有"
+      : value.visibility === "PUBLIC"
+        ? "公开"
+        : "";
+  return visibility
+    ? `${index + 1}. ${name}（${visibility}）`
+    : `${index + 1}. ${name}`;
 }
 
 function formatRebateItem(value: Record<string, unknown>, index: number) {
   const orderNo = value.orderNo || value.order_no || "订单";
-  const studentName = value.studentName || value.student_name || value.customerName || value.customer_name || "-";
+  const studentName =
+    value.studentName ||
+    value.student_name ||
+    value.customerName ||
+    value.customer_name ||
+    "-";
   const phone = value.phone || "-";
   const productName = value.productName || value.product_name || "-";
   const channelName = value.channelName || value.channel_name || "-";
-  const orderAmount = typeof value.orderAmount === "number" ? formatCurrency(value.orderAmount) : value.orderAmount || "-";
-  const baseAmount = typeof value.baseAmount === "number" ? formatCurrency(value.baseAmount) : value.baseAmount || "-";
-  const rebateAmount = typeof value.rebateAmount === "number" ? formatCurrency(value.rebateAmount) : value.rebateAmount || "-";
-  const transferFiles = Array.isArray(value.transferScreenshotFiles || value.transfer_screenshot_files) ? (value.transferScreenshotFiles || value.transfer_screenshot_files) as unknown[] : [];
-  return `${index + 1}. ${orderNo}，${studentName} / ${phone}，${productName}，渠道：${channelName}，订单金额：${orderAmount}，基数：${baseAmount}，反费金额：${rebateAmount}，转账截图${transferFiles.length}项`;
+  const orderAmount =
+    typeof value.orderAmount === "number"
+      ? formatCurrency(value.orderAmount)
+      : value.orderAmount || "-";
+  const baseAmount =
+    typeof value.baseAmount === "number"
+      ? formatCurrency(value.baseAmount)
+      : value.baseAmount || "-";
+  const rebateAmount =
+    typeof value.rebateAmount === "number"
+      ? formatCurrency(value.rebateAmount)
+      : value.rebateAmount || "-";
+  const transferFiles = Array.isArray(
+    value.transferScreenshotFiles || value.transfer_screenshot_files,
+  )
+    ? ((value.transferScreenshotFiles ||
+        value.transfer_screenshot_files) as unknown[])
+    : [];
+  return `${index + 1}. ${orderNo}，${studentName} / ${phone}，${productName}，渠道：${channelName}，订单金额：${orderAmount}，基数：${baseAmount}，返费金额：${rebateAmount}，转账截图${transferFiles.length}项`;
 }
 
-function formatSupplierExpenseItem(value: Record<string, unknown>, index: number) {
+function formatSupplierExpenseItem(
+  value: Record<string, unknown>,
+  index: number,
+) {
   const orderNo = value.orderNo || value.order_no || "订单";
   const studentName = value.studentName || value.student_name || "-";
   const gender = value.gender || "-";
@@ -1068,9 +1155,16 @@ function formatSupplierExpenseItem(value: Record<string, unknown>, index: number
   const phone = value.phone || "-";
   const productName = value.productName || value.product_name || "-";
   const supplierName = value.supplierName || value.supplier_name || "-";
-  const payeeAccountText = value.payeeAccountText || value.payee_account_text || "-";
-  const defaultAmount = typeof value.defaultPayableAmount === "number" ? formatCurrency(value.defaultPayableAmount) : value.defaultPayableAmount || "-";
-  const actualAmount = typeof value.actualPayableAmount === "number" ? formatCurrency(value.actualPayableAmount) : value.actualPayableAmount || "-";
+  const payeeAccountText =
+    value.payeeAccountText || value.payee_account_text || "-";
+  const defaultAmount =
+    typeof value.defaultPayableAmount === "number"
+      ? formatCurrency(value.defaultPayableAmount)
+      : value.defaultPayableAmount || "-";
+  const actualAmount =
+    typeof value.actualPayableAmount === "number"
+      ? formatCurrency(value.actualPayableAmount)
+      : value.actualPayableAmount || "-";
   return `${index + 1}. ${orderNo}，${studentName} / ${gender} / ${idCardNo} / ${phone}，${productName}，合作价格：${defaultAmount}，供应商：${supplierName}，到账账户：${payeeAccountText}，申请金额：${actualAmount}`;
 }
 
@@ -1082,16 +1176,23 @@ function formatPayeeAccount(value: Record<string, unknown>) {
   return `户名：${accountName}，纳税人识别号：${taxpayerNo}，账户：${accountNo}，开户行：${bankName}`;
 }
 
-function formatSupplierAccountGroup(value: Record<string, unknown>, index: number) {
+function formatSupplierAccountGroup(
+  value: Record<string, unknown>,
+  index: number,
+) {
   const supplierName = value.supplierName || value.supplier_name || "-";
   const orderCount = value.orderCount || value.order_count || 0;
-  const totalAmount = typeof value.totalAmount === "number" ? formatCurrency(value.totalAmount) : value.totalAmount || "-";
+  const totalAmount =
+    typeof value.totalAmount === "number"
+      ? formatCurrency(value.totalAmount)
+      : value.totalAmount || "-";
   const account = value.payeeAccount || value.payee_account;
-  const accountText = typeof value.payeeAccountText === "string"
-    ? value.payeeAccountText
-    : account && typeof account === "object"
-      ? formatPayeeAccount(account as Record<string, unknown>)
-      : "-";
+  const accountText =
+    typeof value.payeeAccountText === "string"
+      ? value.payeeAccountText
+      : account && typeof account === "object"
+        ? formatPayeeAccount(account as Record<string, unknown>)
+        : "-";
   return `${index + 1}. ${supplierName}，${orderCount} 单，合计：${totalAmount}，${accountText}`;
 }
 
@@ -1100,15 +1201,36 @@ function formatInvoiceItem(value: Record<string, unknown>, index: number) {
   const orderNo = value.orderNo || value.order_no || "-";
   const ledgerNo = value.ledgerNo || value.ledger_no || "-";
   const channelName = value.channelName || value.channel_name || "-";
-  const counterpartyName = value.counterpartyName || value.counterparty_name || "-";
-  const ledgerAmount = typeof value.ledgerAmount === "number" ? formatCurrency(value.ledgerAmount) : value.ledgerAmount || "-";
-  const studentName = value.studentName || value.student_name || value.customerName || value.customer_name || "-";
+  const counterpartyName =
+    value.counterpartyName || value.counterparty_name || "-";
+  const ledgerAmount =
+    typeof value.ledgerAmount === "number"
+      ? formatCurrency(value.ledgerAmount)
+      : value.ledgerAmount || "-";
+  const studentName =
+    value.studentName ||
+    value.student_name ||
+    value.customerName ||
+    value.customer_name ||
+    "-";
   const phone = value.phone || "-";
   const productName = value.productName || value.product_name || "-";
-  const receivedAmount = typeof value.receivedAmount === "number" ? formatCurrency(value.receivedAmount) : value.receivedAmount || "-";
-  const issuedAmount = typeof value.issuedAmount === "number" ? formatCurrency(value.issuedAmount) : value.issuedAmount || "-";
-  const approvingAmount = typeof value.approvingAmount === "number" ? formatCurrency(value.approvingAmount) : value.approvingAmount || "-";
-  const requestedAmount = typeof value.requestedAmount === "number" ? formatCurrency(value.requestedAmount) : value.requestedAmount || "-";
+  const receivedAmount =
+    typeof value.receivedAmount === "number"
+      ? formatCurrency(value.receivedAmount)
+      : value.receivedAmount || "-";
+  const issuedAmount =
+    typeof value.issuedAmount === "number"
+      ? formatCurrency(value.issuedAmount)
+      : value.issuedAmount || "-";
+  const approvingAmount =
+    typeof value.approvingAmount === "number"
+      ? formatCurrency(value.approvingAmount)
+      : value.approvingAmount || "-";
+  const requestedAmount =
+    typeof value.requestedAmount === "number"
+      ? formatCurrency(value.requestedAmount)
+      : value.requestedAmount || "-";
   const remark = value.remark || "-";
   if (itemType === "CHANNEL_LEDGER" || orderNo === "-") {
     return `${index + 1}. 流水：${ledgerNo}，渠道：${channelName}，交易对方：${counterpartyName}，流水金额：${ledgerAmount}，已开：${issuedAmount}，审批中：${approvingAmount}，本次开票：${requestedAmount}`;
@@ -1118,11 +1240,12 @@ function formatInvoiceItem(value: Record<string, unknown>, index: number) {
 
 function formatAppraisalSiteSummary(value: Record<string, unknown>) {
   const examSite = value.examSite || value.exam_site || "未填写考试站点";
-  const amount = typeof value.totalAmount === "number"
-    ? formatCurrency(value.totalAmount)
-    : typeof value.total_amount === "number"
-      ? formatCurrency(value.total_amount)
-      : value.totalAmount || value.total_amount || "-";
+  const amount =
+    typeof value.totalAmount === "number"
+      ? formatCurrency(value.totalAmount)
+      : typeof value.total_amount === "number"
+        ? formatCurrency(value.total_amount)
+        : value.totalAmount || value.total_amount || "-";
   const itemCount = value.itemCount || value.item_count || 0;
   return `${examSite}：${amount} / ${itemCount}人`;
 }
@@ -1132,18 +1255,23 @@ function formatAppraisalFeeItem(value: Record<string, unknown>, index: number) {
   const studentName = value.studentName || value.student_name || "-";
   const idCardNo = value.idCardNo || value.id_card_no || "-";
   const phone = value.phone || "-";
-  const certificateName = value.certificateName || value.certificate_name || "-";
-  const feeAmount = typeof value.feeAmount === "number"
-    ? formatCurrency(value.feeAmount)
-    : typeof value.fee_amount === "number"
-      ? formatCurrency(value.fee_amount)
-      : value.feeAmount || value.fee_amount || "-";
+  const certificateName =
+    value.certificateName || value.certificate_name || "-";
+  const feeAmount =
+    typeof value.feeAmount === "number"
+      ? formatCurrency(value.feeAmount)
+      : typeof value.fee_amount === "number"
+        ? formatCurrency(value.fee_amount)
+        : value.feeAmount || value.fee_amount || "-";
   const payoutRoundNo = value.payoutRoundNo || value.payout_round_no;
   const examSite = value.examSite || value.exam_site || "-";
   return `${index + 1}. ${orderNo}，学员：${studentName} / ${idCardNo} / ${phone}，报考证书：${certificateName}，鉴定费：${feeAmount}，支出次数：${payoutRoundNo ? `第${payoutRoundNo}次` : "-"}，鉴定站：${examSite}`;
 }
 
-function formatStudentChangeDiffItem(value: Record<string, unknown>, index: number) {
+function formatStudentChangeDiffItem(
+  value: Record<string, unknown>,
+  index: number,
+) {
   const fieldName = value.fieldName || value.field_name || "字段";
   const oldValue = value.oldValue ?? value.old_value ?? "空";
   const newValue = value.newValue ?? value.new_value ?? "空";
@@ -1161,7 +1289,10 @@ export function getApprovalSnapshotFieldLabel(
   );
 }
 
-function formatSnapshotPrimitive(fieldKey: string, value: string | number | boolean) {
+function formatSnapshotPrimitive(
+  fieldKey: string,
+  value: string | number | boolean,
+) {
   if (typeof value === "boolean") {
     return value ? "是" : "否";
   }
@@ -1183,7 +1314,10 @@ function formatSnapshotPrimitive(fieldKey: string, value: string | number | bool
   return value || "-";
 }
 
-export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): string {
+export function formatApprovalSnapshotValue(
+  fieldKey: string,
+  value: unknown,
+): string {
   if (value === null || value === undefined || value === "") {
     return "-";
   }
@@ -1193,7 +1327,11 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
         if (item === null || item === undefined || item === "") {
           return "";
         }
-        if (typeof item === "string" || typeof item === "number" || typeof item === "boolean") {
+        if (
+          typeof item === "string" ||
+          typeof item === "number" ||
+          typeof item === "boolean"
+        ) {
           return formatSnapshotPrimitive(fieldKey, item);
         }
         if (fieldKey === "refundSkuItems" || fieldKey === "refund_sku_items") {
@@ -1203,7 +1341,10 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
           return formatProductPriceItem(item as Record<string, unknown>, index);
         }
         if (fieldKey === "products") {
-          return formatContractProductItem(item as Record<string, unknown>, index);
+          return formatContractProductItem(
+            item as Record<string, unknown>,
+            index,
+          );
         }
         if (
           fieldKey === "attachments" ||
@@ -1219,11 +1360,20 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
         if (fieldKey === "rebateItems" || fieldKey === "rebate_items") {
           return formatRebateItem(item as Record<string, unknown>, index);
         }
-        if (fieldKey === "supplierExpenseItems" || fieldKey === "supplier_expense_items") {
-          return formatSupplierExpenseItem(item as Record<string, unknown>, index);
+        if (
+          fieldKey === "supplierExpenseItems" ||
+          fieldKey === "supplier_expense_items"
+        ) {
+          return formatSupplierExpenseItem(
+            item as Record<string, unknown>,
+            index,
+          );
         }
         if (fieldKey === "supplierGroups" || fieldKey === "supplier_groups") {
-          return formatSupplierAccountGroup(item as Record<string, unknown>, index);
+          return formatSupplierAccountGroup(
+            item as Record<string, unknown>,
+            index,
+          );
         }
         if (fieldKey === "invoiceItems" || fieldKey === "invoice_items") {
           return formatInvoiceItem(item as Record<string, unknown>, index);
@@ -1231,21 +1381,31 @@ export function formatApprovalSnapshotValue(fieldKey: string, value: unknown): s
         if (fieldKey === "siteSummaries" || fieldKey === "site_summaries") {
           return formatAppraisalSiteSummary(item as Record<string, unknown>);
         }
-        if (fieldKey === "appraisalFeeItems" || fieldKey === "appraisal_fee_items") {
+        if (
+          fieldKey === "appraisalFeeItems" ||
+          fieldKey === "appraisal_fee_items"
+        ) {
           return formatAppraisalFeeItem(item as Record<string, unknown>, index);
         }
         if (fieldKey === "riskMessages") {
           return JSON.stringify(item);
         }
         if (fieldKey === "diffItems" || fieldKey === "diff_items") {
-          return formatStudentChangeDiffItem(item as Record<string, unknown>, index);
+          return formatStudentChangeDiffItem(
+            item as Record<string, unknown>,
+            index,
+          );
         }
         return JSON.stringify(item);
       })
       .filter(Boolean);
     return items.length > 0 ? items.join("、") : "-";
   }
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+  if (
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
     return formatSnapshotPrimitive(fieldKey, value);
   }
   if (typeof value === "object") {
@@ -1267,9 +1427,9 @@ export function buildApprovalSnapshotDisplayItems(
   const isProductChange = instance?.bizType === "crm_c_order_product_change";
   const productChangeExtraPaymentPaid = Boolean(
     snapshot.extraPaymentPaid ||
-      snapshot.extra_payment_paid ||
-      snapshot.extraFundLedgerId ||
-      snapshot.extra_fund_ledger_id,
+    snapshot.extra_payment_paid ||
+    snapshot.extraFundLedgerId ||
+    snapshot.extra_fund_ledger_id,
   );
   const preferredFieldKeys =
     QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE[instance?.bizType || ""] || [];
@@ -1285,7 +1445,8 @@ export function buildApprovalSnapshotDisplayItems(
           "extraPaymentOrderId",
           "extra_payment_order_id",
         ]
-      : instance?.bizType === "education_student_basic_change" || instance?.bizType === "education_student_replacement"
+      : instance?.bizType === "education_student_basic_change" ||
+          instance?.bizType === "education_student_replacement"
         ? ["changeSummary", "diffItems", "beforeSnapshot", "afterSnapshot"]
         : [],
   );
@@ -1337,5 +1498,8 @@ export function getApprovalSnapshotFieldValue(
   instance: Pick<ApprovalInstanceItem, "snapshotJson"> | null | undefined,
   fieldKey: string,
 ) {
-  return formatApprovalSnapshotValue(fieldKey, instance?.snapshotJson?.[fieldKey]);
+  return formatApprovalSnapshotValue(
+    fieldKey,
+    instance?.snapshotJson?.[fieldKey],
+  );
 }

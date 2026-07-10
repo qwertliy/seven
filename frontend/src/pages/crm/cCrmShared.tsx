@@ -468,7 +468,6 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     INVOICE_APPROVING: "开票审批中",
     PARTIAL_INVOICED: "部分开票",
     INVOICED: "已开票",
-    RED_FLUSHED: "已红冲",
   },
   DEAL_PAY_METHOD: {
     ONLINE: "在线支付",
@@ -488,6 +487,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
   ORDER_EFFECT_REASON: {
     REFUND_STUDENT: "订单失效",
     STUDENT_REPLACED: "换人",
+    PRODUCT_CHANGED: "产品变更",
     LOW_PRICE_APPROVAL: "低价审批中",
     LOW_PRICE_REJECTED: "低价审批驳回",
     LOW_PRICE_CANCELED: "低价审批撤回",
@@ -614,7 +614,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     c_payment_records: "收款记录",
     c_order_refund_applications: "C端订单退费",
     c_order_product_change_applications: "产品变更申请",
-    finance_rebate_applications: "反费申请",
+    finance_rebate_applications: "返费申请",
     finance_refund_applications: "退费申请",
     finance_appraisal_fee_applications: "鉴定费申请",
     finance_appraisal_fee_advance_payments: "代缴鉴定费单据",
@@ -648,7 +648,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     C_ORDER: "订单应收",
     APPRAISAL_ADVANCE: "鉴定费预收",
     SUPPLIER_REFUND: "供应商退款应收",
-    REBATE_RECOVERY: "退费追回反费应收",
+    REBATE_RECOVERY: "退费追回返费应收",
     OTHER: "其他应收",
   },
   RECEIVABLE_STATUS: {
@@ -830,6 +830,11 @@ export function dealPayMethodOptions() {
 
 export const phoneRules = [
   { pattern: /^1\d{10}$/, message: "请输入 11 位手机号" },
+];
+
+const optionalIdCardRules = [
+  { pattern: /(^\d{15}$)|(^\d{17}[\dXx]$)/, message: "请输入正确的身份证号" },
+  { max: 32, message: "身份证号不能超过 32 个字符" },
 ];
 
 export function clueLevelTone(value?: string | number | null) {
@@ -1114,6 +1119,7 @@ export function CustomerFormModal({
     form.setFieldsValue({
       customerName: initialValues?.customerName ?? "",
       phone: initialValues?.phone,
+      idCardNo: initialValues?.idCardNo,
       customerType: initialValues?.customerType,
       ownerId: initialValues?.ownerId,
       sex: initialValues?.sex || "0",
@@ -1157,6 +1163,9 @@ export function CustomerFormModal({
           </Form.Item>
           <Form.Item label="手机号" name="phone" rules={phoneRules}>
             <Input placeholder="手机号用于客户去重" />
+          </Form.Item>
+          <Form.Item label="身份证号" name="idCardNo" rules={optionalIdCardRules}>
+            <Input placeholder="请输入身份证号（非必填）" />
           </Form.Item>
           <Form.Item label="状态" name="status">
             <Select

@@ -60,18 +60,18 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "refund_reason": "退费原因",
     "originalInvoiceNo": "原始发票号码",
     "original_invoice_no": "原始发票号码",
-    "unableRecoverRebate": "是否无法追回反费",
-    "unable_recover_rebate": "是否无法追回反费",
+    "unableRecoverRebate": "是否无法追回返费",
+    "unable_recover_rebate": "是否无法追回返费",
     "unableRecoverRebateFiles": "特殊说明文件",
     "unable_recover_rebate_files": "特殊说明文件",
-    "refundRebateApplicationNo": "反费申请单号",
-    "refund_rebate_application_no": "反费申请单号",
-    "rebateApprovalStatus": "反费审批状态",
-    "rebate_approval_status": "反费审批状态",
-    "rebatePaymentStatus": "反费付款状态",
-    "rebate_payment_status": "反费付款状态",
-    "rebatePayeeName": "反费收款对象",
-    "rebate_payee_name": "反费收款对象",
+    "refundRebateApplicationNo": "返费申请单号",
+    "refund_rebate_application_no": "返费申请单号",
+    "rebateApprovalStatus": "返费审批状态",
+    "rebate_approval_status": "返费审批状态",
+    "rebatePaymentStatus": "返费付款状态",
+    "rebate_payment_status": "返费付款状态",
+    "rebatePayeeName": "返费收款对象",
+    "rebate_payee_name": "返费收款对象",
     "rebateRecoveryReceivableNo": "追回应收单号",
     "rebate_recovery_receivable_no": "追回应收单号",
     "rebateRecoveryReceivableAmount": "追回应收金额",
@@ -90,8 +90,8 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "rebate_type": "返费类型",
     "rebateReason": "返费原因",
     "rebate_reason": "返费原因",
-    "rebateAmount": "反费金额",
-    "rebate_amount": "反费金额",
+    "rebateAmount": "返费金额",
+    "rebate_amount": "返费金额",
     "baseAmount": "返费基数",
     "base_amount": "返费基数",
     "rebateRate": "返费比例",
@@ -214,6 +214,9 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "riskMessages": "风险提示",
     "riskSnapshot": "风险快照",
     "internalReferrerName": "内部推荐员工",
+    "sourceOwnerName": "原订单所属人",
+    "targetOwnerName": "新订单所属人",
+    "appliedModeLabel": "生效方式",
     "changeReason": "变更原因",
     "feeDiffItems": "费用差额明细",
     "serviceFirstReason": "申请原因",
@@ -276,7 +279,7 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "channel_base_price": "渠道底价",
     "basePrice": "底价",
     "base_price": "底价",
-    "rebateAmount": "反费金额",
+    "rebateAmount": "返费金额",
     "requestNo": "开票审批单号",
     "applicationMode": "申请模式",
     "batchInvoiceMode": "批量开票模式",
@@ -561,7 +564,7 @@ def _format_product_price_item(value: dict[str, Any], index: int) -> str:
     product_price = _format_money(value.get("productPrice")) if value.get("productPrice") not in {None, ""} else "-"
     base_price = _format_money(value.get("basePrice")) if value.get("basePrice") not in {None, ""} else "-"
     rebate_amount = _format_money(value.get("rebateAmount")) if value.get("rebateAmount") not in {None, ""} else "-"
-    return f"{index + 1}. {name}{code}，产品价格：{product_price}，底价：{base_price}，反费金额：{rebate_amount}"
+    return f"{index + 1}. {name}{code}，产品价格：{product_price}，底价：{base_price}，返费金额：{rebate_amount}"
 
 
 def _format_contract_product_item(value: dict[str, Any], index: int) -> str:
@@ -593,7 +596,7 @@ def _format_rebate_item(value: dict[str, Any], index: int) -> str:
     rebate_amount = _format_money(value.get("rebateAmount")) if value.get("rebateAmount") not in {None, ""} else "-"
     transfer_files = value.get("transferScreenshotFiles") or value.get("transfer_screenshot_files") or []
     transfer_text = f"转账截图{len(transfer_files)}项" if isinstance(transfer_files, list) and transfer_files else "转账截图0项"
-    return f"{index + 1}. {order_no}，{student_name} / {phone}，{product_name}，渠道：{channel_name}，订单金额：{order_amount}，基数：{base_amount}，反费金额：{rebate_amount}，{transfer_text}"
+    return f"{index + 1}. {order_no}，{student_name} / {phone}，{product_name}，渠道：{channel_name}，订单金额：{order_amount}，基数：{base_amount}，返费金额：{rebate_amount}，{transfer_text}"
 
 
 def _format_supplier_expense_item(value: dict[str, Any], index: int) -> str:

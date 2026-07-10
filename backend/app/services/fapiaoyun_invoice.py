@@ -188,11 +188,14 @@ def _fpy_first_business_row(response: dict[str, Any]) -> dict[str, Any]:
 def _fpy_invoice_file_url(row: dict[str, Any]) -> str:
     """Return the best electronic invoice file URL from one Fapiaoyun row."""
     return str(
-        row.get("invoiceFileUrl")
+        row.get("invoicePdfFileUrl")
+        or row.get("invoiceFileUrl")
         or row.get("pdfUrl")
         or row.get("eInvoiceUrl")
         or row.get("invoiceImageUrl")
         or row.get("ofdFileUrl")
+        or row.get("xmlFileUrl")
+        or row.get("invoiceXmlFileUrl")
         or ""
     ).strip()
 
@@ -207,7 +210,13 @@ def _fpy_normalize_issue_row(row: dict[str, Any]) -> dict[str, Any]:
         "digitInvoiceNo": str(row.get("invoiceNum") or row.get("invoiceNo") or "").strip(),
         "electronicInvoiceNo": str(row.get("invoiceNum") or row.get("invoiceNo") or "").strip(),
         "eInvoiceUrl": invoice_url,
-        "pdfUrl": invoice_url,
+        "pdfUrl": str(row.get("invoicePdfFileUrl") or row.get("pdfUrl") or row.get("eInvoiceUrl") or "").strip(),
+        "invoiceFileUrl": str(row.get("invoiceFileUrl") or "").strip(),
+        "invoiceImageUrl": str(row.get("invoiceImageUrl") or "").strip(),
+        "invoicePdfFileUrl": str(row.get("invoicePdfFileUrl") or row.get("pdfUrl") or row.get("eInvoiceUrl") or "").strip(),
+        "invoiceXmlFileUrl": str(row.get("invoiceXmlFileUrl") or row.get("xmlFileUrl") or "").strip(),
+        "xmlFileUrl": str(row.get("xmlFileUrl") or "").strip(),
+        "ofdFileUrl": str(row.get("ofdFileUrl") or "").strip(),
         "invoiceTime": str(row.get("invoiceDate") or "").strip(),
         "invoiceStatus": str(row.get("invoiceStatus") or row.get("status") or "").strip(),
         "issueErrorMessage": str(row.get("issueErrorMessage") or "").strip(),
@@ -870,7 +879,7 @@ def sync_red_invoice_number(
     operator_id: int | None = None,
 ) -> FinanceInvoiceExternalRecord:
     """Query Fapiaoyun red invoice number and fill the standalone red invoice number."""
-    raise AppError("FAPIAOYUN-RED-CALLBACK-ONLY", "发票云红票结果以回调为准，请等待或重放发票云回调", 400)
+    return _call_sync_red_invoice_number(db, application, adjustment, operator_id=operator_id)
 
 
 def handle_invoice_callback(db: Session, payload: dict[str, Any], verify_token: str | None) -> dict[str, Any]:

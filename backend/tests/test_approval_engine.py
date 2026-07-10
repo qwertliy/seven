@@ -818,6 +818,7 @@ def test_feishu_definition_publish_reuses_existing_remote_definition(monkeypatch
         applicant, _manager, _general_manager = _seed_approval_contract_flow(db)
 
         monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: True)
+        monkeypatch.setattr(feishu_approval, "is_feishu_approval_sync_enabled", lambda: True)
         monkeypatch.setattr(feishu_approval, "require_feishu_enabled", lambda: None)
         monkeypatch.setattr(feishu_approval, "_check_feishu_external_approval_exists", lambda _code: True)
 
@@ -841,6 +842,28 @@ def test_feishu_definitions_use_shared_custom_group() -> None:
     )
 
     assert resolve_feishu_approval_group(definition) == ("system_custom_approval", "系统自定义审批")
+
+
+def test_feishu_approval_sync_disabled_outside_prod(monkeypatch) -> None:
+    """Verify local approval definitions and instances do not sync to Feishu outside prod."""
+    monkeypatch.setattr(
+        feishu_approval,
+        "get_settings",
+        lambda: SimpleNamespace(app_env="test", feishu_app_id="cli_xxx", feishu_app_secret="secret"),
+    )
+
+    assert feishu_approval.is_feishu_approval_sync_enabled() is False
+
+
+def test_feishu_approval_sync_enabled_only_for_prod(monkeypatch) -> None:
+    """Verify approval sync to Feishu is available only when prod credentials are configured."""
+    monkeypatch.setattr(
+        feishu_approval,
+        "get_settings",
+        lambda: SimpleNamespace(app_env="prod", feishu_app_id="cli_xxx", feishu_app_secret="secret"),
+    )
+
+    assert feishu_approval.is_feishu_approval_sync_enabled() is True
 
 
 def test_feishu_external_approval_65001_is_treated_as_missing() -> None:

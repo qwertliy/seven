@@ -136,7 +136,7 @@ RECEIVABLE_TYPE_LABELS = {
     "C_ORDER": "订单应收",
     "APPRAISAL_ADVANCE": "鉴定费预收",
     "SUPPLIER_REFUND": "供应商退款应收",
-    "REBATE_RECOVERY": "退费追回反费应收",
+    "REBATE_RECOVERY": "退费追回返费应收",
     "OTHER": "其他应收",
 }
 
@@ -1479,17 +1479,15 @@ def _sum_invoice_item_amount(db: Session, *, order_id: int | None = None, alloca
     return total
 
 
-def _order_has_red_flushed_invoice(db: Session, order_id: int | None) -> bool:
-    """Return whether one order has any completed red-flushed invoice application."""
-    if not order_id:
-        return False
+def _order_has_red_flushed_invoice(db: Session, order_id: int) -> bool:
+    """Return whether one order has completed red-flush invoice records."""
     item_exists = (
-        db.query(FinanceInvoiceApplication.id)
-        .join(FinanceInvoiceApplicationItem, FinanceInvoiceApplicationItem.application_id == FinanceInvoiceApplication.id)
+        db.query(FinanceInvoiceApplicationItem.id)
+        .join(FinanceInvoiceApplication, FinanceInvoiceApplication.id == FinanceInvoiceApplicationItem.application_id)
         .filter(
-            FinanceInvoiceApplication.is_deleted.is_(False),
             FinanceInvoiceApplicationItem.is_deleted.is_(False),
             FinanceInvoiceApplicationItem.order_id == order_id,
+            FinanceInvoiceApplication.is_deleted.is_(False),
             FinanceInvoiceApplication.status == "RED_FLUSHED",
         )
         .first()
@@ -3246,7 +3244,7 @@ def assert_invoice_file_access(db: Session, application_id: int, key: str, curre
             raise
     document_keys = {
         str(document.get("key") or "")
-        for document in (application.invoice_files or [])
+        for document in (application.invoice_files or []) + (application.red_flush_files or [])
         if isinstance(document, dict)
     }
     if key not in document_keys:
@@ -4357,8 +4355,42 @@ def _serialize_invoice_application_item(row: FinanceInvoiceApplicationItem) -> d
     }
 
 
+def _invoice_application_file_urls(row: FinanceInvoiceApplication) -> dict[str, str | None]:
+    """Return normalized invoice file urls grouped by platform file type."""
+    result: dict[str, str | None] = {
+        "invoiceFileUrl": None,
+        "invoiceImageUrl": None,
+        "invoicePdfFileUrl": None,
+        "invoiceXmlFileUrl": None,
+    }
+    file_type_to_key = {
+        "FILE": "invoiceFileUrl",
+        "IMAGE": "invoiceImageUrl",
+        "PDF": "invoicePdfFileUrl",
+        "XML": "invoiceXmlFileUrl",
+    }
+    for file_item in row.invoice_files or []:
+        if not isinstance(file_item, dict):
+            continue
+        url = str(file_item.get("url") or "").strip()
+        if not url:
+            continue
+        source_key = str(file_item.get("sourceKey") or "").strip()
+        if source_key in result and not result[source_key]:
+            result[source_key] = url
+            continue
+        normalized_type = str(file_item.get("type") or "").strip().upper()
+        target_key = file_type_to_key.get(normalized_type)
+        if target_key and not result[target_key]:
+            result[target_key] = url
+    if row.e_invoice_url and not result["invoicePdfFileUrl"]:
+        result["invoicePdfFileUrl"] = row.e_invoice_url
+    return result
+
+
 def _serialize_invoice_application(row: FinanceInvoiceApplication, items: list[FinanceInvoiceApplicationItem] | None = None) -> dict[str, Any]:
     """Serialize one invoice application."""
+    file_urls = _invoice_application_file_urls(row)
     return {
         "id": row.id,
         "applicationNo": row.application_no,
@@ -4397,6 +4429,7 @@ def _serialize_invoice_application(row: FinanceInvoiceApplication, items: list[F
         "externalErrorCode": row.external_error_code,
         "externalErrorMessage": row.external_error_message,
         "eInvoiceUrl": row.e_invoice_url,
+        **file_urls,
         "invoiceQrCode": row.invoice_qr_code,
         "pdfStatus": row.pdf_status,
         "pdfFetchedAt": row.pdf_fetched_at.isoformat() if row.pdf_fetched_at else None,
@@ -4407,6 +4440,8 @@ def _serialize_invoice_application(row: FinanceInvoiceApplication, items: list[F
         "redFlushedAmount": _money(row.red_flushed_amount),
         "redFlushStatus": row.red_flush_status,
         "redFlushReason": row.red_flush_reason,
+        "redFlushInvoiceNo": row.red_flush_invoice_no,
+        "redFlushFiles": row.red_flush_files or [],
         "voidedAt": row.voided_at.isoformat() if row.voided_at else None,
         "voidReason": row.void_reason,
         "exceptionReason": row.exception_reason,
@@ -4562,7 +4597,24 @@ def list_finance_invoice_applications(
         else_=3,
     )
     rows = query.order_by(priority_order.asc(), FinanceInvoiceApplication.created_at.desc(), FinanceInvoiceApplication.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
-    return [_serialize_invoice_application(row) for row in rows], total, stats
+    request_owner_map: dict[int, int | None] = {}
+    request_ids = [row.request_id for row in rows if row.request_id]
+    if request_ids:
+        request_owner_map = {
+            request_id: created_by
+            for request_id, created_by in db.query(FinanceInvoiceApprovalRequest.id, FinanceInvoiceApprovalRequest.created_by)
+            .filter(FinanceInvoiceApprovalRequest.id.in_(request_ids), FinanceInvoiceApprovalRequest.is_deleted.is_(False))
+            .all()
+        }
+    user_map = _get_user_profile_map(db, {created_by for created_by in request_owner_map.values() if created_by})
+    return [
+        {
+            **_serialize_invoice_application(row),
+            "applicantId": request_owner_map.get(row.request_id),
+            "applicantName": user_map.get(request_owner_map.get(row.request_id) or -1, {}).get("name"),
+        }
+        for row in rows
+    ], total, stats
 
 
 def get_finance_invoice_application_detail(db: Session, application_id: int, current_user: UnifiedUser) -> dict[str, Any]:
@@ -4570,6 +4622,17 @@ def get_finance_invoice_application_detail(db: Session, application_id: int, cur
     row = _get_invoice_application_or_404(db, application_id)
     _assert_related_visible(row.owner_id, row.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:detail")[1])
     result = _serialize_invoice_application(row, _get_invoice_application_items(db, row.id))
+    request_owner_id = (
+        db.query(FinanceInvoiceApprovalRequest.created_by)
+        .filter(
+            FinanceInvoiceApprovalRequest.id == row.request_id,
+            FinanceInvoiceApprovalRequest.is_deleted.is_(False),
+        )
+        .scalar()
+    )
+    result["applicantId"] = request_owner_id
+    if request_owner_id:
+        result["applicantName"] = _get_user_profile_map(db, {request_owner_id}).get(request_owner_id, {}).get("name")
     result["relatedInvoices"] = _invoice_application_related_records(db, row)
     return result
 
@@ -4588,6 +4651,8 @@ def get_my_finance_invoice_application_detail(db: Session, application_id: int, 
     if request_owner_id != current_user.id:
         raise AppError("INVOICE-APPLICATION-FORBIDDEN-001", "只能查看本人提交的发票申请", 403)
     result = _serialize_invoice_application(row, _get_invoice_application_items(db, row.id))
+    result["applicantId"] = request_owner_id
+    result["applicantName"] = _get_user_profile_map(db, {request_owner_id}).get(request_owner_id, {}).get("name") if request_owner_id else None
     result["relatedInvoices"] = _invoice_application_related_records(db, row)
     return result
 
@@ -4689,16 +4754,6 @@ def sync_invoice_application_status(db: Session, application_id: int, current_us
         if adjustment is None:
             raise AppError("INVOICE-RED-SYNC-ADJUSTMENT-404", "未找到红票关联的红冲调整记录", 404)
         blue_application = _get_invoice_application_or_404(db, adjustment.application_id)
-        if (application.external_platform or blue_application.external_platform or "").upper() == "FAPIAOYUN":
-            set_audit_target("finance_invoice_application", application.id, application.application_no)
-            set_audit_content(f"查看发票云红冲发票【{application.application_no}】回调状态")
-            set_audit_diff({
-                "applicationNo": application.application_no,
-                "externalStatus": application.external_status,
-                "status": application.status,
-                "message": "发票云红票结果以回调为准，不主动同步红票号码",
-            })
-            return get_finance_invoice_application_detail(db, application.id, current_user)
         sync_red_invoice_number(db, blue_application, adjustment, operator_id=current_user.id)
         db.commit()
         set_audit_target("finance_invoice_application", application.id, application.application_no)
@@ -4707,17 +4762,6 @@ def sync_invoice_application_status(db: Session, application_id: int, current_us
         return get_finance_invoice_application_detail(db, application.id, current_user)
 
     if pending_red_adjustment is not None:
-        if (application.external_platform or "").upper() == "FAPIAOYUN":
-            set_audit_target("finance_invoice_application", application.id, application.application_no)
-            set_audit_content(f"查看发票云开票申请【{application.application_no}】红冲回调状态")
-            set_audit_diff({
-                "applicationNo": application.application_no,
-                "externalStatus": application.external_status,
-                "status": application.status,
-                "adjustmentNo": pending_red_adjustment.adjustment_no,
-                "message": "发票云红冲结果以回调为准，不主动同步红冲结果",
-            })
-            return get_finance_invoice_application_detail(db, application.id, current_user)
         sync_red_flush_result(db, application, pending_red_adjustment, operator_id=current_user.id)
     else:
         done_red_adjustments = (
@@ -4888,8 +4932,95 @@ def red_flush_finance_invoice_application(db: Session, application_id: int, payl
         _sync_order_invoice_status(db, item.order_id, current_user.id)
     db.commit()
     set_audit_target("finance_invoice_application", application.id, application.application_no)
-    set_audit_content(f"红冲开票申请【{application.application_no}】，红冲金额：¥{_money(amount)}")
-    set_audit_diff({"applicationNo": application.application_no, "amount": _money(amount), "reason": application.red_flush_reason})
+    set_audit_content(f"手动冲红开票申请【{application.application_no}】，红票号码：{application.red_flush_invoice_no}，冲红金额：¥{_money(amount)}")
+    set_audit_diff({
+        "applicationNo": application.application_no,
+        "amount": _money(amount),
+        "redFlushInvoiceNo": application.red_flush_invoice_no,
+        "reason": application.red_flush_reason,
+    })
+    return get_finance_invoice_application_detail(db, application.id, current_user)
+
+
+def online_red_flush_finance_invoice_application(db: Session, application_id: int, payload, current_user: UnifiedUser) -> dict[str, Any]:
+    """Submit one issued invoice application to the online invoice platform for red-flush."""
+    application = _get_invoice_application_or_404(db, application_id)
+    _assert_related_visible(application.owner_id, application.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:red-flush")[1])
+    if application.status not in {"ISSUED", "PARTIAL_RED_FLUSHED"}:
+        raise AppError("FINANCE-INVOICE-ONLINE-RED-STATUS-001", "当前开票申请不可发起线上红冲", 400)
+    if (application.external_platform or "").upper() != "FAPIAOYUN":
+        raise AppError("FINANCE-INVOICE-ONLINE-RED-PLATFORM-001", "仅发票云线上开票支持发起线上红冲", 400)
+    if not application.external_serial_no:
+        raise AppError("FINANCE-INVOICE-ONLINE-RED-SERIAL-001", "当前发票缺少发票云流水号，无法发起线上红冲", 400)
+    amount = _to_decimal(payload.amount)
+    remaining = max(_to_decimal(application.issued_amount) - _to_decimal(application.red_flushed_amount), Decimal("0"))
+    if amount > remaining:
+        raise AppError("FINANCE-INVOICE-ONLINE-RED-AMOUNT-001", "红冲金额不能超过剩余有效开票金额", 400)
+    pending_adjustment = (
+        db.query(FinanceInvoiceAdjustmentRecord.id)
+        .filter(
+            FinanceInvoiceAdjustmentRecord.application_id == application.id,
+            FinanceInvoiceAdjustmentRecord.adjustment_type == "RED_FLUSH",
+            FinanceInvoiceAdjustmentRecord.status == "PENDING",
+            FinanceInvoiceAdjustmentRecord.external_status.in_(["NOT_SUBMITTED", "SUBMITTING", "PROCESSING"]),
+            FinanceInvoiceAdjustmentRecord.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if pending_adjustment is not None:
+        raise AppError("FINANCE-INVOICE-ONLINE-RED-PENDING-001", "当前发票已有进行中的线上红冲，请勿重复提交", 409)
+    items = _get_invoice_application_items(db, application.id)
+    item_amounts: list[dict[str, Any]] = []
+    remaining_to_allocate = amount
+    eligible_items = [
+        item
+        for item in items
+        if _to_decimal(item.issued_amount) - _to_decimal(item.red_flushed_amount) > Decimal("0")
+    ]
+    total_item_remaining = sum(
+        (_to_decimal(item.issued_amount) - _to_decimal(item.red_flushed_amount) for item in eligible_items),
+        Decimal("0.00"),
+    )
+    for index, item in enumerate(eligible_items):
+        item_remaining = _to_decimal(item.issued_amount) - _to_decimal(item.red_flushed_amount)
+        item_amount = (
+            remaining_to_allocate
+            if index == len(eligible_items) - 1
+            else min((amount * item_remaining / total_item_remaining).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), remaining_to_allocate)
+        )
+        if item_amount > Decimal("0"):
+            item_amounts.append({"itemId": item.id, "amount": float(item_amount)})
+            remaining_to_allocate -= item_amount
+    application.red_flush_status = "PENDING_RED_FLUSH"
+    application.status = "PENDING_RED_FLUSH"
+    application.red_flush_reason = _normalize_text(payload.reason)
+    application.red_issue_reason = "01"
+    application.updated_by = current_user.id
+    adjustment = FinanceInvoiceAdjustmentRecord(
+        application_id=application.id,
+        adjustment_no=_generate_biz_no(db, FinanceInvoiceAdjustmentRecord, "adjustment_no", "KPTZ"),
+        adjustment_type="RED_FLUSH",
+        trigger_type="MANUAL_ONLINE",
+        amount=float(amount),
+        original_invoice_no=application.invoice_no,
+        reason=application.red_flush_reason,
+        status="PENDING",
+        external_status="NOT_SUBMITTED",
+        red_issue_reason="01",
+        source_snapshot={"itemAmounts": item_amounts},
+        created_by=current_user.id,
+        updated_by=current_user.id,
+    )
+    db.add(application)
+    db.add(adjustment)
+    db.flush()
+    from app.services.invoice_platform_service import execute_auto_red_flush
+
+    execute_auto_red_flush(db, application, adjustment, operator_id=current_user.id)
+    db.commit()
+    set_audit_target("finance_invoice_application", application.id, application.application_no)
+    set_audit_content(f"发起开票申请【{application.application_no}】线上红冲，红冲金额：¥{_money(amount)}")
+    set_audit_diff({"applicationNo": application.application_no, "amount": _money(amount), "adjustmentNo": adjustment.adjustment_no, "externalStatus": adjustment.external_status})
     return get_finance_invoice_application_detail(db, application.id, current_user)
 
 
@@ -5728,7 +5859,7 @@ def _serialize_candidate_order(
         validation_message = None
     elif price is None:
         default_rebate_amount = None
-        validation_message = "未设置底价无法反费，请联系管理员"
+        validation_message = "未设置底价无法返费，请联系管理员"
     else:
         default_rebate_amount = max(0.0, rebate_base_amount - _money(price.base_price))
         validation_message = None
@@ -6384,7 +6515,7 @@ def submit_finance_rebate_application_request(db: Session, payload, current_user
         raise
     db.refresh(application)
     set_audit_target("finance_rebate_application", application.id, application.application_no)
-    set_audit_content(f"提交反费申请并发起审批【{application.application_no}】")
+    set_audit_content(f"提交返费申请并发起审批【{application.application_no}】")
     set_audit_diff({
         "applicationNo": application.application_no,
         "approvalInstanceId": instance.id,
