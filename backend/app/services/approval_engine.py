@@ -95,6 +95,16 @@ def _normalize_text(value: str | None) -> str | None:
     return normalized or None
 
 
+def _refund_subject_name(order: COrder | None) -> str | None:
+    """Resolve the payment or receipt subject for one refund approval."""
+    if order is None:
+        return None
+    receipt_snapshot = order.receipt_account_snapshot if isinstance(order.receipt_account_snapshot, dict) else {}
+    return _normalize_text(order.payment_business_subject_name) or _normalize_text(
+        receipt_snapshot.get("businessSubjectName") or receipt_snapshot.get("business_subject_name")
+    )
+
+
 def _get_approval_biz_type_label(biz_type: str | None) -> str:
     """Return one human-readable label for approval business type."""
     normalized = str(biz_type or "").strip()
@@ -1130,8 +1140,8 @@ def _serialize_refund_snapshot_json(
     snapshot: dict[str, Any],
     db: Session | None = None,
 ) -> dict[str, Any]:
-    """Return a refund approval snapshot with current refund attachments."""
-    if db is None or snapshot.get("attachmentFiles") or snapshot.get("attachment_files"):
+    """Return a refund approval snapshot with current refund display fields."""
+    if db is None:
         return snapshot
     application = (
         db.query(COrderRefundApplication)
@@ -1143,9 +1153,15 @@ def _serialize_refund_snapshot_json(
     )
     if application is None:
         return snapshot
-    attachment_files = getattr(application, "attachment_files", None) or []
-    if attachment_files:
-        snapshot["attachmentFiles"] = attachment_files
+    if not snapshot.get("attachmentFiles") and not snapshot.get("attachment_files"):
+        attachment_files = getattr(application, "attachment_files", None) or []
+        if attachment_files:
+            snapshot["attachmentFiles"] = attachment_files
+    if not snapshot.get("refundSubjectName") and not snapshot.get("refund_subject_name"):
+        order = db.query(COrder).filter(COrder.id == application.order_id, COrder.is_deleted.is_(False)).first()
+        subject_name = _refund_subject_name(order)
+        if subject_name:
+            snapshot["refundSubjectName"] = subject_name
     return snapshot
 
 

@@ -37,6 +37,7 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
   finance_refund: [
     "applicationNo",
     "orderNo",
+    "refundSubjectName",
     "studentName",
     "refundMethod",
     "refundAmount",
@@ -547,6 +548,8 @@ const FINANCE_REFUND_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   application_no: "退费申请单号",
   orderNo: "订单编号",
   order_no: "订单编号",
+  refundSubjectName: "退费主体",
+  refund_subject_name: "退费主体",
   studentName: "学员姓名",
   student_name: "学员姓名",
   customerName: "客户姓名",
