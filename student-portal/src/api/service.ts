@@ -116,6 +116,7 @@ export type StudentInvoiceOrderSummary = {
   productName?: string | null;
   certificateName?: string | null;
   paidAmount: number;
+  invoiceBaseAmount?: number;
   issuedInvoiceAmount: number;
   approvingInvoiceAmount: number;
   availableInvoiceAmount: number;

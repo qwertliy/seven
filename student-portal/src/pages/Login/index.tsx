@@ -214,7 +214,7 @@ function LoginPage() {
             </Label>
           </CheckboxGroup>
         </View>
-      </View>
+      </View>z
 
       {loginFlowState !== "idle" ? (
         <View className="login-sheet-mask" onClick={() => setLoginFlowState("idle")}>

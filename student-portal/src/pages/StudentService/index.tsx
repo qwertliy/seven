@@ -4,8 +4,6 @@ import AppPage from "@/components/AppPage";
 import StudentTabBar from "@/components/StudentTabBar";
 import Toast from "@/components/Toast";
 import {
-  cancelStudentBooking,
-  createStudentBooking,
   fetchStudentBookingSchedules,
   fetchStudentBookings,
   fetchStudentInvoiceOverview,
@@ -69,7 +67,7 @@ function getBookingProgress(bookings: StudentBookingRecord[], schedules: Student
 function getInvoiceProgress(invoiceOverview: StudentInvoiceOverview | null) {
   const summary = invoiceOverview?.summary;
   if (!summary) return "发票数据加载中";
-  return `实收 ${formatAmountText(summary.paidAmount)} · 可开票基数 ${formatAmountText(summary.availableInvoiceAmount)} · 审批中 ${formatAmountText(summary.approvingInvoiceAmount)}`;
+  return `实收 ${formatAmountText(summary.paidAmount)} · 可开票基数 ${formatAmountText(summary.invoiceBaseAmount ?? summary.availableInvoiceAmount)} · 剩余可开 ${formatAmountText(summary.availableInvoiceAmount)}`;
 }
 
 function getRightProgressPercent(summary?: string) {
@@ -188,42 +186,6 @@ function StudentServicePage() {
     }
     setToast("该能力后续阶段开放");
     showToast("该能力后续阶段开放");
-  }
-
-  async function submitBooking(schedule: StudentBookingSchedule) {
-    if (!selected) return;
-    try {
-      await createStudentBooking(selected.id, schedule.id, "学员端自主约课");
-      showToast("约课已提交，等待教务确认");
-      setToast("约课已提交，等待教务确认");
-      const bookingData = await fetchStudentBookings(selected.id);
-      const scheduleData = await fetchStudentBookingSchedules(selected.id);
-      setBookings(bookingData.items);
-      setBookingSchedules(scheduleData.items);
-      setBookingEmpty(scheduleData.rights.emptyReason || "");
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "提交约课失败";
-      setToast(message);
-      showToast(message);
-    }
-  }
-
-  async function cancelBooking(booking: StudentBookingRecord) {
-    if (!selected) return;
-    try {
-      await cancelStudentBooking(selected.id, booking.id, "学员端自主取消");
-      showToast("预约已取消");
-      setToast("预约已取消");
-      const bookingData = await fetchStudentBookings(selected.id);
-      const scheduleData = await fetchStudentBookingSchedules(selected.id);
-      setBookings(bookingData.items);
-      setBookingSchedules(scheduleData.items);
-      setBookingEmpty(scheduleData.rights.emptyReason || "");
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "取消预约失败";
-      setToast(message);
-      showToast(message);
-    }
   }
 
   function openInvoice(url?: string) {

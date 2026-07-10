@@ -5953,6 +5953,10 @@ page {
   line-height: 1.45;
 }
 
+.invoice-help.error {
+  color: #f35b55;
+}
+
 .invoice-chip-row {
   display: flex;
   flex-wrap: wrap;

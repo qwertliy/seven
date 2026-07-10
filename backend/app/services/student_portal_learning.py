@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, time, timedelta
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import func, or_
@@ -55,6 +56,16 @@ def _money(value: Any) -> str:
     if value is None:
         return "0.00"
     return f"{float(value):.2f}"
+
+
+def _decimal_money(value: Any) -> Decimal:
+    """Return one money-like value as Decimal for invoice calculations."""
+    if value is None:
+        return Decimal("0.00")
+    try:
+        return Decimal(str(value)).quantize(Decimal("0.01"))
+    except Exception:
+        return Decimal("0.00")
 
 
 def _selected_order(db: Session, student: Student, order_id: int | None = None) -> COrder | None:
@@ -876,17 +887,21 @@ def _serialize_student_invoice(row: FinanceInvoiceApplication, order: COrder | N
 def _student_invoice_order_summary(db: Session, order: COrder) -> dict[str, Any]:
     """Return student-facing invoice summary for one order."""
     amount_summary = _invoice_amounts(db, order.id)
-    paid_amount = float(order.paid_amount or 0)
-    available = max(0, paid_amount - amount_summary["issued"] - amount_summary["approving"])
+    paid_amount_decimal = _decimal_money(order.paid_amount)
+    invoice_base_amount = paid_amount_decimal
+    issued_amount = min(_decimal_money(amount_summary["issued"]), invoice_base_amount)
+    approving_amount = min(_decimal_money(amount_summary["approving"]), max(invoice_base_amount - issued_amount, Decimal("0.00")))
+    available = max(invoice_base_amount - issued_amount - approving_amount, Decimal("0.00"))
     return {
         "orderId": order.id,
         "orderNo": order.order_no,
         "productName": order.product_name,
         "certificateName": order.certificate_name,
-        "paidAmount": paid_amount,
-        "issuedInvoiceAmount": round(amount_summary["issued"], 2),
-        "approvingInvoiceAmount": round(amount_summary["approving"], 2),
-        "availableInvoiceAmount": round(available, 2),
+        "paidAmount": float(paid_amount_decimal),
+        "invoiceBaseAmount": float(invoice_base_amount),
+        "issuedInvoiceAmount": float(issued_amount),
+        "approvingInvoiceAmount": float(approving_amount),
+        "availableInvoiceAmount": float(available),
         "canApply": available > 0,
         "applyMessage": "学员端开票申请需走财务审批，本阶段先开放查看与下载" if available > 0 else "当前订单暂无可开票金额",
     }
@@ -897,6 +912,7 @@ def _merge_invoice_summaries(summaries: list[dict[str, Any]], fallback: dict[str
     if not summaries:
         return fallback
     paid = sum(float(item.get("paidAmount") or 0) for item in summaries)
+    invoice_base = sum(float(item.get("invoiceBaseAmount") or item.get("availableInvoiceAmount") or 0) for item in summaries)
     issued = sum(float(item.get("issuedInvoiceAmount") or 0) for item in summaries)
     approving = sum(float(item.get("approvingInvoiceAmount") or 0) for item in summaries)
     available = sum(float(item.get("availableInvoiceAmount") or 0) for item in summaries)
@@ -906,6 +922,7 @@ def _merge_invoice_summaries(summaries: list[dict[str, Any]], fallback: dict[str
         "productName": fallback.get("productName"),
         "certificateName": fallback.get("certificateName"),
         "paidAmount": round(paid, 2),
+        "invoiceBaseAmount": round(invoice_base, 2),
         "issuedInvoiceAmount": round(issued, 2),
         "approvingInvoiceAmount": round(approving, 2),
         "availableInvoiceAmount": round(available, 2),
@@ -940,6 +957,7 @@ def get_student_invoice_overview(db: Session, student: Student, order_id: int | 
             "productName": None,
             "certificateName": None,
             "paidAmount": 0,
+            "invoiceBaseAmount": 0,
             "issuedInvoiceAmount": 0,
             "approvingInvoiceAmount": 0,
             "availableInvoiceAmount": 0,

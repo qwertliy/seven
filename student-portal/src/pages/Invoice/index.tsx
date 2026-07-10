@@ -34,6 +34,11 @@ function money(value?: number | null) {
   return `¥${Number(value || 0).toFixed(2)}`;
 }
 
+function toMoneyNumber(value?: number | string | null) {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? Math.round(amount * 100) / 100 : 0;
+}
+
 type InvoicePane = "available" | "records";
 
 type InvoiceTitleType = "PERSONAL" | "ENTERPRISE";
@@ -97,6 +102,28 @@ function InvoicePage() {
     showToast(message);
   }
 
+  function handleInvoiceAmountInput(value: string) {
+    const normalizedValue = value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1");
+    setInvoiceAmount(normalizedValue);
+    const amount = toMoneyNumber(normalizedValue);
+    if (amount > availableAmount) {
+      unavailable(`申请金额不能超过剩余可开额 ${money(availableAmount)}`);
+    }
+  }
+
+  function handleSubmitApply() {
+    const amount = toMoneyNumber(invoiceAmount);
+    if (amount <= 0) {
+      unavailable("请输入大于 0 的申请金额");
+      return;
+    }
+    if (amount > availableAmount) {
+      unavailable(`申请金额不能超过剩余可开额 ${money(availableAmount)}`);
+      return;
+    }
+    unavailable("发票申请提交能力待接入");
+  }
+
   function switchPane(nextPane: InvoicePane) {
     if (nextPane === activePane) {
       return;
@@ -130,7 +157,9 @@ function InvoicePage() {
   const activeProductName = activeApplySummary?.certificateName || activeApplySummary?.productName || productName;
   const activePaymentStatusText = (activeApplySummary?.paidAmount || 0) > 0 ? "已支付" : "待支付";
   const availableAmount = activeApplySummary?.availableInvoiceAmount || 0;
-  const baseAmount = activeApplySummary?.paidAmount || 0;
+  const baseAmount = activeApplySummary?.invoiceBaseAmount ?? activeApplySummary?.availableInvoiceAmount ?? 0;
+  const amountInputValue = toMoneyNumber(invoiceAmount);
+  const amountError = amountInputValue > availableAmount ? `申请金额不可超过剩余可开额 ${money(availableAmount)}` : "";
   const contentOptions = ["培训费", "资料费", "培训服务"];
 
   return (
@@ -141,8 +170,8 @@ function InvoicePage() {
           <StudentPageHeader title="我的发票" />
           <View className="invoice-summary">
             <View className="invoice-summary-item">
-              <Text className="invoice-summary-value">{money(overview?.summary.paidAmount)}</Text>
-              <Text className="invoice-summary-label">累计已收</Text>
+              <Text className="invoice-summary-value">{money(overview?.summary.invoiceBaseAmount ?? overview?.summary.availableInvoiceAmount)}</Text>
+              <Text className="invoice-summary-label">可开票基数</Text>
             </View>
             <View className="invoice-summary-item">
               <Text className="invoice-summary-value">{money(overview?.summary.issuedInvoiceAmount)}</Text>
@@ -185,8 +214,7 @@ function InvoicePage() {
                 const summaryProductName = summary.certificateName || summary.productName || "报名服务";
                 const summaryPaymentStatusText = (summary.paidAmount || 0) > 0 ? "已支付" : "待支付";
                 const summaryAvailableAmount = summary.availableInvoiceAmount || 0;
-                const summaryBaseAmount = summary.paidAmount || 0;
-                const summaryLockedAmount = Math.max(0, summaryBaseAmount - summaryAvailableAmount - (summary.issuedInvoiceAmount || 0));
+                const summaryBaseAmount = summary.invoiceBaseAmount ?? summary.availableInvoiceAmount ?? 0;
                 return (
               <View key={summary.orderId} className="invoice-card">
                 <View className="invoice-card-head">
@@ -201,10 +229,6 @@ function InvoicePage() {
                   <View className="invoice-detail-row">
                     <Text className="invoice-detail-label">已收金额</Text>
                     <Text className="invoice-detail-value strong">{money(summary.paidAmount)}</Text>
-                  </View>
-                  <View className="invoice-detail-row">
-                    <Text className="invoice-detail-label">鉴定费（代收代付·不可开票）</Text>
-                    <Text className="invoice-detail-value muted">{money(summaryLockedAmount)}</Text>
                   </View>
                 </View>
                 <View className="invoice-amount-grid invoice-amount-grid-fixed">
@@ -360,7 +384,7 @@ function InvoicePage() {
                       </View>
                     ))}
                   </View>
-                  <Text className="invoice-help">仅可开票科目可选，鉴定费等代收代付项不可开票。</Text>
+                  <Text className="invoice-help">仅可选择当前支持的开票内容。</Text>
                 </View>
                 <View className="invoice-form-field">
                   <Text className="invoice-detail-label">申请金额<Text className="invoice-required">*</Text></Text>
@@ -368,10 +392,10 @@ function InvoicePage() {
                     className="invoice-input"
                     type="digit"
                     value={invoiceAmount}
-                    onInput={(event) => setInvoiceAmount(event.detail.value)}
+                    onInput={(event) => handleInvoiceAmountInput(event.detail.value)}
                     placeholder="请输入开票金额"
                   />
-                  <Text className="invoice-help">申请金额需 ≤ 剩余可开额 {money(availableAmount)}。</Text>
+                  <Text className={`invoice-help ${amountError ? "error" : ""}`}>{amountError || `申请金额需 ≤ 剩余可开额 ${money(availableAmount)}。`}</Text>
                 </View>
                 <View className="invoice-form-field">
                   <Text className="invoice-detail-label">来源对象</Text>
@@ -383,7 +407,7 @@ function InvoicePage() {
               </View>
             </View>
             <View className="invoice-sheet-footer">
-              <View className="invoice-action primary" onClick={() => unavailable("发票申请提交能力待接入")}>
+              <View className="invoice-action primary" onClick={handleSubmitApply}>
                 <Text>提交申请</Text>
               </View>
             </View>
