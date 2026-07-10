@@ -194,6 +194,37 @@
   background: #ffffff;
 }
 
+.teaching-plan-detail-stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.teaching-plan-detail-stat-item {
+  min-height: 78px;
+  border: 1px solid #e5eaf3;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 14px 16px;
+}
+
+.teaching-plan-detail-stat-item span {
+  display: block;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.teaching-plan-detail-stat-item strong {
+  display: block;
+  margin-top: 4px;
+  color: #111827;
+  font-size: 24px;
+  font-weight: 650;
+  line-height: 32px;
+}
+
 @media (max-width: 1200px) {
   .teaching-plan-stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -223,6 +254,10 @@
     flex: 1;
   }
 
+  .teaching-plan-detail-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .teaching-plan-detail-modal .ant-modal-header {
     padding: 16px 16px 12px;
   }
@@ -238,5 +273,11 @@
 
   .teaching-plan-detail-modal-actions .ant-btn {
     flex: 1;
+  }
+}
+
+@media (max-width: 480px) {
+  .teaching-plan-detail-stats {
+    grid-template-columns: 1fr;
   }
 }

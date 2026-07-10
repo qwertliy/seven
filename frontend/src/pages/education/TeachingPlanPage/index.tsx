@@ -603,6 +603,30 @@ function TeachingPlanPage() {
     return students.filter((item) => item.academicTeacherId === detailTeacherId);
   }, [activePlan?.students, detailTeacherId]);
 
+  const detailAttendanceStats = useMemo(() => {
+    const students = activePlan?.students || [];
+    return students.reduce(
+      (stats, student) => {
+        const hasMorningAttendance = Boolean(student.morningSignTime);
+        const hasAfternoonAttendance = Boolean(student.afternoonSignTime);
+        return {
+          reservedCount: stats.reservedCount + 1,
+          attendedCount: stats.attendedCount + (hasMorningAttendance || hasAfternoonAttendance ? 1 : 0),
+          absentCount: stats.absentCount + (!hasMorningAttendance && !hasAfternoonAttendance ? 1 : 0),
+          morningAttendedCount: stats.morningAttendedCount + (hasMorningAttendance ? 1 : 0),
+          afternoonAttendedCount: stats.afternoonAttendedCount + (hasAfternoonAttendance ? 1 : 0),
+        };
+      },
+      {
+        reservedCount: 0,
+        attendedCount: 0,
+        absentCount: 0,
+        morningAttendedCount: 0,
+        afternoonAttendedCount: 0,
+      },
+    );
+  }, [activePlan?.students]);
+
   const columns: TableColumnsType<TeachingPlanItem> = [
     {
       title: "课程名称",
@@ -879,6 +903,28 @@ function TeachingPlanPage() {
             </Descriptions>
 
             <div>
+              <div className="teaching-plan-detail-stats">
+                <div className="teaching-plan-detail-stat-item">
+                  <span>预约总人数</span>
+                  <strong>{detailAttendanceStats.reservedCount}</strong>
+                </div>
+                <div className="teaching-plan-detail-stat-item">
+                  <span>总出勤人数</span>
+                  <strong>{detailAttendanceStats.attendedCount}</strong>
+                </div>
+                <div className="teaching-plan-detail-stat-item">
+                  <span>未出勤人数</span>
+                  <strong>{detailAttendanceStats.absentCount}</strong>
+                </div>
+                <div className="teaching-plan-detail-stat-item">
+                  <span>上午出勤人数</span>
+                  <strong>{detailAttendanceStats.morningAttendedCount}</strong>
+                </div>
+                <div className="teaching-plan-detail-stat-item">
+                  <span>下午出勤人数</span>
+                  <strong>{detailAttendanceStats.afternoonAttendedCount}</strong>
+                </div>
+              </div>
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="text-base font-semibold text-slate-900">上课学员</div>
                 <Space wrap>
