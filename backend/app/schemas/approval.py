@@ -65,6 +65,12 @@ class ApprovalTaskCommentRequest(BaseModel):
     comment: str | None = None
 
 
+class ApprovalInstanceCancelRequest(BaseModel):
+    """Carry one approval instance cancellation reason."""
+
+    comment: str = Field(min_length=1, max_length=500)
+
+
 class ApprovalTaskBatchApproveRequest(BaseModel):
     """Carry one batch approval request."""
 

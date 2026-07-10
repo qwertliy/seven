@@ -164,7 +164,6 @@ function orderTailAmount(order: COrderItem) {
 
 function canBatchLinkOrderTail(order: COrderItem) {
   return Boolean(
-    !order.depositEnabled &&
     order.status === "PARTIAL_PAID" &&
     Number(order.paidAmount || 0) > 0 &&
     orderTailAmount(order) > 0,
@@ -1574,7 +1573,7 @@ function CDealListPage() {
               showSearch
               placeholder="全部成交渠道"
               value={channelId}
-              onChange={setChannelId}
+              onChange={(value) => setChannelId(value as number | undefined)}
               options={channelOptions.map((item) => ({
                 value: item.value,
                 label: item.label,
@@ -1616,7 +1615,9 @@ function CDealListPage() {
             <AcademicTeacherSelect
               allowClear
               value={teacherId}
-              onChange={setTeacherId}
+              onChange={(value) =>
+                setTeacherId(Array.isArray(value) ? value[0] : value)
+              }
               placeholder="全部班主任"
             />
           </div>
@@ -2270,7 +2271,11 @@ function CDealListPage() {
             if (autoPaymentOrder) {
               void openPaymentOrder(autoPaymentOrder);
               setQueryKey((previous) => previous + 1);
-            } else if (result.order.paymentStatus === "PARTIAL") {
+            } else if (
+              result.order.paymentStatus === "PARTIAL" &&
+              (result.order.dealPayMethod || payload.dealPayMethod || "ONLINE") ===
+                "ONLINE"
+            ) {
               void openPaymentOrder(result.order);
             } else {
               navigate("/crm/deals", {

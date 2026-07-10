@@ -911,6 +911,7 @@ export type FinanceFundLedgerItem = {
   ownerId?: number;
   ownerName?: string;
   channelId?: number;
+  channelName?: string;
   createdAt?: string;
   rawPayload?: Record<string, unknown>;
 };
