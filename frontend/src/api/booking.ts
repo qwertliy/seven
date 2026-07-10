@@ -93,6 +93,7 @@ export type TeachingPlanStudent = {
   studentName: string;
   phone?: string;
   studentNo?: string;
+  productName?: string;
   academicTeacherId?: number;
   academicTeacherName?: string;
   attendanceStatus: TeachingPlanStudentAttendanceStatus;

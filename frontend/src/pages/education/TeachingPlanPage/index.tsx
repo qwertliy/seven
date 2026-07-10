@@ -84,8 +84,12 @@ type TeachingPlanTabKey = TeachingPlanCategory;
 type DateQuickFilter = "all" | "day" | "week" | "month";
 
 type StudentFilterValues = {
-  keyword?: string;
-  studentStatus?: StudentStatus;
+  studentName?: string;
+  productName?: string;
+  phone?: string;
+  attendanceStatus?: TeachingPlanStudentAttendanceStatus;
+  attendanceTime?: "ALL" | "MORNING" | "AFTERNOON";
+  academicTeacherId?: number;
 };
 
 type AttendanceFormValues = {
@@ -239,6 +243,7 @@ function TeachingPlanPage() {
   const [filterForm] = Form.useForm<FilterValues>();
   const [studentFilterForm] = Form.useForm<StudentFilterValues>();
   const [attendanceForm] = Form.useForm<AttendanceFormValues>();
+  const watchedStudentFilters = Form.useWatch([], studentFilterForm) as StudentFilterValues | undefined;
   const [items, setItems] = useState<TeachingPlanItem[]>([]);
   const [siteOptions, setSiteOptions] = useState<EducationSiteOption[]>([]);
   const [loading, setLoading] = useState(false);
@@ -251,7 +256,6 @@ function TeachingPlanPage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [activePlan, setActivePlan] = useState<TeachingPlanDetail | null>(null);
   const [detailLoadingPlanId, setDetailLoadingPlanId] = useState<number | null>(null);
-  const [detailTeacherId, setDetailTeacherId] = useState<number | undefined>();
   const [removingStudentId, setRemovingStudentId] = useState<number | null>(null);
   const [studentModalOpen, setStudentModalOpen] = useState(false);
   const [studentItems, setStudentItems] = useState<StudentListItem[]>([]);
@@ -417,7 +421,7 @@ function TeachingPlanPage() {
   }
 
   async function openDetail(record: TeachingPlanItem) {
-    setDetailTeacherId(undefined);
+    studentFilterForm.resetFields();
     setDetailOpen(true);
     await loadPlanDetail(record.id);
   }
@@ -597,11 +601,37 @@ function TeachingPlanPage() {
 
   const filteredDetailStudents = useMemo(() => {
     const students = activePlan?.students || [];
-    if (!detailTeacherId) {
-      return students;
-    }
-    return students.filter((item) => item.academicTeacherId === detailTeacherId);
-  }, [activePlan?.students, detailTeacherId]);
+    const values = watchedStudentFilters || {};
+    const studentName = values.studentName?.trim();
+    const productName = values.productName?.trim();
+    const phone = values.phone?.trim();
+    const attendanceStatus = values.attendanceStatus;
+    const attendanceTime = values.attendanceTime;
+    return students.filter((item) => {
+      if (studentName && !item.studentName?.includes(studentName)) {
+        return false;
+      }
+      if (productName && !item.productName?.includes(productName)) {
+        return false;
+      }
+      if (phone && !item.phone?.includes(phone)) {
+        return false;
+      }
+      if (attendanceStatus && item.attendanceStatus !== attendanceStatus) {
+        return false;
+      }
+      if (attendanceTime === "MORNING" && !item.morningSignTime) {
+        return false;
+      }
+      if (attendanceTime === "AFTERNOON" && !item.afternoonSignTime) {
+        return false;
+      }
+      if (values.academicTeacherId && item.academicTeacherId !== values.academicTeacherId) {
+        return false;
+      }
+      return true;
+    });
+  }, [activePlan?.students, watchedStudentFilters]);
 
   const detailAttendanceStats = useMemo(() => {
     const students = activePlan?.students || [];
@@ -925,21 +955,59 @@ function TeachingPlanPage() {
                   <strong>{detailAttendanceStats.afternoonAttendedCount}</strong>
                 </div>
               </div>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-base font-semibold text-slate-900">上课学员</div>
-                <Space wrap>
-                  <AcademicTeacherSelect
-                    allowClear
-                    showSearch
-                    className="min-w-[220px]"
-                    placeholder="按班主任筛选"
-                    value={detailTeacherId}
-                    onChange={(value) => setDetailTeacherId(value as number | undefined)}
-                  />
-                  <div className="text-sm text-slate-500">
-                    共{activePlan.students.length}人，当前显示{filteredDetailStudents.length}人
+              <div className="teaching-plan-detail-search">
+                <Form form={studentFilterForm} layout="vertical" className="teaching-plan-detail-search-form">
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-6">
+                    <Form.Item name="studentName" label="学员姓名" className="mb-0">
+                      <Input allowClear placeholder="请输入学员姓名" />
+                    </Form.Item>
+                    <Form.Item name="productName" label="学员报名产品" className="mb-0">
+                      <Input allowClear placeholder="请输入报名产品" />
+                    </Form.Item>
+                    <Form.Item name="phone" label="学员电话" className="mb-0">
+                      <Input allowClear placeholder="请输入学员电话" />
+                    </Form.Item>
+                    <Form.Item name="attendanceStatus" label="出勤状态" className="mb-0">
+                      <Select allowClear options={ATTENDANCE_STATUS_OPTIONS} placeholder="全部状态" />
+                    </Form.Item>
+                    <Form.Item name="attendanceTime" label="出勤时间" className="mb-0">
+                      <Select
+                        allowClear
+                        options={[
+                          { label: "全部", value: "ALL" },
+                          { label: "上午", value: "MORNING" },
+                          { label: "下午", value: "AFTERNOON" },
+                        ]}
+                        placeholder="全部时间"
+                      />
+                    </Form.Item>
+                    <Form.Item name="academicTeacherId" label="班主任" className="mb-0">
+                      <AcademicTeacherSelect allowClear showSearch placeholder="按班主任筛选" />
+                    </Form.Item>
                   </div>
-                </Space>
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-sm text-slate-500">
+                      共{activePlan.students.length}人，当前显示{filteredDetailStudents.length}人
+                    </div>
+                    <div className="ml-auto flex flex-wrap items-center gap-3">
+                      <Button
+                        icon={<SearchOutlined />}
+                        type="primary"
+                        onClick={() => studentFilterForm.submit()}
+                      >
+                        查询
+                      </Button>
+                      <Button
+                        icon={<ReloadOutlined />}
+                        onClick={() => {
+                          studentFilterForm.resetFields();
+                        }}
+                      >
+                        重置
+                      </Button>
+                    </div>
+                  </div>
+                </Form>
               </div>
               <DataTable<TeachingPlanStudent>
                 rowKey="id"

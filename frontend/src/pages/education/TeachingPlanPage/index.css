@@ -225,6 +225,20 @@
   line-height: 32px;
 }
 
+.teaching-plan-detail-search {
+  margin-bottom: 16px;
+  border: 1px solid #e5eaf3;
+  border-radius: 8px;
+  background: #fff;
+  padding: 16px;
+}
+
+.teaching-plan-detail-search-form .ant-form-item-label > label {
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+}
+
 @media (max-width: 1200px) {
   .teaching-plan-stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -256,6 +270,10 @@
 
   .teaching-plan-detail-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .teaching-plan-detail-search {
+    padding: 14px;
   }
 
   .teaching-plan-detail-modal .ant-modal-header {

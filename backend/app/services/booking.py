@@ -318,9 +318,11 @@ def serialize_public_schedule_signing(item: EducationSchedule) -> dict[str, Any]
 def serialize_schedule_student(
     item: EducationScheduleStudent,
     order_teacher_map: dict[int, dict[str, Any] | None] | None = None,
+    order_map: dict[int, COrder] | None = None,
 ) -> dict[str, Any]:
     """Serialize one schedule student row."""
     teacher = (order_teacher_map or {}).get(item.student_id)
+    order = (order_map or {}).get(item.student_id)
     return {
         "id": item.id,
         "scheduleId": item.schedule_id,
@@ -328,6 +330,7 @@ def serialize_schedule_student(
         "studentName": item.student_name,
         "phone": item.phone,
         "studentNo": item.student_no,
+        "productName": order.product_name if order else None,
         "academicTeacherId": teacher.get("id") if teacher else None,
         "academicTeacherName": teacher.get("name") if teacher else None,
         "attendanceStatus": item.attendance_status,
@@ -3293,7 +3296,7 @@ def get_teaching_plan_detail(db: Session, schedule_id: int) -> dict[str, Any]:
         print_rows.append(row)
     return {
         **serialize_teaching_plan(schedule, rows),
-        "students": [serialize_schedule_student(item, order_teacher_map) for item in rows],
+        "students": [serialize_schedule_student(item, order_teacher_map, order_map) for item in rows],
         "printStudents": print_rows,
     }
 
