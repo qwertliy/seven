@@ -17,7 +17,7 @@ import {
   type StudentServiceOverview,
 } from "@/api/service";
 import { formatDate, formatDateTime } from "@/utils/date";
-import { replaceTo, ROUTES, setStorageText, showToast, STUDENT_PORTAL_SELECTED_ORDER_ID_KEY } from "@/utils/platform";
+import { openExternalUrl, replaceTo, ROUTES, setStorageText, showToast, STUDENT_PORTAL_SELECTED_ORDER_ID_KEY } from "@/utils/platform";
 
 type ServiceFilter = "ALL" | "ACTIVE" | "COMPLETED" | "INACTIVE";
 
@@ -190,13 +190,7 @@ function StudentServicePage() {
   }
 
   function openInvoice(url?: string) {
-    if (!url) {
-      showToast("暂无电子发票链接");
-      return;
-    }
-    void Taro.setClipboardData({ data: url }).then(() => {
-      showToast("发票链接已复制，请在浏览器中打开");
-    });
+    openExternalUrl(url || "", "暂无电子发票链接");
   }
 
   function openServiceDetail(service: StudentServiceItem) {
