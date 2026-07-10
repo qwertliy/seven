@@ -1141,9 +1141,10 @@ def _product_change_target_order_amount(item: COrderProductChangeApplication) ->
 
 def _product_change_target_fee_total(item: COrderProductChangeApplication) -> Decimal:
     """Return the target fee item total based on the product-change deal price."""
-    total = _to_decimal(item.deal_price if item.deal_price is not None else item.target_total_amount)
-    total -= _to_decimal(item.discount_amount)
-    return max(total, Decimal("0.00")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return max(
+        _to_decimal(item.deal_price if item.deal_price is not None else item.target_total_amount),
+        Decimal("0.00"),
+    ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def _clone_order_for_product_change_target(

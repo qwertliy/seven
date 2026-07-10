@@ -2409,6 +2409,82 @@ def test_product_change_extra_payment_keeps_source_order_paid() -> None:
         db.close()
 
 
+def test_product_change_discount_keeps_target_fee_items_at_deal_price() -> None:
+    """Verify product-change discounts waive payment only and do not reduce target service fee items."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        data = _seed_product_change_dimension_data(db, user)
+        order, _payment_order = _seed_payment_order(db)
+        order.product_id = data["source_product"].id
+        order.product_name = data["source_product"].product_name
+        order.certificate_id = data["source_certificate"].id
+        order.certificate_name = data["source_certificate"].certificate_name
+        order.amount = Decimal("0.01")
+        order.paid_amount = Decimal("0.01")
+        order.receivable_amount = Decimal("0.01")
+        order.payment_status = "PAID"
+        order.status = "PAID"
+        db.add(order)
+        db.flush()
+        db.add(
+            COrderFeeItem(
+                order_id=order.id,
+                product_id=data["source_product"].id,
+                source_component_id=None,
+                component_code="LEGACYAPPRAISALFEE000029",
+                component_name="鉴定费",
+                component_type="APPRAISAL_FEE",
+                amount=295,
+                paid_amount=295,
+                refunded_amount=0,
+                revenue_included=False,
+                commission_included=False,
+                refundable=True,
+                payable_required=True,
+                payable_type="APPRAISAL_FEE",
+                payable_status="PENDING",
+                payout_limit=1,
+                payout_count=0,
+                payout_status="NONE",
+                owner_id=user.id,
+                is_deleted=False,
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        item = _seed_product_change_application(db, user, order, data["level_product"], data["level_certificate"], total_diff=3299.99)
+        item.deal_price = Decimal("3300.00")
+        item.target_total_amount = Decimal("3300.00")
+        item.extra_payment_before_discount = Decimal("3299.99")
+        item.discount_amount = Decimal("3299.99")
+        item.extra_payment_amount = Decimal("0.00")
+        item.performance_base_amount = Decimal("0.00")
+        db.add(item)
+        db.commit()
+
+        from app.services.c_order_product_changes import _apply_product_change
+
+        _apply_product_change(db, item, user)
+        db.commit()
+        db.refresh(item)
+        db.refresh(order)
+        target_order = db.query(COrder).filter(COrder.id == item.target_order_id).one()
+        target_rows = db.query(COrderFeeItem).filter(COrderFeeItem.order_id == target_order.id, COrderFeeItem.is_deleted.is_(False)).all()
+        rows_by_type = {row.component_type: row for row in target_rows}
+
+        assert target_order.amount == Decimal("0.00")
+        assert order.order_effect_status == "INVALID"
+        assert len(target_rows) == 2
+        assert rows_by_type["APPRAISAL_FEE"].amount == Decimal("295.00")
+        assert rows_by_type["APPRAISAL_FEE"].paid_amount == Decimal("295.00")
+        assert rows_by_type["COURSE_FEE"].amount == Decimal("3005.00")
+        assert rows_by_type["COURSE_FEE"].paid_amount == Decimal("3005.00")
+        assert rows_by_type["COURSE_FEE"].snapshot_json["targetFeeTotal"] == 3300.0
+    finally:
+        db.close()
+
+
 def test_product_change_extra_payment_submits_approval_after_payment() -> None:
     """Verify product-change extra payment submits approval after payment and applies only after approval."""
     db = _make_db()
