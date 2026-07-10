@@ -1,5 +1,26 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Alert, Button, Checkbox, Empty, Form, Input, InputNumber, Modal, Radio, Spin, Steps, Tag, message } from "antd";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Empty,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Radio,
+  Spin,
+  Steps,
+  Tag,
+  message,
+} from "antd";
 import CertificateSelect from "@/components/CertificateSelect";
 import CityCascader from "@/components/CityCascader";
 import PermissionControl from "@/components/auth/PermissionControl";
@@ -22,9 +43,25 @@ import type {
   ReceiptAccountItem,
   SystemTagOptionGroup,
 } from "@/api/crm";
-import { fetchCContractTemplateOptions, fetchCDealProductOptions, fetchCDealStudentMatch, fetchMatchableFundLedgers, fetchPaymentBusinessSubjectOptions, fetchReceiptAccountOptions } from "@/api/crm";
-import { fetchSystemOrderChannelOptions, fetchSystemSupplierProductPriceOptions, type SystemOrderChannelOption, type SystemSupplierProductPriceOption } from "@/api/system";
-import { fetchCurrentOrganization, fetchOrganizationSiteOptions, type OrganizationSiteItem } from "@/api/auth";
+import {
+  fetchCContractTemplateOptions,
+  fetchCDealProductOptions,
+  fetchCDealStudentMatch,
+  fetchMatchableFundLedgers,
+  fetchPaymentBusinessSubjectOptions,
+  fetchReceiptAccountOptions,
+} from "@/api/crm";
+import {
+  fetchSystemOrderChannelOptions,
+  fetchSystemSupplierProductPriceOptions,
+  type SystemOrderChannelOption,
+  type SystemSupplierProductPriceOption,
+} from "@/api/system";
+import {
+  fetchCurrentOrganization,
+  fetchOrganizationSiteOptions,
+  type OrganizationSiteItem,
+} from "@/api/auth";
 import { fetchStudentDetail, type StudentDetail } from "@/api/students";
 import Select from "@/components/Select";
 import { formatCurrency } from "@/components/crm/crmShared";
@@ -55,15 +92,20 @@ function flattenTagOptions(groups: SystemTagOptionGroup[]) {
       tagName: tag.tagName,
       color: tag.color,
       groupId: group.id,
-    }))
+    })),
   );
 }
 
-export function buildTagSnapshots(selectedIds: number[] | undefined, groups: SystemTagOptionGroup[]): CrmTagSnapshot[] {
+export function buildTagSnapshots(
+  selectedIds: number[] | undefined,
+  groups: SystemTagOptionGroup[],
+): CrmTagSnapshot[] {
   if (!selectedIds?.length) {
     return [];
   }
-  const optionMap = new Map(flattenTagOptions(groups).map((item) => [item.value, item]));
+  const optionMap = new Map(
+    flattenTagOptions(groups).map((item) => [item.value, item]),
+  );
   return selectedIds
     .map((tagId) => optionMap.get(tagId))
     .filter((item): item is NonNullable<typeof item> => Boolean(item))
@@ -75,9 +117,14 @@ export function buildTagSnapshots(selectedIds: number[] | undefined, groups: Sys
     }));
 }
 
-function selectedTagNames(value: number[] | undefined, groups: SystemTagOptionGroup[]) {
+function selectedTagNames(
+  value: number[] | undefined,
+  groups: SystemTagOptionGroup[],
+) {
   if (!value?.length) return "";
-  const optionMap = new Map(flattenTagOptions(groups).map((item) => [item.value, item]));
+  const optionMap = new Map(
+    flattenTagOptions(groups).map((item) => [item.value, item]),
+  );
   return value
     .map((tagId) => optionMap.get(tagId)?.tagName)
     .filter(Boolean)
@@ -87,7 +134,13 @@ function selectedTagNames(value: number[] | undefined, groups: SystemTagOptionGr
 /**
  * Render a compact enrolled-product preview for a matched student.
  */
-function MatchedStudentProducts({ detail, loading }: { detail: StudentDetail | null; loading: boolean }) {
+function MatchedStudentProducts({
+  detail,
+  loading,
+}: {
+  detail: StudentDetail | null;
+  loading: boolean;
+}) {
   if (loading) {
     return (
       <div className="mt-2 rounded-[8px] border border-amber-100 bg-white/70 px-3 py-2 text-xs text-slate-500">
@@ -107,10 +160,17 @@ function MatchedStudentProducts({ detail, loading }: { detail: StudentDetail | n
       <div className="text-xs font-medium text-slate-700">已报名产品</div>
       <div className="space-y-2">
         {orders.slice(0, 3).map((order) => (
-          <div key={order.id} className="rounded-[8px] border border-amber-100 bg-white/80 px-3 py-2 text-xs text-slate-600">
+          <div
+            key={order.id}
+            className="rounded-[8px] border border-amber-100 bg-white/80 px-3 py-2 text-xs text-slate-600"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-medium text-slate-800">{order.productName || "-"}</span>
-              <span className="text-slate-500">{formatDateTime(order.createdAt)}</span>
+              <span className="font-medium text-slate-800">
+                {order.productName || "-"}
+              </span>
+              <span className="text-slate-500">
+                {formatDateTime(order.createdAt)}
+              </span>
             </div>
             <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
               <span>订单号：{order.orderNo || "-"}</span>
@@ -120,7 +180,11 @@ function MatchedStudentProducts({ detail, loading }: { detail: StudentDetail | n
           </div>
         ))}
       </div>
-      {orders.length > 3 ? <div className="text-xs text-slate-400">还有 {orders.length - 3} 条已报名记录</div> : null}
+      {orders.length > 3 ? (
+        <div className="text-xs text-slate-400">
+          还有 {orders.length - 3} 条已报名记录
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -150,7 +214,7 @@ export function TagChecklistPicker({
   const selectedText = selectedTagNames(value, groups);
   const optionMap = useMemo(
     () => new Map(flattenTagOptions(groups).map((item) => [item.value, item])),
-    [groups]
+    [groups],
   );
   const selectedTags = value
     .map((tagId) => optionMap.get(tagId))
@@ -167,7 +231,7 @@ export function TagChecklistPicker({
         tags: group.tags.filter(
           (tag) =>
             tag.tagName.toLowerCase().includes(normalizedKeyword) ||
-            group.groupName.toLowerCase().includes(normalizedKeyword)
+            group.groupName.toLowerCase().includes(normalizedKeyword),
         ),
       }))
       .filter((group) => group.tags.length > 0);
@@ -205,7 +269,9 @@ export function TagChecklistPicker({
           role="button"
           tabIndex={0}
           className={`min-h-[32px] rounded-[6px] border border-slate-200 bg-white px-2 py-1 transition ${
-            disabled ? "cursor-not-allowed bg-slate-50 text-slate-400" : "cursor-pointer hover:border-[#4096ff]"
+            disabled
+              ? "cursor-not-allowed bg-slate-50 text-slate-400"
+              : "cursor-pointer hover:border-[#4096ff]"
           }`}
           onClick={() => {
             if (!disabled) openPicker();
@@ -256,7 +322,7 @@ export function TagChecklistPicker({
             </div>
           )}
         </div>
-        )}
+      )}
       <Modal
         destroyOnHidden
         open={open}
@@ -277,7 +343,11 @@ export function TagChecklistPicker({
             value={keyword}
             onChange={(event) => setKeyword(event.target.value)}
           />
-          <Button htmlType="button" onClick={() => setKeyword("")} disabled={!keyword}>
+          <Button
+            htmlType="button"
+            onClick={() => setKeyword("")}
+            disabled={!keyword}
+          >
             清空搜索
           </Button>
         </div>
@@ -310,14 +380,18 @@ export function TagChecklistPicker({
                     <span className="text-sm font-medium text-slate-700">
                       {group.groupName}
                     </span>
-                    <span className="text-xs text-slate-400">{group.moduleLabel}</span>
+                    <span className="text-xs text-slate-400">
+                      {group.moduleLabel}
+                    </span>
                   </div>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {group.tags.map((tag) => (
                       <Checkbox
                         key={tag.id}
                         checked={draftValue.includes(tag.id)}
-                        onChange={(event) => toggleTag(tag.id, event.target.checked)}
+                        onChange={(event) =>
+                          toggleTag(tag.id, event.target.checked)
+                        }
                       >
                         <Tag color={tag.color}>{tag.tagName}</Tag>
                       </Checkbox>
@@ -394,7 +468,6 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     INVOICE_APPROVING: "开票审批中",
     PARTIAL_INVOICED: "部分开票",
     INVOICED: "已开票",
-    RED_FLUSHED: "已红冲",
   },
   DEAL_PAY_METHOD: {
     ONLINE: "在线支付",
@@ -414,6 +487,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
   ORDER_EFFECT_REASON: {
     REFUND_STUDENT: "订单失效",
     STUDENT_REPLACED: "换人",
+    PRODUCT_CHANGED: "产品变更",
     LOW_PRICE_APPROVAL: "低价审批中",
     LOW_PRICE_REJECTED: "低价审批驳回",
     LOW_PRICE_CANCELED: "低价审批撤回",
@@ -540,7 +614,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     c_payment_records: "收款记录",
     c_order_refund_applications: "C端订单退费",
     c_order_product_change_applications: "产品变更申请",
-    finance_rebate_applications: "反费申请",
+    finance_rebate_applications: "返费申请",
     finance_refund_applications: "退费申请",
     finance_appraisal_fee_applications: "鉴定费申请",
     finance_appraisal_fee_advance_payments: "代缴鉴定费单据",
@@ -574,7 +648,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     C_ORDER: "订单应收",
     APPRAISAL_ADVANCE: "鉴定费预收",
     SUPPLIER_REFUND: "供应商退款应收",
-    REBATE_RECOVERY: "退费追回反费应收",
+    REBATE_RECOVERY: "退费追回返费应收",
     OTHER: "其他应收",
   },
   RECEIVABLE_STATUS: {
@@ -617,7 +691,11 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     REJECTED: "已驳回",
     VOID: "已作废",
   },
-  C_SIGN_STATUS: { UNSIGNED: "待签署", PENDING_SIGN: "签署中", SIGNED: "已签署" },
+  C_SIGN_STATUS: {
+    UNSIGNED: "待签署",
+    PENDING_SIGN: "签署中",
+    SIGNED: "已签署",
+  },
   FOLLOW_WAY: {
     phone: "电话跟进",
     wechat: "微信跟进",
@@ -649,7 +727,11 @@ export function optionItems(groups: FieldOptionGroups, code: string) {
     .map((item) => ({ label: item.label, value: item.value }));
 }
 
-export function optionMeta(groups: FieldOptionGroups, code: string, value?: string | number | null) {
+export function optionMeta(
+  groups: FieldOptionGroups,
+  code: string,
+  value?: string | number | null,
+) {
   if (value === undefined || value === null || value === "") return undefined;
   return groups[code]?.find((item) => String(item.value) === String(value));
 }
@@ -679,7 +761,7 @@ export function dateTimeOrDash(value?: string | null) {
 export function enumLabel(
   groups: FieldOptionGroups,
   code: string,
-  value?: string | number | null
+  value?: string | number | null,
 ) {
   if (value === undefined || value === null || value === "") {
     return "-";
@@ -704,27 +786,29 @@ export function followWayOptions() {
 }
 
 export function cOrderStatusOptions() {
-  return Object.entries(fixedEnumLabels.C_ORDER_STATUS).map(([value, label]) => ({
-    label,
-    value,
-  }));
+  return Object.entries(fixedEnumLabels.C_ORDER_STATUS).map(
+    ([value, label]) => ({
+      label,
+      value,
+    }),
+  );
 }
 
 export function cPaymentStatusOptions() {
   return Object.entries(fixedEnumLabels.C_PAYMENT_STATUS).map(
-    ([value, label]) => ({ label, value })
+    ([value, label]) => ({ label, value }),
   );
 }
 
 export function cContractStatusOptions() {
   return Object.entries(fixedEnumLabels.C_CONTRACT_STATUS).map(
-    ([value, label]) => ({ label, value })
+    ([value, label]) => ({ label, value }),
   );
 }
 
 export function cSignStatusOptions() {
   return Object.entries(fixedEnumLabels.C_SIGN_STATUS).map(
-    ([value, label]) => ({ label, value })
+    ([value, label]) => ({ label, value }),
   );
 }
 
@@ -736,14 +820,21 @@ export function payMethodOptions() {
 }
 
 export function dealPayMethodOptions() {
-  return Object.entries(fixedEnumLabels.DEAL_PAY_METHOD).map(([value, label]) => ({
-    label,
-    value,
-  }));
+  return Object.entries(fixedEnumLabels.DEAL_PAY_METHOD).map(
+    ([value, label]) => ({
+      label,
+      value,
+    }),
+  );
 }
 
 export const phoneRules = [
   { pattern: /^1\d{10}$/, message: "请输入 11 位手机号" },
+];
+
+const optionalIdCardRules = [
+  { pattern: /(^\d{15}$)|(^\d{17}[\dXx]$)/, message: "请输入正确的身份证号" },
+  { max: 32, message: "身份证号不能超过 32 个字符" },
 ];
 
 export function clueLevelTone(value?: string | number | null) {
@@ -838,12 +929,11 @@ export function LeadFormModal({
       clueLevel: initialValues?.clueLevel,
       mediaSource: initialValues?.mediaSource,
       certificateId: initialValues?.certificateId,
-      certificateIds:
-        initialValues?.certificateIds?.length
-          ? initialValues.certificateIds
-          : initialValues?.certificateId
-            ? [initialValues.certificateId]
-            : [],
+      certificateIds: initialValues?.certificateIds?.length
+        ? initialValues.certificateIds
+        : initialValues?.certificateId
+          ? [initialValues.certificateId]
+          : [],
       profession: initialValues?.profession,
       tags: initialValues?.tags?.map((item) => item.tagId) ?? [],
       remark: initialValues?.remark,
@@ -1018,7 +1108,10 @@ export function CustomerFormModal({
   const [form] = Form.useForm<CustomerTagFormValue>();
   const submit = async () => {
     const values = await form.validateFields();
-    await onSubmit({ ...values, tags: buildTagSnapshots(values.tags, tagOptionGroups) });
+    await onSubmit({
+      ...values,
+      tags: buildTagSnapshots(values.tags, tagOptionGroups),
+    });
   };
 
   useEffect(() => {
@@ -1026,6 +1119,7 @@ export function CustomerFormModal({
     form.setFieldsValue({
       customerName: initialValues?.customerName ?? "",
       phone: initialValues?.phone,
+      idCardNo: initialValues?.idCardNo,
       customerType: initialValues?.customerType,
       ownerId: initialValues?.ownerId,
       sex: initialValues?.sex || "0",
@@ -1069,6 +1163,9 @@ export function CustomerFormModal({
           </Form.Item>
           <Form.Item label="手机号" name="phone" rules={phoneRules}>
             <Input placeholder="手机号用于客户去重" />
+          </Form.Item>
+          <Form.Item label="身份证号" name="idCardNo" rules={optionalIdCardRules}>
+            <Input placeholder="请输入身份证号（非必填）" />
           </Form.Item>
           <Form.Item label="状态" name="status">
             <Select
@@ -1140,10 +1237,15 @@ export function CustomerFormModal({
 
 function parseSexFromIdCard(value?: string | null) {
   const idCardNo = (value || "").trim();
-  if (!/^(?:[1-9]\d{5})(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]$/.test(idCardNo)) {
+  if (
+    !/^(?:[1-9]\d{5})(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]$/.test(
+      idCardNo,
+    )
+  ) {
     return undefined;
   }
-  const sequenceCode = idCardNo.length === 18 ? idCardNo.charAt(16) : idCardNo.charAt(14);
+  const sequenceCode =
+    idCardNo.length === 18 ? idCardNo.charAt(16) : idCardNo.charAt(14);
   const code = Number.parseInt(sequenceCode, 10);
   if (Number.isNaN(code)) {
     return undefined;
@@ -1176,12 +1278,19 @@ function ConfirmDealSection({
   children: ReactNode;
 }) {
   return (
-    <section hidden={hidden} className="md:col-span-2 rounded-[8px] border border-slate-200 bg-slate-50/70 px-4 py-4">
+    <section
+      hidden={hidden}
+      className="md:col-span-2 rounded-[8px] border border-slate-200 bg-slate-50/70 px-4 py-4"
+    >
       <div className="mb-4">
         <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-        {description ? <p className="mt-1 text-xs text-slate-500">{description}</p> : null}
+        {description ? (
+          <p className="mt-1 text-xs text-slate-500">{description}</p>
+        ) : null}
       </div>
-      <div className="grid grid-cols-1 gap-x-4 gap-y-5 md:grid-cols-2 [&_.ant-form-item]:mb-0">{children}</div>
+      <div className="grid grid-cols-1 gap-x-4 gap-y-5 md:grid-cols-2 [&_.ant-form-item]:mb-0">
+        {children}
+      </div>
     </section>
   );
 }
@@ -1199,24 +1308,44 @@ export function ConfirmDealModal({
   onSubmit,
 }: ConfirmDealModalProps) {
   const [form] = Form.useForm<CConfirmDealPayload>();
-  const [productOptions, setProductOptions] = useState<CDealProductOption[]>([]);
-  const [templateOptions, setTemplateOptions] = useState<Array<{ id: number; name: string; isDefault?: boolean }>>([]);
-  const [channelOptions, setChannelOptions] = useState<SystemOrderChannelOption[]>([]);
+  const [productOptions, setProductOptions] = useState<CDealProductOption[]>(
+    [],
+  );
+  const [templateOptions, setTemplateOptions] = useState<
+    Array<{ id: number; name: string; isDefault?: boolean }>
+  >([]);
+  const [channelOptions, setChannelOptions] = useState<
+    SystemOrderChannelOption[]
+  >([]);
   const [siteOptions, setSiteOptions] = useState<OrganizationSiteItem[]>([]);
-  const [supplierPriceOptions, setSupplierPriceOptions] = useState<SystemSupplierProductPriceOption[]>([]);
-  const [receiptAccounts, setReceiptAccounts] = useState<ReceiptAccountItem[]>([]);
-  const [businessSubjects, setBusinessSubjects] = useState<BusinessSubjectItem[]>([]);
-  const [fundLedgerOptions, setFundLedgerOptions] = useState<FinanceFundLedgerItem[]>([]);
+  const [supplierPriceOptions, setSupplierPriceOptions] = useState<
+    SystemSupplierProductPriceOption[]
+  >([]);
+  const [receiptAccounts, setReceiptAccounts] = useState<ReceiptAccountItem[]>(
+    [],
+  );
+  const [businessSubjects, setBusinessSubjects] = useState<
+    BusinessSubjectItem[]
+  >([]);
+  const [fundLedgerOptions, setFundLedgerOptions] = useState<
+    FinanceFundLedgerItem[]
+  >([]);
   const [fundLedgerLoading, setFundLedgerLoading] = useState(false);
-  const [studentMatch, setStudentMatch] = useState<CDealStudentMatchResult | null>(null);
+  const [studentMatch, setStudentMatch] =
+    useState<CDealStudentMatchResult | null>(null);
   const [studentMatchLoading, setStudentMatchLoading] = useState(false);
-  const [matchedStudentDetail, setMatchedStudentDetail] = useState<StudentDetail | null>(null);
-  const [matchedStudentDetailLoading, setMatchedStudentDetailLoading] = useState(false);
+  const [matchedStudentDetail, setMatchedStudentDetail] =
+    useState<StudentDetail | null>(null);
+  const [matchedStudentDetailLoading, setMatchedStudentDetailLoading] =
+    useState(false);
   const matchedStudentDetailRequestRef = useRef(0);
   const productOptionsRequestRef = useRef(0);
   const productOptionsRequestKeyRef = useRef<string | undefined>(undefined);
   const productOptionsReloadTimerRef = useRef<number | undefined>(undefined);
-  const productIdentityParamsRef = useRef<{ phone?: string; idCardNo?: string }>({});
+  const productIdentityParamsRef = useRef<{
+    phone?: string;
+    idCardNo?: string;
+  }>({});
   const [boundStudentName, setBoundStudentName] = useState<string>();
   const [boundStudentPhone, setBoundStudentPhone] = useState<string>();
   const [boundStudentGender, setBoundStudentGender] = useState<string>();
@@ -1240,42 +1369,52 @@ export function ConfirmDealModal({
     { pattern: /^1[3-9]\d{9}$/, message: "手机号不合法" },
   ];
 
-  const loadProductOptions = useCallback((params?: Parameters<typeof fetchCDealProductOptions>[0]) => {
-    const fallbackIdentity = productIdentityParamsRef.current;
-    const requestParams = { ...params };
-    if (!requestParams.phone && !requestParams.idCardNo && (fallbackIdentity.phone || fallbackIdentity.idCardNo)) {
-      requestParams.phone = fallbackIdentity.phone;
-    }
-    requestParams.idCardNo = undefined;
-    if (!requestParams.phone) {
-      return;
-    }
-    requestParams.limit = requestParams.limit || 1000;
-    const requestKey = JSON.stringify({
-      keyword: requestParams.keyword || "",
-      phone: requestParams.phone || "",
-      idCardNo: requestParams.idCardNo || "",
-      limit: requestParams.limit || "",
-    });
-    if (productOptionsRequestKeyRef.current === requestKey && productOptions.length > 0) {
-      return;
-    }
-    productOptionsRequestKeyRef.current = requestKey;
-    const requestId = productOptionsRequestRef.current + 1;
-    productOptionsRequestRef.current = requestId;
-    fetchCDealProductOptions(requestParams)
-      .then((items) => {
-        if (productOptionsRequestRef.current === requestId) {
-          setProductOptions(items);
-        }
-      })
-      .catch(() => {
-        if (productOptionsRequestRef.current === requestId) {
-          productOptionsRequestKeyRef.current = undefined;
-          setProductOptions([]);
-        }
+  const loadProductOptions = useCallback(
+    (params?: Parameters<typeof fetchCDealProductOptions>[0]) => {
+      const fallbackIdentity = productIdentityParamsRef.current;
+      const requestParams = { ...params };
+      if (
+        !requestParams.phone &&
+        !requestParams.idCardNo &&
+        (fallbackIdentity.phone || fallbackIdentity.idCardNo)
+      ) {
+        requestParams.phone = fallbackIdentity.phone;
+      }
+      requestParams.idCardNo = undefined;
+      if (!requestParams.phone) {
+        return;
+      }
+      requestParams.limit = requestParams.limit || 1000;
+      const requestKey = JSON.stringify({
+        keyword: requestParams.keyword || "",
+        phone: requestParams.phone || "",
+        idCardNo: requestParams.idCardNo || "",
+        limit: requestParams.limit || "",
       });
-  }, [productOptions.length]);
+      if (
+        productOptionsRequestKeyRef.current === requestKey &&
+        productOptions.length > 0
+      ) {
+        return;
+      }
+      productOptionsRequestKeyRef.current = requestKey;
+      const requestId = productOptionsRequestRef.current + 1;
+      productOptionsRequestRef.current = requestId;
+      fetchCDealProductOptions(requestParams)
+        .then((items) => {
+          if (productOptionsRequestRef.current === requestId) {
+            setProductOptions(items);
+          }
+        })
+        .catch(() => {
+          if (productOptionsRequestRef.current === requestId) {
+            productOptionsRequestKeyRef.current = undefined;
+            setProductOptions([]);
+          }
+        });
+    },
+    [productOptions.length],
+  );
   const selectedChannelId = Form.useWatch("channelId", form);
   const submit = async () => {
     const values = await form.validateFields();
@@ -1291,15 +1430,29 @@ export function ConfirmDealModal({
       ...values,
       studentDealMode: dealMode,
       dealPayMethod: normalizedDealPayMethod,
-      businessSubjectId: normalizedDealPayMethod === "ONLINE" ? values.businessSubjectId : undefined,
+      businessSubjectId:
+        normalizedDealPayMethod === "ONLINE"
+          ? values.businessSubjectId
+          : undefined,
       amount: normalizedDealPayMethod === "FREE_SERVICE" ? 0 : values.amount,
       supplierProductPriceId: values.supplierProductPriceId,
-      receiptAccountId: normalizedDealPayMethod === "BANK_TRANSFER" ? values.receiptAccountId : undefined,
-      fundLedgerId: normalizedDealPayMethod === "BANK_TRANSFER" ? values.fundLedgerId : undefined,
-      skipFundLedgerLink: normalizedDealPayMethod === "BANK_TRANSFER" ? !values.fundLedgerId : false,
+      receiptAccountId:
+        normalizedDealPayMethod === "BANK_TRANSFER"
+          ? values.receiptAccountId
+          : undefined,
+      fundLedgerId:
+        normalizedDealPayMethod === "BANK_TRANSFER"
+          ? values.fundLedgerId
+          : undefined,
+      skipFundLedgerLink:
+        normalizedDealPayMethod === "BANK_TRANSFER"
+          ? !values.fundLedgerId
+          : false,
       fundLedgerAllocatedAmount: undefined,
       serviceFirst: Boolean(values.serviceFirst),
-      serviceFirstReason: values.serviceFirst ? values.serviceFirstReason : undefined,
+      serviceFirstReason: values.serviceFirst
+        ? values.serviceFirstReason
+        : undefined,
       depositEnabled: Boolean(values.depositEnabled),
       depositAmount: values.depositEnabled ? values.depositAmount : undefined,
       sourceType,
@@ -1318,23 +1471,35 @@ export function ConfirmDealModal({
     await onSubmit(nextValues);
   };
 
-  const selectedProductId = Form.useWatch("productId", form) as number | undefined;
+  const selectedProductId = Form.useWatch("productId", form) as
+    | number
+    | undefined;
   const selectedDealPayMethod = Form.useWatch("dealPayMethod", form);
   const effectiveDealPayMethod = selectedDealPayMethod || "ONLINE";
-  const selectedSupplierProductPriceId = Form.useWatch("supplierProductPriceId", form);
+  const selectedSupplierProductPriceId = Form.useWatch(
+    "supplierProductPriceId",
+    form,
+  );
   const selectedServiceFirst = Form.useWatch("serviceFirst", form);
   const selectedDepositEnabled = Form.useWatch("depositEnabled", form);
   const selectedDepositAmount = Form.useWatch("depositAmount", form);
   const selectedReceiptAccountId = Form.useWatch("receiptAccountId", form);
   const selectedFundLedgerId = Form.useWatch("fundLedgerId", form);
-  const selectedFeeComponentIds = Form.useWatch("selectedFeeComponentIds", form) as number[] | undefined;
-  const trainingFeeAmount = Form.useWatch("trainingFeeAmount", form) as number | undefined;
-  const selectedStudentDealMode = Form.useWatch("studentDealMode", form) || "NEW";
+  const selectedFeeComponentIds = Form.useWatch(
+    "selectedFeeComponentIds",
+    form,
+  ) as number[] | undefined;
+  const trainingFeeAmount = Form.useWatch("trainingFeeAmount", form) as
+    | number
+    | undefined;
+  const selectedStudentDealMode =
+    Form.useWatch("studentDealMode", form) || "NEW";
   const selectedStudentId = Form.useWatch("studentId", form);
   const watchedPhone = Form.useWatch("phone", form);
   const watchedIdCardNo = Form.useWatch("idCardNo", form);
   const productIdentityParams = useMemo(() => {
-    const currentPhone = watchedPhone === undefined ? initialValues?.phone : watchedPhone;
+    const currentPhone =
+      watchedPhone === undefined ? initialValues?.phone : watchedPhone;
     const phone = String(currentPhone || "").trim();
     return { phone: phone.length >= 11 ? phone : undefined };
   }, [initialValues?.phone, watchedPhone]);
@@ -1366,27 +1531,41 @@ export function ConfirmDealModal({
     [filteredProductOptions, selectedProductId],
   );
   const activeFeeComponents = useMemo(
-    () => (selectedProduct?.feeComponents || []).filter((item) => item.status === "ACTIVE"),
+    () =>
+      (selectedProduct?.feeComponents || []).filter(
+        (item) => item.status === "ACTIVE",
+      ),
     [selectedProduct],
   );
   const trainingFeeComponents = useMemo(
-    () => activeFeeComponents.filter((item) => item.componentType === "COURSE_FEE"),
+    () =>
+      activeFeeComponents.filter((item) => item.componentType === "COURSE_FEE"),
     [activeFeeComponents],
   );
   const optionalFeeComponents = useMemo(
-    () => activeFeeComponents.filter((item) => item.componentType !== "COURSE_FEE" && item.id !== undefined),
+    () =>
+      activeFeeComponents.filter(
+        (item) => item.componentType !== "COURSE_FEE" && item.id !== undefined,
+      ),
     [activeFeeComponents],
   );
-  const defaultTrainingFeeAmount = useMemo(
-    () => {
-      const configuredAmount = trainingFeeComponents.reduce((total, item) => total + Number(item.amount || 0), 0);
-      if (configuredAmount > 0) return configuredAmount;
-      return Number(selectedProduct?.salePrice || selectedProduct?.basePrice || 0);
-    },
-    [selectedProduct?.basePrice, selectedProduct?.salePrice, trainingFeeComponents],
-  );
+  const defaultTrainingFeeAmount = useMemo(() => {
+    const configuredAmount = trainingFeeComponents.reduce(
+      (total, item) => total + Number(item.amount || 0),
+      0,
+    );
+    if (configuredAmount > 0) return configuredAmount;
+    return Number(
+      selectedProduct?.salePrice || selectedProduct?.basePrice || 0,
+    );
+  }, [
+    selectedProduct?.basePrice,
+    selectedProduct?.salePrice,
+    trainingFeeComponents,
+  ]);
   const trainingFeeLabel = useMemo(() => {
-    if (trainingFeeComponents.length <= 1) return trainingFeeComponents[0]?.componentName || "培训费";
+    if (trainingFeeComponents.length <= 1)
+      return trainingFeeComponents[0]?.componentName || "培训费";
     return `培训费（${trainingFeeComponents.length}项合计）`;
   }, [trainingFeeComponents]);
   const selectedFeeComponentIdSet = useMemo(
@@ -1412,18 +1591,25 @@ export function ConfirmDealModal({
     [channelOptions, selectedChannelId],
   );
   const defaultBusinessSubject = useMemo(
-    () => businessSubjects.find((item) => item.isDefault) || businessSubjects[0],
+    () =>
+      businessSubjects.find((item) => item.isDefault) || businessSubjects[0],
     [businessSubjects],
   );
   const availableChannelOptions = useMemo(() => {
     if (!selectedProductId) return channelOptions;
-    return channelOptions.filter((item) =>
-      item.channelType === "SPECIAL" || item.productPrices?.some((price) => price.productId === selectedProductId),
+    return channelOptions.filter(
+      (item) =>
+        item.channelType === "SPECIAL" ||
+        item.productPrices?.some(
+          (price) => price.productId === selectedProductId,
+        ),
     );
   }, [channelOptions, selectedProductId]);
   const selectedChannelBasePrice = useMemo(() => {
     if (!selectedProductId || !selectedChannel) return undefined;
-    return selectedChannel.productPrices?.find((item) => item.productId === selectedProductId)?.basePrice;
+    return selectedChannel.productPrices?.find(
+      (item) => item.productId === selectedProductId,
+    )?.basePrice;
   }, [selectedChannel, selectedProductId]);
   const effectiveProductBasePrice = useMemo(() => {
     if (!selectedProduct) return undefined;
@@ -1434,38 +1620,65 @@ export function ConfirmDealModal({
   }, [selectedProduct]);
   const rebatePreview = useMemo(() => {
     if (selectedDealPayMethod === "FREE_SERVICE") return undefined;
-    if (trainingFeeAmount === undefined || trainingFeeAmount === null || selectedChannelBasePrice === undefined || selectedChannelBasePrice === null) {
+    if (
+      trainingFeeAmount === undefined ||
+      trainingFeeAmount === null ||
+      selectedChannelBasePrice === undefined ||
+      selectedChannelBasePrice === null
+    ) {
       return undefined;
     }
-    return Math.max(0, Number(trainingFeeAmount) - Number(selectedChannelBasePrice));
+    return Math.max(
+      0,
+      Number(trainingFeeAmount) - Number(selectedChannelBasePrice),
+    );
   }, [selectedChannelBasePrice, selectedDealPayMethod, trainingFeeAmount]);
   const balanceAmount = useMemo(() => {
-    if (!selectedDepositEnabled || dealAmount === undefined || dealAmount === null) return undefined;
-    if (selectedDepositAmount === undefined || selectedDepositAmount === null) return undefined;
+    if (
+      !selectedDepositEnabled ||
+      dealAmount === undefined ||
+      dealAmount === null
+    )
+      return undefined;
+    if (selectedDepositAmount === undefined || selectedDepositAmount === null)
+      return undefined;
     return Math.max(0, Number(dealAmount) - Number(selectedDepositAmount));
   }, [dealAmount, selectedDepositAmount, selectedDepositEnabled]);
   const selectedSupplierPrice = useMemo(
-    () => supplierPriceOptions.find((item) => item.id === selectedSupplierProductPriceId),
+    () =>
+      supplierPriceOptions.find(
+        (item) => item.id === selectedSupplierProductPriceId,
+      ),
     [selectedSupplierProductPriceId, supplierPriceOptions],
   );
   const shouldShowChannelPriceHint = Boolean(
     selectedProductId &&
-      selectedChannelId &&
-      selectedChannel &&
-      selectedChannel.channelType !== "SPECIAL" &&
-      selectedChannelBasePrice === undefined,
+    selectedChannelId &&
+    selectedChannel &&
+    selectedChannel.channelType !== "SPECIAL" &&
+    selectedChannelBasePrice === undefined,
   );
-  const approvalThreshold = selectedChannelId && selectedChannel?.channelType !== "SPECIAL"
-    ? (selectedChannelBasePrice !== undefined && Number(selectedChannelBasePrice) > 0 ? selectedChannelBasePrice : effectiveProductBasePrice)
-    : effectiveProductBasePrice;
+  const approvalThreshold =
+    selectedChannelId && selectedChannel?.channelType !== "SPECIAL"
+      ? selectedChannelBasePrice !== undefined &&
+        Number(selectedChannelBasePrice) > 0
+        ? selectedChannelBasePrice
+        : effectiveProductBasePrice
+      : effectiveProductBasePrice;
   const shouldShowApprovalHint = useMemo(() => {
-    if (approvalThreshold === undefined || approvalThreshold === null) return false;
-    if (trainingFeeAmount === undefined || trainingFeeAmount === null) return false;
+    if (approvalThreshold === undefined || approvalThreshold === null)
+      return false;
+    if (trainingFeeAmount === undefined || trainingFeeAmount === null)
+      return false;
     return Number(trainingFeeAmount) < Number(approvalThreshold);
   }, [approvalThreshold, trainingFeeAmount]);
   const isFreeService = selectedDealPayMethod === "FREE_SERVICE";
-  const shouldLockStudentDealMode = Boolean((lockStudentBinding || studentDealModeLocked) && selectedStudentId);
-  const isStudentBindingLocked = Boolean(shouldLockStudentDealMode && selectedStudentDealMode === "EXISTING");
+  const shouldLockStudentDealMode = Boolean(
+    (lockStudentBinding || studentDealModeLocked) && selectedStudentId,
+  );
+  const isStudentBindingLocked = Boolean(
+    shouldLockStudentDealMode && selectedStudentDealMode === "EXISTING",
+  );
   const selectedFundLedger = useMemo(
     () => fundLedgerOptions.find((item) => item.id === selectedFundLedgerId),
     [fundLedgerOptions, selectedFundLedgerId],
@@ -1515,7 +1728,9 @@ export function ConfirmDealModal({
       if (matchedStudentDetailRequestRef.current === requestId) {
         setMatchedStudentDetail(null);
       }
-      message.error(error instanceof Error ? error.message : "加载学员报名产品失败");
+      message.error(
+        error instanceof Error ? error.message : "加载学员报名产品失败",
+      );
     } finally {
       if (matchedStudentDetailRequestRef.current === requestId) {
         setMatchedStudentDetailLoading(false);
@@ -1527,14 +1742,18 @@ export function ConfirmDealModal({
     const phone = (form.getFieldValue("phone") || "").trim();
     const idCardNo = (form.getFieldValue("idCardNo") || "").trim();
     if (!phone && !idCardNo) {
-      form.setFields([{ name: "phone", errors: ["请输入手机号或身份证号查询"] }]);
+      form.setFields([
+        { name: "phone", errors: ["请输入手机号或身份证号查询"] },
+      ]);
       return;
     }
     setStudentMatchLoading(true);
     try {
       const result = await fetchCDealStudentMatch({ phone, idCardNo });
       setStudentMatch(result);
-      setStudentBindError(result.matched ? undefined : "未查询到可绑定的已有学员。");
+      setStudentBindError(
+        result.matched ? undefined : "未查询到可绑定的已有学员。",
+      );
       void loadMatchedStudentDetail(result.student?.id);
     } finally {
       setStudentMatchLoading(false);
@@ -1552,7 +1771,12 @@ export function ConfirmDealModal({
       return;
     }
     setMatchedStudentDetail(null);
-  }, [open, selectedStudentId, studentMatch?.matched, studentMatch?.student?.id]);
+  }, [
+    open,
+    selectedStudentId,
+    studentMatch?.matched,
+    studentMatch?.student?.id,
+  ]);
 
   useEffect(() => {
     if (!open) return;
@@ -1596,24 +1820,41 @@ export function ConfirmDealModal({
     loadProductOptions({
       phone: initialValues?.phone,
     });
-    if (initialValues?.studentDealMode === "EXISTING" && initialValues.studentId) {
+    if (
+      initialValues?.studentDealMode === "EXISTING" &&
+      initialValues.studentId
+    ) {
       setBoundStudentName(initialValues.customerName);
       setBoundStudentPhone(initialValues.phone);
       setBoundStudentGender(initialValues.sex);
       setBoundStudentIdCardNo(initialValues.idCardNo);
     }
-    fetchSystemOrderChannelOptions().then(setChannelOptions).catch(() => setChannelOptions([]));
+    fetchSystemOrderChannelOptions()
+      .then(setChannelOptions)
+      .catch(() => setChannelOptions([]));
     Promise.all([fetchOrganizationSiteOptions(), fetchCurrentOrganization()])
       .then(([sites, context]) => {
         setSiteOptions(sites);
-        const defaultSiteId = initialValues?.siteId || context.siteId || sites.find((item) => item.isDefault)?.id || sites[0]?.id;
+        const defaultSiteId =
+          initialValues?.siteId ||
+          context.siteId ||
+          sites.find((item) => item.isDefault)?.id ||
+          sites[0]?.id;
         if (defaultSiteId) {
           form.setFieldValue("siteId", defaultSiteId);
         }
       })
       .catch(() => setSiteOptions([]));
-    fetchSystemSupplierProductPriceOptions({ productId: initialValues?.productId, page: 1, pageSize: 20 }).then((response) => setSupplierPriceOptions(response.items)).catch(() => setSupplierPriceOptions([]));
-    fetchReceiptAccountOptions().then(setReceiptAccounts).catch(() => setReceiptAccounts([]));
+    fetchSystemSupplierProductPriceOptions({
+      productId: initialValues?.productId,
+      page: 1,
+      pageSize: 20,
+    })
+      .then((response) => setSupplierPriceOptions(response.items))
+      .catch(() => setSupplierPriceOptions([]));
+    fetchReceiptAccountOptions()
+      .then(setReceiptAccounts)
+      .catch(() => setReceiptAccounts([]));
     fetchCContractTemplateOptions()
       .then((options) => {
         setTemplateOptions(options);
@@ -1641,7 +1882,11 @@ export function ConfirmDealModal({
   }, [open]);
 
   useEffect(() => {
-    if (!open || !shouldLockStudentDealMode || selectedStudentDealMode !== "NEW") {
+    if (
+      !open ||
+      !shouldLockStudentDealMode ||
+      selectedStudentDealMode !== "NEW"
+    ) {
       return;
     }
     form.setFieldValue("studentDealMode", "EXISTING");
@@ -1657,15 +1902,44 @@ export function ConfirmDealModal({
     if (step === 0) {
       return selectedStudentDealMode === "EXISTING"
         ? ["phone", "idCardNo", "studentId"]
-        : ["customerName", "phone", "idCardNo", "sex", "studentRegionType", "isEmployed", "wechat", "education", "city", "address"];
+        : [
+            "customerName",
+            "phone",
+            "idCardNo",
+            "sex",
+            "studentRegionType",
+            "isEmployed",
+            "wechat",
+            "education",
+            "city",
+            "address",
+          ];
     }
     if (step === 1) {
       return selectedChannelId
-        ? ["siteId", "productId", "channelId", "supplierProductPriceId", "trainingFeeAmount", "amount"]
-        : ["siteId", "productId", "channelId", "supplierProductPriceId", "trainingFeeAmount", "amount"];
+        ? [
+            "siteId",
+            "productId",
+            "channelId",
+            "supplierProductPriceId",
+            "trainingFeeAmount",
+            "amount",
+          ]
+        : [
+            "siteId",
+            "productId",
+            "channelId",
+            "supplierProductPriceId",
+            "trainingFeeAmount",
+            "amount",
+          ];
     }
     if (step === 2) {
-      const names = ["dealPayMethod", "depositEnabled", "serviceFirst"] as string[];
+      const names = [
+        "dealPayMethod",
+        "depositEnabled",
+        "serviceFirst",
+      ] as string[];
       if (selectedDepositEnabled) {
         names.push("depositAmount");
       }
@@ -1674,7 +1948,11 @@ export function ConfirmDealModal({
       }
       if (selectedDealPayMethod === "BANK_TRANSFER") {
         names.push("receiptAccountId");
-        if (selectedReceiptAccountId && !selectedServiceFirst && selectedFundLedgerId) {
+        if (
+          selectedReceiptAccountId &&
+          !selectedServiceFirst &&
+          selectedFundLedgerId
+        ) {
           names.push("fundLedgerId");
         }
       }
@@ -1692,7 +1970,11 @@ export function ConfirmDealModal({
 
   const validateStep = async (step: number) => {
     const fields = getStepFieldNames(step);
-    if (step === 0 && selectedStudentDealMode === "EXISTING" && !selectedStudentId) {
+    if (
+      step === 0 &&
+      selectedStudentDealMode === "EXISTING" &&
+      !selectedStudentId
+    ) {
       setStudentBindError("请先查询并绑定已有学员后再继续。");
       throw new Error("请选择已有学员");
     }
@@ -1704,7 +1986,9 @@ export function ConfirmDealModal({
 
   const handleNextStep = async () => {
     await validateStep(currentStep);
-    setCurrentStep((previous) => Math.min(previous + 1, confirmDealStepItems.length - 1));
+    setCurrentStep((previous) =>
+      Math.min(previous + 1, confirmDealStepItems.length - 1),
+    );
   };
 
   const handlePrevStep = () => {
@@ -1757,7 +2041,13 @@ export function ConfirmDealModal({
         productOptionsReloadTimerRef.current = undefined;
       }
     };
-  }, [existingStandardClassCertificateIds, hasProductIdentityParams, loadProductOptions, open, productIdentityParams]);
+  }, [
+    existingStandardClassCertificateIds,
+    hasProductIdentityParams,
+    loadProductOptions,
+    open,
+    productIdentityParams,
+  ]);
 
   useEffect(() => {
     if (!open || !selectedProductId) return;
@@ -1776,7 +2066,10 @@ export function ConfirmDealModal({
   useEffect(() => {
     if (!open) return;
     if (selectedChannelId) {
-      form.setFieldsValue({ contractTemplateId: undefined, specialTerms: undefined });
+      form.setFieldsValue({
+        contractTemplateId: undefined,
+        specialTerms: undefined,
+      });
     }
     if (
       selectedProductId &&
@@ -1801,13 +2094,27 @@ export function ConfirmDealModal({
       }
       return;
     }
-    form.setFieldsValue({ contractTemplateId: undefined, specialTerms: undefined });
-  }, [availableChannelOptions, form, open, selectedChannelId, selectedDealPayMethod, selectedProductId, selectedServiceFirst]);
+    form.setFieldsValue({
+      contractTemplateId: undefined,
+      specialTerms: undefined,
+    });
+  }, [
+    availableChannelOptions,
+    form,
+    open,
+    selectedChannelId,
+    selectedDealPayMethod,
+    selectedProductId,
+    selectedServiceFirst,
+  ]);
 
   useEffect(() => {
     if (!open) return;
     if (selectedDealPayMethod !== "BANK_TRANSFER") {
-      form.setFieldsValue({ receiptAccountId: undefined, fundLedgerId: undefined });
+      form.setFieldsValue({
+        receiptAccountId: undefined,
+        fundLedgerId: undefined,
+      });
       setFundLedgerOptions([]);
     }
     if (effectiveDealPayMethod === "ONLINE") {
@@ -1823,16 +2130,37 @@ export function ConfirmDealModal({
       form.setFieldValue("businessSubjectId", undefined);
     }
     if (selectedDealPayMethod === "FREE_SERVICE") {
-      form.setFieldsValue({ serviceFirst: false, serviceFirstReason: undefined });
+      form.setFieldsValue({
+        serviceFirst: false,
+        serviceFirstReason: undefined,
+      });
       form.setFieldsValue({ depositEnabled: false, depositAmount: undefined });
     }
     if (selectedDealPayMethod === "FREE_SERVICE") {
       form.setFieldValue("amount", 0);
-    } else if (selectedProduct && selectedFeeTotal === undefined && Number(form.getFieldValue("amount") || 0) <= 0) {
-      const fallbackAmount = selectedChannelBasePrice ?? effectiveProductBasePrice ?? selectedProduct.salePrice;
+    } else if (
+      selectedProduct &&
+      selectedFeeTotal === undefined &&
+      Number(form.getFieldValue("amount") || 0) <= 0
+    ) {
+      const fallbackAmount =
+        selectedChannelBasePrice ??
+        effectiveProductBasePrice ??
+        selectedProduct.salePrice;
       form.setFieldValue("amount", fallbackAmount);
     }
-  }, [businessSubjects, defaultBusinessSubject, effectiveDealPayMethod, effectiveProductBasePrice, form, open, selectedChannelBasePrice, selectedDealPayMethod, selectedFeeTotal, selectedProduct]);
+  }, [
+    businessSubjects,
+    defaultBusinessSubject,
+    effectiveDealPayMethod,
+    effectiveProductBasePrice,
+    form,
+    open,
+    selectedChannelBasePrice,
+    selectedDealPayMethod,
+    selectedFeeTotal,
+    selectedProduct,
+  ]);
 
   useEffect(() => {
     if (!open || !selectedProductId) return;
@@ -1858,23 +2186,45 @@ export function ConfirmDealModal({
       form.setFieldsValue({ depositAmount: undefined });
       return;
     }
-    if (selectedDepositAmount !== undefined && selectedDepositAmount !== null && dealAmount !== undefined && Number(selectedDepositAmount) >= Number(dealAmount)) {
+    if (
+      selectedDepositAmount !== undefined &&
+      selectedDepositAmount !== null &&
+      dealAmount !== undefined &&
+      Number(selectedDepositAmount) >= Number(dealAmount)
+    ) {
       form.setFieldValue("depositAmount", undefined);
     }
   }, [dealAmount, form, open, selectedDepositAmount, selectedDepositEnabled]);
 
   useEffect(() => {
-    if (!open || selectedDealPayMethod !== "BANK_TRANSFER" || selectedServiceFirst || !selectedReceiptAccountId) {
+    if (
+      !open ||
+      selectedDealPayMethod !== "BANK_TRANSFER" ||
+      selectedServiceFirst ||
+      !selectedReceiptAccountId
+    ) {
       setFundLedgerOptions([]);
       form.setFieldsValue({ fundLedgerId: undefined });
       return;
     }
     setFundLedgerLoading(true);
-    fetchMatchableFundLedgers({ receiptAccountId: selectedReceiptAccountId, channelId: selectedChannelId, page: 1, pageSize: 10 })
+    fetchMatchableFundLedgers({
+      receiptAccountId: selectedReceiptAccountId,
+      channelId: selectedChannelId,
+      page: 1,
+      pageSize: 10,
+    })
       .then((response) => setFundLedgerOptions(response.items))
       .catch(() => setFundLedgerOptions([]))
       .finally(() => setFundLedgerLoading(false));
-  }, [form, open, selectedChannelId, selectedDealPayMethod, selectedReceiptAccountId, selectedServiceFirst]);
+  }, [
+    form,
+    open,
+    selectedChannelId,
+    selectedDealPayMethod,
+    selectedReceiptAccountId,
+    selectedServiceFirst,
+  ]);
 
   useEffect(() => {
     if (!open || !selectedFundLedgerId || !selectedServiceFirst) return;
@@ -1894,17 +2244,31 @@ export function ConfirmDealModal({
           取消
         </Button>,
         currentStep > 0 ? (
-          <Button key="prev" icon={<ArrowLeft size={15} />} onClick={handlePrevStep}>
+          <Button
+            key="prev"
+            icon={<ArrowLeft size={15} />}
+            onClick={handlePrevStep}
+          >
             上一步
           </Button>
         ) : null,
         currentStep < confirmDealStepItems.length - 1 ? (
-          <Button key="next" type="primary" icon={<ArrowRight size={15} />} onClick={handleNextStep}>
+          <Button
+            key="next"
+            type="primary"
+            icon={<ArrowRight size={15} />}
+            onClick={handleNextStep}
+          >
             下一步
           </Button>
         ) : (
           <PermissionControl key="submit" permission="crm:c-deal:create">
-            <Button type="primary" icon={<Check size={15} />} loading={loading} onClick={handleFinalSubmit}>
+            <Button
+              type="primary"
+              icon={<Check size={15} />}
+              loading={loading}
+              onClick={handleFinalSubmit}
+            >
               确认成交
             </Button>
           </PermissionControl>
@@ -1915,14 +2279,13 @@ export function ConfirmDealModal({
         form={form}
         layout="vertical"
         onKeyDown={submitOnEnter(
-          currentStep === confirmDealStepItems.length - 1 ? handleFinalSubmit : handleNextStep,
+          currentStep === confirmDealStepItems.length - 1
+            ? handleFinalSubmit
+            : handleNextStep,
         )}
       >
         <div className="mb-4">
-          <Steps
-            current={currentStep}
-            items={confirmDealStepItems}
-          />
+          <Steps current={currentStep} items={confirmDealStepItems} />
         </div>
         <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
           <ConfirmDealSection
@@ -1935,11 +2298,18 @@ export function ConfirmDealModal({
                 optionType="button"
                 buttonStyle="solid"
                 options={[
-                  { label: "新学员成交", value: "NEW", disabled: shouldLockStudentDealMode },
+                  {
+                    label: "新学员成交",
+                    value: "NEW",
+                    disabled: shouldLockStudentDealMode,
+                  },
                   { label: "已有学员成交", value: "EXISTING" },
                 ]}
                 onChange={(event) => {
-                  if (event.target.value === "NEW" && shouldLockStudentDealMode) {
+                  if (
+                    event.target.value === "NEW" &&
+                    shouldLockStudentDealMode
+                  ) {
                     form.setFieldValue("studentDealMode", "EXISTING");
                     return;
                   }
@@ -1960,18 +2330,41 @@ export function ConfirmDealModal({
                   <>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span>
-                        已绑定学员：<span className="font-semibold text-slate-900">{boundStudentName || form.getFieldValue("customerName") || "-"}</span>
-                        <span className="ml-2 text-slate-500">{boundStudentPhone || form.getFieldValue("phone") || "-"}</span>
-                        <span className="ml-2 text-slate-500">
-                          {STUDENT_GENDER_LABELS[String(boundStudentGender || form.getFieldValue("sex") || "")] || "-"}
+                        已绑定学员：
+                        <span className="font-semibold text-slate-900">
+                          {boundStudentName ||
+                            form.getFieldValue("customerName") ||
+                            "-"}
                         </span>
-                        <span className="ml-2 text-slate-500">身份证号：{boundStudentIdCardNo || form.getFieldValue("idCardNo") || "-"}</span>
+                        <span className="ml-2 text-slate-500">
+                          {boundStudentPhone ||
+                            form.getFieldValue("phone") ||
+                            "-"}
+                        </span>
+                        <span className="ml-2 text-slate-500">
+                          {STUDENT_GENDER_LABELS[
+                            String(
+                              boundStudentGender ||
+                                form.getFieldValue("sex") ||
+                                "",
+                            )
+                          ] || "-"}
+                        </span>
+                        <span className="ml-2 text-slate-500">
+                          身份证号：
+                          {boundStudentIdCardNo ||
+                            form.getFieldValue("idCardNo") ||
+                            "-"}
+                        </span>
                       </span>
                       <Button
                         size="small"
                         hidden={isStudentBindingLocked}
                         onClick={() => {
-                          form.setFieldsValue({ studentDealMode: "NEW", studentId: undefined });
+                          form.setFieldsValue({
+                            studentDealMode: "NEW",
+                            studentId: undefined,
+                          });
                           setBoundStudentName(undefined);
                           setBoundStudentPhone(undefined);
                           setBoundStudentGender(undefined);
@@ -1984,43 +2377,90 @@ export function ConfirmDealModal({
                         重新填写
                       </Button>
                     </div>
-                    <MatchedStudentProducts detail={matchedStudentDetail} loading={matchedStudentDetailLoading} />
+                    <MatchedStudentProducts
+                      detail={matchedStudentDetail}
+                      loading={matchedStudentDetailLoading}
+                    />
                   </>
                 ) : (
                   <div className="space-y-3">
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_1fr_auto]">
-                      <Form.Item className="mb-0" label="手机号" name="phone" rules={[{ required: true, message: "请输入手机号" }, ...strictPhoneRules]}>
+                      <Form.Item
+                        className="mb-0"
+                        label="手机号"
+                        name="phone"
+                        rules={[
+                          { required: true, message: "请输入手机号" },
+                          ...strictPhoneRules,
+                        ]}
+                      >
                         <Input placeholder="请输入已有学员手机号" />
                       </Form.Item>
                       <Form.Item
                         className="mb-0"
                         label="身份证号"
                         name="idCardNo"
-                        rules={[{ pattern: /^(?:[1-9]\d{5})(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]$/, message: "身份证号不合法" }]}
+                        rules={[
+                          {
+                            pattern:
+                              /^(?:[1-9]\d{5})(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]$/,
+                            message: "身份证号不合法",
+                          },
+                        ]}
                       >
-                        <Input maxLength={18} placeholder="可输入身份证号辅助核对" />
+                        <Input
+                          maxLength={18}
+                          placeholder="可输入身份证号辅助核对"
+                        />
                       </Form.Item>
                       <div className="flex items-end">
-                        <Button loading={studentMatchLoading} onClick={searchExistingStudent}>
+                        <Button
+                          loading={studentMatchLoading}
+                          onClick={searchExistingStudent}
+                        >
                           查询
                         </Button>
                       </div>
                     </div>
                     {studentMatch?.conflict ? (
-                      <Alert type="warning" showIcon message={studentMatch.message || "手机号和身份证号匹配到不同学员，请人工核对。"} />
+                      <Alert
+                        type="warning"
+                        showIcon
+                        message={
+                          studentMatch.message ||
+                          "手机号和身份证号匹配到不同学员，请人工核对。"
+                        }
+                      />
                     ) : null}
                     {studentBindError ? (
-                      <Alert type="warning" showIcon message={studentBindError} />
+                      <Alert
+                        type="warning"
+                        showIcon
+                        message={studentBindError}
+                      />
                     ) : null}
                     {studentMatch?.matched && studentMatch.student ? (
                       <div className="rounded-[8px] border border-amber-100 bg-amber-50/80 px-3 py-2 text-xs text-amber-800">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span>
-                            找到学员：{studentMatch.student.studentName} / {studentMatch.student.phone || "-"} / {STUDENT_GENDER_LABELS[String(studentMatch.student.gender || "")] || "-"} / 身份证号：{studentMatch.student.idCardNo || "-"}
+                            找到学员：{studentMatch.student.studentName} /{" "}
+                            {studentMatch.student.phone || "-"} /{" "}
+                            {STUDENT_GENDER_LABELS[
+                              String(studentMatch.student.gender || "")
+                            ] || "-"}{" "}
+                            / 身份证号：{studentMatch.student.idCardNo || "-"}
                           </span>
                         </div>
-                        <MatchedStudentProducts detail={matchedStudentDetail} loading={matchedStudentDetailLoading} />
-                        <Button type="link" size="small" className="px-0" onClick={bindMatchedStudent}>
+                        <MatchedStudentProducts
+                          detail={matchedStudentDetail}
+                          loading={matchedStudentDetailLoading}
+                        />
+                        <Button
+                          type="link"
+                          size="small"
+                          className="px-0"
+                          onClick={bindMatchedStudent}
+                        >
                           点击绑定
                         </Button>
                       </div>
@@ -2029,113 +2469,153 @@ export function ConfirmDealModal({
                 )}
               </div>
             ) : null}
-          {selectedStudentDealMode !== "EXISTING" ? (
-            <>
-              <Form.Item
-                label="真实姓名"
-                name="customerName"
-                rules={[
-                  { required: true, message: "请输入真实姓名" },
-                  { max: 64, message: "姓名不能超过 64 个字符" },
-                ]}
-              >
-                <Input placeholder="请输入真实姓名" />
-              </Form.Item>
-              <Form.Item
-                label="手机号"
-                name="phone"
-                rules={[{ required: true, message: "请输入手机号" }, ...strictPhoneRules]}
-              >
-                <Input placeholder="请输入手机号" />
-              </Form.Item>
-              {studentMatchLoading ? (
-                <div className="md:col-span-2 text-xs text-slate-500">
-                  <Spin size="small" className="mr-2" />正在检测已有学员
-                </div>
-              ) : null}
-              {studentMatch?.conflict ? (
-                <Alert className="md:col-span-2 mb-3" type="warning" showIcon message={studentMatch.message || "手机号和身份证号匹配到不同学员，请人工核对。"} />
-              ) : null}
-              {studentMatch?.matched && studentMatch.student ? (
-                <div className="md:col-span-2 rounded-[8px] border border-amber-100 bg-amber-50/80 px-3 py-2 text-xs text-amber-800">
-                  <div>
-                    该手机号已存在学员
-                    <Button type="link" size="small" className="px-1" onClick={bindMatchedStudent}>
-                      点击绑定
-                    </Button>
+            {selectedStudentDealMode !== "EXISTING" ? (
+              <>
+                <Form.Item
+                  label="真实姓名"
+                  name="customerName"
+                  rules={[
+                    { required: true, message: "请输入真实姓名" },
+                    { max: 64, message: "姓名不能超过 64 个字符" },
+                  ]}
+                >
+                  <Input placeholder="请输入真实姓名" />
+                </Form.Item>
+                <Form.Item
+                  label="手机号"
+                  name="phone"
+                  rules={[
+                    { required: true, message: "请输入手机号" },
+                    ...strictPhoneRules,
+                  ]}
+                >
+                  <Input placeholder="请输入手机号" />
+                </Form.Item>
+                {studentMatchLoading ? (
+                  <div className="md:col-span-2 text-xs text-slate-500">
+                    <Spin size="small" className="mr-2" />
+                    正在检测已有学员
                   </div>
-                  <div className="text-slate-600">
-                    {studentMatch.student.studentName} / {studentMatch.student.phone || "-"} / {STUDENT_GENDER_LABELS[String(studentMatch.student.gender || "")] || "-"} / 身份证号：{studentMatch.student.idCardNo || "-"}
+                ) : null}
+                {studentMatch?.conflict ? (
+                  <Alert
+                    className="md:col-span-2 mb-3"
+                    type="warning"
+                    showIcon
+                    message={
+                      studentMatch.message ||
+                      "手机号和身份证号匹配到不同学员，请人工核对。"
+                    }
+                  />
+                ) : null}
+                {studentMatch?.matched && studentMatch.student ? (
+                  <div className="md:col-span-2 rounded-[8px] border border-amber-100 bg-amber-50/80 px-3 py-2 text-xs text-amber-800">
+                    <div>
+                      该手机号已存在学员
+                      <Button
+                        type="link"
+                        size="small"
+                        className="px-1"
+                        onClick={bindMatchedStudent}
+                      >
+                        点击绑定
+                      </Button>
+                    </div>
+                    <div className="text-slate-600">
+                      {studentMatch.student.studentName} /{" "}
+                      {studentMatch.student.phone || "-"} /{" "}
+                      {STUDENT_GENDER_LABELS[
+                        String(studentMatch.student.gender || "")
+                      ] || "-"}{" "}
+                      / 身份证号：{studentMatch.student.idCardNo || "-"}
+                    </div>
+                    <MatchedStudentProducts
+                      detail={matchedStudentDetail}
+                      loading={matchedStudentDetailLoading}
+                    />
                   </div>
-                  <MatchedStudentProducts detail={matchedStudentDetail} loading={matchedStudentDetailLoading} />
-                </div>
-              ) : null}
-              <Form.Item
-                label="身份证号"
-                name="idCardNo"
-                rules={[{ required: true, message: "请输入身份证号" }, { pattern: /^(?:[1-9]\d{5})(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]$/, message: "身份证号不合法" }]}
-              >
-                <Input maxLength={18} placeholder="请输入身份证号" />
-              </Form.Item>
-              <Form.Item label="性别" name="sex" rules={[{ required: true, message: "请选择性别" }]}>
-                <Select
-                  searchMode="off"
-                  placeholder="请选择性别"
-                  options={optionItems(fieldOptions, "SEX")}
-                />
-              </Form.Item>
-              <Form.Item
-                label="所在地区"
-                name="studentRegionType"
-                rules={[{ required: true, message: "请选择所在地区" }]}
-              >
-                <Select
-                  searchMode="off"
-                  placeholder="请选择所在地区"
-                  options={studentRegionTypeOptions}
-                />
-              </Form.Item>
-              <Form.Item
-                label="是否在职"
-                name="isEmployed"
-                rules={[{ required: true, message: "请选择是否在职" }]}
-              >
-                <Select
-                  searchMode="off"
-                  placeholder="请选择是否在职"
-                  options={employmentOptions}
-                />
-              </Form.Item>
-              <Form.Item
-                label="微信"
-                name="wechat"
-                rules={[{ max: 100, message: "微信号不能超过 100 个字符" }]}
-              >
-                <Input placeholder="请输入微信号" />
-              </Form.Item>
-              <Form.Item label="学历" name="education">
-                <Select
-                  allowClear
-                  options={optionItems(fieldOptions, "EDUCATION")}
-                  placeholder="请选择学历"
-                />
-              </Form.Item>
-              <Form.Item label="城市" name="city">
-                <CityCascader />
-              </Form.Item>
-              <Form.Item
-                label="地址"
-                name="address"
-                rules={[{ max: 500, message: "地址不能超过 500 个字符" }]}
-              >
-                <Input placeholder="请输入地址" />
-              </Form.Item>
-            </>
-          ) : null}
+                ) : null}
+                <Form.Item
+                  label="身份证号"
+                  name="idCardNo"
+                  rules={[
+                    { required: true, message: "请输入身份证号" },
+                    {
+                      pattern:
+                        /^(?:[1-9]\d{5})(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]$/,
+                      message: "身份证号不合法",
+                    },
+                  ]}
+                >
+                  <Input maxLength={18} placeholder="请输入身份证号" />
+                </Form.Item>
+                <Form.Item
+                  label="性别"
+                  name="sex"
+                  rules={[{ required: true, message: "请选择性别" }]}
+                >
+                  <Select
+                    searchMode="off"
+                    placeholder="请选择性别"
+                    options={optionItems(fieldOptions, "SEX")}
+                  />
+                </Form.Item>
+                <Form.Item
+                  label="所在地区"
+                  name="studentRegionType"
+                  rules={[{ required: true, message: "请选择所在地区" }]}
+                >
+                  <Select
+                    searchMode="off"
+                    placeholder="请选择所在地区"
+                    options={studentRegionTypeOptions}
+                  />
+                </Form.Item>
+                <Form.Item
+                  label="是否在职"
+                  name="isEmployed"
+                  rules={[{ required: true, message: "请选择是否在职" }]}
+                >
+                  <Select
+                    searchMode="off"
+                    placeholder="请选择是否在职"
+                    options={employmentOptions}
+                  />
+                </Form.Item>
+                <Form.Item
+                  label="微信"
+                  name="wechat"
+                  rules={[{ max: 100, message: "微信号不能超过 100 个字符" }]}
+                >
+                  <Input placeholder="请输入微信号" />
+                </Form.Item>
+                <Form.Item label="学历" name="education">
+                  <Select
+                    allowClear
+                    options={optionItems(fieldOptions, "EDUCATION")}
+                    placeholder="请选择学历"
+                  />
+                </Form.Item>
+                <Form.Item label="城市" name="city">
+                  <CityCascader />
+                </Form.Item>
+                <Form.Item
+                  label="地址"
+                  name="address"
+                  rules={[{ max: 500, message: "地址不能超过 500 个字符" }]}
+                >
+                  <Input placeholder="请输入地址" />
+                </Form.Item>
+              </>
+            ) : null}
           </ConfirmDealSection>
           <ConfirmDealSection
             title="成交配置"
-            description={selectedChannelId ? "先选站点、产品和渠道，再调整培训费金额。" : "先选站点和产品后，可选择创建合同，也可以直接支付。"}
+            description={
+              selectedChannelId
+                ? "先选站点、产品和渠道，再调整培训费金额。"
+                : "先选站点和产品后，可选择创建合同，也可以直接支付。"
+            }
             hidden={currentStep !== 1}
           >
             <Form.Item
@@ -2164,7 +2644,11 @@ export function ConfirmDealModal({
                 placeholder="请选择已上架产品套餐"
                 onChange={(productId: number) => {
                   form.setFieldValue("supplierProductPriceId", undefined);
-                  fetchSystemSupplierProductPriceOptions({ productId, page: 1, pageSize: 20 })
+                  fetchSystemSupplierProductPriceOptions({
+                    productId,
+                    page: 1,
+                    pageSize: 20,
+                  })
                     .then((response) => setSupplierPriceOptions(response.items))
                     .catch(() => setSupplierPriceOptions([]));
                   form.validateFields(["channelId"]).catch(() => undefined);
@@ -2188,7 +2672,11 @@ export function ConfirmDealModal({
                 onChange={() => {
                   form.setFieldValue("receiptAccountId", undefined);
                 }}
-                notFoundContent={selectedProductId ? "当前产品套餐暂无可用成交渠道" : "暂无可用成交渠道"}
+                notFoundContent={
+                  selectedProductId
+                    ? "当前产品套餐暂无可用成交渠道"
+                    : "暂无可用成交渠道"
+                }
                 options={availableChannelOptions.map((item) => ({
                   value: item.value,
                   label: item.label,
@@ -2196,7 +2684,9 @@ export function ConfirmDealModal({
               />
             </Form.Item>
             {shouldShowChannelPriceHint ? (
-              <div className="md:col-span-2 text-xs text-amber-600">渠道下暂无对应产品底价。</div>
+              <div className="md:col-span-2 text-xs text-amber-600">
+                渠道下暂无对应产品底价。
+              </div>
             ) : null}
             <Form.Item
               className="md:col-span-2"
@@ -2208,7 +2698,12 @@ export function ConfirmDealModal({
                 showSearch
                 placeholder="不外包时可不选择"
                 onSearch={(keyword) => {
-                  fetchSystemSupplierProductPriceOptions({ keyword, productId: selectedProductId, page: 1, pageSize: 20 })
+                  fetchSystemSupplierProductPriceOptions({
+                    keyword,
+                    productId: selectedProductId,
+                    page: 1,
+                    pageSize: 20,
+                  })
                     .then((response) => setSupplierPriceOptions(response.items))
                     .catch(() => setSupplierPriceOptions([]));
                 }}
@@ -2221,7 +2716,10 @@ export function ConfirmDealModal({
             {selectedSupplierPrice ? (
               <div className="md:col-span-2 text-xs text-slate-500">
                 供应价格：{formatCurrency(selectedSupplierPrice.supplyPrice)}
-                {selectedSupplierPrice.priceUnit ? ` / ${selectedSupplierPrice.priceUnit}` : ""}，订单生效后将自动生成供应商支出。
+                {selectedSupplierPrice.priceUnit
+                  ? ` / ${selectedSupplierPrice.priceUnit}`
+                  : ""}
+                ，订单生效后将自动生成供应商支出。
               </div>
             ) : null}
             {!selectedChannelId ? (
@@ -2244,12 +2742,21 @@ export function ConfirmDealModal({
             {selectedProduct ? (
               <div className="md:col-span-2 rounded-[8px] border border-blue-100 bg-blue-50/70 px-3 py-3 text-xs text-slate-600">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-800">{selectedProduct.productName}</span>
-                  <span className="font-semibold text-blue-700">{selectedProduct.productCode}</span>
+                  <span className="font-semibold text-slate-800">
+                    {selectedProduct.productName}
+                  </span>
+                  <span className="font-semibold text-blue-700">
+                    {selectedProduct.productCode}
+                  </span>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1">
                   <span>证书：{selectedProduct.certificateName || "-"}</span>
-                  <span>套餐价格：{selectedProduct.isAgreementPrice ? "协议价" : `¥${selectedProduct.salePrice ?? 0}`}</span>
+                  <span>
+                    套餐价格：
+                    {selectedProduct.isAgreementPrice
+                      ? "协议价"
+                      : `¥${selectedProduct.salePrice ?? 0}`}
+                  </span>
                   <span>底价：{formatCurrency(effectiveProductBasePrice)}</span>
                   <span>状态：已上架</span>
                 </div>
@@ -2257,25 +2764,41 @@ export function ConfirmDealModal({
             ) : null}
             {selectedProduct ? (
               <div className="md:col-span-2 overflow-hidden rounded-[8px] border border-slate-200 bg-white">
-                <Form.Item hidden name="amount" rules={[{ required: true, message: "成交金额不能为空" }]}>
+                <Form.Item
+                  hidden
+                  name="amount"
+                  rules={[{ required: true, message: "成交金额不能为空" }]}
+                >
                   <InputNumber />
                 </Form.Item>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
                   <div className="min-w-0">
-                    <div className="text-sm font-semibold text-slate-900">本次缴费项目</div>
-                    <div className="mt-1 text-xs text-slate-500">培训费可修改金额，其他费用为固定项。</div>
+                    <div className="text-sm font-semibold text-slate-900">
+                      本次缴费项目
+                    </div>
+                    <div className="mt-1 text-xs text-slate-500">
+                      培训费可修改金额，其他费用为固定项。
+                    </div>
                   </div>
                   <div className="flex items-baseline gap-2 rounded-[8px] bg-emerald-50 px-3 py-2">
-                    <span className="text-xs font-medium text-emerald-700">合计</span>
-                    <span className="text-base font-semibold text-emerald-700">{formatCurrency(selectedFeeTotal)}</span>
+                    <span className="text-xs font-medium text-emerald-700">
+                      合计
+                    </span>
+                    <span className="text-base font-semibold text-emerald-700">
+                      {formatCurrency(selectedFeeTotal)}
+                    </span>
                   </div>
                 </div>
                 <div className="grid grid-cols-1 items-center gap-3 border-b border-slate-100 bg-slate-50/70 px-4 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_180px]">
                   <div className="flex min-w-0 items-center gap-3">
                     <Checkbox checked disabled />
                     <div className="min-w-0">
-                      <div className="truncate font-medium text-slate-900">{trainingFeeLabel}</div>
-                      <div className="mt-0.5 text-xs text-blue-600">默认包含，可修改金额</div>
+                      <div className="truncate font-medium text-slate-900">
+                        {trainingFeeLabel}
+                      </div>
+                      <div className="mt-0.5 text-xs text-blue-600">
+                        默认包含，可修改金额
+                      </div>
                     </div>
                   </div>
                   <Form.Item
@@ -2286,7 +2809,8 @@ export function ConfirmDealModal({
                       {
                         validator: async (_rule, value) => {
                           if (value === undefined || value === null) return;
-                          if (Number(value) <= 0) throw new Error("培训费金额必须大于0");
+                          if (Number(value) <= 0)
+                            throw new Error("培训费金额必须大于0");
                         },
                       },
                     ]}
@@ -2315,11 +2839,17 @@ export function ConfirmDealModal({
                           <div className="flex min-w-0 items-center gap-3">
                             <Checkbox value={item.id} />
                             <div className="min-w-0">
-                              <div className="truncate font-medium text-slate-800">{item.componentName}</div>
-                              <div className="mt-0.5 text-xs text-slate-400">固定费用，可取消</div>
+                              <div className="truncate font-medium text-slate-800">
+                                {item.componentName}
+                              </div>
+                              <div className="mt-0.5 text-xs text-slate-400">
+                                固定费用，可取消
+                              </div>
                             </div>
                           </div>
-                          <span className="pl-8 text-left font-semibold text-slate-700 sm:pl-0 sm:text-right">{formatCurrency(Number(item.amount || 0))}</span>
+                          <span className="pl-8 text-left font-semibold text-slate-700 sm:pl-0 sm:text-right">
+                            {formatCurrency(Number(item.amount || 0))}
+                          </span>
                         </div>
                       ))}
                     </div>
@@ -2329,7 +2859,11 @@ export function ConfirmDealModal({
             ) : null}
             {!isFreeService ? (
               <div className="md:col-span-2 rounded-[8px] border border-slate-100 bg-white px-3 py-3">
-                <Form.Item name="depositEnabled" valuePropName="checked" className="mb-2">
+                <Form.Item
+                  name="depositEnabled"
+                  valuePropName="checked"
+                  className="mb-2"
+                >
                   <Checkbox>支付定金</Checkbox>
                 </Form.Item>
                 {selectedDepositEnabled ? (
@@ -2342,27 +2876,46 @@ export function ConfirmDealModal({
                         {
                           validator: async (_rule, value) => {
                             if (value === undefined || value === null) return;
-                            if (Number(value) <= 0) throw new Error("定金金额必须大于0");
-                            if (dealAmount !== undefined && Number(value) >= Number(dealAmount)) throw new Error("定金金额必须小于成交金额");
+                            if (Number(value) <= 0)
+                              throw new Error("定金金额必须大于0");
+                            if (
+                              dealAmount !== undefined &&
+                              Number(value) >= Number(dealAmount)
+                            )
+                              throw new Error("定金金额必须小于成交金额");
                           },
                         },
                       ]}
                     >
-                      <InputNumber min={0.01} precision={2} className="w-full" placeholder="请输入定金金额" />
+                      <InputNumber
+                        min={0.01}
+                        precision={2}
+                        className="w-full"
+                        placeholder="请输入定金金额"
+                      />
                     </Form.Item>
                     <div className="text-xs text-slate-600">
                       <div>尾款金额：{formatCurrency(balanceAmount)}</div>
-                      <div className="mt-1 text-amber-600">定金支付完成后订单仍不生效，尾款付清后才会生效。</div>
+                      <div className="mt-1 text-amber-600">
+                        定金支付完成后订单仍不生效，尾款付清后才会生效。
+                      </div>
                     </div>
                   </div>
                 ) : null}
               </div>
             ) : null}
-            {selectedChannelId && selectedProductId && selectedChannelBasePrice !== undefined && !isFreeService ? (
+            {selectedChannelId &&
+            selectedProductId &&
+            selectedChannelBasePrice !== undefined &&
+            !isFreeService ? (
               <div className="mb-0 rounded-[8px] border border-emerald-100 bg-emerald-50/70 px-3 py-3 text-xs text-slate-600 md:col-span-2">
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-                  <span>渠道底价：{formatCurrency(Number(selectedChannelBasePrice))}</span>
-                  <span className="font-semibold text-emerald-700">预计返费：{formatCurrency(rebatePreview)}</span>
+                  <span>
+                    渠道底价：{formatCurrency(Number(selectedChannelBasePrice))}
+                  </span>
+                  <span className="font-semibold text-emerald-700">
+                    预计返费：{formatCurrency(rebatePreview)}
+                  </span>
                 </div>
               </div>
             ) : null}
@@ -2398,7 +2951,9 @@ export function ConfirmDealModal({
                   notFoundContent="暂无已配置在线支付的主体"
                   options={businessSubjects.map((item) => ({
                     value: item.id,
-                    label: item.isDefault ? `${item.subjectName}（默认）` : item.subjectName,
+                    label: item.isDefault
+                      ? `${item.subjectName}（默认）`
+                      : item.subjectName,
                   }))}
                 />
               </Form.Item>
@@ -2416,7 +2971,11 @@ export function ConfirmDealModal({
                 className="md:col-span-2"
                 label="到账账户"
                 name="receiptAccountId"
-                rules={selectedDealPayMethod === "BANK_TRANSFER" ? [{ required: true, message: "请选择到账账户" }] : []}
+                rules={
+                  selectedDealPayMethod === "BANK_TRANSFER"
+                    ? [{ required: true, message: "请选择到账账户" }]
+                    : []
+                }
               >
                 <Select
                   showSearch
@@ -2431,7 +2990,9 @@ export function ConfirmDealModal({
                 />
               </Form.Item>
             ) : null}
-            {selectedDealPayMethod === "BANK_TRANSFER" && selectedReceiptAccountId && !selectedServiceFirst ? (
+            {selectedDealPayMethod === "BANK_TRANSFER" &&
+            selectedReceiptAccountId &&
+            !selectedServiceFirst ? (
               <>
                 <Form.Item
                   className="md:col-span-2"
@@ -2452,12 +3013,17 @@ export function ConfirmDealModal({
                         page: 1,
                         pageSize: 10,
                       })
-                        .then((response) => setFundLedgerOptions(response.items))
+                        .then((response) =>
+                          setFundLedgerOptions(response.items),
+                        )
                         .catch(() => setFundLedgerOptions([]));
                     }}
                     onChange={(ledgerId) => {
                       if (ledgerId) {
-                        form.setFieldsValue({ serviceFirst: false, serviceFirstReason: undefined });
+                        form.setFieldsValue({
+                          serviceFirst: false,
+                          serviceFirstReason: undefined,
+                        });
                       } else {
                         form.setFieldValue("fundLedgerId", undefined);
                       }
@@ -2471,13 +3037,30 @@ export function ConfirmDealModal({
                 {selectedFundLedger ? (
                   <div className="md:col-span-2 rounded-[8px] border border-slate-100 bg-slate-50 px-3 py-3 text-xs text-slate-600">
                     <div className="flex flex-wrap gap-x-5 gap-y-1">
-                      <span>流水金额：{formatCurrency(selectedFundLedger.amount)}</span>
-                      <span>已匹配：{formatCurrency(selectedFundLedger.settledAmount)}</span>
-                      <span className="font-semibold text-emerald-700">剩余可匹配：{formatCurrency(selectedFundLedger.unsettledAmount)}</span>
-                      <span>{selectedFundLedger.channelName || (selectedFundLedger.channelId ? `渠道 #${selectedFundLedger.channelId}` : "未关联渠道")}</span>
-                      <span className="text-slate-500">关联流水提交之后将有财务审核后生效</span>
+                      <span>
+                        流水金额：{formatCurrency(selectedFundLedger.amount)}
+                      </span>
+                      <span>
+                        已匹配：
+                        {formatCurrency(selectedFundLedger.settledAmount)}
+                      </span>
+                      <span className="font-semibold text-emerald-700">
+                        剩余可匹配：
+                        {formatCurrency(selectedFundLedger.unsettledAmount)}
+                      </span>
+                      <span>
+                        {selectedFundLedger.channelName ||
+                          (selectedFundLedger.channelId
+                            ? `渠道 #${selectedFundLedger.channelId}`
+                            : "未关联渠道")}
+                      </span>
+                      <span className="text-slate-500">
+                        关联流水提交之后将有财务审核后生效
+                      </span>
                       {selectedChannel?.channelType === "B_CONTRACT" ? (
-                        <span className="text-blue-700">该流水会同步展示到对应企业合同收款记录</span>
+                        <span className="text-blue-700">
+                          该流水会同步展示到对应企业合同收款记录
+                        </span>
                       ) : null}
                     </div>
                   </div>
@@ -2494,7 +3077,11 @@ export function ConfirmDealModal({
             ) : null}
             {!isFreeService && !selectedFundLedgerId ? (
               <>
-                <Form.Item className="md:col-span-2 mb-0" name="serviceFirst" valuePropName="checked">
+                <Form.Item
+                  className="md:col-span-2 mb-0"
+                  name="serviceFirst"
+                  valuePropName="checked"
+                >
                   <Checkbox>先服务后收费</Checkbox>
                 </Form.Item>
                 {selectedServiceFirst ? (
@@ -2510,11 +3097,17 @@ export function ConfirmDealModal({
                       label="申请原因"
                       name="serviceFirstReason"
                       rules={[
-                        { required: true, message: "请输入先服务后收费申请原因" },
+                        {
+                          required: true,
+                          message: "请输入先服务后收费申请原因",
+                        },
                         { max: 1000, message: "申请原因不能超过 1000 个字符" },
                       ]}
                     >
-                      <Input.TextArea rows={3} placeholder="请输入先服务后收费申请原因" />
+                      <Input.TextArea
+                        rows={3}
+                        placeholder="请输入先服务后收费申请原因"
+                      />
                     </Form.Item>
                   </>
                 ) : null}
@@ -2527,16 +3120,26 @@ export function ConfirmDealModal({
                 name="specialTerms"
                 rules={[{ max: 2000, message: "特殊条款不能超过 2000 个字符" }]}
               >
-                <Input.TextArea rows={3} placeholder="有特殊条款或价格变更时，将进入审批" />
+                <Input.TextArea
+                  rows={3}
+                  placeholder="有特殊条款或价格变更时，将进入审批"
+                />
               </Form.Item>
             ) : null}
             <Form.Item
               className="md:col-span-2"
               label="备注"
               name="remark"
-              rules={[{ max: 1000, message: "备注不能超过 1000 个字符" }]}
+              tooltip="填写对应的编码，合场的填写具体合场的时间和周期"
+              rules={[
+                { required: true, whitespace: true, message: "请填写备注" },
+                { max: 1000, message: "备注不能超过 1000 个字符" },
+              ]}
             >
-              <Input.TextArea rows={3} placeholder="请输入备注" />
+              <Input.TextArea
+                rows={3}
+                placeholder="请填写对应的编码；合场请填写具体合场的时间和周期"
+              />
             </Form.Item>
           </ConfirmDealSection>
         </div>

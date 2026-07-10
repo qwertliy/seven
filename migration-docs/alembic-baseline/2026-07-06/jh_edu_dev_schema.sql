@@ -23089,21 +23089,21 @@ COMMENT ON COLUMN public.finance_refund_applications.supplier_refund_processor_i
 -- Name: COLUMN finance_refund_applications.unable_recover_rebate; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.finance_refund_applications.unable_recover_rebate IS '是否无法追回反费';
+COMMENT ON COLUMN public.finance_refund_applications.unable_recover_rebate IS '是否无法追回返费';
 
 
 --
 -- Name: COLUMN finance_refund_applications.unable_recover_rebate_files; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.finance_refund_applications.unable_recover_rebate_files IS '无法追回反费特殊说明文件';
+COMMENT ON COLUMN public.finance_refund_applications.unable_recover_rebate_files IS '无法追回返费特殊说明文件';
 
 
 --
 -- Name: COLUMN finance_refund_applications.rebate_recovery_receivable_id; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.finance_refund_applications.rebate_recovery_receivable_id IS '反费追回应收ID';
+COMMENT ON COLUMN public.finance_refund_applications.rebate_recovery_receivable_id IS '返费追回应收ID';
 
 
 --

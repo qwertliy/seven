@@ -11,14 +11,7 @@ import {
   type TableColumnsType,
 } from "antd";
 import { EyeOutlined } from "@ant-design/icons";
-import {
-  ArrowRight,
-  Check,
-  Clock3,
-  Hourglass,
-  Printer,
-  X,
-} from "lucide-react";
+import { ArrowRight, Check, Clock3, Hourglass, Printer, X } from "lucide-react";
 import {
   approveApprovalTask,
   fetchApprovalInstanceDetail,
@@ -194,7 +187,6 @@ type StudentChangeDiffItem = {
   new_value?: string;
 };
 
-
 const channelProductPriceColumns: TableColumnsType<ChannelProductPriceSnapshot> =
   [
     {
@@ -225,7 +217,7 @@ const channelProductPriceColumns: TableColumnsType<ChannelProductPriceSnapshot> 
         value === null || value === undefined ? "-" : formatCurrency(value),
     },
     {
-      title: "反费金额",
+      title: "返费金额",
       dataIndex: "rebateAmount",
       width: 120,
       render: (value?: number) =>
@@ -271,7 +263,9 @@ function isProductChangeApproval(instance?: ApprovalInstanceItem | null) {
   return instance?.bizType === "crm_c_order_product_change";
 }
 
-function isOrderStudentReplacementApproval(instance?: ApprovalInstanceItem | null) {
+function isOrderStudentReplacementApproval(
+  instance?: ApprovalInstanceItem | null,
+) {
   return instance?.bizType === "crm_c_order_student_replacement";
 }
 
@@ -614,7 +608,11 @@ function ReplacementOrderCard({
         <ReplacementField label="手机号" value={phone || "-"} />
         <ReplacementField label="身份证号" value={idCardNo || "-"} />
         <ReplacementField label="订单状态" value={orderStatus} />
-        <ReplacementField label="报名项目" value={productName} className="md:col-span-2" />
+        <ReplacementField
+          label="报名项目"
+          value={productName}
+          className="md:col-span-2"
+        />
         <ReplacementField label="成交渠道" value={channelName} />
         <ReplacementField label="订单金额" value={amount} />
       </div>
@@ -1291,8 +1289,16 @@ function ApprovalDetailDrawer({
     "extra_payment_amount",
   );
   const productChangeExtraPaymentPaid = Boolean(
-    snapshotValue(productChangeSnapshot, "extraPaymentPaid", "extra_payment_paid") ||
-      snapshotValue(productChangeSnapshot, "extraFundLedgerId", "extra_fund_ledger_id"),
+    snapshotValue(
+      productChangeSnapshot,
+      "extraPaymentPaid",
+      "extra_payment_paid",
+    ) ||
+    snapshotValue(
+      productChangeSnapshot,
+      "extraFundLedgerId",
+      "extra_fund_ledger_id",
+    ),
   );
   const productChangeRefundAmount = snapshotNumber(
     productChangeSnapshot,
@@ -1330,7 +1336,10 @@ function ApprovalDetailDrawer({
     "studentName",
     "student_name",
   );
-  const productChangeStudentPhone = snapshotText(productChangeSnapshot, "phone");
+  const productChangeStudentPhone = snapshotText(
+    productChangeSnapshot,
+    "phone",
+  );
   const productChangeStudentNo = snapshotText(
     productChangeSnapshot,
     "studentNo",
@@ -1393,7 +1402,11 @@ function ApprovalDetailDrawer({
     return isStudentChangeDiffItemList(value) ? value : [];
   }, [instance]);
   useEffect(() => {
-    if (!open || !instance?.bizId || !isOrderStudentReplacementApproval(instance)) {
+    if (
+      !open ||
+      !instance?.bizId ||
+      !isOrderStudentReplacementApproval(instance)
+    ) {
       return;
     }
     let active = true;
@@ -1415,11 +1428,15 @@ function ApprovalDetailDrawer({
     };
   }, [instance?.bizId, open]);
   const replacementSourceSnapshot = useMemo(
-    () => objectValue(studentReplacementDetail?.application?.beforeSnapshot?.order),
+    () =>
+      objectValue(studentReplacementDetail?.application?.beforeSnapshot?.order),
     [studentReplacementDetail],
   );
   const replacementTargetSnapshot = useMemo(
-    () => objectValue(studentReplacementDetail?.application?.afterSnapshot?.targetStudent),
+    () =>
+      objectValue(
+        studentReplacementDetail?.application?.afterSnapshot?.targetStudent,
+      ),
     [studentReplacementDetail],
   );
   const rebateOrderColumns = useMemo<TableColumnsType<RebateSnapshotOrderItem>>(
@@ -1469,7 +1486,7 @@ function ApprovalDetailDrawer({
           value === null || value === undefined ? "-" : formatCurrency(value),
       },
       {
-        title: "反费金额",
+        title: "返费金额",
         dataIndex: "rebateAmount",
         width: 120,
         render: (value?: number) =>
@@ -1928,7 +1945,9 @@ function ApprovalDetailDrawer({
     ],
     [],
   );
-  const approvalFileColumns = useMemo<TableColumnsType<ApprovalSnapshotFileItem>>(
+  const approvalFileColumns = useMemo<
+    TableColumnsType<ApprovalSnapshotFileItem>
+  >(
     () => [
       {
         title: "文件名称",
@@ -2060,17 +2079,24 @@ function ApprovalDetailDrawer({
       ) || null,
     [detail?.tasks, user?.id],
   );
-  const replacementOrderSection = isOrderStudentReplacementApproval(instance) ? (
+  const replacementOrderSection = isOrderStudentReplacementApproval(
+    instance,
+  ) ? (
     <section className="rounded-[8px] border border-[#dfe7f2] bg-white px-7 py-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <ApprovalSectionHeader title="换人明细相关订单" />
           <div className="mt-1 text-xs leading-5 text-[#6b7a99]">
-            申请单号：{studentReplacementDetail?.application?.applicationNo || instance?.bizCode || "-"}
+            申请单号：
+            {studentReplacementDetail?.application?.applicationNo ||
+              instance?.bizCode ||
+              "-"}
           </div>
         </div>
         <div className="rounded-[4px] bg-[#f4f7fb] px-3 py-1 text-[13px] font-semibold leading-5 text-[#344054]">
-          {studentReplacementStatusLabel(studentReplacementDetail?.application?.applicationStatus)}
+          {studentReplacementStatusLabel(
+            studentReplacementDetail?.application?.applicationStatus,
+          )}
         </div>
       </div>
 
@@ -2083,23 +2109,56 @@ function ApprovalDetailDrawer({
           title="原订单"
           badge="审批通过后关闭"
           tone="source"
-          orderNo={sourceOrderDetail?.orderNo || textValue(replacementSourceSnapshot.orderNo, "") || studentReplacementDetail?.application?.sourceOrderNo || "-"}
-          studentId={sourceOrderDetail?.studentId || Number(replacementSourceSnapshot.studentId) || undefined}
+          orderNo={
+            sourceOrderDetail?.orderNo ||
+            textValue(replacementSourceSnapshot.orderNo, "") ||
+            studentReplacementDetail?.application?.sourceOrderNo ||
+            "-"
+          }
+          studentId={
+            sourceOrderDetail?.studentId ||
+            Number(replacementSourceSnapshot.studentId) ||
+            undefined
+          }
           student={textValue(
             sourceOrderDetail?.studentName ||
               sourceOrderDetail?.customerName ||
               replacementSourceSnapshot.studentName ||
               replacementSourceSnapshot.customerName,
           )}
-          phone={textValue(sourceOrderDetail?.phone || replacementSourceSnapshot.phone, "")}
-          idCardNo={textValue(sourceOrderDetail?.idCardNo || replacementSourceSnapshot.idCardNo, "")}
-          productName={sourceOrderDetail?.productName || textValue(replacementSourceSnapshot.productName)}
-          channelName={sourceOrderDetail?.channelName || textValue(replacementSourceSnapshot.channelName)}
-          amount={formatCurrency(Number(sourceOrderDetail?.amount ?? replacementSourceSnapshot.amount ?? 0))}
+          phone={textValue(
+            sourceOrderDetail?.phone || replacementSourceSnapshot.phone,
+            "",
+          )}
+          idCardNo={textValue(
+            sourceOrderDetail?.idCardNo || replacementSourceSnapshot.idCardNo,
+            "",
+          )}
+          productName={
+            sourceOrderDetail?.productName ||
+            textValue(replacementSourceSnapshot.productName)
+          }
+          channelName={
+            sourceOrderDetail?.channelName ||
+            textValue(replacementSourceSnapshot.channelName)
+          }
+          amount={formatCurrency(
+            Number(
+              sourceOrderDetail?.amount ??
+                replacementSourceSnapshot.amount ??
+                0,
+            ),
+          )}
           orderStatus={
             <ReplacementOrderStatus
-              status={sourceOrderDetail?.status || textValue(replacementSourceSnapshot.status, "")}
-              effectStatus={sourceOrderDetail?.orderEffectStatus || textValue(replacementSourceSnapshot.orderEffectStatus, "")}
+              status={
+                sourceOrderDetail?.status ||
+                textValue(replacementSourceSnapshot.status, "")
+              }
+              effectStatus={
+                sourceOrderDetail?.orderEffectStatus ||
+                textValue(replacementSourceSnapshot.orderEffectStatus, "")
+              }
             />
           }
         />
@@ -2117,13 +2176,42 @@ function ApprovalDetailDrawer({
           orderNo={targetOrderDetail?.orderNo || "待生成"}
           studentId={targetOrderDetail?.studentId}
           studentClickable={Boolean(targetOrderDetail?.studentId)}
-          studentHint={targetOrderDetail?.studentId ? undefined : "审批通过后可查看"}
-          student={textValue(targetOrderDetail?.studentName || targetOrderDetail?.customerName || replacementTargetSnapshot.studentName || studentReplacementDetail?.application?.targetStudentName)}
-          phone={textValue(targetOrderDetail?.phone || replacementTargetSnapshot.phone || studentReplacementDetail?.application?.targetPhone, "")}
-          idCardNo={textValue(targetOrderDetail?.idCardNo || replacementTargetSnapshot.idCardNo || studentReplacementDetail?.application?.targetIdCardNo, "")}
-          productName={targetOrderDetail?.productName || textValue(replacementSourceSnapshot.productName)}
-          channelName={targetOrderDetail?.channelName || textValue(replacementSourceSnapshot.channelName)}
-          amount={formatCurrency(Number(targetOrderDetail?.amount ?? replacementSourceSnapshot.amount ?? 0))}
+          studentHint={
+            targetOrderDetail?.studentId ? undefined : "审批通过后可查看"
+          }
+          student={textValue(
+            targetOrderDetail?.studentName ||
+              targetOrderDetail?.customerName ||
+              replacementTargetSnapshot.studentName ||
+              studentReplacementDetail?.application?.targetStudentName,
+          )}
+          phone={textValue(
+            targetOrderDetail?.phone ||
+              replacementTargetSnapshot.phone ||
+              studentReplacementDetail?.application?.targetPhone,
+            "",
+          )}
+          idCardNo={textValue(
+            targetOrderDetail?.idCardNo ||
+              replacementTargetSnapshot.idCardNo ||
+              studentReplacementDetail?.application?.targetIdCardNo,
+            "",
+          )}
+          productName={
+            targetOrderDetail?.productName ||
+            textValue(replacementSourceSnapshot.productName)
+          }
+          channelName={
+            targetOrderDetail?.channelName ||
+            textValue(replacementSourceSnapshot.channelName)
+          }
+          amount={formatCurrency(
+            Number(
+              targetOrderDetail?.amount ??
+                replacementSourceSnapshot.amount ??
+                0,
+            ),
+          )}
           orderStatus={
             targetOrderDetail ? (
               <ReplacementOrderStatus
@@ -2233,7 +2321,9 @@ function ApprovalDetailDrawer({
       printApprovalInstance({
         ...detail,
         printUserName,
-        studentReplacementDetail: isOrderStudentReplacementApproval(detail.instance)
+        studentReplacementDetail: isOrderStudentReplacementApproval(
+          detail.instance,
+        )
           ? studentReplacementDetail
           : undefined,
       });
@@ -2531,7 +2621,11 @@ function ApprovalDetailDrawer({
                   ) : null}
                   {productChangeExtraPaymentAmount > 0 ? (
                     <ApprovalInfoLine
-                      label={productChangeExtraPaymentPaid ? "已补款金额" : "需补款金额"}
+                      label={
+                        productChangeExtraPaymentPaid
+                          ? "已补款金额"
+                          : "需补款金额"
+                      }
                       value={formatCurrency(productChangeExtraPaymentAmount)}
                       tone="payment"
                       strong

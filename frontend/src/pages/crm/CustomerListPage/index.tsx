@@ -243,6 +243,21 @@ function CustomerListPage() {
         ),
       },
       {
+        title: "身份证号",
+        dataIndex: "idCardNo",
+        width: 190,
+        render: (value?: string) => (
+          <MaskedCopyText
+            value={value}
+            masked
+            maskType="idCard"
+            tooltipTitle="点击复制身份证号"
+            copySuccessMessage="身份证号已复制"
+            copyErrorMessage="复制身份证号失败"
+          />
+        ),
+      },
+      {
         title: "微信",
         dataIndex: "wechat",
         width: 140,
@@ -362,6 +377,7 @@ function CustomerListPage() {
           studentId: latestStudentOrder.studentId,
           customerName: latestStudentOrder.customerName || dealCustomerSnapshot.customerName,
           phone: latestStudentOrder.phone || dealCustomerSnapshot.phone,
+          idCardNo: dealCustomerSnapshot.idCardNo,
           sex: dealCustomerSnapshot.sex,
           wechat: dealCustomerSnapshot.wechat,
           education: dealCustomerSnapshot.education,
@@ -372,6 +388,7 @@ function CustomerListPage() {
       return {
         customerName: dealCustomerSnapshot.customerName,
         phone: dealCustomerSnapshot.phone,
+        idCardNo: dealCustomerSnapshot.idCardNo,
         sex: dealCustomerSnapshot.sex,
         wechat: dealCustomerSnapshot.wechat,
         education: dealCustomerSnapshot.education,
@@ -732,4 +749,3 @@ function CustomerListPage() {
 }
 
 export default CustomerListPage;
-

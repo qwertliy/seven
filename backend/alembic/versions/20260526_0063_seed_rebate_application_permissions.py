@@ -23,7 +23,7 @@ PERMISSIONS = (
     ("finance:rebate-application:submit", "提交返费审批", "BUTTON", None, None, "finance:rebate-application:menu", 3),
     ("finance:rebate-application:pay", "确认返费付款", "BUTTON", None, None, "finance:rebate-application:menu", 4),
     ("finance:rebate-application:export", "导出返费支出", "BUTTON", None, None, "finance:rebate-application:menu", 5),
-    ("crm:c-deal:rebate-apply", "申请反费", "BUTTON", None, None, "crm:c-deal:list", 9),
+    ("crm:c-deal:rebate-apply", "申请返费", "BUTTON", None, None, "crm:c-deal:list", 9),
 )
 
 

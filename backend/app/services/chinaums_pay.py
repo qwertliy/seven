@@ -939,7 +939,7 @@ def finalize_paid_order(
             order.payment_business_subject_id = payment_order.business_subject_id
             order.payment_business_subject_name = payment_order.business_subject_name
             order.payment_business_subject_snapshot = payment_order.business_subject_snapshot
-    if order.payment_status == "PAID" and order.service_first:
+    if order.payment_status == "PAID":
         from app.services.finance import sync_order_receivable_after_payment
 
         sync_order_receivable_after_payment(db, order, current_user)

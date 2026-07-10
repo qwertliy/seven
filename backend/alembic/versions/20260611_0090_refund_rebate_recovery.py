@@ -65,9 +65,9 @@ def upgrade() -> None:
             ["rebate_recovery_receivable_id"],
             ["id"],
         )
-    _set_column_comment(connection, "finance_refund_applications", "unable_recover_rebate", "是否无法追回反费")
-    _set_column_comment(connection, "finance_refund_applications", "unable_recover_rebate_files", "无法追回反费特殊说明文件")
-    _set_column_comment(connection, "finance_refund_applications", "rebate_recovery_receivable_id", "反费追回应收ID")
+    _set_column_comment(connection, "finance_refund_applications", "unable_recover_rebate", "是否无法追回返费")
+    _set_column_comment(connection, "finance_refund_applications", "unable_recover_rebate_files", "无法追回返费特殊说明文件")
+    _set_column_comment(connection, "finance_refund_applications", "rebate_recovery_receivable_id", "返费追回应收ID")
 
 
 def downgrade() -> None:

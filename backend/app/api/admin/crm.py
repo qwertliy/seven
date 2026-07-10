@@ -38,6 +38,7 @@ from app.schemas.crm import (
     CLeadReminderUpdateRequest,
     CLeadStageUpdateRequest,
     CLeadUpdateRequest,
+    COrderProductChangeFundLedgerConfirmRequest,
     COrderProductChangeApplicationCreateRequest,
     COrderStudentReplacementApplicationCreateRequest,
     COrderRefundApplicationBatchCreateRequest,
@@ -194,6 +195,8 @@ from app.services.c_order_refunds import batch_create_c_order_refund_application
 from app.services.c_order_product_changes import (
     create_c_order_product_change_application,
     create_product_change_payment_qrcode,
+    confirm_product_change_bank_transfer_payment,
+    list_c_order_product_change_candidates,
     list_c_order_product_change_applications,
     preview_c_order_product_change,
     simulate_product_change_extra_payment,
@@ -1032,6 +1035,7 @@ def list_c_orders_route(
     work_level_id: int | None = Query(default=None, alias="workLevelId"),
     work_direction_id: int | None = Query(default=None, alias="workDirectionId"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
+    teacher_id: int | None = Query(default=None, alias="teacherId"),
     has_invoice: bool | None = Query(default=None, alias="hasInvoice"),
     created_at_start: str | None = Query(default=None, alias="createdAtStart"),
     created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
@@ -1061,6 +1065,7 @@ def list_c_orders_route(
         work_level_id=work_level_id,
         work_direction_id=work_direction_id,
         owner_id=owner_id,
+        teacher_id=teacher_id,
         has_invoice=has_invoice,
         created_at_start=created_at_start,
         created_at_end=created_at_end,
@@ -1097,6 +1102,7 @@ def export_c_orders_route(
     work_level_id: int | None = Query(default=None, alias="workLevelId"),
     work_direction_id: int | None = Query(default=None, alias="workDirectionId"),
     owner_id: int | None = Query(default=None, alias="ownerId"),
+    teacher_id: int | None = Query(default=None, alias="teacherId"),
     has_invoice: bool | None = Query(default=None, alias="hasInvoice"),
     created_at_start: str | None = Query(default=None, alias="createdAtStart"),
     created_at_end: str | None = Query(default=None, alias="createdAtEnd"),
@@ -1124,6 +1130,7 @@ def export_c_orders_route(
         work_level_id=work_level_id,
         work_direction_id=work_direction_id,
         owner_id=owner_id,
+        teacher_id=teacher_id,
         has_invoice=has_invoice,
         created_at_start=created_at_start,
         created_at_end=created_at_end,
@@ -1133,6 +1140,19 @@ def export_c_orders_route(
         sort_order=sort_order,
     )
     return _csv_response("成交订单列表.csv", rows)
+
+
+@router.get("/crm/c-deals/product-change-candidates")
+@audit_log(module="crm", module_name="CRM管理", operation_type="QUERY", action="crm:c-order:product-change-apply", default_content="搜索产品变更候选订单")
+def list_c_order_product_change_candidates_route(
+    keyword: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=50, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change-apply")),
+):
+    """Search candidate source orders for product change."""
+    return success_response(list_c_order_product_change_candidates(db, current_user, keyword, page=page, page_size=page_size), get_request_id())
 
 
 @router.post("/crm/c-deals/{order_id}/simulate-payment")
@@ -1340,6 +1360,7 @@ def get_c_order_ledger_records_route(
 def preview_c_order_product_change_route(
     order_id: int,
     target_product_id: int = Query(alias="targetProductId"),
+    source_keyword: str | None = Query(default=None, alias="sourceKeyword"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change-apply")),
     operation_scope: dict = Depends(
@@ -1350,7 +1371,7 @@ def preview_c_order_product_change_route(
     ),
 ):
     """Preview product change fee differences for one C-end order."""
-    return success_response(preview_c_order_product_change(db, order_id, target_product_id, current_user, operation_scope), get_request_id())
+    return success_response(preview_c_order_product_change(db, order_id, target_product_id, current_user, operation_scope, source_keyword), get_request_id())
 
 
 @router.post("/crm/c-deals/{order_id}/product-change-applications")
@@ -1444,6 +1465,18 @@ def sync_product_change_payment_status_route(
 ):
     """Sync product change extra-payment status."""
     return success_response(sync_product_change_payment_status(db, application_id, payload, current_user), get_request_id())
+
+
+@router.post("/crm/c-deals/product-change-applications/{application_id}/extra-payment/fund-ledger")
+@audit_log(module="crm", module_name="CRM管理", operation_type="UPDATE", action="crm:c-order:product-change:pay", default_content="确认产品变更对公转账补款")
+def confirm_product_change_bank_transfer_payment_route(
+    application_id: int,
+    payload: COrderProductChangeFundLedgerConfirmRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:product-change:pay")),
+):
+    """Confirm product-change extra payment by bank-transfer fund ledger."""
+    return success_response(confirm_product_change_bank_transfer_payment(db, application_id, payload.fund_ledger_id, current_user, payload.remark), get_request_id())
 
 
 @router.post("/crm/c-deals/product-change-applications/{application_id}/simulate-payment")
