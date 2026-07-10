@@ -10,6 +10,13 @@ function hasEffectiveOrderStatus(order?: COrderItem | null) {
   return !order?.orderEffectStatus || order.orderEffectStatus === "VALID";
 }
 
+function canUseFinancialActions(order?: COrderItem | null) {
+  return Boolean(
+    order &&
+    (hasEffectiveOrderStatus(order) || (order.orderEffectStatus === "INVALID" && order.orderEffectReason === "PRODUCT_CHANGED")),
+  );
+}
+
 /**
  * Return whether a C-end order still needs the customer contract to be signed.
  */
@@ -95,7 +102,7 @@ export function remainingCOrderRefundAmount(order: COrderItem) {
  */
 export function canApplyCOrderRefund(order: COrderItem) {
   return (
-    hasEffectiveOrderStatus(order) &&
+    canUseFinancialActions(order) &&
     order.status !== "PENDING_PAY" &&
     order.status !== "CANCELLED" &&
     order.status !== "CANCELED" &&
@@ -149,7 +156,7 @@ export function canApplyCOrderInvoice(order: COrderItem) {
     order.paymentStatus === "PAID" &&
     order.status !== "CANCELLED" &&
     order.status !== "CANCELED" &&
-    hasEffectiveOrderStatus(order) &&
+    canUseFinancialActions(order) &&
     availableCOrderInvoiceAmount(order) > 0
   );
 }
@@ -162,7 +169,7 @@ export function canApplyCOrderAdvanceInvoice(order: COrderItem) {
     order.paymentStatus === "UNPAID" &&
     order.status !== "CANCELLED" &&
     order.status !== "CANCELED" &&
-    hasEffectiveOrderStatus(order) &&
+    canUseFinancialActions(order) &&
     availableCOrderInvoiceAmount(order) > 0
   );
 }

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 
 from sqlalchemy import create_engine
@@ -2370,15 +2371,16 @@ def test_product_change_qrcode_uses_source_order_receipt_account_subject(monkeyp
         assert payment_order.business_subject_name == "重庆锦辉职业培训学校"
         assert payment_order.payment_config_id == payment_config.id
         assert payment_order.payment_config_snapshot["businessSubjectId"] == 13
-        assert order.payment_business_subject_id == 13
-        assert order.status == "PENDING_EXTRA_PAYMENT"
-        assert order.payment_status == "PARTIAL"
+        assert payment_order.order_id is None
+        assert order.payment_business_subject_id is None
+        assert order.status == "PAID"
+        assert order.payment_status == "PAID"
     finally:
         db.close()
 
 
-def test_product_change_extra_payment_marks_source_order_pending() -> None:
-    """Verify product-change extra-payment approval updates the source order status."""
+def test_product_change_extra_payment_keeps_source_order_paid() -> None:
+    """Verify product-change extra-payment approval does not mutate the source order status."""
     db = _make_db()
     try:
         user = _seed_user(db)
@@ -2401,8 +2403,8 @@ def test_product_change_extra_payment_marks_source_order_pending() -> None:
         db.refresh(item)
 
         assert item.change_status == "PENDING_EXTRA_PAYMENT"
-        assert order.status == "PENDING_EXTRA_PAYMENT"
-        assert order.payment_status == "PARTIAL"
+        assert order.status == "PAID"
+        assert order.payment_status == "PAID"
     finally:
         db.close()
 
@@ -2500,13 +2502,40 @@ def test_product_change_extra_payment_submits_approval_after_payment() -> None:
         db.commit()
         db.refresh(order)
         db.refresh(item)
+        target_order = db.query(COrder).filter(COrder.id == item.target_order_id).one()
 
         assert item.approval_status == "APPROVED"
         assert item.change_status == "APPLIED"
-        assert order.product_id == data["level_product"].id
-        assert order.product_name == data["level_product"].product_name
+        assert item.target_order_no == target_order.order_no
+        assert order.product_id == data["source_product"].id
+        assert order.product_name == data["source_product"].product_name
+        assert order.order_effect_status == "INVALID"
+        assert order.order_effect_reason == "PRODUCT_CHANGED"
         assert order.status == "PAID"
         assert order.payment_status == "PAID"
+        assert target_order.source_type == "PRODUCT_CHANGE"
+        assert target_order.source_id == item.id
+        assert target_order.product_id == data["level_product"].id
+        assert target_order.product_name == data["level_product"].product_name
+        assert target_order.amount == Decimal("400.00")
+        assert target_order.owner_id == user.id
+        target_fee_rows = db.query(COrderFeeItem).filter(COrderFeeItem.order_id == target_order.id, COrderFeeItem.is_deleted.is_(False)).all()
+        assert len(target_fee_rows) == 1
+        assert target_fee_rows[0].product_id == data["level_product"].id
+        assert target_fee_rows[0].source_component_id is None
+        assert target_fee_rows[0].component_type == "COURSE_FEE"
+        assert target_fee_rows[0].amount == Decimal("1680.00")
+        assert target_fee_rows[0].paid_amount == Decimal("1680.00")
+        assert target_fee_rows[0].snapshot_json["source"] == "product_change_source_fee_migration"
+        assert target_fee_rows[0].snapshot_json["targetFeeTotal"] == 1680.0
+        assert target_fee_rows[0].snapshot_json["trainingFeeRecalculatedAmount"] == 1680.0
+        source_fee_rows = db.query(COrderFeeItem).filter(COrderFeeItem.order_id == order.id, COrderFeeItem.is_deleted.is_(False)).all()
+        assert source_fee_rows == []
+
+        payment_record = db.query(CPaymentRecord).filter(CPaymentRecord.target_type == "C_ORDER_PRODUCT_CHANGE", CPaymentRecord.target_id == item.id).one()
+        ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.source_table == "c_order_product_change_applications", FinanceFundLedger.source_id == item.id).one()
+        assert payment_record.order_id == target_order.id
+        assert ledger.order_id == target_order.id
     finally:
         db.close()
 
@@ -2852,16 +2881,18 @@ def test_product_change_can_reuse_soft_deleted_fee_component_after_multiple_chan
         db.flush()
         _apply_product_change(db, first_change, user)
         db.commit()
+        db.refresh(first_change)
+        first_target_order = db.query(COrder).filter(COrder.id == first_change.target_order_id).one()
 
         second_change = COrderProductChangeApplication(
             application_no="PC202606300002",
-            order_id=order.id,
-            order_no=order.order_no,
+            order_id=first_target_order.id,
+            order_no=first_target_order.order_no,
             customer_id=customer.id,
-            source_product_id=target_product.id,
-            source_product_name=target_product.product_name,
-            source_certificate_id=target_certificate.id,
-            source_certificate_name=target_certificate.certificate_name,
+            source_product_id=first_target_order.product_id,
+            source_product_name=first_target_order.product_name,
+            source_certificate_id=first_target_order.certificate_id,
+            source_certificate_name=first_target_order.certificate_name,
             target_product_id=source_product.id,
             target_product_name=source_product.product_name,
             target_certificate_id=source_certificate.id,
@@ -2892,20 +2923,30 @@ def test_product_change_can_reuse_soft_deleted_fee_component_after_multiple_chan
         db.flush()
         _apply_product_change(db, second_change, user)
         db.commit()
+        db.refresh(second_change)
+        second_target_order = db.query(COrder).filter(COrder.id == second_change.target_order_id).one()
 
-        active_rows = db.query(COrderFeeItem).filter(COrderFeeItem.order_id == order.id, COrderFeeItem.is_deleted.is_(False)).all()
-        deleted_source_rows = (
-            db.query(COrderFeeItem)
-            .filter(
-                COrderFeeItem.order_id == order.id,
-                COrderFeeItem.source_component_id == source_component.id,
-                COrderFeeItem.is_deleted.is_(True),
-            )
-            .all()
-        )
-        assert len(active_rows) == 1
-        assert active_rows[0].source_component_id == source_component.id
-        assert len(deleted_source_rows) == 1
+        source_rows = db.query(COrderFeeItem).filter(COrderFeeItem.order_id == order.id, COrderFeeItem.is_deleted.is_(False)).all()
+        first_target_rows = db.query(COrderFeeItem).filter(COrderFeeItem.order_id == first_target_order.id, COrderFeeItem.is_deleted.is_(False)).all()
+        second_target_rows = db.query(COrderFeeItem).filter(COrderFeeItem.order_id == second_target_order.id, COrderFeeItem.is_deleted.is_(False)).all()
+        assert order.product_id == source_product.id
+        assert order.order_effect_status == "INVALID"
+        assert first_target_order.product_id == target_product.id
+        assert first_target_order.order_effect_status == "INVALID"
+        assert second_target_order.product_id == source_product.id
+        assert second_target_order.order_effect_status == "VALID"
+        assert source_rows == []
+        first_target_by_type = {row.component_type: row for row in first_target_rows}
+        assert first_target_by_type == {}
+        second_target_by_type = {row.component_type: row for row in second_target_rows}
+        assert len(second_target_rows) == 2
+        assert second_target_by_type["APPRAISAL_FEE"].source_component_id == source_component.id
+        assert second_target_by_type["APPRAISAL_FEE"].amount == Decimal("295.00")
+        assert second_target_by_type["APPRAISAL_FEE"].paid_amount == Decimal("295.00")
+        assert second_target_by_type["COURSE_FEE"].amount == Decimal("985.00")
+        assert second_target_by_type["COURSE_FEE"].paid_amount == Decimal("985.00")
+        assert second_target_by_type["COURSE_FEE"].snapshot_json["targetFeeTotal"] == 1280.0
+        assert second_target_by_type["COURSE_FEE"].snapshot_json["trainingFeeRecalculatedAmount"] == 985.0
     finally:
         db.close()
 
@@ -2946,7 +2987,10 @@ def test_product_change_special_sync_uses_certificate_dimension_operation(monkey
         sync_applied_product_change_to_hanlian_academy(db, item.id, user)
 
         db.refresh(order)
-        assert order.legacy_class_id == 202
+        db.refresh(item)
+        target_order = db.query(COrder).filter(COrder.id == item.target_order_id).one()
+        assert order.legacy_class_id == 101
+        assert target_order.legacy_class_id == 202
         assert [call[0] for call in calls] == [
             "http://localhost:8082/api/suffix/new-system/synchronous/acceptSpecialSync",
         ]
@@ -3037,9 +3081,11 @@ def test_product_change_special_sync_failure_records_without_rollback(monkeypatc
 
         db.refresh(item)
         db.refresh(order)
+        target_order = db.query(COrder).filter(COrder.id == item.target_order_id).one()
         record = db.query(HanlianAcademyStudentSyncRecord).filter(HanlianAcademyStudentSyncRecord.sync_scene == f"PRODUCT_CHANGE_{item.id}").one()
         assert item.change_status == "APPLIED"
-        assert order.legacy_class_id == 303
+        assert order.legacy_class_id == 101
+        assert target_order.legacy_class_id == 303
         assert record.status == "FAILED"
         assert "special sync unavailable" in (record.last_error or "")
     finally:
@@ -3080,9 +3126,12 @@ def test_product_change_special_sync_missing_target_mapping_records_failure(monk
         sync_applied_product_change_to_hanlian_academy(db, item.id, user)
 
         db.refresh(order)
+        db.refresh(item)
+        target_order = db.query(COrder).filter(COrder.id == item.target_order_id).one()
         record = db.query(HanlianAcademyStudentSyncRecord).filter(HanlianAcademyStudentSyncRecord.sync_scene == f"PRODUCT_CHANGE_{item.id}").one()
         assert item.change_status == "APPLIED"
-        assert order.legacy_class_id is None
+        assert order.legacy_class_id == 101
+        assert target_order.legacy_class_id is None
         assert calls == []
         assert record.status == "FAILED"
         assert "new_product_class_id" in (record.last_error or "")

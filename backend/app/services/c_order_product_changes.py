@@ -5,7 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from time import perf_counter
 from typing import Any
 
-from sqlalchemy import func, or_, text
+from sqlalchemy import func, inspect as sa_inspect, or_, text
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
@@ -20,6 +20,7 @@ from app.models.business import (
     COrderRefundApplication,
     CPaymentOrder,
     CPaymentRecord,
+    FinanceFundLedgerAllocation,
     FinanceFundLedger,
     FinanceAppraisalFeeApplication,
     FinanceAppraisalFeeApplicationItem,
@@ -50,7 +51,16 @@ from app.services.chinaums_pay import (
     _qr_code_id,
     refund_chinaums_payment,
 )
-from app.services.crm_c import assert_c_order_operation_scope, _assert_c_order_access, _generate_biz_no, _money, _normalize_text, _now_iso
+from app.services.crm import _get_user_profile_map
+from app.services.crm_c import (
+    assert_c_order_operation_scope,
+    _assert_c_order_access,
+    _generate_biz_no,
+    _money,
+    _normalize_phone,
+    _normalize_text,
+    _now_iso,
+)
 from app.services.course_products import ensure_product_fee_snapshot
 
 
@@ -67,6 +77,88 @@ ACTIVE_CHANGE_STATUSES = {
 
 NORMAL_REFUND_STATUSES = {"REFUND_SUCCESS", "REFUNDING", "FINANCE_PENDING", "SUPPLIER_REFUND_PENDING"}
 PRODUCT_CHANGE_EXTRA_PAYMENT_ORDER_STATUSES = {"PENDING_EXTRA_PAYMENT", "EXTRA_PAYMENT_PENDING_CONFIRM"}
+PRODUCT_CHANGE_NEW_ORDER_SOURCE_TYPE = "PRODUCT_CHANGE"
+PRODUCT_CHANGE_INVALID_REASON = "PRODUCT_CHANGED"
+PRODUCT_CHANGE_APPLIED_MODE_NEW_ORDER = "CREATE_TARGET_ORDER"
+PRODUCT_CHANGE_ORDER_CLONE_EXCLUDED_COLUMNS = {
+    "id",
+    "created_at",
+    "updated_at",
+    "order_no",
+    "owner_id",
+    "product_id",
+    "product_name",
+    "course_name",
+    "certificate_type",
+    "certificate_id",
+    "certificate_name",
+    "amount",
+    "paid_amount",
+    "revenue_amount",
+    "commission_base_amount",
+    "payment_status",
+    "status",
+    "deal_pay_method",
+    "payment_business_subject_id",
+    "payment_business_subject_name",
+    "payment_business_subject_snapshot",
+    "receipt_account_id",
+    "receipt_account_snapshot",
+    "deposit_enabled",
+    "deposit_amount",
+    "fund_ledger_id",
+    "fund_ledger_approval_status",
+    "fund_ledger_approval_instance_id",
+    "fund_ledger_snapshot",
+    "free_service_approval_status",
+    "free_service_approval_instance_id",
+    "service_first",
+    "service_first_approval_status",
+    "service_first_approval_instance_id",
+    "service_first_approved_at",
+    "service_first_reason",
+    "source_type",
+    "source_id",
+    "legacy_student_id",
+    "legacy_student_num",
+    "legacy_class_id",
+    "enrollment_status",
+    "student_order_type",
+    "exam_status",
+    "exam_next_action",
+    "certificate_status",
+    "certificate_receiver_type",
+    "certificate_received_at",
+    "certificate_receive_file",
+    "receivable_amount",
+    "unpaid_amount",
+    "refunded_amount",
+    "paid_at",
+    "invoice_status",
+    "refund_status",
+    "order_effect_status",
+    "order_effect_reason",
+    "expire_at",
+    "canceled_at",
+    "cancel_reason",
+    "supplier_id",
+    "supplier_product_price_id",
+    "supplier_name_snapshot",
+    "supplier_product_name_snapshot",
+    "supplier_price_snapshot",
+    "supplier_price_unit_snapshot",
+    "supplier_bound_at",
+    "supplier_bound_by",
+    "source_owner_id",
+    "teacher_id",
+    "teaching_class_id",
+    "apply_time",
+    "certificate_number",
+    "legacy_payload",
+    "created_by",
+    "updated_by",
+    "remark",
+}
 
 
 def _to_decimal(value: object | None) -> Decimal:
@@ -100,27 +192,13 @@ def _operator_id(operator: UnifiedUser | None, *fallback_ids: int | None) -> int
 
 
 def _sync_order_status_for_extra_payment(db: Session, item: COrderProductChangeApplication, operator_id: int | None) -> None:
-    """Reflect active product-change extra-payment state on the source order."""
-    if item.change_status not in PRODUCT_CHANGE_EXTRA_PAYMENT_ORDER_STATUSES:
-        return
-    order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
-    if order is None:
-        return
-    order.status = "PENDING_EXTRA_PAYMENT"
-    order.payment_status = "PARTIAL" if _to_decimal(order.paid_amount) > Decimal("0.00") else "UNPAID"
-    order.updated_by = operator_id
-    db.add(order)
+    """Keep the extra-payment state on the application instead of mutating the source order."""
+    return
 
 
 def _restore_order_status_after_extra_payment_wait(db: Session, item: COrderProductChangeApplication, operator_id: int | None) -> None:
-    """Restore the source order when product-change extra payment no longer waits for payment."""
-    order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
-    if order is None or order.status != "PENDING_EXTRA_PAYMENT":
-        return
-    order.status = "PAID"
-    order.payment_status = "PAID"
-    order.updated_by = operator_id
-    db.add(order)
+    """No-op for the new-order product-change flow."""
+    return
 
 
 def _active_receipt_account_by_id(db: Session, receipt_account_id: int | None) -> SystemReceiptAccount | None:
@@ -166,16 +244,11 @@ def _active_business_subject_or_none(db: Session, subject_id: int | None) -> Sys
 
 
 def _ensure_order_payment_subject(db: Session, order: COrder, payment_order: CPaymentOrder | None = None) -> SystemInvoiceSubject | None:
-    """Resolve and persist the product-change payment subject on the source order and payment order."""
+    """Resolve the product-change payment subject without changing the source order."""
     subject = _active_business_subject_or_none(db, _product_change_payment_subject_id(db, order, payment_order))
     if subject is None:
         return None
     snapshot = _business_subject_snapshot(subject)
-    if order.payment_business_subject_id != subject.id:
-        order.payment_business_subject_id = subject.id
-        order.payment_business_subject_name = subject.subject_name
-        order.payment_business_subject_snapshot = snapshot
-        db.add(order)
     if payment_order is not None and payment_order.business_subject_id != subject.id:
         payment_order.business_subject_id = subject.id
         payment_order.business_subject_name = subject.subject_name
@@ -316,6 +389,172 @@ def _target_fee_snapshot(db: Session, product: CourseProduct) -> list[dict[str, 
     return items
 
 
+def _fee_snapshot_value(item: dict[str, Any], key: str, default: Any = None) -> Any:
+    """Return a value from a fee snapshot with snake-case fallback."""
+    if key in item:
+        return item.get(key)
+    snake_key = "".join([f"_{char.lower()}" if char.isupper() else char for char in key]).lstrip("_")
+    return item.get(snake_key, default)
+
+
+def _create_product_change_target_fee_items(
+    db: Session,
+    target_order: COrder,
+    source_order: COrder,
+    item: COrderProductChangeApplication,
+    operator_id: int,
+) -> list[COrderFeeItem]:
+    """Move source fee details to target order and recalculate training fee by deal price."""
+    db.query(COrderFeeItem).filter(COrderFeeItem.order_id == target_order.id, COrderFeeItem.is_deleted.is_(False)).update(
+        {COrderFeeItem.is_deleted: True, COrderFeeItem.updated_by: operator_id},
+        synchronize_session=False,
+    )
+    source_rows = (
+        db.query(COrderFeeItem)
+        .filter(COrderFeeItem.order_id == source_order.id, COrderFeeItem.is_deleted.is_(False))
+        .order_by(COrderFeeItem.id.asc())
+        .all()
+    )
+    if not source_rows:
+        ensure_product_fee_snapshot(db, source_order, operator_id)
+        db.flush()
+        source_rows = (
+            db.query(COrderFeeItem)
+            .filter(COrderFeeItem.order_id == source_order.id, COrderFeeItem.is_deleted.is_(False))
+            .order_by(COrderFeeItem.id.asc())
+            .all()
+        )
+    if not source_rows:
+        return ensure_product_fee_snapshot(db, target_order, operator_id)
+    rows: list[COrderFeeItem] = []
+    target_fee_total = _product_change_target_fee_total(item)
+    non_training_total = sum(
+        (
+            _to_decimal(source_row.amount)
+            for source_row in source_rows
+            if source_row.component_type != "COURSE_FEE" and source_row.component_name != "培训费"
+        ),
+        Decimal("0.00"),
+    )
+    training_fee_amount = (target_fee_total - non_training_total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if training_fee_amount < 0:
+        raise AppError(
+            "C-ORDER-PRODUCT-CHANGE-FEE-001",
+            "产品变更新订单成交价不能小于原订单非培训费费用项合计",
+            400,
+        )
+    training_fee_applied = False
+    for source_row in source_rows:
+        is_training_fee = source_row.component_type == "COURSE_FEE" or source_row.component_name == "培训费"
+        amount = _to_decimal(source_row.amount)
+        recalculated_amount: Decimal | None = None
+        if is_training_fee and not training_fee_applied:
+            amount = training_fee_amount
+            recalculated_amount = training_fee_amount
+            training_fee_applied = True
+        elif is_training_fee:
+            source_row.is_deleted = True
+            source_row.updated_by = operator_id
+            db.add(source_row)
+            continue
+        fee_item = COrderFeeItem(
+            order_id=target_order.id,
+            product_id=target_order.product_id,
+            source_component_id=source_row.source_component_id,
+            component_code=source_row.component_code,
+            component_name=source_row.component_name,
+            component_type=source_row.component_type,
+            amount=amount,
+            paid_amount=0,
+            refunded_amount=0,
+            revenue_included=source_row.revenue_included,
+            commission_included=source_row.commission_included,
+            refundable=source_row.refundable,
+            payable_required=source_row.payable_required,
+            payable_type=source_row.payable_type,
+            payable_status="PENDING" if source_row.payable_required else "NONE",
+            payout_limit=source_row.payout_limit,
+            payout_count=0,
+            payout_status="NONE",
+            payee_type=source_row.payee_type,
+            payee_id=source_row.payee_id,
+            payee_name=source_row.payee_name,
+            payee_snapshot=source_row.payee_snapshot or {},
+            owner_id=target_order.owner_id,
+            created_by=operator_id,
+            updated_by=operator_id,
+            snapshot_json={
+                **(source_row.snapshot_json or {}),
+                "source": "product_change_source_fee_migration",
+                "sourceOrderId": source_order.id,
+                "sourceOrderNo": source_order.order_no,
+                "sourceFeeItemId": source_row.id,
+                "targetFeeTotal": _money(target_fee_total),
+                "trainingFeeRecalculatedAmount": _money(recalculated_amount) if recalculated_amount is not None else None,
+                "productChangeApplicationId": item.id,
+                "productChangeApplicationNo": item.application_no,
+            },
+        )
+        db.add(fee_item)
+        rows.append(fee_item)
+        source_row.is_deleted = True
+        source_row.updated_by = operator_id
+        db.add(source_row)
+    if not training_fee_applied:
+        fee_item = COrderFeeItem(
+            order_id=target_order.id,
+            product_id=target_order.product_id,
+            source_component_id=None,
+            component_code="PRODUCTCHANGEEXTRACOURSEFEE",
+            component_name="培训费",
+            component_type="COURSE_FEE",
+            amount=training_fee_amount,
+            paid_amount=0,
+            refunded_amount=0,
+            revenue_included=True,
+            commission_included=True,
+            refundable=True,
+            payable_required=False,
+            payable_type="NONE",
+            payable_status="NONE",
+            payout_limit=1,
+            payout_count=0,
+            payout_status="NONE",
+            owner_id=target_order.owner_id,
+            created_by=operator_id,
+            updated_by=operator_id,
+            snapshot_json={
+                "source": "product_change_training_fee_recalculation",
+                "sourceOrderId": source_order.id,
+                "sourceOrderNo": source_order.order_no,
+                "targetFeeTotal": _money(target_fee_total),
+                "trainingFeeRecalculatedAmount": _money(training_fee_amount),
+                "productChangeApplicationId": item.id,
+                "productChangeApplicationNo": item.application_no,
+            },
+        )
+        db.add(fee_item)
+        rows.append(fee_item)
+    revenue_amount = sum((_to_decimal(row.amount) for row in rows if row.revenue_included), Decimal("0.00"))
+    commission_amount = sum((_to_decimal(row.amount) for row in rows if row.commission_included), Decimal("0.00"))
+    target_order.revenue_amount = _money(revenue_amount)
+    target_order.commission_base_amount = _money(commission_amount)
+    db.add(target_order)
+    return rows
+
+
+def _sync_product_change_target_fee_item_payments(
+    fee_items: list[COrderFeeItem],
+    paid_amount: Decimal,
+    operator_id: int,
+) -> None:
+    """Mark migrated product-change fee details as fully paid for service-right display."""
+    for fee_item in fee_items:
+        amount = _to_decimal(fee_item.amount)
+        fee_item.paid_amount = _money(amount)
+        fee_item.updated_by = operator_id
+
+
 def _sum_fee(items: list[dict[str, Any]], predicate: str | None = None) -> Decimal:
     """Sum fee snapshot amounts, optionally by boolean flag."""
     total = Decimal("0.00")
@@ -395,6 +634,40 @@ def _validate_product_change_deal_price(source_total: Decimal, target_total: Dec
     return normalized.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+def _student_other_active_product_ids(db: Session, order: COrder) -> set[int]:
+    """Return active product ids from the same student's other orders."""
+    conditions = []
+    if order.student_id:
+        conditions.append(COrder.student_id == order.student_id)
+    normalized_phone = _normalize_phone(order.phone)
+    if normalized_phone:
+        conditions.append(COrder.phone == normalized_phone)
+    if not conditions:
+        return set()
+    rows = (
+        db.query(COrder.product_id)
+        .filter(
+            COrder.is_deleted.is_(False),
+            COrder.id != order.id,
+            COrder.product_id.is_not(None),
+            or_(*conditions),
+            or_(COrder.order_effect_status.is_(None), COrder.order_effect_status != "INVALID"),
+            or_(COrder.status.is_(None), COrder.status.notin_(["CANCELED", "CANCELLED"])),
+            or_(COrder.refund_status.is_(None), COrder.refund_status.notin_(["REFUNDED", "REFUND_SUCCESS"])),
+        )
+        .all()
+    )
+    return {int(row[0]) for row in rows if row[0]}
+
+
+def _assert_product_change_target_product_allowed(db: Session, order: COrder, target_product_id: int) -> None:
+    """Ensure target product is not the current product or another active product of the same student."""
+    if target_product_id == order.product_id:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-PRODUCT-002", "目标产品不能与当前产品相同", 400)
+    if target_product_id in _student_other_active_product_ids(db, order):
+        raise AppError("C-ORDER-PRODUCT-CHANGE-PRODUCT-003", "该学员其他有效订单已包含该产品，不能重复变更", 400)
+
+
 def _preview_payload(db: Session, order: COrder, target_product_id: int, deal_price: object | None = None) -> dict[str, Any]:
     """Build product change preview payload."""
     if not target_product_id:
@@ -402,8 +675,7 @@ def _preview_payload(db: Session, order: COrder, target_product_id: int, deal_pr
     target = db.query(CourseProduct).filter(CourseProduct.id == target_product_id, CourseProduct.is_deleted.is_(False)).first()
     if target is None:
         raise AppError("C-ORDER-PRODUCT-CHANGE-PRODUCT-404", "目标产品不存在", 404)
-    if target.id == order.product_id:
-        raise AppError("C-ORDER-PRODUCT-CHANGE-PRODUCT-002", "目标产品不能与当前产品相同", 400)
+    _assert_product_change_target_product_allowed(db, order, target.id)
 
     source_items = _order_fee_snapshot(_active_fee_rows(db, order))
     target_items = _target_fee_snapshot(db, target)
@@ -650,6 +922,177 @@ def _assert_order_change_allowed(db: Session, order: COrder) -> None:
         raise AppError("C-ORDER-PRODUCT-CHANGE-SUPPLIER-001", "订单已生成供应商支出，不能变更产品", 400)
 
 
+def _candidate_block_reason(db: Session, order: COrder) -> str | None:
+    """Return why one order cannot be selected for product change."""
+    try:
+        _assert_order_change_allowed(db, order)
+    except AppError as exc:
+        return exc.message
+    return None
+
+
+def _normalize_change_keyword(keyword: str | None) -> str | None:
+    """Normalize one candidate search keyword."""
+    if keyword is None:
+        return None
+    normalized = _normalize_text(keyword).strip()
+    return normalized or None
+
+
+def _keyword_parts(keyword: str | None) -> tuple[str | None, str | None]:
+    """Return normalized phone and id-card candidates from one keyword."""
+    normalized = _normalize_change_keyword(keyword)
+    if not normalized:
+        return None, None
+    upper = normalized.upper()
+    digits = "".join(ch for ch in normalized if ch.isdigit())
+    if len(upper) in {15, 18}:
+        return None, upper
+    return (_normalize_phone(normalized) if len(digits) >= 7 else None), None
+
+
+def _order_student_identity(db: Session, order: COrder) -> tuple[str | None, str | None]:
+    """Return normalized student phone and id-card values for one order."""
+    phone = _normalize_phone(order.phone)
+    id_card_no = None
+    if order.student_id:
+        student = db.query(Student.phone, Student.id_card_no).filter(Student.id == order.student_id, Student.is_deleted.is_(False)).first()
+        if student:
+            phone = phone or _normalize_phone(student.phone)
+            id_card_no = _normalize_text(student.id_card_no)
+    if not id_card_no and isinstance(order.student_material_snapshot, dict):
+        id_card_no = _normalize_text(order.student_material_snapshot.get("idCardNo") or order.student_material_snapshot.get("id_card_no"))
+    return phone, id_card_no.upper() if id_card_no else None
+
+
+def _source_keyword_matches_order(db: Session, order: COrder, keyword: str | None) -> bool:
+    """Return whether one source keyword matches the selected order identity."""
+    phone_keyword, id_card_keyword = _keyword_parts(keyword)
+    order_phone, order_id_card = _order_student_identity(db, order)
+    if phone_keyword and order_phone == phone_keyword:
+        return True
+    if id_card_keyword and order_id_card == id_card_keyword:
+        return True
+    return False
+
+
+def _assert_product_change_source_access(
+    db: Session,
+    current_user: UnifiedUser,
+    order: COrder,
+    operation_scope: dict[str, Any] | None,
+    source_keyword: str | None = None,
+) -> None:
+    """Allow normal scoped access or candidate-search verified cross-owner access."""
+    if source_keyword and _source_keyword_matches_order(db, order, source_keyword):
+        return
+    assert_c_order_operation_scope(
+        db,
+        current_user,
+        order,
+        "crm:c-order:product-change-apply",
+        operation_scope=operation_scope,
+    )
+
+
+def _mask_phone(value: str | None) -> str | None:
+    """Mask one phone number for candidate search results."""
+    normalized = _normalize_phone(value)
+    if not normalized or len(normalized) < 7:
+        return normalized
+    return f"{normalized[:3]}****{normalized[-4:]}"
+
+
+def _mask_id_card_no(value: str | None) -> str | None:
+    """Mask one id card number for candidate search results."""
+    normalized = _normalize_text(value)
+    if not normalized:
+        return None
+    if len(normalized) <= 8:
+        return normalized
+    return f"{normalized[:4]}********{normalized[-4:]}"
+
+
+def _search_product_change_candidates(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None,
+    *,
+    page: int = 1,
+    page_size: int = 10,
+) -> dict[str, Any]:
+    """Search selectable source orders for product change by phone or id card."""
+    normalized_keyword = _normalize_change_keyword(keyword)
+    if not normalized_keyword:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-CANDIDATE-001", "请输入手机号或身份证号", 400)
+    phone_keyword, id_card_keyword = _keyword_parts(normalized_keyword)
+    query = (
+        db.query(COrder)
+        .outerjoin(Student, Student.id == COrder.student_id)
+        .filter(COrder.is_deleted.is_(False))
+    )
+    if phone_keyword:
+        query = query.filter(or_(COrder.phone == phone_keyword, Student.phone == phone_keyword))
+    elif id_card_keyword:
+        query = query.filter(
+            or_(
+                Student.id_card_no == id_card_keyword,
+                func.upper(COrder.student_material_snapshot.op("->>")("idCardNo")) == id_card_keyword,
+                func.upper(COrder.student_material_snapshot.op("->>")("id_card_no")) == id_card_keyword,
+            )
+        )
+    else:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-CANDIDATE-002", "请输入手机号或身份证号", 400)
+    total = query.count()
+    rows = query.order_by(COrder.created_at.desc(), COrder.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    owner_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
+    items = []
+    for row in rows:
+        block_reason = _candidate_block_reason(db, row)
+        items.append(
+            {
+                "id": row.id,
+                "orderNo": row.order_no,
+                "customerName": row.customer_name,
+                "phone": _mask_phone(row.phone),
+                "idCardNo": _mask_id_card_no(_order_student_identity(db, row)[1]),
+                "productName": row.product_name,
+                "amount": _money(row.amount),
+                "paidAmount": _money(row.paid_amount),
+                "ownerId": row.owner_id,
+                "ownerName": owner_map.get(row.owner_id, {}).get("name"),
+                "paymentStatus": row.payment_status,
+                "status": row.status,
+                "orderEffectStatus": row.order_effect_status,
+                "orderEffectReason": row.order_effect_reason,
+                "dealPayMethod": row.deal_pay_method,
+                "paymentBusinessSubjectId": row.payment_business_subject_id,
+                "paymentBusinessSubjectName": row.payment_business_subject_name,
+                "receiptAccountId": row.receipt_account_id,
+                "receiptAccountSnapshot": row.receipt_account_snapshot,
+                "replaceable": block_reason is None,
+                "blockReason": block_reason,
+            }
+        )
+    return {"keyword": normalized_keyword, "items": items, "total": total, "page": page, "pageSize": page_size}
+
+
+def list_c_order_product_change_candidates(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None,
+    *,
+    page: int = 1,
+    page_size: int = 10,
+) -> dict[str, Any]:
+    """Return candidate source orders for cross-owner product change."""
+    result = _search_product_change_candidates(db, current_user, keyword, page=page, page_size=page_size)
+    set_audit_target("c_order_product_change_candidate", None, result.get("keyword"))
+    set_audit_content(f"搜索产品变更候选订单，关键字【{result.get('keyword')}】，命中 {result.get('total', 0)} 条")
+    set_audit_diff({"keyword": result.get("keyword"), "total": result.get("total", 0)})
+    return result
+
+
 def _try_lock_product_change_order(db: Session, order_id: int) -> None:
     """Acquire a transaction-level lock for one order product-change submission."""
     locked = db.execute(text("SELECT pg_try_advisory_xact_lock(:lock_key)"), {"lock_key": int(order_id)}).scalar()
@@ -672,7 +1115,6 @@ def _prepare_hanlian_academy_product_change_snapshot(db: Session, order: COrder,
         "resolvedAt": _now_utc().isoformat(),
     }
     item.source_snapshot = source_snapshot
-    order.legacy_class_id = context.get("newProductClassId")
 
 
 def sync_applied_product_change_to_hanlian_academy(db: Session, application_id: int, operator: UnifiedUser | None = None) -> None:
@@ -682,25 +1124,292 @@ def sync_applied_product_change_to_hanlian_academy(db: Session, application_id: 
     sync_product_change_to_hanlian_academy(db, application_id, operator)
 
 
+def _copy_product_change_order_columns(order: COrder) -> dict[str, Any]:
+    """Copy inherited scalar columns for a product-change target order."""
+    mapper = sa_inspect(COrder)
+    return {
+        column.key: getattr(order, column.key)
+        for column in mapper.columns
+        if column.key not in PRODUCT_CHANGE_ORDER_CLONE_EXCLUDED_COLUMNS
+    }
+
+
+def _product_change_target_order_amount(item: COrderProductChangeApplication) -> Decimal:
+    """Return the target order amount for one applied product change."""
+    return max(_to_decimal(item.extra_payment_amount), Decimal("0.00"))
+
+
+def _product_change_target_fee_total(item: COrderProductChangeApplication) -> Decimal:
+    """Return the target fee item total based on the product-change deal price."""
+    total = _to_decimal(item.deal_price if item.deal_price is not None else item.target_total_amount)
+    total -= _to_decimal(item.discount_amount)
+    return max(total, Decimal("0.00")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _clone_order_for_product_change_target(
+    db: Session,
+    source_order: COrder,
+    item: COrderProductChangeApplication,
+    operator_id: int,
+) -> COrder:
+    """Create the new target order that carries product-change rights."""
+    target_amount = _product_change_target_order_amount(item)
+    inherited_values = _copy_product_change_order_columns(source_order)
+    legacy_payload = dict(source_order.legacy_payload or {})
+    legacy_payload.update(
+        {
+            "productChangeSourceOrderId": source_order.id,
+            "productChangeSourceOrderNo": source_order.order_no,
+            "productChangeApplicationId": item.id,
+            "productChangeApplicationNo": item.application_no,
+        }
+    )
+    target_order = COrder(
+        **inherited_values,
+        order_no=_generate_biz_no(db, COrder, "order_no", "CO"),
+        owner_id=item.internal_referrer_id or source_order.owner_id,
+        product_id=item.target_product_id,
+        product_name=item.target_product_name,
+        certificate_id=item.target_certificate_id,
+        certificate_name=item.target_certificate_name,
+        course_name=item.target_product_name,
+        amount=target_amount,
+        paid_amount=target_amount,
+        receivable_amount=target_amount,
+        unpaid_amount=Decimal("0.00"),
+        refunded_amount=Decimal("0.00"),
+        payment_status="PAID",
+        status="PAID",
+        deal_pay_method=item.deal_pay_method or ("ONLINE" if target_amount > 0 else None),
+        payment_business_subject_id=item.payment_business_subject_id,
+        payment_business_subject_name=item.payment_business_subject_name,
+        payment_business_subject_snapshot=item.payment_business_subject_snapshot,
+        receipt_account_id=item.receipt_account_id,
+        receipt_account_snapshot=item.receipt_account_snapshot,
+        fund_ledger_id=item.extra_fund_ledger_id,
+        deposit_enabled=False,
+        deposit_amount=None,
+        refund_status=None,
+        invoice_status=None,
+        order_effect_status="VALID",
+        order_effect_reason=None,
+        source_type=PRODUCT_CHANGE_NEW_ORDER_SOURCE_TYPE,
+        source_id=item.id,
+        source_owner_id=source_order.owner_id,
+        legacy_payload=legacy_payload,
+        created_by=operator_id,
+        updated_by=operator_id,
+        remark=f"由订单【{source_order.order_no}】产品变更生成；申请单【{item.application_no}】",
+    )
+    source_snapshot = item.source_snapshot if isinstance(item.source_snapshot, dict) else {}
+    hanlian_snapshot = source_snapshot.get("hanlianAcademy") if isinstance(source_snapshot.get("hanlianAcademy"), dict) else {}
+    if hanlian_snapshot.get("newProductClassId") is not None:
+        target_order.legacy_class_id = hanlian_snapshot.get("newProductClassId")
+    db.add(target_order)
+    db.flush()
+    fee_items = _create_product_change_target_fee_items(db, target_order, source_order, item, operator_id)
+    db.flush()
+    _sync_product_change_target_fee_item_payments(fee_items, target_amount, operator_id)
+    return target_order
+
+
+def _bind_product_change_extra_payment_to_target_order(
+    db: Session,
+    item: COrderProductChangeApplication,
+    target_order: COrder,
+    operator_id: int,
+) -> None:
+    """Move product-change extra-payment records onto the generated target order."""
+    if _to_decimal(item.extra_payment_amount) <= 0:
+        return
+    payment_orders = (
+        db.query(CPaymentOrder)
+        .filter(
+            CPaymentOrder.target_type == "C_ORDER_PRODUCT_CHANGE",
+            CPaymentOrder.target_id == item.id,
+        )
+        .all()
+    )
+    for payment_order in payment_orders:
+        payment_order.order_id = target_order.id
+        payment_order.updated_by = operator_id
+        db.add(payment_order)
+
+    payment_records = (
+        db.query(CPaymentRecord)
+        .filter(
+            CPaymentRecord.target_type == "C_ORDER_PRODUCT_CHANGE",
+            CPaymentRecord.target_id == item.id,
+            CPaymentRecord.is_deleted.is_(False),
+        )
+        .all()
+    )
+    for payment_record in payment_records:
+        payment_record.order_id = target_order.id
+        payment_record.owner_id = target_order.owner_id
+        payment_record.updated_by = operator_id
+        db.add(payment_record)
+
+    ledgers = (
+        db.query(FinanceFundLedger)
+        .filter(
+            FinanceFundLedger.source_table == "c_order_product_change_applications",
+            FinanceFundLedger.source_id == item.id,
+            FinanceFundLedger.biz_type == "PRODUCT_CHANGE_EXTRA_PAYMENT",
+            FinanceFundLedger.is_deleted.is_(False),
+        )
+        .all()
+    )
+    for ledger in ledgers:
+        ledger.order_id = target_order.id
+        ledger.owner_id = target_order.owner_id
+        ledger.updated_by = operator_id
+        db.add(ledger)
+
+
+def _receipt_account_snapshot_for_product_change(receipt_account: SystemReceiptAccount | None) -> dict[str, Any] | None:
+    """Build a compact receipt account snapshot for product-change payment."""
+    if receipt_account is None:
+        return None
+    return {
+        "id": receipt_account.id,
+        "businessSubjectId": receipt_account.business_subject_id,
+        "businessSubjectName": receipt_account.business_subject_name,
+        "accountName": receipt_account.account_name,
+        "bankName": receipt_account.bank_name,
+        "accountNoMasked": receipt_account.account_no_masked,
+        "accountType": receipt_account.account_type,
+    }
+
+
+def _resolve_product_change_payment_context(
+    db: Session,
+    payload: COrderProductChangeApplicationCreateRequest,
+    extra_payment_amount: object,
+) -> tuple[str | None, SystemInvoiceSubject | None, SystemReceiptAccount | None, FinanceFundLedger | None]:
+    """Resolve product-change payment method, subject, account and optional ledger."""
+    if _to_decimal(extra_payment_amount) <= 0:
+        return None, None, None, None
+    deal_pay_method = (payload.deal_pay_method or "ONLINE").strip().upper()
+    if deal_pay_method not in {"ONLINE", "BANK_TRANSFER"}:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-METHOD-001", "产品变更补款支付方式不合法", 400)
+    subject = None
+    receipt_account = None
+    ledger = None
+    if deal_pay_method == "ONLINE":
+        if payload.business_subject_id is None:
+            raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-SUBJECT-001", "在线支付请选择支付主体", 400)
+        subject = _active_business_subject_or_none(db, payload.business_subject_id)
+        if subject is None:
+            raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-SUBJECT-002", "请选择启用中的支付主体", 400)
+    if deal_pay_method == "BANK_TRANSFER":
+        if payload.receipt_account_id is None:
+            raise AppError("C-ORDER-PRODUCT-CHANGE-RECEIPT-ACCOUNT-001", "对公转账请选择到账账户", 400)
+        receipt_account = _active_receipt_account_by_id(db, payload.receipt_account_id)
+        if receipt_account is None:
+            raise AppError("C-ORDER-PRODUCT-CHANGE-RECEIPT-ACCOUNT-002", "请选择启用中的到账账户", 400)
+        if receipt_account.business_subject_id:
+            subject = _active_business_subject_or_none(db, receipt_account.business_subject_id)
+        if payload.fund_ledger_id is not None:
+            ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == payload.fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
+            if ledger is None:
+                raise AppError("C-ORDER-PRODUCT-CHANGE-FUND-LEDGER-001", "选择的收款流水不存在", 404)
+            if ledger.direction != "INCOME" or ledger.confirm_status == "VOIDED":
+                raise AppError("C-ORDER-PRODUCT-CHANGE-FUND-LEDGER-002", "请选择有效的收入流水", 400)
+            if _to_decimal(ledger.unsettled_amount) < _to_decimal(extra_payment_amount):
+                raise AppError("C-ORDER-PRODUCT-CHANGE-FUND-LEDGER-003", "流水剩余可匹配金额不足以覆盖本次补款", 400)
+            if receipt_account.account_name and ledger.account_name != receipt_account.account_name:
+                raise AppError("C-ORDER-PRODUCT-CHANGE-FUND-LEDGER-004", "请选择当前到账账户下的收款流水", 400)
+            if receipt_account.account_no_masked and ledger.account_no_masked != receipt_account.account_no_masked:
+                raise AppError("C-ORDER-PRODUCT-CHANGE-FUND-LEDGER-005", "请选择当前到账账户下的收款流水", 400)
+    return deal_pay_method, subject, receipt_account, ledger
+
+
+def _confirm_product_change_bank_transfer_payment(
+    db: Session,
+    item: COrderProductChangeApplication,
+    order: COrder,
+    ledger: FinanceFundLedger,
+    operator: UnifiedUser,
+) -> None:
+    """Confirm product-change extra payment with a selected bank-transfer ledger."""
+    amount = _to_decimal(item.extra_payment_amount)
+    if amount <= 0:
+        return
+    ledger_unsettled_before = _to_decimal(ledger.unsettled_amount)
+    if ledger_unsettled_before < amount:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-FUND-LEDGER-006", "流水剩余可匹配金额不足以覆盖本次补款", 400)
+    paid_at = ledger.occurred_at or _now_utc()
+    payment_record = CPaymentRecord(
+        payment_no=_generate_biz_no(db, CPaymentRecord, "payment_no", "PR"),
+        order_id=None,
+        target_type="C_ORDER_PRODUCT_CHANGE",
+        target_id=item.id,
+        target_no=item.application_no,
+        customer_id=order.customer_id,
+        owner_id=item.internal_referrer_id or order.owner_id,
+        amount=amount,
+        pay_method="BANK_TRANSFER",
+        transaction_no=ledger.transaction_no or ledger.ledger_no,
+        paid_at=paid_at.isoformat() if hasattr(paid_at, "isoformat") else str(paid_at),
+        status="PAID",
+        created_by=operator.id,
+        updated_by=operator.id,
+        remark=f"产品变更对公转账补款：{item.application_no}",
+    )
+    ledger.settled_amount = float(_to_decimal(ledger.settled_amount) + amount)
+    ledger.unsettled_amount = float(max(_to_decimal(ledger.amount) - _to_decimal(ledger.settled_amount), Decimal("0")))
+    ledger.match_status = "MATCHED" if _to_decimal(ledger.unsettled_amount) <= Decimal("0") else "PARTIAL_MATCHED"
+    ledger.updated_by = operator.id
+    allocation = FinanceFundLedgerAllocation(
+        fund_ledger_id=ledger.id,
+        target_type="C_ORDER_PRODUCT_CHANGE",
+        target_id=item.id,
+        target_no=item.application_no,
+        allocated_amount=float(amount),
+        allocated_at=_now_iso(),
+        allocated_by=operator.id,
+        allocation_source_type="C_ORDER_PRODUCT_CHANGE",
+        allocation_source_id=item.id,
+        ledger_amount_snapshot=float(_to_decimal(ledger.amount)),
+        ledger_unsettled_before=float(ledger_unsettled_before),
+        ledger_unsettled_after=float(_to_decimal(ledger.unsettled_amount)),
+        target_outstanding_before=float(amount),
+        target_outstanding_after=0,
+        source_snapshot={"ledgerNo": ledger.ledger_no, "targetNo": item.application_no},
+        owner_id=item.internal_referrer_id or order.owner_id,
+        created_by=operator.id,
+        updated_by=operator.id,
+        remark=f"产品变更补款：{item.application_no}",
+    )
+    db.add_all([payment_record, ledger, allocation])
+    db.flush()
+    item.extra_fund_ledger_id = ledger.id
+    item.change_status = "READY_TO_APPLY"
+    item.updated_by = operator.id
+    db.add(item)
+    if item.approval_status == "PENDING_APPROVAL":
+        _submit_change_approval(db, item, operator)
+    if item.approval_status == "APPROVED":
+        _apply_product_change(db, item, operator)
+    else:
+        _restore_order_status_after_extra_payment_wait(db, item, operator.id)
+
+
 def preview_c_order_product_change(
     db: Session,
     order_id: int,
     target_product_id: int,
     current_user: UnifiedUser,
     operation_scope: dict[str, Any] | None = None,
+    source_keyword: str | None = None,
 ) -> dict:
     """Preview product change fee differences for one order."""
     order = db.query(COrder).filter(COrder.id == order_id, COrder.is_deleted.is_(False)).first()
     if order is None:
         raise AppError("C-ORDER-PRODUCT-CHANGE-ORDER-404", "订单不存在", 404)
     _try_lock_product_change_order(db, order.id)
-    assert_c_order_operation_scope(
-        db,
-        current_user,
-        order,
-        "crm:c-order:product-change-apply",
-        operation_scope=operation_scope,
-    )
+    _assert_product_change_source_access(db, current_user, order, operation_scope, source_keyword)
     _assert_order_change_allowed(db, order)
     return _preview_payload(db, order, target_product_id)
 
@@ -713,6 +1422,7 @@ def _build_change_snapshot(db: Session, item: COrderProductChangeApplication, ap
         if item.student_id
         else None
     )
+    source_owner = db.query(UnifiedUser).filter(UnifiedUser.id == order.owner_id, UnifiedUser.is_deleted.is_(False)).first() if order and order.owner_id else None
     return {
         "applicationNo": item.application_no,
         "orderNo": item.order_no,
@@ -744,6 +1454,9 @@ def _build_change_snapshot(db: Session, item: COrderProductChangeApplication, ap
         "riskMessages": (item.risk_snapshot or {}).get("messages", []),
         "riskSnapshot": item.risk_snapshot or {},
         "internalReferrerName": item.internal_referrer_name_snapshot,
+        "sourceOwnerName": source_owner.real_name or source_owner.username if source_owner else None,
+        "targetOwnerName": item.internal_referrer_name_snapshot,
+        "appliedModeLabel": "审批通过后生成新订单，原订单转为产品变更失效",
         "changeReason": item.change_reason,
         "feeDiffItems": item.fee_diff_items or [],
         "applicantName": applicant.real_name,
@@ -866,13 +1579,7 @@ def create_c_order_product_change_application(
     if order is None:
         raise AppError("C-ORDER-PRODUCT-CHANGE-ORDER-404", "订单不存在", 404)
     _try_lock_product_change_order(db, order.id)
-    assert_c_order_operation_scope(
-        db,
-        current_user,
-        order,
-        "crm:c-order:product-change-apply",
-        operation_scope=operation_scope,
-    )
+    _assert_product_change_source_access(db, current_user, order, operation_scope, payload.source_keyword)
     _assert_order_change_allowed(db, order)
     timings["validateMs"] = int((perf_counter() - started_at) * 1000)
     if payload.internal_referrer_id is None:
@@ -885,6 +1592,7 @@ def create_c_order_product_change_application(
     timings["previewMs"] = int((perf_counter() - started_at) * 1000)
     referrer = _user_snapshot(db, payload.internal_referrer_id)
     discount = _to_decimal(preview["discountAmount"])
+    deal_pay_method, payment_subject, receipt_account, fund_ledger = _resolve_product_change_payment_context(db, payload, preview["extraPaymentAmount"])
     item = COrderProductChangeApplication(
         application_no=_generate_biz_no(db, COrderProductChangeApplication, "application_no", "PC"),
         order_id=order.id,
@@ -924,6 +1632,12 @@ def create_c_order_product_change_application(
         actual_refundable_amount=preview["actualRefundableAmount"],
         blocked_refund_amount=preview["blockedRefundAmount"],
         performance_base_amount=preview["performanceBaseAmount"],
+        deal_pay_method=deal_pay_method,
+        payment_business_subject_id=payment_subject.id if payment_subject else None,
+        payment_business_subject_name=payment_subject.subject_name if payment_subject else None,
+        payment_business_subject_snapshot=_business_subject_snapshot(payment_subject) if payment_subject else None,
+        receipt_account_id=receipt_account.id if receipt_account else None,
+        receipt_account_snapshot=_receipt_account_snapshot_for_product_change(receipt_account),
         risk_flags=preview["riskFlags"],
         risk_snapshot=preview["riskSnapshot"],
         internal_referrer_id=referrer["id"] if referrer else None,
@@ -946,6 +1660,8 @@ def create_c_order_product_change_application(
         _active_change_approval_version(db)
         item.change_status = "PENDING_EXTRA_PAYMENT"
         _sync_order_status_for_extra_payment(db, item, current_user.id)
+        if fund_ledger is not None:
+            _confirm_product_change_bank_transfer_payment(db, item, order, fund_ledger, current_user)
         timings["approvalReadyMs"] = int((perf_counter() - started_at) * 1000)
     else:
         _submit_change_approval(db, item, current_user)
@@ -974,6 +1690,10 @@ def create_c_order_product_change_application(
             "discountAmount": _money(item.discount_amount),
             "discountReason": item.discount_reason,
             "extraPaymentAmount": _money(item.extra_payment_amount),
+            "dealPayMethod": item.deal_pay_method,
+            "businessSubjectId": item.payment_business_subject_id,
+            "receiptAccountId": item.receipt_account_id,
+            "fundLedgerId": item.extra_fund_ledger_id,
             "performanceBaseAmount": _money(item.performance_base_amount),
             "internalReferrerName": item.internal_referrer_name_snapshot,
             "riskFlags": item.risk_flags or [],
@@ -1020,9 +1740,18 @@ def serialize_product_change_application(item: COrderProductChangeApplication) -
         "extraPaymentOrderId": item.extra_payment_order_id,
         "extraFundLedgerId": item.extra_fund_ledger_id,
         "extraPaymentPaid": item.extra_fund_ledger_id is not None,
+        "dealPayMethod": item.deal_pay_method,
+        "paymentBusinessSubjectId": item.payment_business_subject_id,
+        "paymentBusinessSubjectName": item.payment_business_subject_name,
+        "receiptAccountId": item.receipt_account_id,
+        "receiptAccountSnapshot": item.receipt_account_snapshot,
         "refundApplicationId": item.refund_application_id,
+        "targetOrderId": item.target_order_id,
+        "targetOrderNo": item.target_order_no,
+        "appliedMode": item.applied_mode,
         "changeReason": item.change_reason,
         "failureReason": item.failure_reason,
+        "appliedAt": item.applied_at.isoformat() if item.applied_at else None,
         "createdAt": item.created_at.isoformat() if item.created_at else None,
         "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
     }
@@ -1204,7 +1933,9 @@ def create_product_change_payment_qrcode(db: Session, application_id: int, expir
     _assert_c_order_access(db, current_user, order)
     if item.change_status not in {"PENDING_EXTRA_PAYMENT", "EXTRA_PAYMENT_PENDING_CONFIRM"}:
         raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-STATUS", "当前产品变更申请无需补款", 400)
-    subject = _ensure_order_payment_subject(db, order)
+    if item.deal_pay_method and item.deal_pay_method != "ONLINE":
+        raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-METHOD-002", "当前产品变更申请不是在线支付补款", 400)
+    subject = _active_business_subject_or_none(db, item.payment_business_subject_id) or _ensure_order_payment_subject(db, order)
     if subject is None:
         raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-SUBJECT-001", "原订单未找到支付主体，无法生成补款支付码", 400)
     payment_config = _default_payment_config_for_subject(db, subject.id)
@@ -1229,7 +1960,7 @@ def create_product_change_payment_qrcode(db: Session, application_id: int, expir
     china_now = _china_now()
     payment_order = CPaymentOrder(
         payment_no=_generate_biz_no(db, CPaymentOrder, "payment_no", "PO"),
-        order_id=order.id,
+        order_id=None,
         target_type="C_ORDER_PRODUCT_CHANGE",
         target_id=item.id,
         target_no=item.application_no,
@@ -1273,13 +2004,13 @@ def create_product_change_payment_qrcode(db: Session, application_id: int, expir
     payment_order.bill_qrcode = response.get("billQRCode") or response.get("billQrcode") or response.get("qrCodeUrl") or _bill_qrcode_url(client, payment_order.qr_code_id)
     db.add(payment_order)
     db.flush()
-    order.payment_business_subject_id = payment_subject.id
-    order.payment_business_subject_name = payment_subject.subject_name
-    order.payment_business_subject_snapshot = _business_subject_snapshot(payment_subject)
+    item.payment_business_subject_id = payment_subject.id
+    item.payment_business_subject_name = payment_subject.subject_name
+    item.payment_business_subject_snapshot = _business_subject_snapshot(payment_subject)
+    item.deal_pay_method = "ONLINE"
     item.extra_payment_order_id = payment_order.id
     item.change_status = "EXTRA_PAYMENT_PENDING_CONFIRM"
     item.updated_by = current_user.id
-    db.add(order)
     db.add(item)
     _sync_order_status_for_extra_payment(db, item, current_user.id)
     db.commit()
@@ -1358,7 +2089,7 @@ def _finalize_product_change_extra_payment(
     operator_id = _operator_id(operator, payment_order.updated_by, item.updated_by, order.updated_by, order.created_by)
     payment_record = CPaymentRecord(
         payment_no=_generate_biz_no(db, CPaymentRecord, "payment_no", "PR"),
-        order_id=order.id,
+        order_id=None,
         target_type="C_ORDER_PRODUCT_CHANGE",
         target_id=item.id,
         target_no=item.application_no,
@@ -1373,7 +2104,10 @@ def _finalize_product_change_extra_payment(
         updated_by=operator_id,
         remark=remark,
     )
-    receipt_account = _receipt_account_for_product_change_payment(db, order, payment_order)
+    receipt_account = _active_receipt_account_by_id(db, item.receipt_account_id) or _receipt_account_for_subject(
+        db,
+        payment_order.business_subject_id or item.payment_business_subject_id,
+    )
     ledger = FinanceFundLedger(
         ledger_no=_generate_biz_no(db, FinanceFundLedger, "ledger_no", "LS"),
         direction="INCOME",
@@ -1388,7 +2122,7 @@ def _finalize_product_change_extra_payment(
         counterparty_name=order.customer_name,
         student_id=order.student_id,
         customer_id=order.customer_id,
-        order_id=order.id,
+        order_id=None,
         pay_method="CHINAUMS_BILLS_QR",
         transaction_no=payment_record.transaction_no,
         account_name=receipt_account.account_name if receipt_account else (order.payment_business_subject_name or order.customer_name),
@@ -1411,7 +2145,7 @@ def _finalize_product_change_extra_payment(
     )
     db.add_all([payment_record, ledger])
     db.flush()
-    subject = _ensure_order_payment_subject(db, order, payment_order)
+    subject = _active_business_subject_or_none(db, payment_order.business_subject_id) or _active_business_subject_or_none(db, item.payment_business_subject_id)
     payment_order.status = "PAID"
     payment_order.paid_at = paid_at
     payment_order.pay_seq_id = payment_record.transaction_no
@@ -1491,6 +2225,43 @@ def simulate_product_change_extra_payment(db: Session, application_id: int, curr
     return {**_serialize_payment_order(payment_order), "productChangeApplication": serialize_product_change_application(item)}
 
 
+def confirm_product_change_bank_transfer_payment(db: Session, application_id: int, fund_ledger_id: int, current_user: UnifiedUser, remark: str | None = None) -> dict:
+    """Confirm product-change extra payment with a bank-transfer fund ledger."""
+    item = db.query(COrderProductChangeApplication).filter(COrderProductChangeApplication.id == application_id, COrderProductChangeApplication.is_deleted.is_(False)).first()
+    if item is None:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-404", "产品变更申请不存在", 404)
+    order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
+    if order is None:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-ORDER-404", "订单不存在", 404)
+    _assert_c_order_access(db, current_user, order)
+    if item.deal_pay_method != "BANK_TRANSFER":
+        raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-METHOD-003", "当前产品变更申请不是对公转账补款", 400)
+    if item.change_status not in {"PENDING_EXTRA_PAYMENT", "EXTRA_PAYMENT_PENDING_CONFIRM"}:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-STATUS", "当前产品变更申请无需补款", 400)
+    receipt_account = _active_receipt_account_by_id(db, item.receipt_account_id)
+    if receipt_account is None:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-RECEIPT-ACCOUNT-404", "产品变更申请未配置有效到账账户", 400)
+    ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
+    if ledger is None:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-FUND-LEDGER-001", "选择的收款流水不存在", 404)
+    if receipt_account.account_name and ledger.account_name != receipt_account.account_name:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-FUND-LEDGER-004", "请选择当前到账账户下的收款流水", 400)
+    if receipt_account.account_no_masked and ledger.account_no_masked != receipt_account.account_no_masked:
+        raise AppError("C-ORDER-PRODUCT-CHANGE-FUND-LEDGER-005", "请选择当前到账账户下的收款流水", 400)
+    _confirm_product_change_bank_transfer_payment(db, item, order, ledger, current_user)
+    if remark:
+        item.remark = _normalize_text(remark)
+        db.add(item)
+    db.commit()
+    db.refresh(item)
+    if item.change_status == "APPLIED":
+        sync_applied_product_change_to_hanlian_academy(db, item.id, current_user)
+    set_audit_target("c_order_product_change_application", item.id, item.application_no)
+    set_audit_content(f"确认产品变更申请【{item.application_no}】对公转账补款，流水【{ledger.ledger_no}】")
+    set_audit_diff({"applicationNo": item.application_no, "fundLedgerId": ledger.id, "fundLedgerNo": ledger.ledger_no, "amount": _money(item.extra_payment_amount)})
+    return serialize_product_change_application(item)
+
+
 def finalize_product_change_extra_payment_from_notify(db: Session, payment_order: CPaymentOrder, bill_payment: dict[str, Any], remark: str | None = None) -> dict:
     """Finalize a product change extra payment from Chinaums notification."""
     item = (
@@ -1538,7 +2309,7 @@ def apply_product_change_after_manual_refund(db: Session, refund: COrderRefundAp
 
 
 def _apply_product_change(db: Session, item: COrderProductChangeApplication, operator: UnifiedUser | None) -> None:
-    """Apply product change onto order and fee snapshots."""
+    """Apply product change by creating a new target order and invalidating the source order."""
     if item.change_status == "APPLIED":
         return
     order = db.query(COrder).filter(COrder.id == item.order_id, COrder.is_deleted.is_(False)).first()
@@ -1547,76 +2318,48 @@ def _apply_product_change(db: Session, item: COrderProductChangeApplication, ope
         item.failure_reason = "订单不存在"
         db.add(item)
         return
+    if order.order_effect_status != "VALID":
+        item.change_status = "FAILED"
+        item.failure_reason = "原订单已失效，无法生成产品变更新订单"
+        db.add(item)
+        return
     operator_id = _operator_id(operator, item.updated_by, order.updated_by, order.created_by)
     _prepare_hanlian_academy_product_change_snapshot(db, order, item)
-    old_fee_rows = db.query(COrderFeeItem).filter(COrderFeeItem.order_id == order.id, COrderFeeItem.is_deleted.is_(False)).all()
-    for row in old_fee_rows:
-        row.is_deleted = True
-        row.updated_by = operator_id
-        db.add(row)
-    net_target_total = _to_decimal(item.deal_price if item.deal_price is not None else item.target_total_amount) - _to_decimal(item.discount_amount)
-    order.product_id = item.target_product_id
-    order.product_name = item.target_product_name
-    order.certificate_id = item.target_certificate_id
-    order.certificate_name = item.target_certificate_name
-    order.amount = net_target_total
-    order.receivable_amount = net_target_total
-    order.paid_amount = max(_to_decimal(order.paid_amount) + _to_decimal(item.extra_payment_amount) - _to_decimal(item.actual_refundable_amount), Decimal("0.00"))
-    normal_refunded_amount = _to_decimal(
-        db.query(func.coalesce(func.sum(COrderRefundApplication.refund_amount), 0))
-        .filter(
-            COrderRefundApplication.order_id == order.id,
-            or_(COrderRefundApplication.refund_biz_type.is_(None), COrderRefundApplication.refund_biz_type != "PRODUCT_CHANGE"),
-            COrderRefundApplication.refund_status.in_(NORMAL_REFUND_STATUSES),
-            COrderRefundApplication.is_deleted.is_(False),
-        )
-        .scalar()
-    )
-    order.refunded_amount = min(normal_refunded_amount, order.paid_amount)
-    order.unpaid_amount = 0
-    order.revenue_amount = _to_decimal(order.revenue_amount) + _to_decimal(item.revenue_diff_amount)
-    order.commission_base_amount = _to_decimal(order.commission_base_amount) + _to_decimal(item.commission_diff_amount)
-    order.status = "PAID"
-    order.payment_status = "PAID"
+    target_order = _clone_order_for_product_change_target(db, order, item, operator_id)
+    order.order_effect_status = "INVALID"
+    order.order_effect_reason = PRODUCT_CHANGE_INVALID_REASON
     order.updated_by = operator_id
     db.add(order)
     db.flush()
-    for target in item.target_fee_items_snapshot or []:
-        amount = _to_decimal(target.get("amount"))
-        fee = COrderFeeItem(
-            order_id=order.id,
-            product_id=order.product_id,
-            source_component_id=target.get("sourceComponentId"),
-            component_code=target.get("componentCode") or "PRODUCTCHANGEFEE",
-            component_name=target.get("componentName") or "产品变更费用",
-            component_type=target.get("componentType") or "OTHER",
-            amount=amount,
-            paid_amount=amount,
-            refunded_amount=0,
-            revenue_included=bool(target.get("revenueIncluded")),
-            commission_included=bool(target.get("commissionIncluded")),
-            refundable=bool(target.get("refundable")),
-            payable_required=bool(target.get("payableRequired")),
-            payable_type=target.get("payableType") or "NONE",
-            payable_status="PENDING" if target.get("payableRequired") else "NONE",
-            payee_type=target.get("payeeType"),
-            payee_id=target.get("payeeId"),
-            payee_name=target.get("payeeName"),
-            payee_snapshot=target.get("payeeSnapshot") or {},
-            snapshot_json=(target.get("snapshotJson") or {}) | {
-                "productChangeApplicationNo": item.application_no,
-            },
-            owner_id=order.owner_id,
-            created_by=operator_id,
-            updated_by=operator_id,
-        )
-        db.add(fee)
+    from app.services.crm_c import ensure_c_order_effective_side_effects
+
+    student = ensure_c_order_effective_side_effects(db, target_order, operator, source="PRODUCT_CHANGE")
+    if student is not None:
+        target_order.student_id = student.id
+        db.add(target_order)
+    _bind_product_change_extra_payment_to_target_order(db, item, target_order, operator_id)
     item.change_status = "APPLIED"
+    item.target_order_id = target_order.id
+    item.target_order_no = target_order.order_no
+    item.applied_mode = PRODUCT_CHANGE_APPLIED_MODE_NEW_ORDER
     item.applied_at = _now_utc()
     item.applied_by = operator_id
     item.updated_by = operator_id
     db.add(item)
-    _create_product_change_performance(db, order, item, operator)
+    _create_product_change_performance(db, target_order, item, operator)
+    set_audit_target("c_order_product_change_application", item.id, item.application_no)
+    set_audit_content(f"订单【{order.order_no}】产品变更已生效，生成新订单【{target_order.order_no}】")
+    set_audit_diff(
+        {
+            "sourceOrderId": order.id,
+            "sourceOrderNo": order.order_no,
+            "targetOrderId": target_order.id,
+            "targetOrderNo": target_order.order_no,
+            "targetOrderAmount": _money(target_order.amount),
+            "internalReferrerId": item.internal_referrer_id,
+            "internalReferrerName": item.internal_referrer_name_snapshot,
+        }
+    )
 
 
 def _create_product_change_performance(db: Session, order: COrder, item: COrderProductChangeApplication, operator: UnifiedUser | None) -> None:

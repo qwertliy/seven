@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Button, Input, Modal, QRCode, Spin, message } from "antd";
+import { Alert, Button, Input, Modal, QRCode, Select, Spin, message } from "antd";
 import { Copy, RefreshCw } from "lucide-react";
 import {
+  confirmProductChangeBankTransferPayment,
   createProductChangePaymentQrCode,
+  fetchMatchableFundLedgers,
   simulateProductChangePayment,
   syncProductChangePaymentStatus,
   type COrderProductChangeApplication,
+  type FinanceFundLedgerItem,
   type ProductChangePaymentOrderStatus,
 } from "@/api/crm";
 import PermissionControl from "@/components/auth/PermissionControl";
@@ -27,6 +30,19 @@ function paymentStatusVariant(status?: string) {
   return "info";
 }
 
+function snapshotText(snapshot: Record<string, unknown> | undefined, key: string) {
+  const value = snapshot?.[key];
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function receiptAccountLabel(snapshot: Record<string, unknown> | undefined) {
+  const accountName = snapshotText(snapshot, "accountName");
+  const accountNoMasked = snapshotText(snapshot, "accountNoMasked");
+  const bankName = snapshotText(snapshot, "bankName");
+  if (!accountName && !accountNoMasked && !bankName) return undefined;
+  return [accountName, bankName, accountNoMasked].filter(Boolean).join(" / ");
+}
+
 /**
  * Render the product-change extra payment QR code and payment sync controls.
  */
@@ -41,11 +57,15 @@ function ProductChangePaymentModal({
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [simulating, setSimulating] = useState(false);
+  const [fundLedgerOptions, setFundLedgerOptions] = useState<FinanceFundLedgerItem[]>([]);
+  const [selectedFundLedgerId, setSelectedFundLedgerId] = useState<number>();
 
   const paymentUrl = payment?.billQRCode || "";
   const latestApplication = payment?.productChangeApplication || item;
   const applied = latestApplication?.changeStatus === "APPLIED";
   const paid = payment?.status === "PAID" || applied;
+  const isBankTransfer = item?.dealPayMethod === "BANK_TRANSFER";
+  const receiptAccountText = receiptAccountLabel(item?.receiptAccountSnapshot);
   const isDev = import.meta.env.DEV;
   const expireText = useMemo(() => (payment?.expireAt ? formatDateTime(payment.expireAt) : "-"), [payment?.expireAt]);
 
@@ -54,6 +74,8 @@ function ProductChangePaymentModal({
       setPayment(null);
       setLoading(false);
       setSyncing(false);
+      setFundLedgerOptions([]);
+      setSelectedFundLedgerId(undefined);
       return;
     }
     let ignore = false;
@@ -61,6 +83,13 @@ function ProductChangePaymentModal({
     async function createPayment() {
       setLoading(true);
       try {
+        if (item.dealPayMethod === "BANK_TRANSFER") {
+          if (item.receiptAccountId) {
+            const response = await fetchMatchableFundLedgers({ receiptAccountId: item.receiptAccountId, page: 1, pageSize: 10 });
+            if (!ignore) setFundLedgerOptions(response.items);
+          }
+          return;
+        }
         const result = await createProductChangePaymentQrCode(item.id, { expireMinutes: 30 });
         if (!ignore) {
           setPayment(result);
@@ -81,7 +110,24 @@ function ProductChangePaymentModal({
     return () => {
       ignore = true;
     };
-  }, [open, item?.id]);
+  }, [open, item?.dealPayMethod, item?.id, item?.receiptAccountId]);
+
+  async function handleConfirmBankTransfer() {
+    if (!item || !selectedFundLedgerId) {
+      messageApi.warning("请选择收款流水");
+      return;
+    }
+    setSyncing(true);
+    try {
+      const result = await confirmProductChangeBankTransferPayment(item.id, { fundLedgerId: selectedFundLedgerId });
+      messageApi.success(result.changeStatus === "APPLIED" ? "补款已确认，产品变更已生效" : "补款已确认，已进入后续审批");
+      await onPaid?.(result);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "确认补款失败");
+    } finally {
+      setSyncing(false);
+    }
+  }
 
   async function handleSync() {
     if (!item) return;
@@ -155,9 +201,17 @@ function ProductChangePaymentModal({
                 <div className="mt-1">
                   <StatusTag
                     variant={paymentStatusVariant(payment?.status)}
-                    label={enumLabel({}, "C_PAYMENT_ORDER_STATUS", payment?.status)}
+                    label={isBankTransfer && !paid ? "待确认流水" : enumLabel({}, "C_PAYMENT_ORDER_STATUS", payment?.status)}
                   />
                 </div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-500">支付方式</div>
+                <div className="mt-1 text-slate-900">{textOrDash(enumLabel({}, "DEAL_PAY_METHOD", item?.dealPayMethod))}</div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-500">到账账户</div>
+                <div className="mt-1 text-slate-900">{textOrDash(receiptAccountText || item?.paymentBusinessSubjectName)}</div>
               </div>
             </div>
           </div>
@@ -168,6 +222,26 @@ function ProductChangePaymentModal({
               showIcon
               message={applied ? "产品变更补款已完成并生效" : "产品变更补款已完成，已发起审批，审批通过后自动生效"}
             />
+          ) : isBankTransfer ? (
+            <div className="space-y-3">
+              <Alert
+                type="info"
+                showIcon
+                message="当前产品变更选择对公转账补款，请选择到账流水确认补款。"
+              />
+              <SelectFundLedger
+                items={fundLedgerOptions}
+                value={selectedFundLedgerId}
+                onChange={setSelectedFundLedgerId}
+              />
+              <div className="flex justify-end">
+                <PermissionControl permission="crm:c-order:product-change:pay">
+                  <Button type="primary" loading={syncing} onClick={handleConfirmBankTransfer}>
+                    确认补款
+                  </Button>
+                </PermissionControl>
+              </div>
+            </div>
           ) : (
             <div className="flex flex-col items-center gap-4">
               <div className="rounded-[8px] border border-slate-100 bg-white p-4">
@@ -177,35 +251,66 @@ function ProductChangePaymentModal({
             </div>
           )}
 
-          <div className="rounded-[8px] bg-slate-50 p-3 text-sm text-slate-700">
-            <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-              <span>支付单号：{textOrDash(payment?.paymentNo)}</span>
-              <span>银联账单号：{textOrDash(payment?.billNo)}</span>
-              <span>账单日期：{textOrDash(payment?.billDate)}</span>
-              <span>过期时间：{expireText}</span>
-            </div>
-            <Input.TextArea className="mt-3" readOnly autoSize value={paymentUrl} placeholder="支付链接生成后显示" />
-            <div className="mt-3 flex flex-wrap justify-end gap-2">
-              <Button icon={<Copy size={15} />} disabled={!paymentUrl} onClick={copyPaymentUrl}>
-                复制链接
-              </Button>
-              <PermissionControl permission="crm:c-order:product-change:pay">
-                <Button icon={<RefreshCw size={15} />} loading={syncing} onClick={handleSync}>
-                  同步状态
+          {!isBankTransfer ? (
+            <div className="rounded-[8px] bg-slate-50 p-3 text-sm text-slate-700">
+              <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                <span>支付单号：{textOrDash(payment?.paymentNo)}</span>
+                <span>银联账单号：{textOrDash(payment?.billNo)}</span>
+                <span>账单日期：{textOrDash(payment?.billDate)}</span>
+                <span>过期时间：{expireText}</span>
+              </div>
+              <Input.TextArea className="mt-3" readOnly autoSize value={paymentUrl} placeholder="支付链接生成后显示" />
+              <div className="mt-3 flex flex-wrap justify-end gap-2">
+                <Button icon={<Copy size={15} />} disabled={!paymentUrl} onClick={copyPaymentUrl}>
+                  复制链接
                 </Button>
-              </PermissionControl>
-              {isDev && !paid ? (
                 <PermissionControl permission="crm:c-order:product-change:pay">
-                  <Button type="primary" loading={simulating} onClick={handleSimulatePayment}>
-                    模拟支付
+                  <Button icon={<RefreshCw size={15} />} loading={syncing} onClick={handleSync}>
+                    同步状态
                   </Button>
                 </PermissionControl>
-              ) : null}
+                {isDev && !paid ? (
+                  <PermissionControl permission="crm:c-order:product-change:pay">
+                    <Button type="primary" loading={simulating} onClick={handleSimulatePayment}>
+                      模拟支付
+                    </Button>
+                  </PermissionControl>
+                ) : null}
+              </div>
             </div>
-          </div>
+          ) : null}
         </div>
       </Spin>
     </Modal>
+  );
+}
+
+function SelectFundLedger({
+  items,
+  value,
+  onChange,
+}: {
+  items: FinanceFundLedgerItem[];
+  value?: number;
+  onChange: (value?: number) => void;
+}) {
+  return (
+    <div>
+      <div className="mb-1 text-xs text-slate-500">收款流水</div>
+      <Select
+        allowClear
+        showSearch
+        className="w-full"
+        placeholder="请选择收款流水"
+        value={value}
+        optionFilterProp="label"
+        onChange={(nextValue) => onChange(nextValue)}
+        options={items.map((item) => ({
+          value: item.id,
+          label: `${item.ledgerNo} / 剩余${formatCurrency(item.unsettledAmount)} / ${item.counterpartyName || "-"}`,
+        }))}
+      />
+    </div>
   );
 }
 

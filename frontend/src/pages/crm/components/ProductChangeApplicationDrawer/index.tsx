@@ -7,19 +7,28 @@ import UserProfilePopover from "@/components/UserProfilePopover";
 import {
   createCOrderProductChangeApplication,
   fetchCDealProductOptions,
+  fetchMatchableFundLedgers,
+  fetchPaymentBusinessSubjectOptions,
+  fetchReceiptAccountOptions,
   previewCOrderProductChange,
+  type BusinessSubjectItem,
   type CDealProductOption,
+  type FinanceFundLedgerItem,
   type COrderItem,
   type COrderProductChangeApplication,
   type COrderProductChangePreview,
   type OptionItem,
+  type ReceiptAccountItem,
 } from "@/api/crm";
 import { formatCurrency } from "@/components/crm/crmShared";
+import { dealPayMethodOptions } from "../../cCrmShared";
 
 type ProductChangeApplicationDrawerProps = {
   open: boolean;
   order: COrderItem | null;
   users: OptionItem[];
+  defaultInternalReferrerId?: number;
+  sourceKeyword?: string;
   onClose: () => void;
   onSuccess?: (item: COrderProductChangeApplication) => void;
 };
@@ -30,9 +39,57 @@ type FormValues = {
   dealPrice?: number;
   discountAmount?: number;
   discountReason?: string;
+  dealPayMethod?: "ONLINE" | "BANK_TRANSFER";
+  businessSubjectId?: number;
+  receiptAccountId?: number;
+  fundLedgerId?: number;
   changeReason?: string;
   remark?: string;
 };
+
+function sourceDealPayMethod(order?: COrderItem | null): "ONLINE" | "BANK_TRANSFER" {
+  if (order?.dealPayMethod === "BANK_TRANSFER" || order?.receiptAccountId || order?.receiptAccountSnapshot) {
+    return "BANK_TRANSFER";
+  }
+  return "ONLINE";
+}
+
+function snapshotNumber(snapshot: Record<string, unknown> | undefined, key: string): number | undefined {
+  const value = snapshot?.[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function sourcePaymentSubjectId(order?: COrderItem | null): number | undefined {
+  if (!order) return undefined;
+  if (sourceDealPayMethod(order) === "BANK_TRANSFER") {
+    return snapshotNumber(order.receiptAccountSnapshot, "businessSubjectId") || order.paymentBusinessSubjectId;
+  }
+  return order.paymentBusinessSubjectId;
+}
+
+function pickBusinessSubjectId(subjects: BusinessSubjectItem[], order?: COrderItem | null, preferredSubjectId?: number): number | undefined {
+  const sourceSubjectId = preferredSubjectId || sourcePaymentSubjectId(order);
+  return (
+    subjects.find((item) => item.id === sourceSubjectId)?.id ||
+    subjects.find((item) => item.id === order?.paymentBusinessSubjectId)?.id ||
+    subjects.find((item) => item.isDefault)?.id ||
+    subjects[0]?.id
+  );
+}
+
+function pickReceiptAccountId(accounts: ReceiptAccountItem[], order?: COrderItem | null): number | undefined {
+  const sourceSubjectId = sourcePaymentSubjectId(order);
+  const sourceSnapshot = order?.receiptAccountSnapshot;
+  return (
+    accounts.find((item) => item.id === order?.receiptAccountId)?.id ||
+    accounts.find((item) => item.id === snapshotNumber(sourceSnapshot, "id"))?.id ||
+    accounts.find((item) => sourceSnapshot?.accountNoMasked && item.accountNoMasked === sourceSnapshot.accountNoMasked)?.id ||
+    accounts.find((item) => sourceSnapshot?.accountName && item.accountName === sourceSnapshot.accountName)?.id ||
+    accounts.find((item) => sourceSubjectId && item.businessSubjectId === sourceSubjectId)?.id ||
+    accounts.find((item) => item.isDefault)?.id ||
+    accounts[0]?.id
+  );
+}
 
 /**
  * Submit a product-change application for one paid C-end order.
@@ -41,16 +98,26 @@ function ProductChangeApplicationDrawer({
   open,
   order,
   users,
+  defaultInternalReferrerId,
+  sourceKeyword,
   onClose,
   onSuccess,
 }: ProductChangeApplicationDrawerProps) {
   const [messageApi, contextHolder] = message.useMessage();
   const [form] = Form.useForm<FormValues>();
   const [products, setProducts] = useState<CDealProductOption[]>([]);
+  const [businessSubjects, setBusinessSubjects] = useState<BusinessSubjectItem[]>([]);
+  const [receiptAccounts, setReceiptAccounts] = useState<ReceiptAccountItem[]>([]);
+  const [fundLedgerOptions, setFundLedgerOptions] = useState<FinanceFundLedgerItem[]>([]);
+  const [fundLedgerLoading, setFundLedgerLoading] = useState(false);
   const [preview, setPreview] = useState<COrderProductChangePreview | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const discountAmount = Number(Form.useWatch("discountAmount", form) || 0);
   const dealPrice = Number(Form.useWatch("dealPrice", form) || 0);
+  const selectedDealPayMethod = Form.useWatch("dealPayMethod", form);
+  const selectedBusinessSubjectId = Form.useWatch("businessSubjectId", form);
+  const selectedReceiptAccountId = Form.useWatch("receiptAccountId", form);
+  const selectedFundLedgerId = Form.useWatch("fundLedgerId", form);
   const isLowerTargetProduct = Boolean(
     preview && Number(preview.targetTotalAmount || 0) < Number(preview.sourceTotalAmount || 0),
   );
@@ -64,15 +131,63 @@ function ProductChangeApplicationDrawer({
   const settlementTone = shouldShowRefund ? "refund" : shouldShowExtraPayment ? "payment" : "flat";
   const settlementLabel = shouldShowRefund ? "需退款" : shouldShowExtraPayment ? "需补款" : "无需补退";
   const settlementAmount = shouldShowRefund ? refundAmount : shouldShowExtraPayment ? finalExtraPaymentAmount : 0;
+  const originalDealPayMethod = sourceDealPayMethod(order);
+  const sourceReceiptAccount = useMemo(
+    () => receiptAccounts.find((item) => item.id === order?.receiptAccountId),
+    [order?.receiptAccountId, receiptAccounts],
+  );
+  const originalPaymentSubjectId = sourcePaymentSubjectId(order) || sourceReceiptAccount?.businessSubjectId;
+  const selectedReceiptAccount = useMemo(
+    () => receiptAccounts.find((item) => item.id === selectedReceiptAccountId),
+    [receiptAccounts, selectedReceiptAccountId],
+  );
+  const selectedPaymentSubjectId = selectedDealPayMethod === "BANK_TRANSFER"
+    ? selectedReceiptAccount?.businessSubjectId
+    : selectedBusinessSubjectId;
+  const paymentSubjectChanged = Boolean(
+    originalPaymentSubjectId && selectedPaymentSubjectId && selectedPaymentSubjectId !== originalPaymentSubjectId,
+  );
+  const originalPaymentSubjectName = originalDealPayMethod === "BANK_TRANSFER"
+    ? order?.receiptAccountSnapshot?.businessSubjectName || sourceReceiptAccount?.businessSubjectName || order?.paymentBusinessSubjectName
+    : order?.paymentBusinessSubjectName;
 
   useEffect(() => {
     if (!open) return;
     form.resetFields();
+    form.setFieldsValue({ internalReferrerId: defaultInternalReferrerId, dealPayMethod: sourceDealPayMethod(order) });
     setPreview(null);
-    fetchCDealProductOptions({ limit: 100 })
+    setFundLedgerOptions([]);
+    fetchCDealProductOptions({
+      limit: 100,
+      studentId: order?.studentId,
+      phone: order?.phone,
+      idCardNo: order?.idCardNo,
+    })
       .then(setProducts)
       .catch((error) => messageApi.error(error instanceof Error ? error.message : "加载产品失败"));
-  }, [form, messageApi, open]);
+    fetchPaymentBusinessSubjectOptions()
+      .then((items) => {
+        setBusinessSubjects(items);
+        if (sourceDealPayMethod(order) !== "BANK_TRANSFER") {
+          const businessSubjectId = pickBusinessSubjectId(items, order);
+          if (businessSubjectId) {
+            form.setFieldValue("businessSubjectId", businessSubjectId);
+          }
+        }
+      })
+      .catch(() => setBusinessSubjects([]));
+    fetchReceiptAccountOptions()
+      .then((items) => {
+        setReceiptAccounts(items);
+        if (sourceDealPayMethod(order) === "BANK_TRANSFER") {
+          const receiptAccountId = pickReceiptAccountId(items, order);
+          if (receiptAccountId) {
+            form.setFieldValue("receiptAccountId", receiptAccountId);
+          }
+        }
+      })
+      .catch(() => setReceiptAccounts([]));
+  }, [defaultInternalReferrerId, form, messageApi, open, order]);
 
   const productOptions = useMemo(
     () =>
@@ -89,6 +204,22 @@ function ProductChangeApplicationDrawer({
     () => users.map((item) => ({ label: item.name, value: item.id })),
     [users],
   );
+  const selectedFundLedger = useMemo(
+    () => fundLedgerOptions.find((item) => item.id === selectedFundLedgerId),
+    [fundLedgerOptions, selectedFundLedgerId],
+  );
+
+  useEffect(() => {
+    if (!open || selectedDealPayMethod !== "BANK_TRANSFER" || !selectedReceiptAccountId) {
+      setFundLedgerOptions([]);
+      return;
+    }
+    setFundLedgerLoading(true);
+    fetchMatchableFundLedgers({ receiptAccountId: selectedReceiptAccountId, page: 1, pageSize: 10 })
+      .then((response) => setFundLedgerOptions(response.items))
+      .catch(() => setFundLedgerOptions([]))
+      .finally(() => setFundLedgerLoading(false));
+  }, [open, selectedDealPayMethod, selectedReceiptAccountId]);
 
   const loadPreview = async (targetProductId?: number) => {
     if (!order || !targetProductId) {
@@ -96,7 +227,7 @@ function ProductChangeApplicationDrawer({
       return;
     }
     try {
-      const nextPreview = await previewCOrderProductChange(order.id, targetProductId);
+      const nextPreview = await previewCOrderProductChange(order.id, targetProductId, sourceKeyword);
       setPreview(nextPreview);
       form.setFieldsValue({
         dealPrice: nextPreview.dealPrice ?? nextPreview.targetTotalAmount,
@@ -121,9 +252,20 @@ function ProductChangeApplicationDrawer({
         discountAmount: discountLimit > 0 ? Number(values.discountAmount || 0) : 0,
         discountReason: discountLimit > 0 ? values.discountReason : undefined,
         changeReason: values.changeReason || "",
+        dealPayMethod: finalExtraPaymentAmount > 0 ? values.dealPayMethod || "ONLINE" : undefined,
+        businessSubjectId: finalExtraPaymentAmount > 0 && values.dealPayMethod !== "BANK_TRANSFER" ? values.businessSubjectId : undefined,
+        receiptAccountId: finalExtraPaymentAmount > 0 && values.dealPayMethod === "BANK_TRANSFER" ? values.receiptAccountId : undefined,
+        fundLedgerId: finalExtraPaymentAmount > 0 && values.dealPayMethod === "BANK_TRANSFER" ? values.fundLedgerId : undefined,
+        sourceKeyword,
         remark: values.remark,
       });
-      messageApi.success(finalExtraPaymentAmount > 0 ? "产品变更申请已提交，请完成补款后发起审批" : "产品变更申请已提交");
+      messageApi.success(
+        finalExtraPaymentAmount > 0
+          ? values.dealPayMethod === "BANK_TRANSFER"
+            ? "产品变更申请已提交，请确认对公转账流水"
+            : "产品变更申请已提交，请完成在线补款后发起审批"
+          : "产品变更申请已提交",
+      );
       onSuccess?.(item);
       onClose();
     } catch (error) {
@@ -269,6 +411,126 @@ function ProductChangeApplicationDrawer({
                     >
                       <Input placeholder="请输入优惠原因" />
                     </Form.Item>
+                  </>
+                ) : null}
+                {preview && finalExtraPaymentAmount > 0 ? (
+                  <>
+                    <Form.Item
+                      className="md:col-span-2"
+                      name="dealPayMethod"
+                      label="补款支付方式"
+                      rules={[{ required: true, message: "请选择补款支付方式" }]}
+                    >
+                      <Select
+                        searchMode="off"
+                        placeholder="请选择补款支付方式"
+                        options={dealPayMethodOptions().filter((item) => item.value !== "FREE_SERVICE")}
+                        onChange={(value) => {
+                          if (value === "BANK_TRANSFER") {
+                            form.setFieldsValue({
+                              businessSubjectId: undefined,
+                              receiptAccountId: pickReceiptAccountId(receiptAccounts, order),
+                              fundLedgerId: undefined,
+                            });
+                          } else {
+                            form.setFieldsValue({
+                              businessSubjectId: pickBusinessSubjectId(businessSubjects, order, originalPaymentSubjectId),
+                              receiptAccountId: undefined,
+                              fundLedgerId: undefined,
+                            });
+                          }
+                        }}
+                      />
+                    </Form.Item>
+                    <Alert
+                      className="mb-3 md:col-span-2"
+                      type={paymentSubjectChanged ? "warning" : "info"}
+                      showIcon
+                      message={
+                        paymentSubjectChanged
+                          ? "当前选择的支付主体与原订单不一致，后续将无法与原订单统一开票。"
+                          : "已默认继承原订单支付方式和支付主体；如选择其他主体，将无法与原订单统一开票。"
+                      }
+                      description={originalPaymentSubjectName ? `原订单支付主体：${originalPaymentSubjectName}` : undefined}
+                    />
+                    {selectedDealPayMethod !== "BANK_TRANSFER" ? (
+                      <Form.Item
+                        className="md:col-span-2"
+                        name="businessSubjectId"
+                        label="支付主体"
+                        rules={[{ required: true, message: "请选择支付主体" }]}
+                      >
+                        <Select
+                          showSearch
+                          placeholder="请选择在线支付主体"
+                          disabled={businessSubjects.length === 0}
+                          notFoundContent="暂无已配置在线支付的主体"
+                          options={businessSubjects.map((item) => ({
+                            value: item.id,
+                            label: item.isDefault ? `${item.subjectName}（默认）` : item.subjectName,
+                          }))}
+                        />
+                      </Form.Item>
+                    ) : null}
+                    {selectedDealPayMethod === "BANK_TRANSFER" ? (
+                      <>
+                        <Alert
+                          className="mb-3 md:col-span-2"
+                          type="info"
+                          showIcon
+                          message="对公转账可先提交申请，到账后再关联流水确认补款；如已到账，也可以直接选择收款流水。"
+                        />
+                        <Form.Item
+                          className="md:col-span-2"
+                          name="receiptAccountId"
+                          label="到账账户"
+                          rules={[{ required: true, message: "请选择到账账户" }]}
+                        >
+                          <Select
+                            showSearch
+                            placeholder="请选择对公转账到账账户"
+                            onChange={() => form.setFieldsValue({ fundLedgerId: undefined })}
+                            options={receiptAccounts.map((item) => ({
+                              value: item.id,
+                              label: `${item.accountName}${item.bankName ? ` / ${item.bankName}` : ""}（${item.accountNoMasked || "-"}）`,
+                            }))}
+                          />
+                        </Form.Item>
+                        <Form.Item className="md:col-span-2" name="fundLedgerId" label="关联收款流水（可选）">
+                          <Select
+                            showSearch
+                            allowClear
+                            loading={fundLedgerLoading}
+                            placeholder="可选择未匹配或部分匹配的收款流水"
+                            filterOption={false}
+                            onSearch={(keyword) => {
+                              if (!selectedReceiptAccountId) return;
+                              fetchMatchableFundLedgers({
+                                receiptAccountId: selectedReceiptAccountId,
+                                keyword,
+                                page: 1,
+                                pageSize: 10,
+                              })
+                                .then((response) => setFundLedgerOptions(response.items))
+                                .catch(() => setFundLedgerOptions([]));
+                            }}
+                            options={fundLedgerOptions.map((item) => ({
+                              value: item.id,
+                              label: `${item.ledgerNo} / ${formatCurrency(item.unsettledAmount)} / ${item.counterpartyName || "-"}`,
+                            }))}
+                          />
+                        </Form.Item>
+                        {selectedFundLedger ? (
+                          <div className="md:col-span-2 rounded-[8px] border border-emerald-100 bg-emerald-50/70 px-3 py-3 text-xs text-slate-600">
+                            <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+                              <span>流水金额：{formatCurrency(selectedFundLedger.amount)}</span>
+                              <span>已匹配：{formatCurrency(selectedFundLedger.settledAmount)}</span>
+                              <span className="font-semibold text-emerald-700">剩余可匹配：{formatCurrency(selectedFundLedger.unsettledAmount)}</span>
+                            </div>
+                          </div>
+                        ) : null}
+                      </>
+                    ) : null}
                   </>
                 ) : null}
                 <Form.Item className="md:col-span-2" name="changeReason" label="变更原因" rules={[{ required: true, message: "请输入变更原因" }, { max: 500, message: "变更原因不能超过 500 字" }]}>

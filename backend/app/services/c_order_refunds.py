@@ -30,7 +30,17 @@ from app.schemas.chinaums_pay import ChinaumsRefundRequest
 from app.schemas.crm import COrderRefundApplicationCreateRequest
 from app.services.chinaums_pay import refund_chinaums_payment
 from app.services.crm import _get_user_profile_map
-from app.services.crm_c import assert_c_order_operation_scope, _apply_c_order_scope, _assert_c_order_access, _generate_biz_no, _money, _normalize_text, _now_iso, sync_customer_deal_status
+from app.services.crm_c import (
+    _apply_c_order_scope,
+    _assert_c_order_access,
+    _generate_biz_no,
+    _is_product_change_invalid_order,
+    _money,
+    _normalize_text,
+    _now_iso,
+    assert_c_order_operation_scope,
+    sync_customer_deal_status,
+)
 from app.services.course_products import sync_order_fee_item_refunds
 from app.services.fund_ledger_allocation_release import release_order_fund_ledger_allocations_after_refund
 
@@ -933,7 +943,7 @@ def create_c_order_refund_application(
         "crm:c-deal:refund-apply",
         operation_scope=operation_scope,
     )
-    if order.order_effect_status == "INVALID":
+    if order.order_effect_status == "INVALID" and not _is_product_change_invalid_order(order):
         raise AppError("C-ORDER-REFUND-EFFECT-001", "订单已失效，不能申请退费", 400)
     if order.status in {"PENDING_PAY", "CANCELLED", "CANCELED"} or _to_decimal(order.paid_amount) <= 0:
         raise AppError("C-ORDER-REFUND-STATUS-001", "当前订单不可申请退费", 400)
