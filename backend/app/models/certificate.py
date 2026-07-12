@@ -11,6 +11,7 @@ class WorkType(AuditMixin, Base):
     legacy_id: Mapped[int | None] = mapped_column(Integer, index=True)
     code: Mapped[str | None] = mapped_column(String(64), unique=True)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
+    work_type_category: Mapped[str | None] = mapped_column(String(64), comment="工种分类")
     sort: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="ACTIVE", nullable=False)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

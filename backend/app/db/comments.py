@@ -1239,6 +1239,7 @@ COLUMN_COMMENTS: Mapping[str, str] = {
     "legacy_word_class_id": "旧工种分类ID",
     "legacy_card_level_class_id": "旧等级分类ID",
     "legacy_word_direction_class_id": "旧方向分类ID",
+    "work_type_category": "工种分类",
     "work_type_id": "工种类型ID",
     "work_level_id": "工种级别ID",
     "work_direction_id": "工种方向ID",
