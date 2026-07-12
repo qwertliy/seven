@@ -2447,6 +2447,7 @@ export type ContractApprovalRecordItem = {
   submittedAt?: string;
   finishedAt?: string;
   latestAction?: string;
+  latestActionLabel?: string;
   latestActionAt?: string;
   createdAt?: string;
 };

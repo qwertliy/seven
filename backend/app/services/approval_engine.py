@@ -50,6 +50,28 @@ APPROVAL_ACTIONS = {
     "SYNC_FEISHU",
     "SYNC_FEISHU_FAILED",
 }
+APPROVAL_ACTION_LABELS = {
+    "SUBMIT": "提交审批",
+    "AUTO_SUBMIT": "自动提交审批",
+    "AUTO_APPROVE": "自动通过",
+    "APPROVE": "审批通过",
+    "REJECT": "审批驳回",
+    "TRANSFER": "审批转交",
+    "CANCEL": "撤回审批",
+    "SYNC_FEISHU": "同步飞书",
+    "SYNC_FEISHU_FAILED": "同步飞书失败",
+}
+APPROVAL_SUBMIT_SOURCE_LABELS = {
+    "AUTO": "自动提交",
+    "MANUAL": "手动提交",
+}
+APPROVAL_TRIGGER_TYPE_LABELS = {
+    "MANUAL": "手动触发",
+    "ON_CREATE": "创建时触发",
+    "ON_UPDATE": "更新时触发",
+    "ON_STATUS_CHANGE": "状态变更触发",
+    "ON_ACTION": "操作触发",
+}
 
 APPROVAL_BIZ_TYPE_LABELS = {
     "crm_contract": "合同审批",
@@ -86,6 +108,41 @@ CHANNEL_TYPE_LABELS = {
 def _now_iso() -> str:
     """Return the current UTC timestamp string."""
     return datetime.now(UTC).isoformat()
+
+
+def _approval_action_label(action: str | None) -> str | None:
+    """Return the Chinese label for one approval action code."""
+    if not action:
+        return None
+    return APPROVAL_ACTION_LABELS.get(action, action)
+
+
+def _approval_submit_source_label(submit_source: str | None) -> str | None:
+    """Return the Chinese label for one approval submit source code."""
+    if not submit_source:
+        return None
+    return APPROVAL_SUBMIT_SOURCE_LABELS.get(submit_source, submit_source)
+
+
+def _approval_trigger_type_label(trigger_type: str | None) -> str | None:
+    """Return the Chinese label for one approval trigger type code."""
+    if not trigger_type:
+        return None
+    return APPROVAL_TRIGGER_TYPE_LABELS.get(trigger_type, trigger_type)
+
+
+def _serialize_approval_log_extra_json(extra_json: Any) -> Any:
+    """Add display labels to approval log extension fields without removing raw codes."""
+    if not isinstance(extra_json, dict):
+        return extra_json
+    result = dict(extra_json)
+    submit_source = result.get("submitSource") or result.get("submit_source")
+    trigger_type = result.get("triggerType") or result.get("trigger_type")
+    if submit_source is not None:
+        result["submitSourceLabel"] = _approval_submit_source_label(str(submit_source))
+    if trigger_type is not None:
+        result["triggerTypeLabel"] = _approval_trigger_type_label(str(trigger_type))
+    return result
 
 
 def _normalize_text(value: str | None) -> str | None:
@@ -1116,9 +1173,11 @@ def serialize_approval_instance(
         "applicantDepartmentId": item.applicant_department_id,
         "applicantDepartmentName": applicant_department_name,
         "submitSource": item.submit_source,
+        "submitSourceLabel": _approval_submit_source_label(item.submit_source),
         "snapshotJson": snapshot_json,
         "variablesJson": item.variables_json,
         "latestAction": item.latest_action,
+        "latestActionLabel": _approval_action_label(item.latest_action),
         "latestActionAt": item.latest_action_at,
         "submittedAt": item.submitted_at,
         "finishedAt": item.finished_at,
@@ -3725,12 +3784,13 @@ def get_approval_instance_detail(
                 "id": log.id,
                 "taskId": log.task_id,
                 "action": log.action,
+                "actionLabel": _approval_action_label(log.action),
                 "operatorId": log.operator_id,
                 "operatorName": log.operator_name,
                 "fromStatus": log.from_status,
                 "toStatus": log.to_status,
                 "comment": log.comment,
-                "extraJson": log.extra_json,
+                "extraJson": _serialize_approval_log_extra_json(log.extra_json),
                 "createdAt": log.created_at.isoformat() if log.created_at else None,
             }
             for log in logs
@@ -4033,12 +4093,13 @@ def get_biz_approval_timeline(
             "instanceId": instance.id,
             "instanceNo": instance.instance_no,
             "action": log.action,
+            "actionLabel": _approval_action_label(log.action),
             "operatorId": log.operator_id,
             "operatorName": log.operator_name,
             "fromStatus": log.from_status,
             "toStatus": log.to_status,
             "comment": log.comment,
-            "extraJson": log.extra_json,
+            "extraJson": _serialize_approval_log_extra_json(log.extra_json),
             "createdAt": log.created_at.isoformat() if log.created_at else None,
         }
         for log, instance in rows

@@ -330,6 +330,12 @@ const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   payee_account: "收款账户",
   supplierGroups: "供应商收款账户",
   supplier_groups: "供应商收款账户",
+  autoSubmit: "提交方式",
+  auto_submit: "提交方式",
+  submitSource: "提交来源",
+  submit_source: "提交来源",
+  latestAction: "最近动作",
+  latest_action: "最近动作",
   totalAmount: "总金额",
   total_amount: "总金额",
   supplierExpenseItems: "供应商支出明细",
@@ -896,6 +902,40 @@ const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
   },
   rebate_rate: {
     "0.1": "10%",
+  },
+  autoSubmit: {
+    AUTO_SUBMIT: "自动提交审批",
+    auto_submit: "自动提交审批",
+    AUTO: "自动提交",
+    MANUAL: "手动提交",
+  },
+  auto_submit: {
+    AUTO_SUBMIT: "自动提交审批",
+    auto_submit: "自动提交审批",
+    AUTO: "自动提交",
+    MANUAL: "手动提交",
+  },
+  submitSource: {
+    AUTO: "自动提交",
+    MANUAL: "手动提交",
+    AUTO_SUBMIT: "自动提交审批",
+    auto_submit: "自动提交审批",
+  },
+  submit_source: {
+    AUTO: "自动提交",
+    MANUAL: "手动提交",
+    AUTO_SUBMIT: "自动提交审批",
+    auto_submit: "自动提交审批",
+  },
+  latestAction: {
+    AUTO_SUBMIT: "自动提交审批",
+    auto_submit: "自动提交审批",
+    SUBMIT: "提交审批",
+  },
+  latest_action: {
+    AUTO_SUBMIT: "自动提交审批",
+    auto_submit: "自动提交审批",
+    SUBMIT: "提交审批",
   },
   refundSourceType: {
     NEW_SYSTEM_PAYMENT: "系统原路退费",

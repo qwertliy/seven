@@ -306,6 +306,12 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "itemType": "明细类型",
     "ledgerNo": "资金流水号",
     "contractNo": "合同编号",
+    "autoSubmit": "提交方式",
+    "auto_submit": "提交方式",
+    "submitSource": "提交来源",
+    "submit_source": "提交来源",
+    "latestAction": "最近动作",
+    "latest_action": "最近动作",
 }
 
 PRODUCT_CHANGE_PAYMENT_MARKER_KEYS = {
@@ -485,6 +491,12 @@ SNAPSHOT_VALUE_LABELS: dict[str, dict[str, str]] = {
     "titleType": {"PERSONAL": "个人", "ENTERPRISE": "企业"},
     "invoiceType": {"NORMAL": "普票", "SPECIAL": "专票"},
     "itemType": {"ORDER": "订单", "LEDGER_ALLOCATION": "流水分配", "CHANNEL_LEDGER": "渠道流水"},
+    "autoSubmit": {"AUTO_SUBMIT": "自动提交审批", "auto_submit": "自动提交审批", "AUTO": "自动提交", "MANUAL": "手动提交"},
+    "auto_submit": {"AUTO_SUBMIT": "自动提交审批", "auto_submit": "自动提交审批", "AUTO": "自动提交", "MANUAL": "手动提交"},
+    "submitSource": {"AUTO": "自动提交", "MANUAL": "手动提交", "AUTO_SUBMIT": "自动提交审批", "auto_submit": "自动提交审批"},
+    "submit_source": {"AUTO": "自动提交", "MANUAL": "手动提交", "AUTO_SUBMIT": "自动提交审批", "auto_submit": "自动提交审批"},
+    "latestAction": {"AUTO_SUBMIT": "自动提交审批", "auto_submit": "自动提交审批", "SUBMIT": "提交审批"},
+    "latest_action": {"AUTO_SUBMIT": "自动提交审批", "auto_submit": "自动提交审批", "SUBMIT": "提交审批"},
 }
 
 CURRENCY_FIELD_KEYS = {

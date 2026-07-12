@@ -742,6 +742,33 @@ def test_c_order_fund_ledger_auto_approval_marks_order_paid(monkeypatch) -> None
         db.close()
 
 
+def test_auto_submitted_approval_detail_uses_chinese_action_labels(monkeypatch) -> None:
+    """Verify auto-submitted approval detail exposes Chinese labels for display."""
+    db = _db_session()
+    try:
+        monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+        applicant, _manager, _general_manager = _seed_approval_contract_flow(db)
+
+        instance = submit_contract_for_approval(
+            db,
+            contract_id=1,
+            operator=applicant,
+            submit_source="AUTO",
+            comment="合同创建后自动提交审批",
+            trigger_type="ON_CREATE",
+        )
+
+        detail = get_approval_instance_detail(db, instance.id, applicant)
+
+        assert detail["instance"]["submitSourceLabel"] == "自动提交"
+        assert detail["instance"]["latestActionLabel"] == "自动提交审批"
+        assert detail["logs"][0]["actionLabel"] == "自动提交审批"
+        assert detail["logs"][0]["extraJson"]["submitSourceLabel"] == "自动提交"
+        assert detail["logs"][0]["extraJson"]["triggerTypeLabel"] == "创建时触发"
+    finally:
+        db.close()
+
+
 def test_submitter_auto_approval_finishes_any_one_node(monkeypatch) -> None:
     """Verify submitter-as-approver can auto approve an any-one node."""
     db = _db_session()

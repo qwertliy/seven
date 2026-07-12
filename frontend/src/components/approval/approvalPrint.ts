@@ -392,7 +392,7 @@ function buildApprovalRecordRows(detail: ApprovalPrintDetailData) {
     .filter((log) => log.action && !["SUBMIT", "APPROVE", "REJECT"].includes(log.action))
     .forEach((log) => {
       rows.push({
-        action: ACTION_LABELS[log.action] || log.action,
+        action: log.actionLabel || ACTION_LABELS[log.action] || log.action,
         content: `${log.operatorName || "\u7cfb\u7edf"} / ${log.comment || STATUS_LABELS[log.toStatus || ""] || "-"} / ${formatDateTime(log.createdAt)}`,
       });
     });
