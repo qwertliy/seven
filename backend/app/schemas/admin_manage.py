@@ -331,6 +331,12 @@ class RoleUpdateRequest(BaseModel):
     remark: str | None = None
 
 
+class RolePullUsersRequest(BaseModel):
+    user_ids: list[int] = Field(default_factory=list, alias="userIds")
+    department_ids: list[int] = Field(default_factory=list, alias="departmentIds")
+    include_children: bool = Field(default=True, alias="includeChildren")
+
+
 class RoleOperationPermissionScopeItem(BaseModel):
     id: int
     role_id: int = Field(alias="roleId")

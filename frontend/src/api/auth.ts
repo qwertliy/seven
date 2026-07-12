@@ -165,6 +165,28 @@ export type UserPageQuery = {
   pageSize?: number;
 };
 
+export type RoleUserQuery = {
+  keyword?: string;
+  status?: string;
+  departmentId?: number;
+  includeChildren?: boolean;
+  page?: number;
+  pageSize?: number;
+};
+
+export type RolePullUsersPayload = {
+  userIds?: number[];
+  departmentIds?: number[];
+  includeChildren?: boolean;
+};
+
+export type RolePullUsersResult = {
+  roleId: number;
+  addedCount: number;
+  skippedExistingCount: number;
+  userIds: number[];
+};
+
 export type RoleListItem = {
   id: number;
   code: string;
@@ -516,6 +538,36 @@ export async function assignRolePermissions(
   const response = await apiClient.put<
     ApiResponse<{ roleId: number; permissionIds: number[] }>
   >(`/api/admin/roles/${id}/permissions`, { permissionIds });
+  return response.data.data;
+}
+
+export async function fetchRoleUsers(roleId: number, query: RoleUserQuery = {}) {
+  const response = await apiClient.get<ApiResponse<UserListResponse>>(
+    `/api/admin/roles/${roleId}/users`,
+    { params: query },
+  );
+  return response.data.data;
+}
+
+export async function fetchRoleAvailableUsers(
+  roleId: number,
+  query: RoleUserQuery = {},
+) {
+  const response = await apiClient.get<ApiResponse<UserListResponse>>(
+    `/api/admin/roles/${roleId}/available-users`,
+    { params: query },
+  );
+  return response.data.data;
+}
+
+export async function pullRoleUsers(
+  roleId: number,
+  payload: RolePullUsersPayload,
+) {
+  const response = await apiClient.post<ApiResponse<RolePullUsersResult>>(
+    `/api/admin/roles/${roleId}/users/pull`,
+    payload,
+  );
   return response.data.data;
 }
 
