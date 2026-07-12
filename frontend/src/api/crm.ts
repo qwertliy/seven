@@ -3890,6 +3890,7 @@ export async function fetchMatchableFundLedgers(params?: {
   receiptAccountId?: number;
   channelId?: number;
   keyword?: string;
+  ledgerNo?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -3976,6 +3977,7 @@ export async function fetchFinanceReceivableDetail(id: number) {
 
 export async function fetchReceivableMatchLedgers(id: number, params?: {
   keyword?: string;
+  ledgerNo?: string;
   page?: number;
   pageSize?: number;
 }) {

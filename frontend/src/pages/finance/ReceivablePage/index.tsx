@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Button, DatePicker, Drawer, Form, Input, InputNumber, Modal, Space, message, type TableColumnsType } from "antd";
+import { Button, DatePicker, Drawer, Form, Input, InputNumber, Modal, message, type TableColumnsType } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
 import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import FundLedgerDetailDrawer from "@/components/finance/FundLedgerDetailDrawer";
+import FundLedgerExactSearch from "@/components/finance/FundLedgerExactSearch";
 import StatusTag from "@/components/StatusTag";
 import Select from "@/components/Select";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
@@ -242,9 +243,6 @@ function ReceivablePage() {
   const [detail, setDetail] = useState<FinanceReceivableItem | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<FinanceReceivableItem | null>(null);
   const [supplierRefundTarget, setSupplierRefundTarget] = useState<FinanceReceivableItem | null>(null);
-  const [ledgerItems, setLedgerItems] = useState<FinanceFundLedgerItem[]>([]);
-  const [ledgerLoading, setLedgerLoading] = useState(false);
-  const [ledgerKeyword, setLedgerKeyword] = useState("");
   const [selectedLedger, setSelectedLedger] = useState<FinanceFundLedgerItem | null>(null);
   const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
   const [ledgerDetailId, setLedgerDetailId] = useState<number>();
@@ -276,29 +274,19 @@ function ReceivablePage() {
     }
   };
 
-  const loadMatchLedgers = async (record: FinanceReceivableItem, nextKeyword = ledgerKeyword) => {
-    setLedgerLoading(true);
-    try {
-      const response = await fetchReceivableMatchLedgers(record.id, {
-        keyword: nextKeyword || undefined,
-        page: 1,
-        pageSize: 10,
-      });
-      setLedgerItems(response.items);
-    } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载可匹配流水失败");
-    } finally {
-      setLedgerLoading(false);
-    }
+  const loadMatchLedgers = async (record: FinanceReceivableItem, ledgerNo: string) => {
+    const response = await fetchReceivableMatchLedgers(record.id, {
+      ledgerNo,
+      page: 1,
+      pageSize: 10,
+    });
+    return response.items;
   };
 
   const openConfirmIncome = (record: FinanceReceivableItem) => {
     setConfirmTarget(record);
-    setLedgerKeyword("");
     setSelectedLedger(null);
-    setLedgerItems([]);
     form.setFieldsValue({ settledAmount: Number(record.outstandingAmount || 0), remark: undefined });
-    void loadMatchLedgers(record, "");
   };
 
   const openSupplierRefundConfirm = (record: FinanceReceivableItem) => {
@@ -659,43 +647,17 @@ function ReceivablePage() {
             <Info label="付款方" value={confirmTarget?.payerName} />
             <Info label="未收金额" value={formatCurrency(confirmTarget?.outstandingAmount)} />
           </div>
-          <Space.Compact className="w-full">
-            <Input
-              allowClear
-              placeholder="搜索流水号 / 来源单号 / 对方户名 / 交易号"
-              value={ledgerKeyword}
-              onChange={(event) => setLedgerKeyword(event.target.value)}
-              onPressEnter={() => confirmTarget && void loadMatchLedgers(confirmTarget)}
-            />
-            <Button onClick={() => confirmTarget && void loadMatchLedgers(confirmTarget)}>搜索</Button>
-          </Space.Compact>
-          <DataTable<FinanceFundLedgerItem>
-            rowKey="id"
-            size="small"
-            className="prototype-ant-table"
-            loading={ledgerLoading}
-            columns={[
-              { title: "流水号", dataIndex: "ledgerNo", width: 160 },
-              { title: "来源单号", dataIndex: "sourceNo", width: 150, render: (value?: string) => value || "-" },
-              { title: "对方户名", dataIndex: "counterpartyName", width: 140, render: (value?: string) => value || "-" },
-              { title: "流水金额", dataIndex: "amount", width: 110, render: (value?: number) => formatCurrency(value) },
-              { title: "未匹配金额", dataIndex: "unsettledAmount", width: 120, render: (value?: number) => formatCurrency(value) },
-              { title: "发生时间", dataIndex: "occurredAt", width: 170, render: dateTimeOrDash },
-            ]}
-            dataSource={ledgerItems}
-            pagination={false}
-            scroll={{ x: 850 }}
-            rowSelection={{
-              type: "radio",
-              selectedRowKeys: selectedLedger ? [selectedLedger.id] : [],
-              onChange: (_, rows) => {
-                const ledger = rows[0];
-                setSelectedLedger(ledger || null);
-                if (ledger && confirmTarget) {
-                  form.setFieldValue("settledAmount", Math.min(Number(confirmTarget.outstandingAmount || 0), Number(ledger.unsettledAmount || 0)));
-                }
-              },
+          <FundLedgerExactSearch
+            value={selectedLedger}
+            onChange={(ledger) => {
+              setSelectedLedger(ledger);
+              if (ledger && confirmTarget) {
+                form.setFieldValue("settledAmount", Math.min(Number(confirmTarget.outstandingAmount || 0), Number(ledger.unsettledAmount || 0)));
+              }
             }}
+            loadLedgers={(ledgerNo) => (confirmTarget ? loadMatchLedgers(confirmTarget, ledgerNo) : Promise.resolve([]))}
+            minUnsettledAmount={Number(confirmTarget?.outstandingAmount || 0)}
+            emptyDescription="请输入完整流水号后搜索可匹配流水"
           />
           <Form form={form} layout="vertical">
             <Form.Item
@@ -736,7 +698,7 @@ function ReceivablePage() {
       </Modal>
       <ApprovalDetailDrawer
         open={Boolean(approvalInstanceId)}
-        approvalInstanceId={approvalInstanceId}
+        instanceId={approvalInstanceId}
         onClose={() => setApprovalInstanceId(undefined)}
       />
       <FundLedgerDetailDrawer
@@ -757,13 +719,22 @@ function ReceivablePage() {
               <Info label="退费方式" value={refundMethodLabel(refundDetail)} />
               <Info label="退费金额" value={formatCurrency(refundDetail.refundAmount)} />
               <Info label="状态" value={enumLabel({}, "REFUND_STATUS", refundDetail.refundStatus)} />
-              <Info label="学员" value={<StudentProfilePopover studentId={refundDetail.studentId} name={refundDetail.studentName} phone={refundDetail.phone} />} />
-              <Info label="负责人" value={<UserProfilePopover userId={refundDetail.ownerId} name={refundDetail.ownerName} compact />} />
+              <Info label="学员" value={<StudentProfilePopover studentId={refundDetail.studentId} name={refundDetail.customerName} phone={refundDetail.phone} />} />
+              <Info label="财务处理人" value={<UserProfilePopover userId={refundDetail.financeProcessorId} name={refundDetail.financeProcessorName} compact />} />
             </div>
             <div>
-              <div className="mb-2 font-medium text-slate-700">来源快照</div>
+              <div className="mb-2 font-medium text-slate-700">退费说明</div>
               <pre className="max-h-72 overflow-auto rounded border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-                {JSON.stringify(refundDetail.sourceSnapshot ?? {}, null, 2)}
+                {JSON.stringify(
+                  {
+                    orderNo: refundDetail.orderNo,
+                    productName: refundDetail.productName,
+                    refundReason: refundDetail.refundReason,
+                    financeRemark: refundDetail.financeRemark,
+                  },
+                  null,
+                  2,
+                )}
               </pre>
             </div>
           </div>

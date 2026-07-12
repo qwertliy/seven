@@ -771,22 +771,22 @@ export async function submitFinanceInvoiceChannelApprovalRequest(
   return response.data.data;
 }
 
-export async function submitCOrderFundLedgerApprovalRequest(
+export async function linkCOrderFundLedger(
   orderId: number,
   payload: { fundLedgerId?: number; remark?: string },
 ) {
   const response = await apiClient.post<ApiResponse<Record<string, unknown>>>(
-    `/api/admin/crm/c-deals/${orderId}/fund-ledger-approval-requests`,
+    `/api/admin/crm/c-deals/${orderId}/fund-ledger-links`,
     payload,
   );
   return response.data.data;
 }
 
-export async function batchSubmitCOrderFundLedgerApprovalRequest(
+export async function batchLinkCOrderFundLedger(
   payload: { orderIds: number[]; fundLedgerId: number; remark?: string },
 ) {
   const response = await apiClient.post<ApiResponse<Record<string, unknown>>>(
-    "/api/admin/crm/c-deals/fund-ledger-approval-requests/batch",
+    "/api/admin/crm/c-deals/fund-ledger-links/batch",
     payload,
   );
   return response.data.data;

@@ -75,6 +75,7 @@ import StudentProfilePopover from "@/components/StudentProfilePopover";
 import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import StatusTag from "@/components/StatusTag";
 import PermissionControl from "@/components/auth/PermissionControl";
+import FundLedgerExactSearch from "@/components/finance/FundLedgerExactSearch";
 import useAuth from "@/components/auth/useAuth";
 import { hasPermission } from "@/components/auth/permission";
 import MetricCard from "@/components/crm/MetricCard";
@@ -175,6 +176,22 @@ function orderPaymentSubjectId(order: COrderItem) {
     return order.receiptAccountSnapshot?.businessSubjectId;
   }
   return order.paymentBusinessSubjectId;
+}
+
+function sameReceiptSubjectAnchor(orders: COrderItem[]) {
+  const receiptAccountIds = Array.from(
+    new Set(orders.map((order) => order.receiptAccountId).filter(Boolean)),
+  );
+  const subjectIds = Array.from(
+    new Set(orders.map((order) => orderPaymentSubjectId(order)).filter(Boolean)),
+  );
+  if (subjectIds.length > 1) {
+    return { receiptAccountId: undefined, valid: false };
+  }
+  if (subjectIds.length === 1) {
+    return { receiptAccountId: receiptAccountIds[0], valid: true };
+  }
+  return { receiptAccountId: receiptAccountIds[0], valid: receiptAccountIds.length <= 1 };
 }
 
 function orderOnlinePaymentAmount(order: COrderItem) {
@@ -423,13 +440,8 @@ function CDealListPage() {
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
   const [batchRefundOpen, setBatchRefundOpen] = useState(false);
   const [batchTailOpen, setBatchTailOpen] = useState(false);
-  const [batchTailLedgers, setBatchTailLedgers] = useState<
-    FinanceFundLedgerItem[]
-  >([]);
-  const [batchTailLedgerKeyword, setBatchTailLedgerKeyword] = useState("");
   const [selectedBatchTailLedger, setSelectedBatchTailLedger] =
     useState<FinanceFundLedgerItem | null>(null);
-  const [batchTailLoading, setBatchTailLoading] = useState(false);
   const [batchTailSubmitting, setBatchTailSubmitting] = useState(false);
   const [batchTailRemark, setBatchTailRemark] = useState("");
   const [batchPaymentOpen, setBatchPaymentOpen] = useState(false);
@@ -1335,53 +1347,41 @@ function CDealListPage() {
     [selectedOrders],
   );
 
-  const loadBatchTailLedgers = async (nextKeyword = batchTailLedgerKeyword) => {
+  const loadBatchTailLedgers = async (ledgerNo: string) => {
     if (!selectedOrdersCanBatchTail) {
       messageApi.warning("请选择可关联尾款的部分支付订单");
-      return;
+      return [];
     }
-    const receiptAccountIds = Array.from(
-      new Set(
-        selectedOrders.map((order) => order.receiptAccountId).filter(Boolean),
-      ),
-    );
+    const receiptSubjectAnchor = sameReceiptSubjectAnchor(selectedOrders);
     const channelIds = Array.from(
       new Set(selectedOrders.map((order) => order.channelId).filter(Boolean)),
     );
-    if (receiptAccountIds.length > 1) {
-      messageApi.warning("请选择到账账户一致的订单批量关联流水");
-      return;
+    if (!receiptSubjectAnchor.valid) {
+      messageApi.warning("请选择收款主体一致的订单批量关联流水");
+      return [];
+    }
+    if (!receiptSubjectAnchor.receiptAccountId) {
+      messageApi.warning("订单未配置到账账户，无法按收款主体查询流水");
+      return [];
     }
     if (channelIds.length > 1) {
       messageApi.warning("请选择渠道一致的订单批量关联流水");
-      return;
+      return [];
     }
-    setBatchTailLoading(true);
-    try {
-      const response = await fetchMatchableFundLedgers({
-        receiptAccountId: receiptAccountIds[0],
-        channelId: channelIds[0],
-        keyword: nextKeyword || undefined,
-        page: 1,
-        pageSize: 10,
-      });
-      setBatchTailLedgers(response.items);
-    } catch (error) {
-      messageApi.error(
-        error instanceof Error ? error.message : "加载可关联流水失败",
-      );
-    } finally {
-      setBatchTailLoading(false);
-    }
+    const response = await fetchMatchableFundLedgers({
+      receiptAccountId: receiptSubjectAnchor.receiptAccountId,
+      channelId: channelIds[0],
+      ledgerNo,
+      page: 1,
+      pageSize: 10,
+    });
+    return response.items;
   };
 
   const openBatchTailModal = () => {
     setBatchTailOpen(true);
-    setBatchTailLedgerKeyword("");
     setSelectedBatchTailLedger(null);
-    setBatchTailLedgers([]);
     setBatchTailRemark("");
-    void loadBatchTailLedgers("");
   };
 
   const submitBatchTailLink = async () => {
@@ -1754,7 +1754,7 @@ function CDealListPage() {
                   }
                   onClick={() => setFundLedgerApprovalOpen(true)}
                 >
-                  流水确认
+                  关联流水
                 </Button>
               </PermissionControl>
               {submittedFilters.status === "PARTIAL_PAID" ? (
@@ -1841,10 +1841,11 @@ function CDealListPage() {
               </div>
             </div>
             <div>
-              <div className="text-xs text-slate-500">到账账户</div>
+              <div className="text-xs text-slate-500">收款主体 / 到账账户</div>
               <div className="mt-1 font-medium text-slate-800">
                 {selectedOrders[0]?.receiptAccountSnapshot
                   ? [
+                      selectedOrders[0].receiptAccountSnapshot.businessSubjectName,
                       selectedOrders[0].receiptAccountSnapshot.accountName,
                       selectedOrders[0].receiptAccountSnapshot.bankName,
                       selectedOrders[0].receiptAccountSnapshot.accountNoMasked,
@@ -1855,72 +1856,13 @@ function CDealListPage() {
               </div>
             </div>
           </div>
-          <div className="flex gap-2">
-            <Input
-              allowClear
-              placeholder="搜索流水号 / 来源单号 / 对方户名 / 交易号"
-              value={batchTailLedgerKeyword}
-              onChange={(event) =>
-                setBatchTailLedgerKeyword(event.target.value)
-              }
-              onPressEnter={() => void loadBatchTailLedgers()}
-            />
-            <Button onClick={() => void loadBatchTailLedgers()}>搜索</Button>
-          </div>
-          <DataTable<FinanceFundLedgerItem>
-            rowKey="id"
-            size="small"
-            className="prototype-ant-table"
-            loading={batchTailLoading}
-            columns={[
-              { title: "流水号", dataIndex: "ledgerNo", width: 160 },
-              {
-                title: "来源单号",
-                dataIndex: "sourceNo",
-                width: 150,
-                render: (value?: string) => value || "-",
-              },
-              {
-                title: "对方户名",
-                dataIndex: "counterpartyName",
-                width: 140,
-                render: (value?: string) => value || "-",
-              },
-              {
-                title: "流水金额",
-                dataIndex: "amount",
-                width: 110,
-                render: (value?: number) => formatCurrency(value),
-              },
-              {
-                title: "未匹配金额",
-                dataIndex: "unsettledAmount",
-                width: 120,
-                render: (value?: number) => formatCurrency(value),
-              },
-              {
-                title: "发生时间",
-                dataIndex: "occurredAt",
-                width: 170,
-                render: dateTimeOrDash,
-              },
-            ]}
-            dataSource={batchTailLedgers}
-            pagination={false}
-            scroll={{ x: 850 }}
-            rowSelection={{
-              type: "radio",
-              selectedRowKeys: selectedBatchTailLedger
-                ? [selectedBatchTailLedger.id]
-                : [],
-              getCheckboxProps: (record) => ({
-                disabled:
-                  Number(record.unsettledAmount || 0) <
-                  selectedOrdersTailAmount,
-              }),
-              onChange: (_, rows) =>
-                setSelectedBatchTailLedger(rows[0] || null),
-            }}
+          <FundLedgerExactSearch
+            value={selectedBatchTailLedger}
+            onChange={setSelectedBatchTailLedger}
+            loadLedgers={loadBatchTailLedgers}
+            minUnsettledAmount={selectedOrdersTailAmount}
+            disabled={!selectedOrdersCanBatchTail}
+            emptyDescription="请输入完整流水号后搜索可批量关联尾款流水"
           />
           <Input.TextArea
             rows={3}

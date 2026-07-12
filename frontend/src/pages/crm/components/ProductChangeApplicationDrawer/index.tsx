@@ -4,6 +4,7 @@ import { Alert, Button, Drawer, Form, Input, InputNumber, Space, message } from 
 import PermissionControl from "@/components/auth/PermissionControl";
 import Select from "@/components/Select";
 import UserProfilePopover from "@/components/UserProfilePopover";
+import FundLedgerExactSearch from "@/components/finance/FundLedgerExactSearch";
 import {
   createCOrderProductChangeApplication,
   fetchCDealProductOptions,
@@ -108,8 +109,7 @@ function ProductChangeApplicationDrawer({
   const [products, setProducts] = useState<CDealProductOption[]>([]);
   const [businessSubjects, setBusinessSubjects] = useState<BusinessSubjectItem[]>([]);
   const [receiptAccounts, setReceiptAccounts] = useState<ReceiptAccountItem[]>([]);
-  const [fundLedgerOptions, setFundLedgerOptions] = useState<FinanceFundLedgerItem[]>([]);
-  const [fundLedgerLoading, setFundLedgerLoading] = useState(false);
+  const [selectedFundLedger, setSelectedFundLedger] = useState<FinanceFundLedgerItem | null>(null);
   const [preview, setPreview] = useState<COrderProductChangePreview | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const discountAmount = Number(Form.useWatch("discountAmount", form) || 0);
@@ -117,7 +117,6 @@ function ProductChangeApplicationDrawer({
   const selectedDealPayMethod = Form.useWatch("dealPayMethod", form);
   const selectedBusinessSubjectId = Form.useWatch("businessSubjectId", form);
   const selectedReceiptAccountId = Form.useWatch("receiptAccountId", form);
-  const selectedFundLedgerId = Form.useWatch("fundLedgerId", form);
   const isLowerTargetProduct = Boolean(
     preview && Number(preview.targetTotalAmount || 0) < Number(preview.sourceTotalAmount || 0),
   );
@@ -156,7 +155,7 @@ function ProductChangeApplicationDrawer({
     form.resetFields();
     form.setFieldsValue({ internalReferrerId: defaultInternalReferrerId, dealPayMethod: sourceDealPayMethod(order) });
     setPreview(null);
-    setFundLedgerOptions([]);
+    setSelectedFundLedger(null);
     fetchCDealProductOptions({
       limit: 100,
       studentId: order?.studentId,
@@ -204,23 +203,6 @@ function ProductChangeApplicationDrawer({
     () => users.map((item) => ({ label: item.name, value: item.id })),
     [users],
   );
-  const selectedFundLedger = useMemo(
-    () => fundLedgerOptions.find((item) => item.id === selectedFundLedgerId),
-    [fundLedgerOptions, selectedFundLedgerId],
-  );
-
-  useEffect(() => {
-    if (!open || selectedDealPayMethod !== "BANK_TRANSFER" || !selectedReceiptAccountId) {
-      setFundLedgerOptions([]);
-      return;
-    }
-    setFundLedgerLoading(true);
-    fetchMatchableFundLedgers({ receiptAccountId: selectedReceiptAccountId, page: 1, pageSize: 10 })
-      .then((response) => setFundLedgerOptions(response.items))
-      .catch(() => setFundLedgerOptions([]))
-      .finally(() => setFundLedgerLoading(false));
-  }, [open, selectedDealPayMethod, selectedReceiptAccountId]);
-
   const loadPreview = async (targetProductId?: number) => {
     if (!order || !targetProductId) {
       setPreview(null);
@@ -255,7 +237,7 @@ function ProductChangeApplicationDrawer({
         dealPayMethod: finalExtraPaymentAmount > 0 ? values.dealPayMethod || "ONLINE" : undefined,
         businessSubjectId: finalExtraPaymentAmount > 0 && values.dealPayMethod !== "BANK_TRANSFER" ? values.businessSubjectId : undefined,
         receiptAccountId: finalExtraPaymentAmount > 0 && values.dealPayMethod === "BANK_TRANSFER" ? values.receiptAccountId : undefined,
-        fundLedgerId: finalExtraPaymentAmount > 0 && values.dealPayMethod === "BANK_TRANSFER" ? values.fundLedgerId : undefined,
+        fundLedgerId: finalExtraPaymentAmount > 0 && values.dealPayMethod === "BANK_TRANSFER" ? selectedFundLedger?.id : undefined,
         sourceKeyword,
         remark: values.remark,
       });
@@ -273,6 +255,19 @@ function ProductChangeApplicationDrawer({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const loadFundLedgers = async (ledgerNo: string) => {
+    if (!selectedReceiptAccountId) {
+      return [];
+    }
+    const response = await fetchMatchableFundLedgers({
+      receiptAccountId: selectedReceiptAccountId,
+      ledgerNo,
+      page: 1,
+      pageSize: 10,
+    });
+    return response.items;
   };
 
   return (
@@ -432,12 +427,14 @@ function ProductChangeApplicationDrawer({
                               receiptAccountId: pickReceiptAccountId(receiptAccounts, order),
                               fundLedgerId: undefined,
                             });
+                            setSelectedFundLedger(null);
                           } else {
                             form.setFieldsValue({
                               businessSubjectId: pickBusinessSubjectId(businessSubjects, order, originalPaymentSubjectId),
                               receiptAccountId: undefined,
                               fundLedgerId: undefined,
                             });
+                            setSelectedFundLedger(null);
                           }
                         }}
                       />
@@ -489,37 +486,29 @@ function ProductChangeApplicationDrawer({
                           <Select
                             showSearch
                             placeholder="请选择对公转账到账账户"
-                            onChange={() => form.setFieldsValue({ fundLedgerId: undefined })}
+                            onChange={() => {
+                              form.setFieldsValue({ fundLedgerId: undefined });
+                              setSelectedFundLedger(null);
+                            }}
                             options={receiptAccounts.map((item) => ({
                               value: item.id,
                               label: `${item.accountName}${item.bankName ? ` / ${item.bankName}` : ""}（${item.accountNoMasked || "-"}）`,
                             }))}
                           />
                         </Form.Item>
-                        <Form.Item className="md:col-span-2" name="fundLedgerId" label="关联收款流水（可选）">
-                          <Select
-                            showSearch
-                            allowClear
-                            loading={fundLedgerLoading}
-                            placeholder="可选择未匹配或部分匹配的收款流水"
-                            filterOption={false}
-                            onSearch={(keyword) => {
-                              if (!selectedReceiptAccountId) return;
-                              fetchMatchableFundLedgers({
-                                receiptAccountId: selectedReceiptAccountId,
-                                keyword,
-                                page: 1,
-                                pageSize: 10,
-                              })
-                                .then((response) => setFundLedgerOptions(response.items))
-                                .catch(() => setFundLedgerOptions([]));
+                        <div className="md:col-span-2">
+                          <div className="mb-2 text-sm font-medium text-slate-700">关联收款流水（可选）</div>
+                          <FundLedgerExactSearch
+                            value={selectedFundLedger}
+                            onChange={(ledger) => {
+                              setSelectedFundLedger(ledger);
+                              form.setFieldValue("fundLedgerId", ledger?.id);
                             }}
-                            options={fundLedgerOptions.map((item) => ({
-                              value: item.id,
-                              label: `${item.ledgerNo} / ${formatCurrency(item.unsettledAmount)} / ${item.counterpartyName || "-"}`,
-                            }))}
+                            loadLedgers={loadFundLedgers}
+                            disabled={!selectedReceiptAccountId}
+                            emptyDescription="请输入完整流水号后搜索可关联补款流水"
                           />
-                        </Form.Item>
+                        </div>
                         {selectedFundLedger ? (
                           <div className="md:col-span-2 rounded-[8px] border border-emerald-100 bg-emerald-50/70 px-3 py-3 text-xs text-slate-600">
                             <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
