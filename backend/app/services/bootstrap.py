@@ -1805,7 +1805,7 @@ def seed_initial_data(db: Session) -> None:
         ("crm:recruitment-target:save", "保存招生指标", "BUTTON", None, None, "crm:recruitment-target:menu", 1),
         ("crm:c-deal:invoice-apply", "成交订单申请开票", "BUTTON", None, None, "crm:c-deal:list", 20),
         ("crm:c-deal:invoice-apply-batch", "成交订单批量开票", "BUTTON", None, None, "crm:c-deal:list", 21),
-        ("crm:c-deal:fund-ledger-apply", "提交订单流水确认审批", "BUTTON", None, None, "crm:c-deal:list", 22),
+        ("crm:c-deal:fund-ledger-apply", "关联订单流水", "BUTTON", None, None, "crm:c-deal:list", 22),
         ("crm:c-contract:submit-approval", "提交审批", "BUTTON", None, None, "crm:c-contract:list", 1),
         ("crm:c-contract:sign", "电子签署", "BUTTON", None, None, "crm:c-contract:list", 2),
         ("crm:c-contract:template", "查看合同模板", "BUTTON", None, None, "crm:c-contract:list", 3),

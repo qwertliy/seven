@@ -7317,8 +7317,8 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         receipt_account_snapshot=_receipt_account_snapshot(receipt_account) if receipt_account else None,
         deposit_enabled=deposit_enabled,
         deposit_amount=deposit_amount,
-        fund_ledger_id=payload.fund_ledger_id,
-        fund_ledger_approval_status="PENDING_APPROVAL" if payload.fund_ledger_id is not None else None,
+        fund_ledger_id=None,
+        fund_ledger_approval_status=None,
         fund_ledger_snapshot=None,
         free_service_approval_status="PENDING_APPROVAL" if is_free_service else None,
         service_first=service_first,
@@ -7436,39 +7436,18 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             channel_type=channel.channel_type if channel else None,
         )
     fund_allocation = None
-    fund_ledger_approval_instance = None
     if payload.fund_ledger_id is not None:
-        ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == payload.fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
-        if ledger is None:
-            raise AppError("CRM-C-DEAL-FUND-LEDGER-004", "选择的收款流水不存在", 404)
-        order.fund_ledger_snapshot = {
-            "id": ledger.id,
-            "ledgerNo": ledger.ledger_no,
-            "amount": _money(ledger.amount),
-            "unsettledAmount": _money(ledger.unsettled_amount),
-            "counterpartyName": ledger.counterparty_name,
-            "accountName": ledger.account_name,
-            "accountNoMasked": ledger.account_no_masked,
-            "transactionNo": ledger.transaction_no,
-            "occurredAt": ledger.occurred_at.isoformat() if ledger.occurred_at else None,
-        }
-        db.add(order)
-        db.commit()
-        from app.services.approval_engine import submit_c_order_fund_ledger_for_approval
+        from app.services.finance import link_c_order_fund_ledger
 
-        fund_ledger_approval_instance = submit_c_order_fund_ledger_for_approval(
+        fund_result = link_c_order_fund_ledger(
             db,
-            order_id=order.id,
-            operator=current_user,
-            submit_source="AUTO",
-            comment="订单关联收款流水后自动提交财务确认审批",
-            trigger_type="ON_CREATE",
+            order.id,
+            fund_ledger_id=payload.fund_ledger_id,
+            current_user=current_user,
+            remark="成交时直接关联收款流水",
         )
+        fund_allocation = db.query(FinanceFundLedgerAllocation).filter(FinanceFundLedgerAllocation.id == fund_result.get("allocationId")).first()
         order = _get_c_order_or_404(db, order.id)
-        order.fund_ledger_approval_instance_id = fund_ledger_approval_instance.id
-        db.add(order)
-        db.commit()
-        db.refresh(order)
     free_service_approval_instance = None
     service_first_approval_instance = None
     if is_free_service:
@@ -7543,7 +7522,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             "dealPayMethod": deal_pay_method,
             "receiptAccountId": receipt_account.id if receipt_account else None,
             "fundLedgerId": payload.fund_ledger_id,
-            "fundLedgerApprovalInstanceId": fund_ledger_approval_instance.id if fund_ledger_approval_instance else None,
+            "fundLedgerApprovalInstanceId": None,
             "fundAllocationId": fund_allocation.id if fund_allocation else None,
             "freeServiceApprovalInstanceId": free_service_approval_instance.id if free_service_approval_instance else None,
             "serviceFirst": service_first,
