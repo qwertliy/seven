@@ -69,6 +69,7 @@ import "@/styles/common.css";
 import "./index.css";
 import Select from "@/components/Select";
 import type { DataNode } from "antd/es/tree";
+import RoleUsersModal from "./components/RoleUsersModal";
 
 type PermissionGroup = {
   groupId: number;
@@ -1578,11 +1579,13 @@ type ModalState =
   | { type: "create" }
   | { type: "edit"; role: RoleListItem }
   | { type: "assign"; role: RoleListItem }
-  | { type: "delete"; role: RoleListItem };
+  | { type: "delete"; role: RoleListItem }
+  | { type: "users"; role: RoleListItem };
 function PermissionPage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [roles, setRoles] = useState<RoleListItem[]>([]);
   const [permissions, setPermissions] = useState<PermissionListItem[]>([]);
+  const [departments, setDepartments] = useState<DepartmentItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const [modal, setModal] = useState<ModalState>({ type: "none" });
@@ -1595,26 +1598,29 @@ function PermissionPage() {
   const [roleDataScopeFilter, setRoleDataScopeFilter] = useState("");
   const [rolePage, setRolePage] = useState(1);
 
-  useEffect(() => {
-    async function loadData() {
-      setIsLoading(true);
-      setErrorMessage("");
-      try {
-        const [roleData, permissionData] = await Promise.all([
-          fetchRoles(),
-          fetchPermissions(),
-        ]);
-        setRoles(roleData);
-        setPermissions(permissionData);
-      } catch (error) {
-        setErrorMessage(
-          error instanceof Error ? error.message : "数据加载失败"
-        );
-      } finally {
-        setIsLoading(false);
-      }
+  async function loadData() {
+    setIsLoading(true);
+    setErrorMessage("");
+    try {
+      const [roleData, permissionData, departmentData] = await Promise.all([
+        fetchRoles(),
+        fetchPermissions(),
+        fetchDepartments(),
+      ]);
+      setRoles(roleData);
+      setPermissions(permissionData);
+      setDepartments(departmentData);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : "数据加载失败"
+      );
+    } finally {
+      setIsLoading(false);
     }
-    loadData();
+  }
+
+  useEffect(() => {
+    void loadData();
   }, []);
 
   function handleRoleSaved(saved: RoleListItem) {
@@ -1759,6 +1765,21 @@ function PermissionPage() {
       width: 110,
       align: "center",
       sorter: (a, b) => a.userCount - b.userCount,
+      render: (value: number, role) => (
+        <PermissionControl
+          permission="auth:role:view-users"
+          fallback={<span>{value} 人</span>}
+        >
+          <Button
+            type="link"
+            size="small"
+            className="perm-role-user-count-btn"
+            onClick={() => setModal({ type: "users", role })}
+          >
+            {value} 人
+          </Button>
+        </PermissionControl>
+      ),
     },
     {
       title: "功能权限",
@@ -1991,6 +2012,15 @@ function PermissionPage() {
           onClose={() => setModal({ type: "none" })}
           onConfirm={handleDeleteConfirm}
           isDeleting={isDeleting}
+        />
+      )}
+      {modal.type === "users" && (
+        <RoleUsersModal
+          open
+          role={modal.role}
+          departments={departments}
+          onClose={() => setModal({ type: "none" })}
+          onChanged={() => void loadData()}
         />
       )}
     </div>
