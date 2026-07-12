@@ -2259,9 +2259,12 @@ function CDealListPage() {
                   result.requiresApproval,
                 )
               : null;
+            const shouldWaitApproval = Boolean(
+              result.requiresApproval || payload.serviceFirst || result.order.serviceFirst,
+            );
             showCOrderHeadTeacherWechatModal(result.order);
             messageApi.success(
-              result.requiresApproval
+              shouldWaitApproval
                 ? "成交已添加，待审批"
                 : autoPaymentOrder
                   ? "成交已添加，已进入在线支付"
@@ -2272,6 +2275,7 @@ function CDealListPage() {
               void openPaymentOrder(autoPaymentOrder);
               setQueryKey((previous) => previous + 1);
             } else if (
+              !shouldWaitApproval &&
               result.order.paymentStatus === "PARTIAL" &&
               (result.order.dealPayMethod || payload.dealPayMethod || "ONLINE") ===
                 "ONLINE"
