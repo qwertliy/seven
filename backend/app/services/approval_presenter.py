@@ -27,6 +27,8 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "applicationTypeLabel": "申请类型",
     "orderNo": "订单编号",
     "order_no": "订单编号",
+    "refundSubjectName": "退费主体",
+    "refund_subject_name": "退费主体",
     "studentName": "学员姓名",
     "student_name": "学员姓名",
     "studentId": "学员ID",

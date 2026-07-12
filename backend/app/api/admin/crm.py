@@ -173,6 +173,7 @@ from app.services.business_reports import (
 )
 from app.services.recruitment_targets import get_recruitment_targets, save_recruitment_targets
 from app.services.chinaums_pay import (
+    check_chinaums_payment_qrcode_support,
     create_appraisal_fee_advance_payment_qrcode,
     create_batch_chinaums_payment_qrcode,
     create_chinaums_payment_qrcode,
@@ -1197,11 +1198,33 @@ def create_c_deal_payment_qrcode_route(
         {
             "orderId": order_id,
             "businessSubjectId": payload.business_subject_id,
+            "amountCent": payload.amount_cent,
             "expireMinutes": payload.expire_minutes,
             "remark": payload.remark,
         }
     )
     return success_response(create_chinaums_payment_qrcode(db, payload, current_user), get_request_id())
+
+
+@router.get("/crm/c-deals/{order_id}/payment/qrcode/check")
+def check_c_deal_payment_qrcode_route(
+    order_id: int,
+    business_subject_id: int | None = Query(default=None, alias="businessSubjectId"),
+    amount_cent: int | None = Query(default=None, alias="amountCent", ge=1),
+    expire_minutes: int = Query(default=30, alias="expireMinutes", ge=5, le=1440),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:pay")),
+):
+    """Check whether one C-end deal order supports Chinaums payment QR code."""
+    payload = ChinaumsBillQrCodeCreateRequest.model_validate(
+        {
+            "orderId": order_id,
+            "businessSubjectId": business_subject_id,
+            "amountCent": amount_cent,
+            "expireMinutes": expire_minutes,
+        }
+    )
+    return success_response(check_chinaums_payment_qrcode_support(db, payload, current_user), get_request_id())
 
 
 @router.post("/crm/c-deals/{order_id}/payment/qrcode/refresh")

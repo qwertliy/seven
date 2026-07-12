@@ -282,7 +282,15 @@ def test_hanlian_product_class_sync_uses_legacy_mapping_ids() -> None:
     SessionLocal = sessionmaker(bind=engine)
     db = SessionLocal()
     try:
-        work_type = WorkType(id=1, legacy_id=29, name="消防设施操作员", code="FIRE", status="ACTIVE", is_deleted=False)
+        work_type = WorkType(
+            id=1,
+            legacy_id=29,
+            name="消防设施操作员",
+            code="FIRE",
+            work_type_category="FIRE_CONTROL",
+            status="ACTIVE",
+            is_deleted=False,
+        )
         work_level = WorkLevel(id=2, legacy_id=30, work_type_id=1, name="中级", status="ACTIVE", is_deleted=False)
         work_direction = WorkDirection(
             id=3,
@@ -341,6 +349,7 @@ def test_hanlian_product_class_sync_uses_legacy_mapping_ids() -> None:
         payload = public_orders.get_hanlian_product_class_sync_data(db)
 
         assert payload["word_class"][0]["id"] == 29
+        assert payload["word_class"][0]["type"] == "FIRE_CONTROL"
         assert payload["card_level_class_data"][0]["id"] == 30
         assert payload["card_level_class_data"][0]["word_class_id"] == 29
         assert payload["word_direction_class_data"][0]["id"] == 27

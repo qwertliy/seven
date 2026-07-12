@@ -64,6 +64,7 @@ import {
 } from "@/api/auth";
 import { fetchStudentDetail, type StudentDetail } from "@/api/students";
 import Select from "@/components/Select";
+import FundLedgerExactSearch from "@/components/finance/FundLedgerExactSearch";
 import { formatCurrency } from "@/components/crm/crmShared";
 import { STUDENT_GENDER_LABELS } from "@/constants/student";
 import { ArrowLeft, ArrowRight, Check } from "lucide-react";
@@ -1327,10 +1328,8 @@ export function ConfirmDealModal({
   const [businessSubjects, setBusinessSubjects] = useState<
     BusinessSubjectItem[]
   >([]);
-  const [fundLedgerOptions, setFundLedgerOptions] = useState<
-    FinanceFundLedgerItem[]
-  >([]);
-  const [fundLedgerLoading, setFundLedgerLoading] = useState(false);
+  const [selectedFundLedger, setSelectedFundLedger] =
+    useState<FinanceFundLedgerItem | null>(null);
   const [studentMatch, setStudentMatch] =
     useState<CDealStudentMatchResult | null>(null);
   const [studentMatchLoading, setStudentMatchLoading] = useState(false);
@@ -1688,10 +1687,6 @@ export function ConfirmDealModal({
   const isStudentBindingLocked = Boolean(
     shouldLockStudentDealMode && selectedStudentDealMode === "EXISTING",
   );
-  const selectedFundLedger = useMemo(
-    () => fundLedgerOptions.find((item) => item.id === selectedFundLedgerId),
-    [fundLedgerOptions, selectedFundLedgerId],
-  );
   const fundLedgerMatchAmount = useMemo(() => {
     if (selectedDepositEnabled && selectedDepositAmount !== undefined) {
       return Number(selectedDepositAmount || 0);
@@ -1701,6 +1696,20 @@ export function ConfirmDealModal({
   const fundLedgerMatchAmountLabel = selectedDepositEnabled
     ? "本次匹配金额（定金）"
     : "本次匹配金额";
+
+  const loadFundLedgers = async (ledgerNo: string) => {
+    if (!selectedReceiptAccountId) {
+      return [];
+    }
+    const response = await fetchMatchableFundLedgers({
+      receiptAccountId: selectedReceiptAccountId,
+      channelId: selectedChannelId || undefined,
+      ledgerNo,
+      page: 1,
+      pageSize: 10,
+    });
+    return response.items;
+  };
   const confirmDealStepItems = useMemo(
     () => [
       { title: "学员信息" },
@@ -2104,7 +2113,7 @@ export function ConfirmDealModal({
         serviceFirst: false,
         serviceFirstReason: undefined,
       });
-      setFundLedgerOptions([]);
+      setSelectedFundLedger(null);
       return;
     }
     if (!selectedChannelId) {
@@ -2134,7 +2143,7 @@ export function ConfirmDealModal({
         receiptAccountId: undefined,
         fundLedgerId: undefined,
       });
-      setFundLedgerOptions([]);
+      setSelectedFundLedger(null);
     }
     if (effectiveDealPayMethod === "ONLINE") {
       const currentSubjectId = form.getFieldValue("businessSubjectId");
@@ -2222,24 +2231,12 @@ export function ConfirmDealModal({
       selectedServiceFirst ||
       !selectedReceiptAccountId
     ) {
-      setFundLedgerOptions([]);
+      setSelectedFundLedger(null);
       form.setFieldsValue({ fundLedgerId: undefined });
-      return;
     }
-    setFundLedgerLoading(true);
-    fetchMatchableFundLedgers({
-      receiptAccountId: selectedReceiptAccountId,
-      channelId: selectedChannelId,
-      page: 1,
-      pageSize: 10,
-    })
-      .then((response) => setFundLedgerOptions(response.items))
-      .catch(() => setFundLedgerOptions([]))
-      .finally(() => setFundLedgerLoading(false));
   }, [
     form,
     open,
-    selectedChannelId,
     selectedDealPayMethod,
     selectedReceiptAccountId,
     selectedServiceFirst,
@@ -2982,7 +2979,7 @@ export function ConfirmDealModal({
                 className="md:col-span-2"
                 type="info"
                 showIcon
-                message="对公转账可先不关联流水，成交后可在订单详情或列表中补提交流水确认审批。"
+                message="对公转账可先不关联流水，成交后可在订单详情或列表中直接关联到账流水。"
               />
             ) : null}
             {selectedDealPayMethod === "BANK_TRANSFER" ? (
@@ -3001,6 +2998,7 @@ export function ConfirmDealModal({
                   placeholder="请选择对公转账到账账户"
                   onChange={() => {
                     form.setFieldsValue({ fundLedgerId: undefined });
+                    setSelectedFundLedger(null);
                   }}
                   options={receiptAccounts.map((item) => ({
                     value: item.id,
@@ -3013,46 +3011,27 @@ export function ConfirmDealModal({
             selectedReceiptAccountId &&
             !selectedServiceFirst ? (
               <>
-                <Form.Item
-                  className="md:col-span-2"
-                  label="关联收款流水（可选）"
-                  name="fundLedgerId"
-                >
-                  <Select
-                    showSearch
-                    loading={fundLedgerLoading}
-                    allowClear
-                    placeholder="如需同步关联，可选择未匹配或部分匹配的收款流水"
-                    filterOption={false}
-                    onSearch={(keyword) => {
-                      fetchMatchableFundLedgers({
-                        receiptAccountId: selectedReceiptAccountId,
-                        channelId: selectedChannelId || undefined,
-                        keyword,
-                        page: 1,
-                        pageSize: 10,
-                      })
-                        .then((response) =>
-                          setFundLedgerOptions(response.items),
-                        )
-                        .catch(() => setFundLedgerOptions([]));
-                    }}
-                    onChange={(ledgerId) => {
-                      if (ledgerId) {
+                <div className="md:col-span-2">
+                  <div className="mb-2 text-sm font-medium text-slate-700">
+                    关联收款流水（可选）
+                  </div>
+                  <FundLedgerExactSearch
+                    value={selectedFundLedger}
+                    onChange={(ledger) => {
+                      setSelectedFundLedger(ledger);
+                      form.setFieldValue("fundLedgerId", ledger?.id);
+                      if (ledger) {
                         form.setFieldsValue({
                           serviceFirst: false,
                           serviceFirstReason: undefined,
                         });
-                      } else {
-                        form.setFieldValue("fundLedgerId", undefined);
                       }
                     }}
-                    options={fundLedgerOptions.map((item) => ({
-                      value: item.id,
-                      label: `${item.ledgerNo} / ${item.counterpartyName || "未知对方"} / 剩余 ${formatCurrency(item.unsettledAmount)}`,
-                    }))}
+                    loadLedgers={loadFundLedgers}
+                    minUnsettledAmount={fundLedgerMatchAmount}
+                    emptyDescription="请输入完整流水号后搜索可关联收款流水"
                   />
-                </Form.Item>
+                </div>
                 {selectedFundLedger ? (
                   <div className="md:col-span-2 rounded-[8px] border border-slate-100 bg-slate-50 px-3 py-3 text-xs text-slate-600">
                     <div className="flex flex-wrap gap-x-5 gap-y-1">
@@ -3078,7 +3057,7 @@ export function ConfirmDealModal({
                             : "未关联渠道")}
                       </span>
                       <span className="text-slate-500">
-                        关联流水提交之后将有财务审核后生效
+                        关联后将直接同步订单收款状态
                       </span>
                       {selectedChannel?.channelType === "B_CONTRACT" ? (
                         <span className="text-blue-700">

@@ -14,6 +14,7 @@ import StudentProfilePopover from "@/components/StudentProfilePopover";
 import { submitOnEnter } from "@/utils/form";
 import {
   assignCLead,
+  checkCDealPaymentQrCode,
   confirmCDeal,
   createCLeadFollowRecord,
   fetchCFieldOptions,
@@ -61,6 +62,27 @@ type InfoItem = {
   value?: string | number | null;
   node?: ReactNode;
 };
+
+function orderOnlinePaymentAmount(order: COrderItem) {
+  if (Number(order.paidAmount || 0) > 0 && Number(order.unpaidAmount || 0) > 0) {
+    return Number(order.unpaidAmount || 0);
+  }
+  if (order.depositEnabled && Number(order.paidAmount || 0) <= 0) {
+    return order.depositAmount || undefined;
+  }
+  return undefined;
+}
+
+function orderOnlinePaymentTitle(order?: COrderItem | null) {
+  if (!order) return undefined;
+  if (Number(order.paidAmount || 0) > 0 && Number(order.unpaidAmount || 0) > 0) {
+    return "尾款支付";
+  }
+  if (order.depositEnabled && Number(order.paidAmount || 0) <= 0) {
+    return "定金支付";
+  }
+  return undefined;
+}
 
 function InfoGrid({
   items,
@@ -464,6 +486,21 @@ function LeadDetailPage() {
     }
   };
 
+  async function openPaymentOrder(order: COrderItem) {
+    try {
+      const paymentAmount = orderOnlinePaymentAmount(order);
+      await checkCDealPaymentQrCode(order.id, {
+        amountCent: paymentAmount ? Math.round(paymentAmount * 100) : undefined,
+        expireMinutes: 30,
+      });
+      setPaymentOrder(order);
+      return true;
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "当前订单不支持在线支付");
+      return false;
+    }
+  }
+
   useEffect(() => {
     void loadData();
   }, [id]);
@@ -865,29 +902,13 @@ function LeadDetailPage() {
         open={Boolean(orderDetail)}
         order={orderDetail}
         onClose={() => setOrderDetail(null)}
-        onPay={setPaymentOrder}
+        onPay={(order) => void openPaymentOrder(order)}
       />
       <ChinaumsPaymentModal
         open={Boolean(paymentOrder)}
         order={paymentOrder}
-        paymentAmount={
-          paymentOrder
-            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
-              ? Number(paymentOrder.unpaidAmount || 0)
-              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
-                ? paymentOrder.depositAmount || undefined
-                : undefined
-            : undefined
-        }
-        paymentTitle={
-          paymentOrder
-            ? Number(paymentOrder.paidAmount || 0) > 0 && Number(paymentOrder.unpaidAmount || 0) > 0
-              ? "尾款支付"
-              : paymentOrder.depositEnabled && Number(paymentOrder.paidAmount || 0) <= 0
-                ? "定金支付"
-                : undefined
-            : undefined
-        }
+        paymentAmount={paymentOrder ? orderOnlinePaymentAmount(paymentOrder) : undefined}
+        paymentTitle={orderOnlinePaymentTitle(paymentOrder)}
         onClose={() => setPaymentOrder(null)}
         onViewSignedContract={(order) => void openSignedContractInitiation(order)}
         onPaid={async () => {
@@ -960,7 +981,7 @@ function LeadDetailPage() {
               messageApi.success(result.requiresApproval ? "成交已确认，待审批" : autoPaymentOrder ? "成交已确认，已进入在线支付" : "成交已确认");
               setDealOpen(false);
               if (autoPaymentOrder) {
-                setPaymentOrder(autoPaymentOrder);
+                void openPaymentOrder(autoPaymentOrder);
                 await loadData();
               } else {
                 navigate("/crm/deals", {

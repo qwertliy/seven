@@ -341,6 +341,7 @@ def _work_type_snapshot(item: WorkType) -> dict[str, object | None]:
     return {
         "code": item.code,
         "name": item.name,
+        "work_type_category": item.work_type_category,
         "sort": item.sort,
         "status": item.status,
         "remark": item.remark,
@@ -409,6 +410,7 @@ def serialize_work_type(work_type: WorkType) -> dict:
         "legacyId": work_type.legacy_id,
         "code": work_type.code,
         "name": work_type.name,
+        "workTypeCategory": work_type.work_type_category,
         "sort": work_type.sort,
         "status": work_type.status,
         "remark": work_type.remark,
@@ -616,6 +618,7 @@ def create_work_type(db: Session, payload: WorkTypeCreateRequest) -> WorkType:
     work_type = WorkType(
         code=pending_code(),
         name=name,
+        work_type_category=_normalize_text(payload.work_type_category),
         sort=payload.sort,
         status=_normalize_status(payload.status),
         remark=_normalize_text(payload.remark),
@@ -633,6 +636,7 @@ def create_work_type(db: Session, payload: WorkTypeCreateRequest) -> WorkType:
         [
             ("code", "编码", None),
             ("name", "名称", None),
+            ("work_type_category", "工种分类", None),
             ("sort", "排序", None),
             ("status", "状态", STATUS_LABELS),
             ("remark", "备注", None),
@@ -650,6 +654,7 @@ def update_work_type(db: Session, work_type_id: int, payload: WorkTypeUpdateRequ
     _ensure_unique_field(db, WorkType, "name", name, "工种名称已存在", current_id=work_type_id)
 
     work_type.name = name
+    work_type.work_type_category = _normalize_text(payload.work_type_category)
     work_type.sort = payload.sort
     work_type.status = _normalize_status(payload.status)
     work_type.remark = _normalize_text(payload.remark)
@@ -659,6 +664,7 @@ def update_work_type(db: Session, work_type_id: int, payload: WorkTypeUpdateRequ
     changes = _audit_diff(before, _work_type_snapshot(work_type), [
         ("code", "编码", None),
         ("name", "名称", None),
+        ("work_type_category", "工种分类", None),
         ("sort", "排序", None),
         ("status", "状态", STATUS_LABELS),
         ("remark", "备注", None),

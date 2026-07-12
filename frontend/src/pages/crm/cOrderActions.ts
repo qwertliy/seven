@@ -53,6 +53,7 @@ export function canShowCOrderOnlinePay(order?: COrderItem | null) {
  */
 export function orderForAutoOnlinePayment(order: COrderItem, payload: CConfirmDealPayload, requiresApproval = false) {
   const dealPayMethod = payload.dealPayMethod || "ONLINE";
+  if (requiresApproval || payload.serviceFirst || order.serviceFirst) return null;
   const nextOrder = {
     ...order,
     dealPayMethod,
@@ -61,7 +62,7 @@ export function orderForAutoOnlinePayment(order: COrderItem, payload: CConfirmDe
         ? payload.businessSubjectId || order.paymentBusinessSubjectId
         : order.paymentBusinessSubjectId,
   };
-  if (requiresApproval || dealPayMethod !== "ONLINE") return null;
+  if (dealPayMethod !== "ONLINE") return null;
   return canShowCOrderOnlinePay(nextOrder) ? nextOrder : null;
 }
 

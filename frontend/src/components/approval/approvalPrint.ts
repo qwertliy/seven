@@ -405,7 +405,10 @@ function buildApprovalRecordRows(detail: ApprovalPrintDetailData) {
   return rows;
 }
 
-function buildPrintHtml(detail: ApprovalPrintDetailData) {
+function buildPrintHtml(
+  detail: ApprovalPrintDetailData,
+  options: { autoPrint?: boolean } = { autoPrint: true },
+) {
   const { instance } = detail;
   const snapshot = instance.snapshotJson || {};
   const printTitle = approvalBizTypeLabel(instance);
@@ -511,6 +514,16 @@ function buildPrintHtml(detail: ApprovalPrintDetailData) {
     <table>
       <tbody>`;
 
+  const autoPrintScript = options.autoPrint
+    ? `
+  <script>
+    window.addEventListener("load", function () {
+      window.focus();
+      setTimeout(function () { window.print(); }, 250);
+    });
+  </script>`
+    : "";
+
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -599,12 +612,7 @@ function buildPrintHtml(detail: ApprovalPrintDetailData) {
       </tbody>
     </table>
   </main>
-  <script>
-    window.addEventListener("load", function () {
-      window.focus();
-      setTimeout(function () { window.print(); }, 250);
-    });
-  </script>
+  ${autoPrintScript}
 </body>
 </html>`;
 }
@@ -684,7 +692,7 @@ export function renderApprovalPrintWindow(
   printWindow: Window,
 ) {
   printWindow.document.open();
-  printWindow.document.write(buildPrintHtml(detail));
+  printWindow.document.write(buildPrintHtml(detail, { autoPrint: true }));
   printWindow.document.close();
 }
 
@@ -695,4 +703,29 @@ export function printApprovalInstance(detail: ApprovalPrintDetailData) {
   renderApprovalPrintWindow(detail, openApprovalPrintWindow());
 }
 
+function sanitizeApprovalDownloadName(value: string) {
+  return value.replace(/[\\/:*?"<>|]/g, "_").replace(/\s+/g, "_").slice(0, 80);
+}
+
+/**
+ * Download one approval instance detail as an offline HTML file.
+ */
+export function downloadApprovalInstance(detail: ApprovalPrintDetailData) {
+  const { instance } = detail;
+  const title = approvalBizTypeLabel(instance);
+  const approvalNo = instance.instanceNo || instance.bizCode || String(instance.id);
+  const filename = sanitizeApprovalDownloadName(
+    `${title}-${approvalNo || "审批详情"}.html`,
+  );
+  const html = buildPrintHtml(detail, { autoPrint: false });
+  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
 
