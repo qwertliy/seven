@@ -664,7 +664,7 @@ def _serialize_hanlian_word_class(item: WorkType) -> dict[str, Any]:
     status = _hanlian_status(item.status, deleted=item.is_deleted)
     return {
         "id": _legacy_dimension_id(item),
-        "type": item.code or str(item.id),
+        "type": item.work_type_category or item.code or str(item.id),
         "name": item.name,
         "status": status,
         "status_text": _status_text(status),
