@@ -1105,6 +1105,7 @@ function ApprovalDetailDrawer({
   const { user } = useAuth();
   const [loading, setLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  const [downloadLoading, setDownloadLoading] = useState(false);
   const [detail, setDetail] = useState<ApprovalDetailData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [studentReplacementDetail, setStudentReplacementDetail] =
@@ -2355,14 +2356,15 @@ function ApprovalDetailDrawer({
     }
   }
 
-  function handleDownload() {
+  async function handleDownload() {
     if (!detail) {
       messageApi.warning("审批详情加载完成后再下载");
       return;
     }
+    setDownloadLoading(true);
     try {
       const printUserName = user?.realName || user?.username || "-";
-      downloadApprovalInstance({
+      await downloadApprovalInstance({
         ...detail,
         printUserName,
         studentReplacementDetail: isOrderStudentReplacementApproval(
@@ -2371,11 +2373,13 @@ function ApprovalDetailDrawer({
           ? studentReplacementDetail
           : undefined,
       });
-      messageApi.success("审批详情已开始下载");
+      messageApi.success("审批详情PDF已开始下载");
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "下载审批详情失败",
       );
+    } finally {
+      setDownloadLoading(false);
     }
   }
 
@@ -2410,7 +2414,8 @@ function ApprovalDetailDrawer({
               className="h-9 min-w-[82px] rounded-[4px]"
               icon={<Download className="h-4 w-4" />}
               disabled={loading || !detail}
-              onClick={handleDownload}
+              loading={downloadLoading}
+              onClick={() => void handleDownload()}
             >
               下载
             </Button>
