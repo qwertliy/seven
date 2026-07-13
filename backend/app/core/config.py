@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     database_url: str = Field(default="postgresql+psycopg://root@127.0.0.1:5432/postgres", alias="DATABASE_URL")
     legacy_question_bank_database_url: str | None = Field(default=None, alias="LEGACY_QUESTION_BANK_DATABASE_URL")
     postgres_schema: str = Field(default="public", alias="POSTGRES_SCHEMA")
+    auto_create_tables_on_startup: bool = Field(default=False, alias="AUTO_CREATE_TABLES_ON_STARTUP")
+    bootstrap_on_startup: bool = Field(default=False, alias="BOOTSTRAP_ON_STARTUP")
     redis_url: str = Field(default="redis://127.0.0.1:6379/0", alias="REDIS_URL")
     jwt_secret_key: str = Field(default="CHANGE_ME_TO_A_LONG_RANDOM_SECRET", alias="JWT_SECRET_KEY")
     jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")

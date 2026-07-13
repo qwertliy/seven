@@ -103,12 +103,14 @@ def create_app() -> FastAPI:
 
     @app.on_event("startup")
     async def on_startup() -> None:
-        Base.metadata.create_all(bind=engine)
-        db = SessionLocal()
-        try:
-            seed_initial_data(db)
-        finally:
-            db.close()
+        if settings.auto_create_tables_on_startup:
+            Base.metadata.create_all(bind=engine)
+        if settings.bootstrap_on_startup:
+            db = SessionLocal()
+            try:
+                seed_initial_data(db)
+            finally:
+                db.close()
         if settings.reminder_scheduler_enabled:
             app.state.reminder_scheduler_task = asyncio.create_task(
                 _run_reminder_scheduler(app)
