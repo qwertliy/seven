@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button, Drawer, Empty, Spin, Tag, message } from "antd";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ShoppingCart } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   fetchCContractDetail,
@@ -11,11 +11,13 @@ import {
   type CDealProductDetail,
   type COrderFeeItem,
   type COrderItem,
+  type COrderSkuItem,
 } from "@/api/crm";
 import COrderStatusTag from "@/components/COrderStatusTag";
 import PageHeader from "@/components/PageHeader";
 import StatusTag from "@/components/StatusTag";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
+import StudentSkuPurchaseModal from "@/components/StudentSkuPurchaseModal";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import { formatCurrency, getCOrderFeeStatusTag } from "@/components/crm/crmShared";
 import PermissionControl from "@/components/auth/PermissionControl";
@@ -51,7 +53,7 @@ function DetailSection({
   title,
   children,
 }: {
-  title: string;
+  title: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -83,6 +85,54 @@ function EmptyBlock({ text }: { text: string }) {
   );
 }
 
+const CANCELLED_ORDER_STATUSES = new Set(["CANCELLED", "CANCELED"]);
+
+function isVisibleRelatedSkuPurchase(sku: COrderSkuItem) {
+  if (CANCELLED_ORDER_STATUSES.has(sku.purchaseOrderStatus || "")) return false;
+  if (CANCELLED_ORDER_STATUSES.has(sku.purchasePaymentStatus || "")) return false;
+  return true;
+}
+
+function OrderSkuSnapshotTable({ items }: { items: COrderSkuItem[] }) {
+  if (!items.length) return <EmptyBlock text="暂无 SKU 明细" />;
+  return (
+    <div className="c-deal-detail-table">
+      <table>
+        <thead>
+          <tr>
+            <th>SKU</th>
+            <th>编码</th>
+            <th>分类</th>
+            <th>交付</th>
+            <th>数量</th>
+            <th>金额</th>
+            <th>补购订单</th>
+            <th>权益状态</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((sku) => (
+            <tr key={sku.id}>
+              <td>{sku.skuName || "-"}</td>
+              <td>{sku.skuCode || "-"}</td>
+              <td>{labelOf(SKU_CATEGORY_LABELS, sku.category)}</td>
+              <td>{labelOf(DELIVERY_TEMPLATE_LABELS, sku.deliveryTemplate)}</td>
+              <td>{sku.quantity ?? 1}</td>
+              <td>{formatCurrency(sku.amount)}</td>
+              <td>{sku.purchaseOrderNo || "-"}</td>
+              <td>
+                <Tag color={sku.entitlementStatus === "ACTIVE" ? "green" : "blue"}>
+                  {sku.entitlementStatus === "ACTIVE" ? "已开通" : sku.entitlementStatus === "CLOSED" ? "已关闭" : "待开通"}
+                </Tag>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function CDealDetailPage() {
   const { id } = useParams();
   const orderId = Number(id);
@@ -95,15 +145,18 @@ function CDealDetailPage() {
   const [contractLoading, setContractLoading] = useState(false);
   const [contractSigning, setContractSigning] = useState(false);
   const [signInitiation, setSignInitiation] = useState<CContractSignInitiation | null>(null);
+  const [skuPurchaseOpen, setSkuPurchaseOpen] = useState(false);
 
   const product: CDealProductDetail | undefined = order?.productDetail;
+  const orderSkuItems = order?.skuItems ?? [];
+  const relatedSkuPurchaseItems = (order?.relatedSkuPurchaseItems ?? []).filter(isVisibleRelatedSkuPurchase);
 
   const loadData = useCallback(async () => {
     if (!Number.isFinite(orderId) || orderId <= 0) return;
     setLoading(true);
     try {
       const detail = await fetchCDealDetail(orderId);
-      setOrder(detail.order);
+      setOrder({ ...detail.order, relatedSkuPurchaseItems: detail.relatedSkuPurchaseItems || [] });
       setFeeItems(detail.feeItems || detail.order.feeItems || []);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "加载成交详情失败");
@@ -325,40 +378,65 @@ function CDealDetailPage() {
                   />
                 </DetailSection>
 
-                <DetailSection title="SKU 明细">
-                  {product?.skuItems?.length ? (
-                    <div className="c-deal-detail-table">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>SKU</th>
-                            <th>编码</th>
-                            <th>分类</th>
-                            <th>类型</th>
-                            <th>交付</th>
-                            <th>数量</th>
-                            <th>限制次数</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {product.skuItems.map((sku) => (
-                            <tr key={sku.skuId}>
-                              <td>{sku.displayName || sku.skuName}</td>
-                              <td>{sku.skuCode || "-"}</td>
-                              <td>{labelOf(SKU_CATEGORY_LABELS, sku.category)}</td>
-                              <td>
-                                <Tag color={sku.skuItemType === "GIFT" ? "blue" : "green"}>
-                                  {labelOf(SKU_ITEM_TYPE_LABELS, sku.skuItemType)}
-                                </Tag>
-                              </td>
-                              <td>{labelOf(DELIVERY_TEMPLATE_LABELS, sku.deliveryTemplate)}</td>
-                              <td>{sku.quantity ?? 1}</td>
-                              <td>{sku.limitCount ?? "-"}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                <DetailSection
+                  title={(
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <span>SKU 明细</span>
+                      {order.certificateId && order.sourceType !== "SKU_SINGLE_PURCHASE" ? (
+                        <PermissionControl permission="crm:c-order:sku-purchase:create">
+                          <Button icon={<ShoppingCart size={16} />} onClick={() => setSkuPurchaseOpen(true)}>
+                            购买单项服务
+                          </Button>
+                        </PermissionControl>
+                      ) : null}
                     </div>
+                  )}
+                >
+                  {order.sourceType === "SKU_SINGLE_PURCHASE" ? (
+                    <OrderSkuSnapshotTable items={orderSkuItems} />
+                  ) : product?.skuItems?.length || relatedSkuPurchaseItems.length ? (
+                    <>
+                      {product?.skuItems?.length ? (
+                        <div className="c-deal-detail-table">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>SKU</th>
+                                <th>编码</th>
+                                <th>分类</th>
+                                <th>类型</th>
+                                <th>交付</th>
+                                <th>数量</th>
+                                <th>限制次数</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {product.skuItems.map((sku) => (
+                                <tr key={sku.skuId}>
+                                  <td>{sku.displayName || sku.skuName}</td>
+                                  <td>{sku.skuCode || "-"}</td>
+                                  <td>{labelOf(SKU_CATEGORY_LABELS, sku.category)}</td>
+                                  <td>
+                                    <Tag color={sku.skuItemType === "GIFT" ? "blue" : "green"}>
+                                      {labelOf(SKU_ITEM_TYPE_LABELS, sku.skuItemType)}
+                                    </Tag>
+                                  </td>
+                                  <td>{labelOf(DELIVERY_TEMPLATE_LABELS, sku.deliveryTemplate)}</td>
+                                  <td>{sku.quantity ?? 1}</td>
+                                  <td>{sku.limitCount ?? "-"}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : null}
+                      {relatedSkuPurchaseItems.length ? (
+                        <div className="mt-3">
+                          <div className="mb-2 text-sm font-semibold text-slate-900">补购 SKU</div>
+                          <OrderSkuSnapshotTable items={relatedSkuPurchaseItems} />
+                        </div>
+                      ) : null}
+                    </>
                   ) : (
                     <EmptyBlock text="暂无 SKU 明细" />
                   )}
@@ -397,6 +475,12 @@ function CDealDetailPage() {
       <SignInitiationModal
         value={signInitiation}
         onClose={() => setSignInitiation(null)}
+      />
+      <StudentSkuPurchaseModal
+        open={skuPurchaseOpen}
+        order={order}
+        onClose={() => setSkuPurchaseOpen(false)}
+        onCreated={loadData}
       />
     </div>
   );

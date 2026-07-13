@@ -7,6 +7,7 @@ import {
   Input,
   InputNumber,
   Modal,
+  Space,
   Tag,
   message,
   type TableColumnsType,

@@ -34,6 +34,9 @@ def notify_c_order_deal_success(
     operator: UnifiedUser | None = None,
 ) -> dict[str, Any]:
     """Send one idempotent Feishu group card for a successful C-order deal."""
+    if not _is_product_purchase_order(order):
+        return {"sent": False, "reason": "non_product_order"}
+
     settings = get_settings()
     event_key = _event_key(order.id)
     existing = _existing_log(db, event_key)
@@ -107,6 +110,13 @@ def notify_c_order_deal_success(
     db.add(log)
     db.flush()
     return {"sent": True, "logId": log.id, "response": response}
+
+
+def _is_product_purchase_order(order: COrder) -> bool:
+    """Return whether one order is a normal product purchase that can send deal success cards."""
+    if not order.product_id:
+        return False
+    return order.source_type not in {"SKU_SINGLE_PURCHASE"}
 
 
 def _event_key(order_id: int) -> str:

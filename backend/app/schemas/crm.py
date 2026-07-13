@@ -338,6 +338,31 @@ class CPaymentRecordCreateRequest(BaseModel):
     remark: str | None = None
 
 
+class COrderSkuPurchaseCreateRequest(BaseModel):
+    source_type: str = Field(default="manual", alias="sourceType", max_length=32)
+    source_id: int | None = Field(default=None, alias="sourceId")
+    source_order_id: int | None = Field(default=None, alias="sourceOrderId")
+    student_id: int | None = Field(default=None, alias="studentId")
+    customer_id: int | None = Field(default=None, alias="customerId")
+    customer_name: str | None = Field(default=None, alias="customerName", max_length=128)
+    phone: str | None = Field(default=None, max_length=32)
+    id_card_no: str | None = Field(default=None, alias="idCardNo", max_length=32)
+    sex: str | None = Field(default=None, max_length=16)
+    wechat: str | None = Field(default=None, max_length=100)
+    education: str | None = Field(default=None, max_length=64)
+    city: list[str] | None = None
+    address: str | None = Field(default=None, max_length=500)
+    site_id: int | None = Field(default=None, alias="siteId")
+    certificate_id: int | None = Field(default=None, alias="certificateId")
+    sku_id: int = Field(alias="skuId")
+    quantity: int = Field(default=1, ge=1, le=99)
+    amount: float | None = Field(default=None, ge=0)
+    deal_pay_method: str | None = Field(default=None, alias="dealPayMethod", max_length=32)
+    business_subject_id: int | None = Field(default=None, alias="businessSubjectId")
+    receipt_account_id: int | None = Field(default=None, alias="receiptAccountId")
+    remark: str | None = Field(default=None, max_length=1000)
+
+
 class COrderCancelRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
 

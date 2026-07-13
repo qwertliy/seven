@@ -40,6 +40,7 @@ from app.schemas.crm import (
     CLeadUpdateRequest,
     COrderProductChangeFundLedgerConfirmRequest,
     COrderProductChangeApplicationCreateRequest,
+    COrderSkuPurchaseCreateRequest,
     COrderStudentReplacementApplicationCreateRequest,
     COrderRefundApplicationBatchCreateRequest,
     COrderRefundApplicationCreateRequest,
@@ -93,6 +94,7 @@ from app.services.crm_c import (
     create_c_customer,
     create_c_lead,
     create_c_payment_record,
+    create_c_order_sku_purchase,
     create_c_contract_template,
     create_customer_follow_record,
     create_field_definition,
@@ -1279,6 +1281,17 @@ def get_c_order_refundable_route(
 ):
     """Get refundable amount and SKU options for one C-end order."""
     return success_response(get_c_order_refundable(db, order_id, current_user), get_request_id())
+
+
+@router.post("/crm/c-deals/sku-purchases")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-order:sku-purchase:create", default_content="创建SKU单购订单")
+def create_c_order_sku_purchase_route(
+    payload: COrderSkuPurchaseCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:sku-purchase:create")),
+):
+    """Create one standalone SKU purchase C-end order."""
+    return success_response(create_c_order_sku_purchase(db, payload, current_user), get_request_id(), status_code=201)
 
 
 @router.get("/crm/c-deals/{order_id}")
