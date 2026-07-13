@@ -704,15 +704,8 @@ function TeachingPlanPage() {
     {
       title: "上课时间",
       key: "timeRange",
-      width: 210,
-      render: (_, record) => (
-        <div>
-          <div>{formatDate(record.startTime)}</div>
-          <div className="text-xs text-slate-500">
-            {formatTime(record.startTime)} - {formatTime(record.endTime)}
-          </div>
-        </div>
-      ),
+      width: 130,
+      render: (_, record) => formatDate(record.startTime),
     },
     { title: "拉取人数", dataIndex: "pulledCount", width: 100, render: (value) => `${value || 0}人` },
     { title: "出勤人数", dataIndex: "attendedCount", width: 100, render: (value) => `${value || 0}人` },
