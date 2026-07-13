@@ -87,6 +87,7 @@ type DateQuickFilter = "all" | "day" | "week" | "month";
 type StudentFilterValues = {
   studentName?: string;
   productName?: string;
+  productNameKeyword?: string;
   phone?: string;
   attendanceStatus?: TeachingPlanStudentAttendanceStatus;
   attendanceTime?: "ALL" | "MORNING" | "AFTERNOON";
@@ -627,6 +628,7 @@ function TeachingPlanPage() {
     const values = watchedStudentFilters || {};
     const studentName = values.studentName?.trim();
     const productName = values.productName?.trim();
+    const productNameKeyword = values.productNameKeyword?.trim();
     const phone = values.phone?.trim();
     const attendanceStatus = values.attendanceStatus;
     const attendanceTime = values.attendanceTime;
@@ -634,7 +636,10 @@ function TeachingPlanPage() {
       if (studentName && !item.studentName?.includes(studentName)) {
         return false;
       }
-      if (productName && !item.productName?.includes(productName)) {
+      if (productName && item.productName !== productName) {
+        return false;
+      }
+      if (productNameKeyword && !item.productName?.includes(productNameKeyword)) {
         return false;
       }
       if (phone && !item.phone?.includes(phone)) {
@@ -1038,20 +1043,30 @@ function TeachingPlanPage() {
               </div>
               <div className="teaching-plan-detail-search">
                 <Form form={studentFilterForm} layout="vertical" className="teaching-plan-detail-search-form">
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-6">
-                    <Form.Item name="studentName" label="学员姓名" className="mb-0">
+                  <div className="teaching-plan-detail-search-grid">
+                    <Form.Item name="studentName" label="学员姓名" className="teaching-plan-detail-search-item mb-0">
                       <Input allowClear placeholder="请输入学员姓名" />
                     </Form.Item>
-                    <Form.Item name="productName" label="学员报名产品" className="mb-0">
-                      <Select allowClear options={detailProductOptions} placeholder="全部产品" />
+                    <Form.Item name="productName" label="学员报名产品" className="teaching-plan-detail-search-item-wide mb-0">
+                      <Select
+                        allowClear
+                        showSearch
+                        options={detailProductOptions}
+                        optionFilterProp="label"
+                        placeholder="请选择报名产品"
+                        popupMatchSelectWidth={false}
+                      />
                     </Form.Item>
-                    <Form.Item name="phone" label="学员电话" className="mb-0">
+                    <Form.Item name="productNameKeyword" label="产品名称" className="teaching-plan-detail-search-item-wide mb-0">
+                      <Input allowClear placeholder="输入中文模糊匹配产品名称" />
+                    </Form.Item>
+                    <Form.Item name="phone" label="学员电话" className="teaching-plan-detail-search-item mb-0">
                       <Input allowClear placeholder="请输入学员电话" />
                     </Form.Item>
-                    <Form.Item name="attendanceStatus" label="出勤状态" className="mb-0">
+                    <Form.Item name="attendanceStatus" label="出勤状态" className="teaching-plan-detail-search-item mb-0">
                       <Select allowClear options={ATTENDANCE_STATUS_OPTIONS} placeholder="全部状态" />
                     </Form.Item>
-                    <Form.Item name="attendanceTime" label="出勤时间" className="mb-0">
+                    <Form.Item name="attendanceTime" label="出勤时间" className="teaching-plan-detail-search-item mb-0">
                       <Select
                         allowClear
                         options={[
@@ -1062,7 +1077,7 @@ function TeachingPlanPage() {
                         placeholder="全部时间"
                       />
                     </Form.Item>
-                    <Form.Item name="academicTeacherId" label="班主任" className="mb-0">
+                    <Form.Item name="academicTeacherId" label="班主任" className="teaching-plan-detail-search-item mb-0">
                       <AcademicTeacherSelect allowClear showSearch placeholder="按班主任筛选" />
                     </Form.Item>
                   </div>
