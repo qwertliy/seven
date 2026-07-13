@@ -330,10 +330,12 @@ def serialize_schedule_student(
     item: EducationScheduleStudent,
     order_teacher_map: dict[int, dict[str, Any] | None] | None = None,
     order_map: dict[int, COrder] | None = None,
+    class_map: dict[int, EducationClass] | None = None,
 ) -> dict[str, Any]:
     """Serialize one schedule student row."""
     teacher = (order_teacher_map or {}).get(item.student_id)
     order = (order_map or {}).get(item.student_id)
+    class_item = (class_map or {}).get(item.student_id)
     return {
         "id": item.id,
         "scheduleId": item.schedule_id,
@@ -342,6 +344,8 @@ def serialize_schedule_student(
         "phone": item.phone,
         "studentNo": item.student_no,
         "productName": order.product_name if order else None,
+        "classId": class_item.id if class_item else None,
+        "className": class_item.class_name if class_item else None,
         "academicTeacherId": teacher.get("id") if teacher else None,
         "academicTeacherName": teacher.get("name") if teacher else None,
         "attendanceStatus": item.attendance_status,
@@ -375,6 +379,30 @@ def _schedule_student_order_teacher_map(db: Session, student_ids: list[int]) -> 
             "id": teacher_id,
             "name": (user.real_name if user else None) or (user.username if user else None),
         }
+    return result
+
+
+def _schedule_student_class_map(db: Session, student_ids: list[int]) -> dict[int, EducationClass]:
+    """Return latest active assigned class keyed by student id."""
+    if not student_ids:
+        return {}
+    rows = (
+        db.query(EducationClassStudent, EducationClass)
+        .join(EducationClass, EducationClass.id == EducationClassStudent.class_id)
+        .filter(
+            EducationClassStudent.student_id.in_(student_ids),
+            EducationClassStudent.is_deleted.is_(False),
+            EducationClassStudent.status == "ACTIVE",
+            EducationClass.is_deleted.is_(False),
+            EducationClass.status == "ACTIVE",
+        )
+        .order_by(EducationClassStudent.student_id.asc(), EducationClassStudent.joined_at.desc(), EducationClassStudent.id.desc())
+        .all()
+    )
+    result: dict[int, EducationClass] = {}
+    for class_student, class_item in rows:
+        if class_student.student_id not in result:
+            result[class_student.student_id] = class_item
     return result
 
 
@@ -3387,6 +3415,7 @@ def get_teaching_plan_detail(db: Session, schedule_id: int) -> dict[str, Any]:
     student_ids = [item.student_id for item in rows]
     order_map = _latest_student_order_map(db, student_ids)
     order_teacher_map = _schedule_student_order_teacher_map(db, student_ids)
+    class_map = _schedule_student_class_map(db, student_ids)
     lesson_count_map = _schedule_student_lesson_counts(db, student_ids, schedule.start_time)
     latest_practice_exam_map = _latest_practice_exam_map(db, [order.id for order in order_map.values()])
     user_ids = [order.teacher_id for order in order_map.values() if order.teacher_id]
@@ -3407,7 +3436,7 @@ def get_teaching_plan_detail(db: Session, schedule_id: int) -> dict[str, Any]:
         print_rows.append(row)
     return {
         **serialize_teaching_plan(schedule, rows),
-        "students": [serialize_schedule_student(item, order_teacher_map, order_map) for item in rows],
+        "students": [serialize_schedule_student(item, order_teacher_map, order_map, class_map) for item in rows],
         "printStudents": print_rows,
     }
 

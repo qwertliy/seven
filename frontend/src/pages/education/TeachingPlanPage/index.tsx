@@ -299,6 +299,13 @@ function TeachingPlanPage() {
     };
   }, [items, total]);
 
+  const detailProductOptions = useMemo(() => {
+    const productNames = Array.from(
+      new Set((activePlan?.students || []).map((item) => item.productName?.trim()).filter(Boolean) as string[]),
+    );
+    return productNames.map((productName) => ({ label: productName, value: productName }));
+  }, [activePlan?.students]);
+
   function buildQuery(values: FilterValues, nextPage = 1, nextPageSize = pageSize, tabKey = activeTab) {
     return {
       keyword: values.keyword?.trim(),
@@ -766,14 +773,32 @@ function TeachingPlanPage() {
 
   const detailStudentColumns: TableColumnsType<TeachingPlanStudent> = [
     {
+      title: "序号",
+      key: "index",
+      width: 80,
+      render: (_, __, index) => index + 1,
+    },
+    {
       title: "学员",
       dataIndex: "studentName",
-      width: 180,
+      width: 140,
       render: (_, record) => (
-        <StudentProfilePopover studentId={record.studentId} name={record.studentName} phone={record.phone} />
+        <StudentProfilePopover
+          studentId={record.studentId}
+          name={record.studentName}
+          phone={record.phone}
+          trigger={(openDetail) => (
+            <button type="button" className="prototype-link border-0 bg-transparent p-0 text-left font-medium" onClick={openDetail}>
+              {record.studentName || "-"}
+            </button>
+          )}
+        />
       ),
     },
+    { title: "电话号码", dataIndex: "phone", width: 140, render: (value) => value || "-" },
     { title: "学员编号", dataIndex: "studentNo", width: 130, render: (value) => value || "-" },
+    { title: "报名产品", dataIndex: "productName", width: 180, render: (value) => value || "-" },
+    { title: "分班班级", dataIndex: "className", width: 160, render: (value) => value || "-" },
     {
       title: "班主任",
       dataIndex: "academicTeacherName",
@@ -1000,7 +1025,7 @@ function TeachingPlanPage() {
                       <Input allowClear placeholder="请输入学员姓名" />
                     </Form.Item>
                     <Form.Item name="productName" label="学员报名产品" className="mb-0">
-                      <Input allowClear placeholder="请输入报名产品" />
+                      <Select allowClear options={detailProductOptions} placeholder="全部产品" />
                     </Form.Item>
                     <Form.Item name="phone" label="学员电话" className="mb-0">
                       <Input allowClear placeholder="请输入学员电话" />

@@ -5,7 +5,7 @@ from sqlalchemy.orm import sessionmaker
 
 import app.models  # noqa: F401
 from app.db.base import Base
-from app.models.booking import EducationSchedule, EducationScheduleStudent
+from app.models.booking import EducationClass, EducationClassStudent, EducationSchedule, EducationScheduleStudent
 from app.models.business import COrder, Student
 from app.services.booking import get_teaching_plan_detail
 
@@ -18,8 +18,8 @@ def _db_session():
     return SessionLocal()
 
 
-def test_teaching_plan_detail_students_include_product_name() -> None:
-    """Verify teaching plan detail exposes student product name for filtering."""
+def test_teaching_plan_detail_students_include_product_name_and_class() -> None:
+    """Verify teaching plan detail exposes student product name and assigned class."""
     db = _db_session()
     try:
         student = Student(
@@ -70,11 +70,34 @@ def test_teaching_plan_detail_students_include_product_name() -> None:
             attendance_status="ATTENDED",
             is_deleted=False,
         )
-        db.add_all([student, order, schedule, schedule_student])
+        class_item = EducationClass(
+            id=1,
+            class_name="测试分班班级",
+            class_no="EDUCLASS0001",
+            head_teacher_id=1,
+            head_teacher_name="教务老师",
+            status="ACTIVE",
+            is_deleted=False,
+        )
+        class_student = EducationClassStudent(
+            id=1,
+            class_id=class_item.id,
+            student_id=student.id,
+            order_id=order.id,
+            product_name_snapshot=order.product_name,
+            student_name_snapshot=student.student_name,
+            phone_snapshot=student.phone,
+            joined_at=datetime(2026, 7, 1, 9, 0, 0),
+            status="ACTIVE",
+            is_deleted=False,
+        )
+        db.add_all([student, order, schedule, schedule_student, class_item, class_student])
         db.commit()
 
         detail = get_teaching_plan_detail(db, schedule.id)
 
         assert detail["students"][0]["productName"] == "测试报名产品"
+        assert detail["students"][0]["classId"] == class_item.id
+        assert detail["students"][0]["className"] == "测试分班班级"
     finally:
         db.close()
