@@ -355,34 +355,19 @@ function ClassAssignmentPage() {
     await refreshTab("assigned", 1, assignedState.pageSize, null);
   }, [assignedFilterForm, assignedState.pageSize, refreshTab]);
 
-  const baseColumns: TableColumnsType<EducationClassAssignmentRecord> = useMemo(
+  const sharedColumns: TableColumnsType<EducationClassAssignmentRecord> = useMemo(
     () => [
       { title: "状态", dataIndex: "status", width: 120, render: (value: EducationClassAssignmentStatus) => statusTag(value) },
       {
         title: "学员",
         dataIndex: "studentName",
-        width: 190,
+        width: 150,
         render: (_, record) =>
           record.studentId || record.studentName ? (
             <StudentProfilePopover studentId={record.studentId} name={record.studentName || ""} phone={record.phone} idCardNo={record.idCardNo} maskPhone maskIdCard />
           ) : (
             ""
           ),
-      },
-      {
-        title: "学员电话",
-        dataIndex: "phone",
-        width: 130,
-        render: (value) => (
-          <MaskedCopyText
-            value={value}
-            masked
-            maskType="phone"
-            tooltipTitle="点击复制手机号"
-            copySuccessMessage="手机号已复制"
-            copyErrorMessage="复制手机号失败"
-          />
-        ),
       },
       {
         title: "身份证号",
@@ -399,9 +384,21 @@ function ClassAssignmentPage() {
           />
         ),
       },
-      { title: "产品", dataIndex: "productName", width: 190, render: (value) => value || "" },
-      { title: "证书", dataIndex: "certificateName", width: 170, render: (value) => value || "" },
-      { title: "分班规则", dataIndex: "ruleName", width: 160, render: (value) => value || "" },
+      {
+        title: "产品",
+        dataIndex: "productName",
+        width: 210,
+        ellipsis: true,
+        render: (value) => <span className="block max-w-full truncate whitespace-nowrap" title={value || ""}>{value || ""}</span>,
+      },
+      {
+        title: "证书",
+        dataIndex: "certificateName",
+        width: 190,
+        ellipsis: true,
+        render: (value) => <span className="block max-w-full truncate whitespace-nowrap" title={value || ""}>{value || ""}</span>,
+      },
+      { title: "订单号", dataIndex: "orderNo", width: 170, render: (value) => value || "" },
       { title: "班级", dataIndex: "className", width: 160, render: (value) => value || "" },
       {
         title: "班主任",
@@ -409,7 +406,7 @@ function ClassAssignmentPage() {
         width: 150,
         render: (_, record) => (record.headTeacherId ? <UserProfilePopover userId={record.headTeacherId} name={record.headTeacherName || ""} /> : ""),
       },
-      { title: "订单号", dataIndex: "orderNo", width: 170, render: (value) => value || "" },
+      { title: "分班规则", dataIndex: "ruleName", width: 160, render: (value) => value || "" },
       { title: "失败原因", dataIndex: "failureReason", width: 260, ellipsis: true, render: (value) => value || "" },
       { title: "重试次数", dataIndex: "retryCount", width: 100, render: (value) => value || 0 },
       { title: "创建时间", dataIndex: "createdAt", width: 170, render: (value) => formatDateTimeSecond(value, "") },
@@ -418,9 +415,14 @@ function ClassAssignmentPage() {
     [],
   );
 
+  const pendingRecordColumns = useMemo(
+    () => sharedColumns.filter((column) => column.dataIndex !== "className" && column.dataIndex !== "headTeacherName"),
+    [sharedColumns],
+  );
+
   const pendingColumns: TableColumnsType<EducationClassAssignmentRecord> = useMemo(
     () => [
-      ...baseColumns,
+      ...pendingRecordColumns,
       {
         title: "操作",
         key: "actions",
@@ -441,12 +443,12 @@ function ClassAssignmentPage() {
         ),
       },
     ],
-    [baseColumns, openAssignModal, retryRecord, retryingRecordId],
+    [openAssignModal, pendingRecordColumns, retryRecord, retryingRecordId],
   );
 
   const assignedColumns: TableColumnsType<EducationClassAssignmentRecord> = useMemo(
     () => [
-      ...baseColumns,
+      ...sharedColumns,
       {
         title: "操作",
         key: "actions",
@@ -462,7 +464,7 @@ function ClassAssignmentPage() {
         ),
       },
     ],
-    [baseColumns, openAssignModal],
+    [openAssignModal, sharedColumns],
   );
 
   function filterFormNode(tab: TabKey) {
@@ -473,7 +475,7 @@ function ClassAssignmentPage() {
     return (
       <>
         <Form form={form} className="prototype-filter-card" onKeyDown={submitOnEnter(() => refreshTab(tab, 1, current.pageSize))}>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-5">
+          <div className={isAssigned ? "grid grid-cols-1 gap-4 md:grid-cols-5" : "grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,0.95fr)_minmax(0,0.95fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"}>
             <Form.Item name="keyword" label="关键词" className="mb-0">
               <Input allowClear placeholder="订单号 / 学员 / 手机号" />
             </Form.Item>
@@ -500,9 +502,11 @@ function ClassAssignmentPage() {
                 onSearch={loadRules}
               />
             </Form.Item>
-            <Form.Item name="status" label="状态" className="mb-0">
-              <Select allowClear options={statusOptions} placeholder="全部状态" />
-            </Form.Item>
+            {isAssigned ? (
+              <Form.Item name="status" label="状态" className="mb-0">
+                <Select allowClear options={statusOptions} placeholder="全部状态" />
+              </Form.Item>
+            ) : null}
             {isAssigned ? (
               <Form.Item name="headTeacherId" label="班主任" className="mb-0">
                 <Select
