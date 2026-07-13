@@ -63,7 +63,7 @@ from app.services.crm import (
 from app.services.crm_c import confirm_c_deal, get_c_order_detail, list_c_orders
 from app.services.crm_c import initiate_c_contract_signing
 from app.services.approval_engine import approve_task
-from app.services.finance import bind_fund_ledger_to_channel, list_channel_fund_ledgers, list_contract_fund_allocations, list_finance_invoice_channel_ledger_candidates, list_finance_invoice_contract_ledger_candidates
+from app.services.finance import bind_fund_ledger_to_channel, list_channel_fund_ledgers, list_contract_fund_allocations, list_finance_invoice_channel_ledger_candidates, list_finance_invoice_contract_ledger_candidates, list_matchable_fund_ledgers
 from app.services.fund_ledger_allocation_release import release_order_fund_ledger_allocations_after_refund
 from app.services.students import list_student_orders
 
@@ -1951,6 +1951,202 @@ def test_confirm_c_deal_allows_bank_transfer_without_channel(db_session, monkeyp
     db_session.refresh(order)
 
     assert order.payment_status == "PAID"
+
+
+def test_confirm_c_deal_bank_transfer_uses_payment_subject(db_session, monkeypatch) -> None:
+    """Verify bank-transfer deals can select a payment subject instead of a receipt account."""
+    monkeypatch.setattr("app.services.feishu_deal_success.is_feishu_approval_enabled", lambda: False)
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+    _seed_c_order_fund_ledger_approval_definition(db_session)
+    subject = SystemBusinessSubject(
+        id=2,
+        subject_code="SUBJECT002",
+        subject_name="主体选择测试",
+        seller_tax_no="91500100000000001X",
+        default_tax_rate=0.06,
+        goods_code="3070200000000000000",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    receipt_account = SystemReceiptAccount(
+        business_subject_id=subject.id,
+        business_subject_name=subject.subject_name,
+        business_subject_snapshot={"id": subject.id, "subjectName": subject.subject_name},
+        account_name="主体默认到账账户",
+        bank_name="测试银行",
+        account_no="6222020202020404",
+        account_no_masked="6222****0404",
+        account_type="BANK",
+        is_default=True,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add_all([subject, receipt_account])
+    db_session.flush()
+    ledger = FinanceFundLedger(
+        ledger_no="FL202607010004",
+        direction="INCOME",
+        amount=1280,
+        occurred_at=datetime.now(UTC),
+        biz_type="C_ORDER_PAYMENT",
+        source_table="manual",
+        source_no="R202607010004",
+        counterparty_name="主体选择客户",
+        pay_method="BANK_TRANSFER",
+        pay_channel="对公转账",
+        account_name=receipt_account.account_name,
+        account_no_masked=receipt_account.account_no_masked,
+        match_status="UNMATCHED",
+        confirm_status="CONFIRMED",
+        settled_amount=0,
+        unsettled_amount=1280,
+        owner_id=user.id,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(ledger)
+    db_session.commit()
+
+    result = confirm_c_deal(
+        db_session,
+        _confirm_deal_request(
+            {
+                "sourceType": "manual",
+                "studentDealMode": "NEW",
+                "customerName": "主体对公客户",
+                "phone": "13500135006",
+                "idCardNo": "110101199505053462",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "productId": product.id,
+                "dealPayMethod": "BANK_TRANSFER",
+                "businessSubjectId": subject.id,
+                "fundLedgerId": ledger.id,
+                "amount": 1280.0,
+                "serviceFirst": False,
+            }
+        ),
+        user,
+    )
+
+    order = db_session.query(COrder).filter(COrder.id == result["order"]["id"]).one()
+    assert order.receipt_account_id == receipt_account.id
+    assert order.payment_business_subject_id == subject.id
+    assert order.receipt_account_snapshot["businessSubjectId"] == subject.id
+
+
+def test_list_matchable_fund_ledgers_filters_by_business_subject(db_session) -> None:
+    """Verify matchable ledger search can filter by selected payment subject."""
+    user = _seed_user(db_session)
+    subject_a = SystemBusinessSubject(
+        id=10,
+        subject_code="SUBJECT010",
+        subject_name="主体A",
+        seller_tax_no="91500100000000010X",
+        default_tax_rate=0.06,
+        goods_code="3070200000000000000",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    subject_b = SystemBusinessSubject(
+        id=11,
+        subject_code="SUBJECT011",
+        subject_name="主体B",
+        seller_tax_no="91500100000000011X",
+        default_tax_rate=0.06,
+        goods_code="3070200000000000000",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    account_a = SystemReceiptAccount(
+        business_subject_id=subject_a.id,
+        business_subject_name=subject_a.subject_name,
+        business_subject_snapshot={"id": subject_a.id, "subjectName": subject_a.subject_name},
+        account_name="主体A到账账户",
+        bank_name="测试银行",
+        account_no="6222020202021010",
+        account_no_masked="6222****1010",
+        account_type="BANK",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    account_b = SystemReceiptAccount(
+        business_subject_id=subject_b.id,
+        business_subject_name=subject_b.subject_name,
+        business_subject_snapshot={"id": subject_b.id, "subjectName": subject_b.subject_name},
+        account_name="主体B到账账户",
+        bank_name="测试银行",
+        account_no="6222020202021111",
+        account_no_masked="6222****1111",
+        account_type="BANK",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add_all([subject_a, subject_b, account_a, account_b])
+    db_session.flush()
+    ledger_a = FinanceFundLedger(
+        ledger_no="FL202607010010",
+        direction="INCOME",
+        amount=100,
+        occurred_at=datetime.now(UTC),
+        biz_type="C_ORDER_PAYMENT",
+        source_table="manual",
+        source_no="R202607010010",
+        counterparty_name="客户A",
+        pay_method="BANK_TRANSFER",
+        pay_channel="对公转账",
+        account_name=account_a.account_name,
+        account_no_masked=account_a.account_no_masked,
+        match_status="UNMATCHED",
+        confirm_status="CONFIRMED",
+        settled_amount=0,
+        unsettled_amount=100,
+        owner_id=user.id,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    ledger_b = FinanceFundLedger(
+        ledger_no="FL202607010011",
+        direction="INCOME",
+        amount=100,
+        occurred_at=datetime.now(UTC),
+        biz_type="C_ORDER_PAYMENT",
+        source_table="manual",
+        source_no="R202607010011",
+        counterparty_name="客户B",
+        pay_method="BANK_TRANSFER",
+        pay_channel="对公转账",
+        account_name=account_b.account_name,
+        account_no_masked=account_b.account_no_masked,
+        match_status="UNMATCHED",
+        confirm_status="CONFIRMED",
+        settled_amount=0,
+        unsettled_amount=100,
+        owner_id=user.id,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add_all([ledger_a, ledger_b])
+    db_session.commit()
+
+    items, total = list_matchable_fund_ledgers(db_session, user, business_subject_id=subject_a.id)
+
+    assert total == 1
+    assert [item["ledgerNo"] for item in items] == [ledger_a.ledger_no]
 
 
 def test_confirm_c_deal_deposit_bank_transfer_matches_deposit_amount(db_session, monkeypatch) -> None:

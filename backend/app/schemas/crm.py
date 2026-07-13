@@ -250,6 +250,35 @@ class CConfirmDealRequest(BaseModel):
     remark: str | None = None
 
 
+class CDealImportRowPayload(BaseModel):
+    """One frontend-parsed C-end deal import row."""
+
+    row_no: int = Field(alias="rowNo", ge=1)
+    customer_name: str | None = Field(default=None, alias="customerName", max_length=128)
+    phone: str | None = Field(default=None, max_length=32)
+    id_card_no: str | None = Field(default=None, alias="idCardNo", max_length=32)
+    sex_label: str | None = Field(default=None, alias="sexLabel", max_length=16)
+    education: str | None = Field(default=None, max_length=64)
+    student_region_type_label: str | None = Field(default=None, alias="studentRegionTypeLabel", max_length=32)
+    is_employed: bool | None = Field(default=None, alias="isEmployed")
+    site_name: str | None = Field(default=None, alias="siteName", max_length=128)
+    channel_name: str | None = Field(default=None, alias="channelName", max_length=128)
+    training_fee_amount: float | None = Field(default=None, alias="trainingFeeAmount", ge=0)
+    appraisal_fee_amount: float | None = Field(default=None, alias="appraisalFeeAmount", ge=0)
+    product_name: str | None = Field(default=None, alias="productName", max_length=200)
+    deal_pay_method_label: str | None = Field(default=None, alias="dealPayMethodLabel", max_length=32)
+    business_subject_name: str | None = Field(default=None, alias="businessSubjectName", max_length=128)
+    service_first: bool = Field(default=False, alias="serviceFirst")
+    fund_ledger_no: str | None = Field(default=None, alias="fundLedgerNo", max_length=64)
+    remark: str | None = None
+
+
+class CDealImportRequest(BaseModel):
+    """Validate a C-end deal import request."""
+
+    rows: list[CDealImportRowPayload] = Field(min_length=1, max_length=1000)
+
+
 class SystemReceiptAccountCreateRequest(BaseModel):
     business_subject_id: int = Field(alias="businessSubjectId")
     account_name: str = Field(alias="accountName", min_length=1, max_length=128)

@@ -90,6 +90,10 @@ function canBatchRefund(order: COrderItem) {
   );
 }
 
+function hasUploadedFiles(files?: FileAsset[]) {
+  return Array.isArray(files) && files.length > 0;
+}
+
 /**
  * Submit a refund application for one order or batch full-refund applications.
  */
@@ -292,6 +296,16 @@ function RefundApplicationModal({
           );
           return;
         }
+        const needsOriginalInvoiceFile = batchEligibleOrders.some(
+          (item) => batchRefundableMap[item.id]?.needsOriginalInvoiceFile,
+        );
+        if (
+          needsOriginalInvoiceFile &&
+          !hasUploadedFiles(values.attachmentFiles)
+        ) {
+          messageApi.error("所选订单中存在已开票订单，请先上传原发票文件");
+          return;
+        }
         const result = await batchCreateCOrderRefundApplications({
           items: batchItems,
           refundReason: values.refundReason,
@@ -469,9 +483,12 @@ function RefundApplicationModal({
                             </Form.Item>
                           ) : null}
                           {isEligible &&
-                          currentRefundable?.needsOriginalInvoiceNo ? (
+                          currentRefundable?.needsOriginalInvoiceFile ? (
                             <div className="text-xs text-amber-700">
-                              该订单已开票，请必填原始发票号码
+                              该订单已开票，请在下方上传原发票文件
+                              {currentRefundable?.needsOriginalInvoiceNo
+                                ? "，并必填原始发票号码"
+                                : ""}
                             </div>
                           ) : null}
                         </div>
@@ -490,10 +507,42 @@ function RefundApplicationModal({
               >
                 <Input.TextArea rows={4} placeholder="请填写退费原因" />
               </Form.Item>
-              <Form.Item name="attachmentFiles" label="退款附件">
+              <Form.Item
+                name="attachmentFiles"
+                label="退款附件/原发票文件"
+                rules={[
+                  {
+                    validator: (_, value: FileAsset[] | undefined) => {
+                      const needsOriginalInvoiceFile =
+                        batchEligibleOrders.some(
+                          (item) =>
+                            batchRefundableMap[item.id]
+                              ?.needsOriginalInvoiceFile,
+                        );
+                      if (
+                        !needsOriginalInvoiceFile ||
+                        hasUploadedFiles(value)
+                      ) {
+                        return Promise.resolve();
+                      }
+                      return Promise.reject(
+                        new Error("已开票订单请上传原发票文件"),
+                      );
+                    },
+                  },
+                ]}
+                extra={
+                  batchEligibleOrders.some(
+                    (item) =>
+                      batchRefundableMap[item.id]?.needsOriginalInvoiceFile,
+                  )
+                    ? "所选订单中存在已开票订单，需上传原发票文件后才能提交退款审批"
+                    : undefined
+                }
+              >
                 <FileUploader
                   bizType="crm/refund-application"
-                  buttonText="上传附件"
+                  buttonText="上传附件/原发票文件"
                   maxCount={10}
                   visibility="PRIVATE"
                 />
@@ -550,17 +599,31 @@ function RefundApplicationModal({
               </div>
             ) : null}
             <Form form={form} layout="vertical">
+              {refundable.needsOriginalInvoiceFile ? (
+                <Alert
+                  className="mb-4"
+                  type="warning"
+                  showIcon
+                  message={
+                    refundable.needsOriginalInvoiceNo
+                      ? "该订单已开票，请填写原始发票号码并上传原发票文件后再提交退款审批"
+                      : "该订单已开票，请上传原发票文件后再提交退款审批"
+                  }
+                />
+              ) : null}
               {refundable.needsOriginalInvoiceNo ? (
-                <Form.Item
-                  name="originalInvoiceNo"
-                  label="原始发票号码"
-                  rules={[
-                    { required: true, message: "请填写原始发票号码" },
-                    { max: 128, message: "原始发票号码不能超过128个字符" },
-                  ]}
-                >
-                  <Input placeholder="请输入原始发票号码" maxLength={128} />
-                </Form.Item>
+                <>
+                  <Form.Item
+                    name="originalInvoiceNo"
+                    label="原始发票号码"
+                    rules={[
+                      { required: true, message: "请填写原始发票号码" },
+                      { max: 128, message: "原始发票号码不能超过128个字符" },
+                    ]}
+                  >
+                    <Input placeholder="请输入原始发票号码" maxLength={128} />
+                  </Form.Item>
+                </>
               ) : null}
               <Form.Item
                 name="refundMethod"
@@ -652,10 +715,41 @@ function RefundApplicationModal({
               >
                 <Input.TextArea rows={4} placeholder="请填写退费原因" />
               </Form.Item>
-              <Form.Item name="attachmentFiles" label="退款附件">
+              <Form.Item
+                name="attachmentFiles"
+                label={
+                  refundable.needsOriginalInvoiceFile
+                    ? "退款附件/原发票文件"
+                    : "退款附件"
+                }
+                rules={[
+                  {
+                    validator: (_, value: FileAsset[] | undefined) => {
+                      if (
+                        !refundable.needsOriginalInvoiceFile ||
+                        hasUploadedFiles(value)
+                      ) {
+                        return Promise.resolve();
+                      }
+                      return Promise.reject(
+                        new Error("已开票订单请上传原发票文件"),
+                      );
+                    },
+                  },
+                ]}
+                extra={
+                  refundable.needsOriginalInvoiceFile
+                    ? "原发票文件会随退款附件进入审批资料"
+                    : undefined
+                }
+              >
                 <FileUploader
                   bizType="crm/refund-application"
-                  buttonText="上传附件"
+                  buttonText={
+                    refundable.needsOriginalInvoiceFile
+                      ? "上传原发票文件"
+                      : "上传附件"
+                  }
                   maxCount={10}
                   visibility="PRIVATE"
                 />

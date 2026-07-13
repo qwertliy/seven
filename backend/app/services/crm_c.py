@@ -999,6 +999,24 @@ def _default_business_subject_or_404(db: Session) -> SystemInvoiceSubject:
     return subject
 
 
+def _active_receipt_account_for_subject_or_404(db: Session, subject_id: int | None) -> SystemReceiptAccount:
+    """Return the default active receipt account under one business subject."""
+    subject = _active_business_subject_or_404(db, subject_id)
+    account = (
+        db.query(SystemReceiptAccount)
+        .filter(
+            SystemReceiptAccount.business_subject_id == subject.id,
+            SystemReceiptAccount.is_deleted.is_(False),
+            SystemReceiptAccount.status == "ACTIVE",
+        )
+        .order_by(SystemReceiptAccount.is_default.desc(), SystemReceiptAccount.created_at.desc(), SystemReceiptAccount.id.desc())
+        .first()
+    )
+    if account is None:
+        raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-001", "该支付主体未配置启用中的到账账户", 400)
+    return account
+
+
 def _order_is_effective(order: COrder) -> bool:
     """Return whether one order should be treated as an effective enrolled order."""
     if order.is_deleted:
@@ -1798,15 +1816,46 @@ def _order_has_unapproved_low_price_approval(
         return False
     from app.models.approval import ApprovalInstance
 
-    query = db.query(ApprovalInstance.status).filter(
-        ApprovalInstance.biz_type == "crm_c_order_low_price",
-        ApprovalInstance.biz_id == order_id,
-        ApprovalInstance.is_deleted.is_(False),
+    direct_rows = (
+        db.query(ApprovalInstance.id, ApprovalInstance.status, ApprovalInstance.created_at)
+        .filter(
+            ApprovalInstance.biz_type == "crm_c_order_low_price",
+            ApprovalInstance.biz_id == order_id,
+            ApprovalInstance.is_deleted.is_(False),
+        )
+        .all()
     )
-    if exclude_instance_id is not None:
-        query = query.filter(ApprovalInstance.id > exclude_instance_id)
-    latest = query.order_by(ApprovalInstance.created_at.desc(), ApprovalInstance.id.desc()).first()
-    return bool(latest and latest[0] != "APPROVED")
+    candidates: list[tuple[Any, int, str]] = []
+    for instance_id, status, created_at in direct_rows:
+        if exclude_instance_id is not None and instance_id <= exclude_instance_id:
+            continue
+        candidates.append((created_at, instance_id, status))
+    batch_rows = (
+        db.query(ApprovalInstance.id, ApprovalInstance.status, ApprovalInstance.snapshot_json, ApprovalInstance.created_at)
+        .filter(
+            ApprovalInstance.biz_type == "crm_c_order_low_price",
+            ApprovalInstance.is_deleted.is_(False),
+        )
+        .all()
+    )
+    for instance_id, status, snapshot_json, created_at in batch_rows:
+        if exclude_instance_id is not None and instance_id <= exclude_instance_id:
+            continue
+        snapshot = snapshot_json if isinstance(snapshot_json, dict) else {}
+        raw_order_ids = snapshot.get("orderIds") or []
+        if not isinstance(raw_order_ids, list):
+            continue
+        for raw_order_id in raw_order_ids:
+            try:
+                if int(raw_order_id) == int(order_id):
+                    candidates.append((created_at, instance_id, status))
+                    break
+            except (TypeError, ValueError):
+                continue
+    if not candidates:
+        return False
+    latest = max(candidates, key=lambda item: (item[0], item[1]))
+    return latest[2] != "APPROVED"
 
 
 def sync_c_order_low_price_effect_status(
@@ -2753,7 +2802,7 @@ def _order_related_approval_instances(db: Session, order_ids: list[int]) -> list
 
     if not related_pairs:
         return []
-    return (
+    direct_instances = (
         db.query(ApprovalInstance)
         .filter(
             tuple_(ApprovalInstance.biz_type, ApprovalInstance.biz_id).in_(list(related_pairs)),
@@ -2762,6 +2811,33 @@ def _order_related_approval_instances(db: Session, order_ids: list[int]) -> list
         .order_by(ApprovalInstance.created_at.desc(), ApprovalInstance.id.desc())
         .all()
     )
+    batch_instances = (
+        db.query(ApprovalInstance)
+        .filter(
+            ApprovalInstance.biz_type.in_([
+                "crm_c_order_low_price",
+                "crm_c_free_service",
+                "crm_c_service_first",
+            ]),
+            ApprovalInstance.is_deleted.is_(False),
+        )
+        .order_by(ApprovalInstance.created_at.desc(), ApprovalInstance.id.desc())
+        .all()
+    )
+    normalized_set = set(normalized_order_ids)
+    related_instances = {item.id: item for item in direct_instances}
+    for instance in batch_instances:
+        snapshot = instance.snapshot_json if isinstance(instance.snapshot_json, dict) else {}
+        raw_ids = snapshot.get("orderIds") or []
+        if isinstance(raw_ids, list):
+            for raw_id in raw_ids:
+                try:
+                    if int(raw_id) in normalized_set:
+                        related_instances[instance.id] = instance
+                        break
+                except (TypeError, ValueError):
+                    continue
+    return sorted(related_instances.values(), key=lambda item: (item.created_at, item.id), reverse=True)
 
 
 def _c_order_latest_approval_summary_map(db: Session, order_ids: list[int]) -> dict[int, dict | None]:
@@ -2840,7 +2916,18 @@ def _c_order_latest_approval_summary_map(db: Session, order_ids: list[int]) -> d
 
     summary_map: dict[int, dict | None] = {}
     for instance in instances:
-        for order_id in order_lookup.get((instance.biz_type, instance.biz_id), set()):
+        related_order_ids = set(order_lookup.get((instance.biz_type, instance.biz_id), set()))
+        snapshot = instance.snapshot_json if isinstance(instance.snapshot_json, dict) else {}
+        raw_order_ids = snapshot.get("orderIds") or []
+        if isinstance(raw_order_ids, list):
+            for raw_order_id in raw_order_ids:
+                try:
+                    normalized_order_id = int(raw_order_id)
+                except (TypeError, ValueError):
+                    continue
+                if normalized_order_id in normalized_order_ids:
+                    related_order_ids.add(normalized_order_id)
+        for order_id in related_order_ids:
             if order_id not in summary_map:
                 summary_map[order_id] = _serialize_c_order_approval_instance(instance)
     return summary_map
@@ -7505,7 +7592,13 @@ def _sync_customer_basic_info_from_deal(customer: Customer, payload: CConfirmDea
     customer.updated_by = operator_id
 
 
-def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: UnifiedUser) -> dict:
+def confirm_c_deal(
+    db: Session,
+    payload: CConfirmDealRequest,
+    current_user: UnifiedUser,
+    *,
+    auto_submit_order_approval: bool = True,
+) -> dict:
     """Confirm a C-end deal and create customer, order and electronic contract."""
     if payload.source_type not in {"lead", "customer", "manual"}:
         raise AppError("CRM-C-DEAL-SOURCE-001", "成交来源不合法", 400)
@@ -7588,19 +7681,20 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         if channel is None:
             raise AppError("CRM-C-DEAL-CHANNEL-001", "请选择已审核通过且启用的成交渠道", 400)
     if deal_pay_method == "BANK_TRANSFER":
-        if payload.receipt_account_id is None:
-            raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-001", "对公转账请选择到账账户", 400)
-        receipt_account = (
-            db.query(SystemReceiptAccount)
-            .filter(
-                SystemReceiptAccount.id == payload.receipt_account_id,
-                SystemReceiptAccount.is_deleted.is_(False),
-                SystemReceiptAccount.status == "ACTIVE",
+        if payload.receipt_account_id is not None:
+            receipt_account = (
+                db.query(SystemReceiptAccount)
+                .filter(
+                    SystemReceiptAccount.id == payload.receipt_account_id,
+                    SystemReceiptAccount.is_deleted.is_(False),
+                    SystemReceiptAccount.status == "ACTIVE",
+                )
+                .first()
             )
-            .first()
-        )
-        if receipt_account is None:
-            raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-002", "请选择启用中的到账账户", 400)
+            if receipt_account is None:
+                raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-002", "请选择启用中的到账账户", 400)
+        else:
+            receipt_account = _active_receipt_account_for_subject_or_404(db, payload.business_subject_id)
     if payload.supplier_product_price_id:
         supplier_price = (
             db.query(SystemSupplierProductPrice)
@@ -7655,8 +7749,12 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             raise AppError("CRM-C-DEAL-BUSINESS-SUBJECT-001", "到账账户未配置主体，请先到主体管理补充", 400)
         _active_business_subject_or_404(db, receipt_account.business_subject_id)
     payment_business_subject = None
-    if payload.business_subject_id is not None and deal_pay_method == "ONLINE":
-        payment_business_subject = _active_business_subject_or_404(db, payload.business_subject_id)
+    payment_business_subject_id = payload.business_subject_id
+    if deal_pay_method == "BANK_TRANSFER" and receipt_account is not None:
+        if payment_business_subject_id is not None and payment_business_subject_id != receipt_account.business_subject_id:
+            raise AppError("CRM-C-DEAL-BUSINESS-SUBJECT-002", "支付主体与到账账户所属主体不一致", 400)
+    if payment_business_subject_id is not None and deal_pay_method in {"ONLINE", "BANK_TRANSFER"}:
+        payment_business_subject = _active_business_subject_or_404(db, payment_business_subject_id)
     order_amount = 0 if is_free_service else (calculated_order_amount if calculated_order_amount is not None else payload.amount)
     payload.amount = order_amount
     payload.training_fee_amount = training_fee_amount
@@ -7885,7 +7983,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         )
         db.refresh(contract)
     low_price_approval_instance = None
-    if low_price_order_requires_approval:
+    if low_price_order_requires_approval and auto_submit_order_approval:
         from app.services.approval_engine import submit_c_order_low_price_for_approval
 
         low_price_approval_instance = submit_c_order_low_price_for_approval(
@@ -7916,7 +8014,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         order = _get_c_order_or_404(db, order.id)
     free_service_approval_instance = None
     service_first_approval_instance = None
-    if is_free_service:
+    if is_free_service and auto_submit_order_approval:
         from app.services.approval_engine import submit_c_free_service_for_approval
 
         free_service_approval_instance = submit_c_free_service_for_approval(
@@ -7932,7 +8030,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         db.add(order)
         db.commit()
         db.refresh(order)
-    elif service_first:
+    elif service_first and auto_submit_order_approval:
         from app.services.approval_engine import submit_c_service_first_for_approval
 
         service_first_approval_instance = submit_c_service_first_for_approval(
@@ -7948,10 +8046,15 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         db.add(order)
         db.commit()
         db.refresh(order)
+    deferred_order_approval = (
+        not auto_submit_order_approval
+        and (low_price_order_requires_approval or is_free_service or service_first)
+    )
     order = _get_c_order_or_404(db, order.id)
-    ensure_c_order_effective_side_effects(db, order, current_user, source="ORDER_CREATED")
-    db.commit()
-    db.refresh(order)
+    if not deferred_order_approval:
+        ensure_c_order_effective_side_effects(db, order, current_user, source="ORDER_CREATED")
+        db.commit()
+        db.refresh(order)
     if (
         order.payment_status == "PAID"
         and (order.deal_pay_method == "BANK_TRANSFER" or payload.fund_ledger_id is not None)

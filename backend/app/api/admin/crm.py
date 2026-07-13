@@ -27,6 +27,7 @@ from app.schemas.crm import (
     CCustomerUpdateRequest,
     CCrmAiPhoneSyncRequest,
     CConfirmDealRequest,
+    CDealImportRequest,
     CContractTemplateSaveRequest,
     CContractTemplateVariableRequest,
     CLeadAssignRequest,
@@ -194,6 +195,7 @@ from app.services.crm_c import (
     refresh_c_order_hanlian_sync,
     refresh_paid_order_hanlian_sync,
 )
+from app.services.c_deal_import import build_c_deal_import_template_workbook, import_c_deals
 from app.services.c_order_refunds import batch_create_c_order_refund_applications, create_c_order_refund_application, get_c_order_refundable
 from app.services.c_order_product_changes import (
     create_c_order_product_change_application,
@@ -984,6 +986,27 @@ def confirm_c_deal_route(
 ):
     """Confirm one C-end deal and generate order plus electronic contract."""
     return success_response(confirm_c_deal(db, payload, current_user), get_request_id(), status_code=201)
+
+
+@router.get("/crm/c-deals/import-template")
+@audit_log(module="crm", module_name="成交管理", operation_type="EXPORT", action="crm:c-deal:import", default_content="下载成交订单导入模板")
+def download_c_deal_import_template_route(
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:import")),
+):
+    """Download the C-end deal import template."""
+    _ = current_user
+    return _xlsx_response(build_c_deal_import_template_workbook(), "订单导入模板.xlsx")
+
+
+@router.post("/crm/c-deals/import")
+@audit_log(module="crm", module_name="成交管理", operation_type="IMPORT", action="crm:c-deal:import", default_content="导入成交订单", is_sensitive=True)
+def import_c_deals_route(
+    payload: CDealImportRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:import")),
+):
+    """Import C-end deal orders from frontend-parsed rows."""
+    return success_response(import_c_deals(db, payload, current_user), get_request_id())
 
 
 @router.get("/crm/c-deals/student-match")

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type Key, type ReactNode } from "react";
 import dayjs, { type Dayjs } from "dayjs";
 import { Button, DatePicker, Drawer, Dropdown, Form, Input, InputNumber, Modal, message, type MenuProps, type TableColumnsType } from "antd";
 import { Download, MoreHorizontal } from "lucide-react";
+import * as XLSX from "xlsx";
 import DataTable from "@/components/DataTable";
 import FileUploader from "@/components/FileUploader";
 import PageHeader from "@/components/PageHeader";
@@ -197,6 +198,14 @@ type InvoiceApplicationPageProps = {
   title?: string;
 };
 
+type InvoiceBatchExportColumn = "名字" | "身份证信息" | "开票主体" | "金额";
+type InvoiceBatchExportRow = Record<InvoiceBatchExportColumn, string | number>;
+
+const INVOICE_BATCH_EXPORT_COLUMNS: InvoiceBatchExportColumn[] = ["名字", "身份证信息", "开票主体", "金额"];
+const MIN_EXPORT_COLUMN_WIDTH = 10;
+const MAX_EXPORT_COLUMN_WIDTH = 56;
+const EXPORT_COLUMN_PADDING = 2;
+
 function getItemSnapshotValue(item: FinanceInvoiceApplicationItem, key: string, fallbackKey?: string) {
   const snapshot = item.sourceSnapshot || {};
   return snapshot[key] ?? (fallbackKey ? snapshot[fallbackKey] : undefined);
@@ -214,6 +223,49 @@ function getItemSnapshotNumber(item: FinanceInvoiceApplicationItem, key: string,
   return Number.isFinite(numberValue) ? numberValue : undefined;
 }
 
+function getItemInvoiceInfoValue(item: FinanceInvoiceApplicationItem, key: string) {
+  const snapshot = item.sourceSnapshot || {};
+  const invoiceInfo = snapshot.invoiceInfo;
+  return invoiceInfo && typeof invoiceInfo === "object" ? (invoiceInfo as Record<string, unknown>)[key] : undefined;
+}
+
+function getInvoiceOrderName(item: FinanceInvoiceApplicationItem, application: FinanceInvoiceApplication) {
+  const value = item.studentNameSnapshot || getItemSnapshotValue(item, "studentName", "student_name") || getItemSnapshotValue(item, "customerName", "customer_name") || application.invoiceTitle;
+  return value === undefined || value === null ? "" : String(value);
+}
+
+function getInvoiceOrderIdCardNo(item: FinanceInvoiceApplicationItem, application: FinanceInvoiceApplication) {
+  const value = item.idCardNo
+    || getItemSnapshotValue(item, "personIdNo", "person_id_no")
+    || getItemSnapshotValue(item, "idCardNo", "id_card_no")
+    || getItemInvoiceInfoValue(item, "personIdNo")
+    || getItemInvoiceInfoValue(item, "idCardNo")
+    || application.personIdNo;
+  return value === undefined || value === null ? "" : String(value);
+}
+
+function getExcelDisplayWidth(value: unknown) {
+  if (value === null || value === undefined) return 0;
+  const lines = String(value).split(/\r?\n/);
+  return Math.max(
+    ...lines.map((line) =>
+      Array.from(line).reduce((width, char) => {
+        const codePoint = char.codePointAt(0) ?? 0;
+        return width + (codePoint > 0xff ? 2 : 1);
+      }, 0),
+    ),
+  );
+}
+
+function buildInvoiceExportColumnWidths(rows: InvoiceBatchExportRow[]) {
+  return INVOICE_BATCH_EXPORT_COLUMNS.map((column) => {
+    const maxContentWidth = rows.reduce((maxWidth, row) => Math.max(maxWidth, getExcelDisplayWidth(row[column])), getExcelDisplayWidth(column));
+    return {
+      wch: Math.min(MAX_EXPORT_COLUMN_WIDTH, Math.max(MIN_EXPORT_COLUMN_WIDTH, maxContentWidth + EXPORT_COLUMN_PADDING)),
+    };
+  });
+}
+
 function isLedgerUnifiedInvoiceApplication(record?: FinanceInvoiceApplication | null) {
   if (!record) return false;
   return record.sourceType === "CHANNEL_UNIFIED" || (record.items || []).some((item) => item.itemType === "CHANNEL_LEDGER");
@@ -222,6 +274,13 @@ function isLedgerUnifiedInvoiceApplication(record?: FinanceInvoiceApplication | 
 /** Return the first downloadable invoice file stored on one invoice application. */
 function firstInvoiceDownloadFile(record: FinanceInvoiceApplication) {
   return (record.invoiceFiles || []).find((file) => file.url || file.key);
+}
+
+/** Return the invoice subject name from the stored field or historical snapshot. */
+function getInvoiceSubjectDisplayName(record: FinanceInvoiceApplication) {
+  const snapshot = (record.invoiceSubjectSnapshot || {}) as Record<string, unknown>;
+  const value = record.invoiceSubjectName || snapshot.subjectName || snapshot.invoiceSubjectName;
+  return value === undefined || value === null || value === "" ? "-" : String(value);
 }
 
 type InvoiceFileAsset = FileAsset & { sourceKey?: string };
@@ -295,6 +354,8 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
   const { user } = useAuth();
   const [items, setItems] = useState<FinanceInvoiceApplication[]>([]);
   const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
   const [statusList, setStatusList] = useState<string[]>();
@@ -335,6 +396,7 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
       setItems(response.items);
       setTotal(response.total);
       setStats(response.stats || EMPTY_STATS);
+      setSelectedRowKeys((keys) => keys.filter((key) => response.items.some((item) => item.id === Number(key))));
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "加载开票申请失败");
     } finally {
@@ -722,6 +784,7 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
     const next = TAB_STATUS_MAP[key] || {};
     setStatus(next.status);
     setStatusList(next.statuses);
+    setSelectedRowKeys([]);
     setPage(1);
     setQueryKey((value) => value + 1);
   };
@@ -744,8 +807,48 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
     setStatusList(undefined);
     setIssuedRangeKey("all");
     setIssuedRange(null);
+    setSelectedRowKeys([]);
     setPage(1);
     setQueryKey((value) => value + 1);
+  };
+  const exportSelectedRows = async () => {
+    const selectedSet = new Set(selectedRowKeys.map(String));
+    const rows = items.filter((item) => selectedSet.has(String(item.id)));
+    if (rows.length === 0) {
+      messageApi.warning("请先选择需要导出的开票申请");
+      return;
+    }
+    setExporting(true);
+    try {
+      const details = await Promise.all(rows.map((item) => (isMineMode ? fetchMyFinanceInvoiceDetail : fetchFinanceInvoiceApplicationDetail)(item.id)));
+      const exportRows: InvoiceBatchExportRow[] = details.flatMap((application) => {
+        const orderItems = (application.items || []).filter((item) => item.orderId || item.orderNo);
+        if (orderItems.length === 0) {
+          return [{
+            名字: application.invoiceTitle || "",
+            身份证信息: application.personIdNo || "",
+            开票主体: getInvoiceSubjectDisplayName(application),
+            金额: application.invoiceAmount ?? "",
+          }];
+        }
+        return orderItems.map((item) => ({
+          名字: getInvoiceOrderName(item, application),
+          身份证信息: getInvoiceOrderIdCardNo(item, application),
+          开票主体: getInvoiceSubjectDisplayName(application),
+          金额: item.invoiceAmount ?? "",
+        }));
+      });
+      const worksheet = XLSX.utils.json_to_sheet(exportRows, { header: [...INVOICE_BATCH_EXPORT_COLUMNS] });
+      worksheet["!cols"] = buildInvoiceExportColumnWidths(exportRows);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, "开票订单");
+      XLSX.writeFile(workbook, `${title}-订单导出-${dayjs().format("YYYYMMDDHHmmss")}.xlsx`);
+      messageApi.success(`已导出 ${exportRows.length} 条开票订单信息`);
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "导出开票订单信息失败");
+    } finally {
+      setExporting(false);
+    }
   };
   const applyIssuedRangeAll = () => {
     setIssuedRangeKey("all");
@@ -772,6 +875,14 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
       { title: "来源类型", dataIndex: "sourceType", width: 130, render: (value?: string) => SOURCE_TYPE_LABELS[value || ""] || value || "-" },
       ...(!isMineMode ? [{ title: "来源对象", dataIndex: "sourceNo", width: 180 }] : []),
       { title: "发票抬头", dataIndex: "invoiceTitle", width: 220 },
+      {
+        title: "开票主体",
+        dataIndex: "invoiceSubjectName",
+        width: 220,
+        render: (_value: string | undefined, record) => (
+          <span className="whitespace-nowrap">{getInvoiceSubjectDisplayName(record)}</span>
+        ),
+      },
       { title: "发票类型", dataIndex: "invoiceTypeLabel", width: 120, render: (_: string, record) => record.invoiceTypeLabel || record.invoiceType },
       {
         title: "红蓝类型",
@@ -991,6 +1102,9 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
         <div className="crm-created-shortcut-actions">
           <Button type="primary" onClick={search}>查询</Button>
           <Button onClick={resetSearch}>重置</Button>
+          <Button color="primary" variant="filled" icon={<Download size={16} />} disabled={selectedRowKeys.length === 0} loading={exporting} onClick={() => void exportSelectedRows()}>
+            批量导出
+          </Button>
         </div>
       </div>
       <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -1009,6 +1123,10 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
         loading={loading}
         columns={columns}
         dataSource={items}
+        rowSelection={{
+          selectedRowKeys,
+          onChange: setSelectedRowKeys,
+        }}
         pagination={{
           current: page,
           pageSize,
@@ -1019,7 +1137,7 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
             setPageSize(nextPageSize);
           },
         }}
-        scroll={{ x: 1880 }}
+        scroll={{ x: 2100 }}
       />
       <Drawer
         title="开票申请详情"
