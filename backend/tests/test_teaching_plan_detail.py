@@ -5,9 +5,11 @@ from sqlalchemy.orm import sessionmaker
 
 import app.models  # noqa: F401
 from app.db.base import Base
+from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
 from app.models.booking import EducationClass, EducationClassStudent, EducationSchedule, EducationScheduleStudent
+from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.business import COrder, Student
-from app.services.booking import get_teaching_plan_detail
+from app.services.booking import get_teaching_plan_detail, list_teaching_plan_eligible_students
 
 
 def _db_session():
@@ -99,5 +101,150 @@ def test_teaching_plan_detail_students_include_product_name_and_class() -> None:
         assert detail["students"][0]["productName"] == "测试报名产品"
         assert detail["students"][0]["classId"] == class_item.id
         assert detail["students"][0]["className"] == "测试分班班级"
+    finally:
+        db.close()
+
+
+def test_teaching_plan_eligible_students_include_any_student_with_unpassed_order() -> None:
+    """Verify teaching plan pulling is based on unpassed purchased orders, not certificate name text."""
+    db = _db_session()
+    try:
+        role = UnifiedRole(id=1, code="SUPER_ADMIN", name="超级管理员", data_scope="ALL", status="ACTIVE", is_deleted=False)
+        user = UnifiedUser(id=1, username="admin", password_hash="hashed", real_name="管理员", status="ACTIVE", is_deleted=False)
+        db.add_all([role, user, UnifiedUserRole(user_id=user.id, role_id=role.id)])
+
+        work_type = WorkType(id=1, name="消防设施操作员", code="XFSS", status="ACTIVE", is_deleted=False)
+        level = WorkLevel(id=1, work_type_id=work_type.id, name="中级", code="MID", status="ACTIVE", is_deleted=False)
+        monitor = WorkDirection(id=1, work_type_id=work_type.id, work_level_id=level.id, name="监控", short_name="监控", status="ACTIVE", is_deleted=False)
+        maintenance = WorkDirection(id=2, work_type_id=work_type.id, work_level_id=level.id, name="维保", short_name="维保", status="ACTIVE", is_deleted=False)
+        monitor_certificate = Certificate(
+            id=1,
+            certificate_name="中级监控",
+            certificate_short_name="中级监控",
+            certificate_code="CERT_MONITOR",
+            work_type_id=work_type.id,
+            work_level_id=level.id,
+            work_direction_id=monitor.id,
+            status="ACTIVE",
+            is_deleted=False,
+        )
+        maintenance_certificate = Certificate(
+            id=2,
+            certificate_name="中级维保",
+            certificate_short_name="中级维保",
+            certificate_code="CERT_MAINTENANCE",
+            work_type_id=work_type.id,
+            work_level_id=level.id,
+            work_direction_id=maintenance.id,
+            status="ACTIVE",
+            is_deleted=False,
+        )
+        student = Student(
+            id=1,
+            student_no="STU0001",
+            student_name="张三",
+            phone="13800000000",
+            gender="1",
+            student_status="ACTIVE",
+            is_deleted=False,
+            owner_id=user.id,
+        )
+        passed_only_student = Student(
+            id=2,
+            student_no="STU0002",
+            student_name="李四",
+            phone="13900000000",
+            gender="1",
+            student_status="ACTIVE",
+            is_deleted=False,
+            owner_id=user.id,
+        )
+        passed_monitor_order = COrder(
+            id=1,
+            order_no="CO_MONITOR",
+            student_id=student.id,
+            owner_id=user.id,
+            customer_name=student.student_name,
+            phone=student.phone,
+            product_name="中级监控班",
+            certificate_id=monitor_certificate.id,
+            certificate_name=monitor_certificate.certificate_name,
+            amount=1000,
+            paid_amount=1000,
+            payment_status="PAID",
+            status="PAID",
+            order_effect_status="VALID",
+            exam_status="PASSED",
+            is_deleted=False,
+        )
+        active_maintenance_order = COrder(
+            id=2,
+            order_no="CO_MAINTENANCE",
+            student_id=student.id,
+            owner_id=user.id,
+            customer_name=student.student_name,
+            phone=student.phone,
+            product_name="中级维保班",
+            certificate_id=maintenance_certificate.id,
+            certificate_name=maintenance_certificate.certificate_name,
+            amount=1000,
+            paid_amount=1000,
+            payment_status="PAID",
+            status="PAID",
+            order_effect_status="VALID",
+            exam_status=None,
+            is_deleted=False,
+        )
+        passed_only_order = COrder(
+            id=3,
+            order_no="CO_PASSED_ONLY",
+            student_id=passed_only_student.id,
+            owner_id=user.id,
+            customer_name=passed_only_student.student_name,
+            phone=passed_only_student.phone,
+            product_name="中级维保班",
+            certificate_id=maintenance_certificate.id,
+            certificate_name=maintenance_certificate.certificate_name,
+            amount=1000,
+            paid_amount=1000,
+            payment_status="PAID",
+            status="PAID",
+            order_effect_status="VALID",
+            exam_status="PASSED",
+            is_deleted=False,
+        )
+        schedule = EducationSchedule(
+            id=1,
+            course_name="不匹配任何证书名称的课程",
+            certificate_short_name="不匹配工种",
+            course_type="OFFLINE",
+            site_id=1,
+            start_time=datetime(2026, 7, 13, 9, 0, 0),
+            end_time=datetime(2026, 7, 13, 12, 0, 0),
+            status="CONFIRMED",
+            is_deleted=False,
+        )
+        db.add_all(
+            [
+                work_type,
+                level,
+                monitor,
+                maintenance,
+                monitor_certificate,
+                maintenance_certificate,
+                student,
+                passed_only_student,
+                passed_monitor_order,
+                active_maintenance_order,
+                passed_only_order,
+                schedule,
+            ]
+        )
+        db.commit()
+
+        rows, total = list_teaching_plan_eligible_students(db, schedule.id, user)
+
+        assert total == 1
+        assert rows[0]["id"] == student.id
     finally:
         db.close()

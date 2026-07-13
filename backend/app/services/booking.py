@@ -3884,14 +3884,15 @@ def pull_teaching_plan_students(
     missing_ids = [student_id for student_id in student_ids if student_id not in found_ids]
     if missing_ids:
         raise AppError("EDU-TEACHING-PLAN-STUDENT-NOT-FOUND-001", f"学员不存在：{missing_ids[:10]}", 404)
-    passed_ids = [
+    unpassed_ids = {
         student_id
-        for student_id, in _teaching_plan_passed_student_ids_query(db, schedule)
+        for student_id, in _teaching_plan_unpassed_student_ids_query(db)
         .filter(COrder.student_id.in_(student_ids))
         .all()
-    ]
-    if passed_ids:
-        raise AppError("EDU-TEACHING-PLAN-STUDENT-PASSED-001", "所选学员该证书已通过，无需拉取", 400)
+    }
+    invalid_ids = [student_id for student_id in student_ids if student_id not in unpassed_ids]
+    if invalid_ids:
+        raise AppError("EDU-TEACHING-PLAN-STUDENT-NO-UNPASSED-ORDER-001", "所选学员无未通过考试的有效订单，无法拉取", 400)
     existing = {
         row.student_id: row
         for row in db.query(EducationScheduleStudent)
@@ -3976,49 +3977,26 @@ def _import_certificate_filter(certificate_info: str):
     )
 
 
-def _teaching_plan_certificate_filter(schedule: EducationSchedule):
-    """Build certificate matching conditions for a teaching plan schedule."""
-    certificate_short_name = (schedule.certificate_short_name or "").strip()
-    if not certificate_short_name:
-        return None
-    like = f"%{certificate_short_name}%"
-    return or_(
-        COrder.certificate_name.ilike(like),
-        Certificate.certificate_name.ilike(like),
-        Certificate.certificate_short_name.ilike(like),
-    )
-
-
-def _teaching_plan_passed_student_ids_query(db: Session, schedule: EducationSchedule):
-    """Return a query for students who have passed the schedule certificate."""
-    certificate_filter = _teaching_plan_certificate_filter(schedule)
-    if certificate_filter is None:
-        return db.query(COrder.student_id).filter(COrder.id == -1)
+def _teaching_plan_unpassed_student_ids_query(db: Session):
+    """Return a query for students with at least one valid purchased order not yet passed."""
     return (
         db.query(COrder.student_id)
-        .outerjoin(Certificate, Certificate.id == COrder.certificate_id)
         .filter(
             _effective_order_filter(),
-            COrder.exam_status == "PASSED",
-            certificate_filter,
+            or_(COrder.exam_status.is_(None), COrder.exam_status != "PASSED"),
         )
         .distinct()
     )
 
 
-def _has_passed_teaching_plan_certificate(db: Session, schedule: EducationSchedule, student_id: int) -> bool:
-    """Return whether a student already passed the teaching plan certificate."""
-    certificate_filter = _teaching_plan_certificate_filter(schedule)
-    if certificate_filter is None:
-        return False
+def _has_unpassed_teaching_plan_order(db: Session, student_id: int) -> bool:
+    """Return whether a student has at least one valid purchased order not yet passed."""
     exists_row = (
         db.query(COrder.id)
-        .outerjoin(Certificate, Certificate.id == COrder.certificate_id)
         .filter(
             _effective_order_filter(),
             COrder.student_id == student_id,
-            COrder.exam_status == "PASSED",
-            certificate_filter,
+            or_(COrder.exam_status.is_(None), COrder.exam_status != "PASSED"),
         )
         .first()
     )
@@ -4040,19 +4018,8 @@ def list_teaching_plan_eligible_students(
     query = db.query(Student).filter(Student.is_deleted.is_(False))
     query = _apply_student_scope(query, visible_user_ids)
 
-    certificate_filter = _teaching_plan_certificate_filter(schedule)
-    if certificate_filter is not None:
-        matched_student_ids = (
-            db.query(COrder.student_id)
-            .outerjoin(Certificate, Certificate.id == COrder.certificate_id)
-            .filter(_effective_order_filter(), certificate_filter)
-            .distinct()
-        )
-        passed_student_ids = _teaching_plan_passed_student_ids_query(db, schedule)
-        query = query.filter(Student.id.in_(matched_student_ids), ~Student.id.in_(passed_student_ids))
-    else:
-        passed_student_ids = _teaching_plan_passed_student_ids_query(db, schedule)
-        query = query.filter(~Student.id.in_(passed_student_ids))
+    unpassed_student_ids = _teaching_plan_unpassed_student_ids_query(db)
+    query = query.filter(Student.id.in_(unpassed_student_ids))
 
     active_schedule_student_ids = (
         db.query(EducationScheduleStudent.student_id)
@@ -4195,9 +4162,9 @@ def import_teaching_plan_students(
         result["idCardNo"] = student.id_card_no
         result["phone"] = student.phone
         result["studentNo"] = student.student_no
-        if _has_passed_teaching_plan_certificate(db, schedule, student.id):
+        if not _has_unpassed_teaching_plan_order(db, student.id):
             result["status"] = "SKIPPED"
-            result["message"] = "该学员该证书已通过，无需导入"
+            result["message"] = "该学员无未通过考试的有效订单，无法导入"
             items.append(result)
             continue
         if student.id in seen_student_ids:
