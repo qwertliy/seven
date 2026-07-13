@@ -12,7 +12,6 @@ import {
   message,
   type TableColumnsType,
 } from "antd";
-import { pinyin } from "pinyin-pro";
 import {
   createProductSku,
   fetchProductSkuStats,
@@ -59,7 +58,6 @@ type FilterValues = {
 
 type SkuFormValues = {
   skuName: string;
-  skuCode: string;
   category: string;
   certificateIds: number[];
   deliveryTemplate: string;
@@ -89,48 +87,6 @@ const defaultStats: ProductSkuStats = {
   singleSale: 0,
   categoryCounts: {},
 };
-
-const SKU_CATEGORY_PREFIX: Record<string, string> = {
-  CERT_SERVICE: "CERT",
-  ONLINE_COURSE: "ONLINE",
-  QUESTION_BANK: "QB",
-  OFFLINE_PRACTICE: "OFFLINE",
-  MOCK_EXAM: "EXAM",
-  ENTERPRISE_CUSTOM: "CUSTOM",
-};
-
-const DELIVERY_TEMPLATE_PREFIX: Record<string, string> = {
-  IMMEDIATE_OPEN: "NOW",
-  BEFORE_EXAM_OPEN: "BEFORE",
-  OFFLINE_BOOKING: "BOOK",
-  MATERIAL_SERVICE: "MATERIAL",
-  MANUAL_SERVICE: "MANUAL",
-};
-
-function buildSkuCode(
-  values: Pick<SkuFormValues, "skuName" | "category" | "deliveryTemplate">
-) {
-  const rawName = values.skuName?.trim();
-  if (!rawName) {
-    return "";
-  }
-  const nameCode = pinyin(rawName, {
-    toneType: "none",
-    pattern: "first",
-    type: "array",
-    nonZh: "consecutive",
-    v: true,
-  })
-    .join("")
-    .normalize("NFKC")
-    .replace(/[^a-zA-Z0-9]+/g, "")
-    .toUpperCase()
-    .slice(0, 14);
-  const categoryPrefix = SKU_CATEGORY_PREFIX[values.category] ?? "GEN";
-  const templatePrefix =
-    DELIVERY_TEMPLATE_PREFIX[values.deliveryTemplate] ?? "RULE";
-  return ["SKU", categoryPrefix, nameCode || "ITEM", templatePrefix].join("");
-}
 
 function statusTag(status: SkuStatus) {
   if (status === "ACTIVE") return <StatusTag variant="success" label="启用" />;
@@ -229,35 +185,6 @@ function SkuConfigModal({
     [courseOptions],
   );
 
-  function handleGenerateSkuCode() {
-    const values = form.getFieldsValue([
-      "skuName",
-      "category",
-      "deliveryTemplate",
-    ]);
-    const nextCode = buildSkuCode({
-      skuName: values.skuName,
-      category: values.category,
-      deliveryTemplate: values.deliveryTemplate,
-    });
-    if (!nextCode) {
-      message.warning("请先填写SKU名称");
-      return;
-    }
-    const currentCode = form.getFieldValue("skuCode");
-    if (currentCode && currentCode !== nextCode) {
-      Modal.confirm({
-        title: "覆盖当前SKU编码？",
-        content: `将使用 ${nextCode} 替换当前编码。`,
-        okText: "覆盖",
-        cancelText: "取消",
-        onOk: () => form.setFieldValue("skuCode", nextCode),
-      });
-      return;
-    }
-    form.setFieldValue("skuCode", nextCode);
-  }
-
   useEffect(() => {
     if (!record) return;
     const config = record.activationRuleConfig ?? {};
@@ -266,7 +193,6 @@ function SkuConfigModal({
       .map((item) => Number(item.resourceId));
     form.setFieldsValue({
       skuName: record.skuName,
-      skuCode: record.skuCode,
       category: record.category,
       certificateIds: record.certificates.map((item) => item.id),
       deliveryTemplate: record.deliveryTemplate,
@@ -358,7 +284,6 @@ function SkuConfigModal({
     try {
       const payload: ProductSkuPayload = {
         skuName: values.skuName.trim(),
-        skuCode: values.skuCode.trim(),
         category: values.category,
         certificateIds: values.certificateIds,
         deliveryTemplate: values.deliveryTemplate,
@@ -425,26 +350,12 @@ function SkuConfigModal({
           >
             <Input placeholder="例如：考前冲刺题库" />
           </Form.Item>
-          <Form.Item
-            name="skuCode"
-            label={
-              <Space size={8}>
-                <span>SKU编码</span>
-                <PermissionControl permission={mode === "create" ? "product:sku:create" : "product:sku:update"}>
-                  <Button
-                    size="small"
-                    type="link"
-                    className="h-auto p-0"
-                    onClick={handleGenerateSkuCode}
-                  >
-                    一键生成
-                  </Button>
-                </PermissionControl>
-              </Space>
-            }
-            rules={[{ required: true, message: "请输入SKU编码" }, { max: 64 }]}
-          >
-            <Input placeholder="例如：SKUQBXFZCCJNOW" />
+          <Form.Item label="SKU编码">
+            {mode === "edit" && record ? (
+              <Input value={record.skuCode} disabled />
+            ) : (
+              <Input value="保存后由系统自动生成" disabled />
+            )}
           </Form.Item>
           <Form.Item
             name="category"

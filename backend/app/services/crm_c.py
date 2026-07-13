@@ -31,6 +31,7 @@ from app.models.business import (
     COrderFeeItem,
     COrderProductChangeApplication,
     COrderRefundApplication,
+    COrderSkuItem,
     COrderStudentReplacementApplication,
     CPaymentOrder,
     CPaymentRecord,
@@ -68,7 +69,7 @@ from app.models.business import (
     HanlianAcademyStudentSyncRecord,
 )
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
-from app.models.product import CourseProduct, CourseProductFeeComponent
+from app.models.product import CourseProduct, CourseProductFeeComponent, CourseSku, CourseSkuCertificate
 from app.services.ai_phone_openapi import AiPhoneOpenApiClient
 from app.services.course_products import (
     ensure_product_fee_snapshot,
@@ -96,6 +97,7 @@ from app.schemas.crm import (
     CLeadReminderUpdateRequest,
     CLeadStageUpdateRequest,
     CLeadUpdateRequest,
+    COrderSkuPurchaseCreateRequest,
     CPaymentRecordCreateRequest,
     CrmLeadRuleUpdateRequest,
     FieldDefinitionCreateRequest,
@@ -1753,11 +1755,11 @@ def _create_or_update_student_from_paid_order(db: Session, order: COrder, curren
             owner_id=order.owner_id,
             recruiter_id=operator_id,
             source_owner_id=order.owner_id,
-            source_type="CRM_C_DEAL",
+            source_type="CRM_C_SKU_PURCHASE" if order.source_type == "SKU_SINGLE_PURCHASE" else "CRM_C_DEAL",
             source_detail=order.order_no,
             created_by=operator_id,
             updated_by=operator_id,
-            remark=f"模拟支付创建学员；在职：{snapshot.get('isEmployedLabel', '-')}",
+            remark=f"订单支付创建学员；在职：{snapshot.get('isEmployedLabel', '-')}",
         )
         db.add(student)
         db.flush()
@@ -1903,6 +1905,11 @@ def ensure_c_order_effective_side_effects(
     order.updated_by = current_user.id if current_user else (order.updated_by or order.created_by or 1)
     db.add(order)
     db.flush()
+    if order.source_type == "SKU_SINGLE_PURCHASE":
+        sync_order_sku_item_payments(db, order)
+        db.flush()
+        return student
+
     from app.services.supplier_finance import create_supplier_expense_for_order
 
     create_supplier_expense_for_order(db, order, current_user)
@@ -2418,6 +2425,7 @@ def serialize_c_order(
     use_preloaded_payment_subject: bool = False,
     head_teacher: dict[str, Any] | None = None,
     use_preloaded_head_teacher: bool = False,
+    sku_items: list[dict] | None = None,
 ) -> dict:
     """Serialize one C-end deal order."""
     issued_invoice_amount = _decimal_money(invoice_summary.get("issuedInvoiceAmount")) if invoice_summary else _order_effective_invoice_amount(db, item.id)
@@ -2454,6 +2462,8 @@ def serialize_c_order(
             payment_subject_snapshot = payment_subject_snapshot or payment_order.business_subject_snapshot
     if not use_preloaded_head_teacher:
         head_teacher = _c_order_head_teacher(db, item)
+    if sku_items is None and db is not None and item.source_type == "SKU_SINGLE_PURCHASE":
+        sku_items = serialize_order_sku_items(db, item.id)
     return {
         "id": item.id,
         "orderNo": item.order_no,
@@ -2490,6 +2500,7 @@ def serialize_c_order(
         "certificateName": item.certificate_name,
         "productDetail": product_detail,
         "feeItems": fee_items or [],
+        "skuItems": sku_items or [],
         "amount": _money(item.amount),
         "paidAmount": _money(item.paid_amount),
         "depositEnabled": bool(getattr(item, "deposit_enabled", False)),
@@ -2538,6 +2549,76 @@ def serialize_c_order(
         "updatedAt": _serialize_timestamp(item.updated_at),
         "headTeacher": head_teacher,
     }
+
+
+def serialize_order_sku_item(item: COrderSkuItem) -> dict[str, Any]:
+    """Serialize one order SKU snapshot item."""
+    return {
+        "id": item.id,
+        "orderId": item.order_id,
+        "skuId": item.sku_id,
+        "skuCode": item.sku_code_snapshot,
+        "skuName": item.sku_name_snapshot,
+        "category": item.category_snapshot,
+        "certificateId": item.certificate_id,
+        "certificateName": item.certificate_name_snapshot,
+        "deliveryTemplate": item.delivery_template_snapshot,
+        "activationRuleType": item.activation_rule_type_snapshot,
+        "activationRule": item.activation_rule_snapshot,
+        "resourceRefs": item.resource_refs_snapshot or [],
+        "quantity": item.quantity,
+        "unitPrice": _money(item.unit_price),
+        "amount": _money(item.amount),
+        "paidAmount": _money(item.paid_amount),
+        "refundedAmount": _money(item.refunded_amount),
+        "entitlementStatus": item.entitlement_status,
+        "activatedAt": _serialize_timestamp(item.activated_at),
+        "status": item.status,
+        "snapshot": item.snapshot_json or {},
+    }
+
+
+def serialize_order_sku_items(db: Session, order_id: int) -> list[dict[str, Any]]:
+    """Return serialized SKU snapshot rows for one order."""
+    rows = (
+        db.query(COrderSkuItem)
+        .filter(COrderSkuItem.order_id == order_id, COrderSkuItem.is_deleted.is_(False))
+        .order_by(COrderSkuItem.id.asc())
+        .all()
+    )
+    return [serialize_order_sku_item(row) for row in rows]
+
+
+def serialize_related_sku_purchase_items(db: Session, source_order_id: int) -> list[dict[str, Any]]:
+    """Return SKU snapshot rows from standalone purchases linked to one source order."""
+    rows = (
+        db.query(COrderSkuItem, COrder)
+        .join(COrder, COrderSkuItem.order_id == COrder.id)
+        .filter(
+            COrder.source_type == "SKU_SINGLE_PURCHASE",
+            COrder.source_id == source_order_id,
+            COrder.status.notin_(("CANCELLED", "CANCELED")),
+            COrder.payment_status.notin_(("CANCELLED", "CANCELED")),
+            COrder.is_deleted.is_(False),
+            COrderSkuItem.is_deleted.is_(False),
+        )
+        .order_by(COrder.created_at.desc().nullslast(), COrder.id.desc(), COrderSkuItem.id.asc())
+        .all()
+    )
+    items: list[dict[str, Any]] = []
+    for sku_item, order in rows:
+        item = serialize_order_sku_item(sku_item)
+        item.update(
+            {
+                "purchaseOrderId": order.id,
+                "purchaseOrderNo": order.order_no,
+                "purchaseOrderStatus": order.status,
+                "purchasePaymentStatus": order.payment_status,
+                "purchaseCreatedAt": _serialize_timestamp(order.created_at),
+            }
+        )
+        items.append(item)
+    return items
 
 
 def _c_order_head_teacher(db: Session | None, item: COrder) -> dict[str, Any] | None:
@@ -7112,6 +7193,391 @@ def sync_customer_deal_status(db: Session, customer_id: int | None, operator_id:
     db.add(customer)
 
 
+def _sku_allows_single_purchase(sale_mode: str | None) -> bool:
+    """Return whether one SKU sale mode supports standalone purchase."""
+    return (sale_mode or "").strip().upper() in {
+        "SINGLE_AND_BUNDLE",
+        "SINGLE",
+        "SINGLE_ONLY",
+        "STANDALONE",
+        "ALL",
+        "BOTH",
+        "SINGLE_AND_PACKAGE",
+    }
+
+
+def _get_single_purchase_sku_or_404(db: Session, sku_id: int, certificate_id: int) -> tuple[CourseSku, Certificate]:
+    """Return one active standalone SKU and its purchase certificate."""
+    sku = db.query(CourseSku).filter(CourseSku.id == sku_id, CourseSku.is_deleted.is_(False)).first()
+    if sku is None:
+        raise AppError("CRM-C-SKU-PURCHASE-SKU-404", "SKU服务项不存在", 404)
+    if sku.status != "ACTIVE":
+        raise AppError("CRM-C-SKU-PURCHASE-SKU-STATUS-001", "请选择启用中的SKU服务项", 400)
+    if not _sku_allows_single_purchase(sku.sale_mode):
+        raise AppError("CRM-C-SKU-PURCHASE-SALE-MODE-001", "该SKU不支持单独购买", 400)
+    certificate = (
+        db.query(Certificate)
+        .filter(Certificate.id == certificate_id, Certificate.is_deleted.is_(False))
+        .first()
+    )
+    if certificate is None:
+        raise AppError("CRM-C-SKU-PURCHASE-CERTIFICATE-404", "证书不存在", 404)
+    binding = (
+        db.query(CourseSkuCertificate.id)
+        .filter(
+            CourseSkuCertificate.sku_id == sku.id,
+            CourseSkuCertificate.certificate_id == certificate.id,
+            CourseSkuCertificate.status == "ACTIVE",
+        )
+        .first()
+    )
+    if binding is None:
+        raise AppError("CRM-C-SKU-PURCHASE-CERTIFICATE-001", "该SKU未绑定所选证书", 400)
+    return sku, certificate
+
+
+def _resolve_sku_purchase_customer(
+    db: Session,
+    payload: COrderSkuPurchaseCreateRequest,
+    current_user: UnifiedUser,
+) -> tuple[Customer, Student | None]:
+    """Resolve or create the customer and optional student for one SKU purchase."""
+    student = None
+    if payload.student_id is not None:
+        student = db.query(Student).filter(Student.id == payload.student_id, Student.is_deleted.is_(False)).first()
+        if student is None:
+            raise AppError("CRM-C-SKU-PURCHASE-STUDENT-404", "学员不存在", 404)
+        payload.customer_name = payload.customer_name or student.student_name
+        payload.phone = payload.phone or student.phone
+        payload.id_card_no = payload.id_card_no or student.id_card_no
+        payload.sex = payload.sex or student.gender
+    if payload.customer_id is not None:
+        customer = _get_customer_or_404(db, payload.customer_id)
+    else:
+        phone = _normalize_phone(payload.phone)
+        if not phone:
+            raise AppError("CRM-C-SKU-PURCHASE-PHONE-001", "手机号不能为空", 400)
+        customer = db.query(Customer).filter(Customer.phone == phone, Customer.is_deleted.is_(False)).first()
+    customer_name = _normalize_text(payload.customer_name)
+    phone = _normalize_phone(payload.phone)
+    if customer is None:
+        if not customer_name:
+            raise AppError("CRM-C-SKU-PURCHASE-CUSTOMER-NAME-001", "请输入客户姓名", 400)
+        customer = Customer(
+            customer_name=customer_name,
+            phone=phone,
+            id_card_no=_normalize_optional_id_card_no(payload.id_card_no),
+            owner_id=current_user.id,
+            sex=_normalize_text(payload.sex),
+            wechat=_normalize_text(payload.wechat),
+            city=_normalize_region_codes(payload.city),
+            address=_normalize_text(payload.address),
+            education=_normalize_text(payload.education),
+            lifecycle_stage="deal",
+            source_code="sku_purchase",
+            status="ACTIVE",
+            created_by=current_user.id,
+            updated_by=current_user.id,
+            remark=_normalize_text(payload.remark),
+        )
+        db.add(customer)
+        db.flush()
+    else:
+        customer.customer_name = customer_name or customer.customer_name
+        customer.phone = phone or customer.phone
+        customer.id_card_no = _normalize_optional_id_card_no(payload.id_card_no) or customer.id_card_no
+        customer.sex = _normalize_text(payload.sex) or customer.sex
+        customer.wechat = _normalize_text(payload.wechat) or customer.wechat
+        customer.city = _normalize_region_codes(payload.city) or customer.city
+        customer.address = _normalize_text(payload.address) or customer.address
+        customer.education = _normalize_text(payload.education) or customer.education
+        customer.lifecycle_stage = "deal"
+        customer.owner_id = customer.owner_id or current_user.id
+        customer.updated_by = current_user.id
+        db.add(customer)
+        db.flush()
+    return customer, student
+
+
+def _create_sku_purchase_fee_item(
+    db: Session,
+    order: COrder,
+    sku: CourseSku,
+    amount: float,
+    operator_id: int,
+) -> COrderFeeItem:
+    """Create one order fee snapshot row for a standalone SKU purchase."""
+    fee_item = COrderFeeItem(
+        order_id=order.id,
+        product_id=None,
+        source_component_id=None,
+        component_code=f"SKU{sku.sku_code}",
+        component_name=sku.sku_name,
+        component_type="SKU_SERVICE",
+        amount=amount,
+        paid_amount=0,
+        refunded_amount=0,
+        revenue_included=True,
+        commission_included=True,
+        refundable=True,
+        payable_required=False,
+        payable_type="NONE",
+        payable_status="NONE",
+        payout_limit=1,
+        payout_count=0,
+        payout_status="NONE",
+        owner_id=order.owner_id,
+        created_by=operator_id,
+        updated_by=operator_id,
+        snapshot_json={
+            "source": "SKU_SINGLE_PURCHASE",
+            "skuId": sku.id,
+            "skuCode": sku.sku_code,
+            "skuName": sku.sku_name,
+            "saleMode": sku.sale_mode,
+        },
+    )
+    db.add(fee_item)
+    db.flush()
+    order.revenue_amount = amount
+    order.commission_base_amount = amount
+    db.add(order)
+    return fee_item
+
+
+def _create_order_sku_item(
+    db: Session,
+    order: COrder,
+    sku: CourseSku,
+    certificate: Certificate,
+    *,
+    quantity: int,
+    unit_price: float,
+    operator_id: int,
+) -> COrderSkuItem:
+    """Create one immutable SKU snapshot row for a standalone SKU purchase order."""
+    item = COrderSkuItem(
+        order_id=order.id,
+        sku_id=sku.id,
+        sku_code_snapshot=sku.sku_code,
+        sku_name_snapshot=sku.sku_name,
+        category_snapshot=sku.category,
+        certificate_id=certificate.id,
+        certificate_name_snapshot=certificate.certificate_name,
+        delivery_template_snapshot=sku.delivery_template,
+        activation_rule_type_snapshot=sku.activation_rule_type,
+        activation_rule_snapshot=sku.activation_rule_config,
+        resource_refs_snapshot=sku.resource_refs,
+        quantity=quantity,
+        unit_price=unit_price,
+        amount=_money(unit_price) * quantity,
+        paid_amount=0,
+        refunded_amount=0,
+        entitlement_status="PENDING",
+        status="ACTIVE",
+        snapshot_json={
+            "source": "SKU_SINGLE_PURCHASE",
+            "saleMode": sku.sale_mode,
+            "basePrice": _as_float(sku.base_price),
+        },
+        owner_id=order.owner_id,
+        created_by=operator_id,
+        updated_by=operator_id,
+    )
+    db.add(item)
+    db.flush()
+    return item
+
+
+def _resolve_sku_purchase_source_order(
+    db: Session,
+    payload: COrderSkuPurchaseCreateRequest,
+    current_user: UnifiedUser,
+) -> COrder | None:
+    """Resolve and apply source order context for one standalone SKU purchase."""
+    if payload.source_order_id is None:
+        return None
+    source_order = _get_c_order_or_404(db, payload.source_order_id)
+    _assert_c_order_access(db, current_user, source_order)
+    if source_order.source_type == "SKU_SINGLE_PURCHASE":
+        raise AppError("CRM-C-SKU-PURCHASE-SOURCE-ORDER-001", "SKU单购订单不能继续发起单购", 400)
+    if source_order.certificate_id is None:
+        raise AppError("CRM-C-SKU-PURCHASE-SOURCE-ORDER-002", "来源订单缺少证书，无法发起SKU单购", 400)
+    payload.source_type = "order"
+    payload.source_id = source_order.id
+    payload.customer_id = source_order.customer_id
+    payload.student_id = source_order.student_id
+    payload.customer_name = payload.customer_name or source_order.customer_name
+    payload.phone = payload.phone or source_order.phone
+    payload.id_card_no = payload.id_card_no or getattr(source_order, "id_card_no", None)
+    payload.site_id = payload.site_id or source_order.site_id
+    payload.certificate_id = source_order.certificate_id
+    payload.business_subject_id = payload.business_subject_id or source_order.payment_business_subject_id
+    payload.receipt_account_id = payload.receipt_account_id or source_order.receipt_account_id
+    return source_order
+
+
+def sync_order_sku_item_payments(db: Session, order: COrder) -> None:
+    """Synchronize standalone SKU item paid and entitlement status after full payment."""
+    if order.payment_status != "PAID":
+        return
+    rows = (
+        db.query(COrderSkuItem)
+        .filter(COrderSkuItem.order_id == order.id, COrderSkuItem.is_deleted.is_(False))
+        .all()
+    )
+    now = datetime.now(UTC)
+    for row in rows:
+        row.paid_amount = row.amount
+        row.entitlement_status = "ACTIVE"
+        row.activated_at = row.activated_at or now
+        row.updated_by = order.updated_by
+        db.add(row)
+
+
+def create_c_order_sku_purchase(
+    db: Session,
+    payload: COrderSkuPurchaseCreateRequest,
+    current_user: UnifiedUser,
+) -> dict:
+    """Create one C-end standalone SKU purchase order."""
+    payload.remark = _normalize_text(payload.remark)
+    source_order = _resolve_sku_purchase_source_order(db, payload, current_user)
+    if payload.certificate_id is None:
+        raise AppError("CRM-C-SKU-PURCHASE-CERTIFICATE-REQUIRED", "请选择来源订单或证书", 400)
+    sku, certificate = _get_single_purchase_sku_or_404(db, payload.sku_id, payload.certificate_id)
+    customer, student = _resolve_sku_purchase_customer(db, payload, current_user)
+    site = resolve_order_site(db, payload.site_id, current_user)
+    deal_pay_method = (payload.deal_pay_method or "ONLINE").strip().upper()
+    if deal_pay_method not in {"ONLINE", "BANK_TRANSFER"}:
+        raise AppError("CRM-C-SKU-PURCHASE-PAY-METHOD-001", "SKU单购支付方式不合法", 400)
+    quantity = payload.quantity or 1
+    base_price = _money(sku.base_price)
+    order_amount = _money(payload.amount) if payload.amount is not None else base_price * quantity
+    unit_price = order_amount / quantity
+    if order_amount <= 0:
+        raise AppError("CRM-C-SKU-PURCHASE-AMOUNT-001", "SKU单购金额必须大于0", 400)
+    receipt_account = None
+    payment_business_subject = None
+    if deal_pay_method == "BANK_TRANSFER":
+        if payload.receipt_account_id is None:
+            raise AppError("CRM-C-SKU-PURCHASE-RECEIPT-ACCOUNT-001", "对公转账请选择到账账户", 400)
+        receipt_account = (
+            db.query(SystemReceiptAccount)
+            .filter(
+                SystemReceiptAccount.id == payload.receipt_account_id,
+                SystemReceiptAccount.is_deleted.is_(False),
+                SystemReceiptAccount.status == "ACTIVE",
+            )
+            .first()
+        )
+        if receipt_account is None:
+            raise AppError("CRM-C-SKU-PURCHASE-RECEIPT-ACCOUNT-002", "请选择启用中的到账账户", 400)
+        if receipt_account.business_subject_id:
+            _active_business_subject_or_404(db, receipt_account.business_subject_id)
+    elif payload.business_subject_id is not None:
+        payment_business_subject = _active_business_subject_or_404(db, payload.business_subject_id)
+
+    customer_name = customer.customer_name
+    phone = _normalize_phone(customer.phone)
+    student_material_snapshot = {
+        "studentDealMode": "EXISTING" if student else "NEW",
+        "studentId": student.id if student else None,
+        "idCardNo": student.id_card_no if student else customer.id_card_no,
+        "sex": student.gender if student else customer.sex,
+        "sexLabel": _sex_label(student.gender if student else customer.sex),
+        "studentRegionType": None,
+        "studentRegionTypeLabel": None,
+        "isEmployed": bool(student.is_employed) if student else False,
+        "isEmployedLabel": "是" if (student and student.is_employed) else "否",
+    }
+    order = COrder(
+        order_no=_generate_biz_no(db, COrder, "order_no", "CO"),
+        customer_id=customer.id,
+        student_id=student.id if student else None,
+        owner_id=customer.owner_id or current_user.id,
+        company_id=site.company_id,
+        company_name_snapshot=site.company_name_snapshot,
+        site_id=site.id,
+        site_name_snapshot=site.site_name,
+        customer_name=customer_name,
+        phone=phone,
+        product_id=None,
+        product_name=f"SKU单购-{sku.sku_name}",
+        course_name=sku.sku_name,
+        certificate_type=certificate.certificate_name,
+        certificate_id=certificate.id,
+        certificate_name=certificate.certificate_name,
+        amount=order_amount,
+        paid_amount=0,
+        revenue_amount=order_amount,
+        commission_base_amount=order_amount,
+        receivable_amount=order_amount,
+        unpaid_amount=order_amount,
+        payment_status="UNPAID",
+        status="PENDING_PAY",
+        order_effect_status="VALID",
+        deal_pay_method=deal_pay_method,
+        payment_business_subject_id=payment_business_subject.id if payment_business_subject else None,
+        payment_business_subject_name=payment_business_subject.subject_name if payment_business_subject else None,
+        payment_business_subject_snapshot=_business_subject_snapshot(payment_business_subject) if payment_business_subject else None,
+        receipt_account_id=receipt_account.id if receipt_account else None,
+        receipt_account_snapshot=_receipt_account_snapshot(receipt_account) if receipt_account else None,
+        source_type="SKU_SINGLE_PURCHASE",
+        source_id=source_order.id if source_order else payload.source_id,
+        expire_at=datetime.now(UTC) + timedelta(days=7),
+        student_material_snapshot=student_material_snapshot,
+        legacy_payload={
+            "skuPurchase": {
+                "requestSourceType": payload.source_type,
+                "sourceOrderId": source_order.id if source_order else None,
+                "sourceOrderNo": source_order.order_no if source_order else None,
+                "skuId": sku.id,
+                "skuCode": sku.sku_code,
+                "certificateId": certificate.id,
+                "quantity": quantity,
+            }
+        },
+        created_by=current_user.id,
+        updated_by=current_user.id,
+        remark=payload.remark,
+    )
+    db.add(order)
+    db.flush()
+    _create_order_sku_item(db, order, sku, certificate, quantity=quantity, unit_price=unit_price, operator_id=current_user.id)
+    _create_sku_purchase_fee_item(db, order, sku, order_amount, current_user.id)
+    db.commit()
+    db.refresh(order)
+    _audit_target(
+        "crm_c_deal",
+        order.id,
+        order.order_no,
+        f"为客户【{customer.customer_name}】创建SKU单购订单【{order.order_no}】，SKU【{sku.sku_name}】，金额【{order_amount:.2f}】",
+        {
+            "orderNo": order.order_no,
+            "skuId": sku.id,
+            "skuCode": sku.sku_code,
+            "skuName": sku.sku_name,
+            "sourceOrderId": source_order.id if source_order else None,
+            "sourceOrderNo": source_order.order_no if source_order else None,
+            "certificateId": certificate.id,
+            "certificateName": certificate.certificate_name,
+            "amount": f"{order_amount:.2f}",
+            "dealPayMethod": deal_pay_method,
+        },
+    )
+    return {
+        "order": serialize_c_order(
+            order,
+            owner_name=current_user.real_name,
+            fee_items=order_fee_item_map(db, [order.id]).get(order.id),
+            db=db,
+        ),
+        "customer": serialize_c_customer(customer),
+        "studentId": student.id if student else None,
+    }
+
+
 def _sync_customer_basic_info_from_deal(customer: Customer, payload: CConfirmDealRequest, operator_id: int) -> None:
     """Apply the editable basic deal fields back to the customer record."""
     customer.customer_name = payload.customer_name or customer.customer_name
@@ -8638,6 +9104,7 @@ def create_c_payment_record(db: Session, payload: CPaymentRecordCreateRequest, c
     db.add(order)
     if order.payment_status == "PAID":
         ensure_c_order_effective_side_effects(db, order, current_user, source="PAYMENT_RECORD")
+        sync_order_sku_item_payments(db, order)
     db.commit()
     db.refresh(item)
     if previous_payment_status != "PAID" and order.payment_status == "PAID" and (order.deal_pay_method == "BANK_TRANSFER" or item.pay_method == "BANK_TRANSFER"):
@@ -8654,7 +9121,7 @@ def create_c_payment_record(db: Session, payload: CPaymentRecordCreateRequest, c
 def simulate_c_order_payment(db: Session, order_id: int, current_user: UnifiedUser) -> dict:
     """Temporarily mark one C-end order as paid and create the related student."""
     order = _get_c_order_or_404(db, order_id)
-    if order.product_id is None:
+    if order.product_id is None and order.source_type != "SKU_SINGLE_PURCHASE":
         raise AppError("CRM-C-DEAL-PAY-LEGACY-001", "非产品订单不能按成交订单支付", 400)
     _assert_c_order_access(db, current_user, order)
     if order.payment_status == "PAID":
@@ -8720,6 +9187,7 @@ def get_c_order_detail(db: Session, current_user: UnifiedUser, order_id: int) ->
     product_map = _c_order_product_detail_map(db, [order])
     fee_item_map = order_fee_item_map(db, [order.id])
     advance_payment_orders = _advance_payment_orders_for_order(db, order.id)
+    related_sku_purchase_items = serialize_related_sku_purchase_items(db, order.id)
     student_replacement = _c_order_student_replacement_detail(db, current_user, order)
     product_change_relation = _c_order_product_change_relation_detail(db, current_user, order)
     owner_map = _get_user_profile_map(db, {order.owner_id} if order.owner_id else set())
@@ -8735,6 +9203,7 @@ def get_c_order_detail(db: Session, current_user: UnifiedUser, order_id: int) ->
         ),
         "feeItems": fee_item_map.get(order.id, []),
         "productDetail": product_map.get(order.product_id),
+        "relatedSkuPurchaseItems": related_sku_purchase_items,
         "advancePayments": [_serialize_advance_payment_document(item) for item in advance_payment_orders],
         "advancePaymentOrders": [_serialize_advance_payment_document(item) for item in advance_payment_orders],
         "studentReplacement": student_replacement,

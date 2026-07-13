@@ -10,7 +10,7 @@ function filenameFromContentDisposition(value?: string) {
   const disposition = value || "";
   const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
   if (utf8Match?.[1]) {
-    return decodeURIComponent(utf8Match[1].replace(/\"/g, ""));
+    return decodeURIComponent(utf8Match[1].replace(/"/g, ""));
   }
   const plainMatch = /filename="?([^";]+)"?/i.exec(disposition);
   return plainMatch?.[1] ? decodeURIComponent(plainMatch[1]) : "电子合同.pdf";
@@ -472,6 +472,8 @@ export type COrderItem = {
   certificateName?: string;
   productDetail?: CDealProductDetail;
   feeItems?: COrderFeeItem[];
+  skuItems?: COrderSkuItem[];
+  relatedSkuPurchaseItems?: COrderSkuItem[];
   amount: number;
   paidAmount: number;
   depositEnabled?: boolean;
@@ -518,6 +520,35 @@ export type COrderItem = {
     wechatQrCodeUrl?: string | null;
   } | null;
   latestApproval?: COrderApprovalItem | null;
+};
+
+export type COrderSkuItem = {
+  id: number;
+  orderId: number;
+  skuId: number;
+  skuCode?: string;
+  skuName?: string;
+  category?: string;
+  certificateId?: number;
+  certificateName?: string;
+  deliveryTemplate?: string;
+  activationRuleType?: string;
+  activationRule?: Record<string, unknown>;
+  resourceRefs?: Array<Record<string, unknown>>;
+  quantity: number;
+  unitPrice: number;
+  amount: number;
+  paidAmount: number;
+  refundedAmount: number;
+  entitlementStatus?: string;
+  activatedAt?: string;
+  status?: string;
+  snapshot?: Record<string, unknown>;
+  purchaseOrderId?: number;
+  purchaseOrderNo?: string;
+  purchaseOrderStatus?: string;
+  purchasePaymentStatus?: string;
+  purchaseCreatedAt?: string;
 };
 
 export type CDealProductSkuItem = {
@@ -1500,6 +1531,31 @@ export type CConfirmDealPayload = {
   amount: number;
   specialTerms?: string;
   remark: string;
+};
+
+export type COrderSkuPurchasePayload = {
+  sourceType?: string;
+  sourceId?: number;
+  sourceOrderId?: number;
+  studentId?: number;
+  customerId?: number;
+  customerName?: string;
+  phone?: string;
+  idCardNo?: string;
+  sex?: string;
+  wechat?: string;
+  education?: string;
+  city?: RegionCodePath;
+  address?: string;
+  siteId?: number;
+  certificateId?: number;
+  skuId: number;
+  quantity?: number;
+  amount?: number;
+  dealPayMethod?: "ONLINE" | "BANK_TRANSFER";
+  businessSubjectId?: number;
+  receiptAccountId?: number;
+  remark?: string;
 };
 
 export type CDealStudentMatchItem = {
@@ -3157,6 +3213,15 @@ export async function confirmCDeal(payload: CConfirmDealPayload) {
   return response.data.data;
 }
 
+export async function createCOrderSkuPurchase(payload: COrderSkuPurchasePayload) {
+  const response = await apiClient.post<ApiResponse<{
+    order: COrderItem;
+    customer?: CCustomerItem;
+    studentId?: number;
+  }>>("/api/admin/crm/c-deals/sku-purchases", payload);
+  return response.data.data;
+}
+
 export async function fetchCDealProductOptions(params?: {
   keyword?: string;
   studentId?: number;
@@ -3279,6 +3344,7 @@ export async function fetchCDealDetail(id: number) {
     order: COrderItem;
     feeItems: COrderFeeItem[];
     productDetail?: CDealProductDetail;
+    relatedSkuPurchaseItems?: COrderSkuItem[];
     advancePayments?: AppraisalFeeAdvancePaymentItem[];
     advancePaymentOrders?: AppraisalFeeAdvancePaymentItem[];
     studentReplacement?: COrderStudentReplacementSummary | null;

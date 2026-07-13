@@ -2260,6 +2260,40 @@ def test_feishu_deal_success_card_is_idempotent(monkeypatch) -> None:
         db.close()
 
 
+def test_feishu_deal_success_card_skips_non_product_orders(monkeypatch) -> None:
+    """Verify deal success cards are only sent for product purchase orders."""
+    db = _make_db()
+    calls: list[dict[str, object]] = []
+    try:
+        _user = _seed_user(db)
+        no_product_order, _payment_order = _seed_payment_order(db)
+        no_product_order.product_id = None
+        no_product_order.product_name = "资料补购"
+        db.add(no_product_order)
+        db.commit()
+        monkeypatch.setattr("app.services.feishu_deal_success.is_feishu_approval_enabled", lambda: True)
+        monkeypatch.setattr(
+            "app.services.feishu_deal_success._send_feishu_group_interactive_message",
+            lambda **kwargs: calls.append(kwargs) or {"messageId": f"msg{len(calls)}"},
+        )
+        from app.services.feishu_deal_success import TRIGGER_ONLINE_PAYMENT_PAID, notify_c_order_deal_success
+
+        no_product_result = notify_c_order_deal_success(db, no_product_order, trigger_scene=TRIGGER_ONLINE_PAYMENT_PAID)
+        no_product_order.product_id = 1
+        no_product_order.source_type = "SKU_SINGLE_PURCHASE"
+        db.add(no_product_order)
+        db.flush()
+        sku_purchase_result = notify_c_order_deal_success(db, no_product_order, trigger_scene=TRIGGER_ONLINE_PAYMENT_PAID)
+        db.commit()
+
+        assert no_product_result == {"sent": False, "reason": "non_product_order"}
+        assert sku_purchase_result == {"sent": False, "reason": "non_product_order"}
+        assert calls == []
+        assert db.query(FeishuDealSuccessNotification).count() == 0
+    finally:
+        db.close()
+
+
 def test_bank_transfer_payment_sends_feishu_deal_success_card(monkeypatch) -> None:
     """Verify bank-transfer payment confirmation sends product price in the deal success card."""
     db = _make_db()
