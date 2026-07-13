@@ -15,6 +15,7 @@ from app.models.auth import (
     UnifiedCompany,
     UnifiedDepartment,
     UnifiedPermission,
+    UnifiedRole,
     UnifiedRolePermission,
     UnifiedUser,
     UnifiedUserRole,
@@ -781,6 +782,43 @@ def _parse_assignment_time_boundary(value: str | None) -> datetime | None:
     if not normalized:
         return None
     return datetime.fromisoformat(normalized.replace("Z", "+00:00"))
+
+
+def list_class_head_teacher_options(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[UnifiedUser], int]:
+    """List active users that own an active education role for class head-teacher selectors."""
+    query = (
+        db.query(UnifiedUser)
+        .join(UnifiedUserRole, UnifiedUserRole.user_id == UnifiedUser.id)
+        .join(UnifiedRole, UnifiedRole.id == UnifiedUserRole.role_id)
+        .filter(
+            UnifiedUser.is_deleted.is_(False),
+            UnifiedUser.status == "ACTIVE",
+            UnifiedRole.is_deleted.is_(False),
+            UnifiedRole.status == "ACTIVE",
+            UnifiedRole.name.ilike("%教务%"),
+        )
+        .distinct()
+    )
+    normalized_keyword = _normalize_text(keyword)
+    if normalized_keyword:
+        like = f"%{normalized_keyword}%"
+        query = query.filter(
+            or_(
+                UnifiedUser.real_name.ilike(like),
+                UnifiedUser.username.ilike(like),
+                UnifiedUser.phone.ilike(like),
+                UnifiedUser.email.ilike(like),
+            )
+        )
+    total = query.count()
+    rows = query.order_by(UnifiedUser.id.asc()).offset((page - 1) * page_size).limit(page_size).all()
+    return rows, total
 
 
 def _get_site_or_404(db: Session, site_id: int) -> EducationSite:

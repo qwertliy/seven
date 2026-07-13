@@ -134,6 +134,66 @@ def test_list_assigned_class_assignments_filters_head_teacher_and_handled_time()
         db.close()
 
 
+def test_list_class_head_teacher_options_only_returns_education_role_users() -> None:
+    """Verify class head teacher options are limited to active users with education roles."""
+    db = _db_session()
+    try:
+        education_role = UnifiedRole(id=1, code="OPERATOR", name="教务", data_scope="ALL", status="ACTIVE", is_deleted=False)
+        crm_role = UnifiedRole(id=2, code="CRM", name="销售", data_scope="ALL", status="ACTIVE", is_deleted=False)
+        inactive_education_role = UnifiedRole(id=3, code="OLD_EDU", name="教务旧角色", data_scope="ALL", status="DISABLED", is_deleted=False)
+        education_user = UnifiedUser(
+            id=1,
+            username="edu",
+            password_hash="hashed",
+            real_name="教务老师",
+            phone="13000000001",
+            status="ACTIVE",
+            token_version=0,
+            is_deleted=False,
+        )
+        crm_user = UnifiedUser(
+            id=2,
+            username="crm",
+            password_hash="hashed",
+            real_name="销售老师",
+            phone="13000000002",
+            status="ACTIVE",
+            token_version=0,
+            is_deleted=False,
+        )
+        inactive_role_user = UnifiedUser(
+            id=3,
+            username="oldedu",
+            password_hash="hashed",
+            real_name="旧教务老师",
+            phone="13000000003",
+            status="ACTIVE",
+            token_version=0,
+            is_deleted=False,
+        )
+        db.add_all(
+            [
+                education_role,
+                crm_role,
+                inactive_education_role,
+                education_user,
+                crm_user,
+                inactive_role_user,
+                UnifiedUserRole(user_id=education_user.id, role_id=education_role.id),
+                UnifiedUserRole(user_id=crm_user.id, role_id=crm_role.id),
+                UnifiedUserRole(user_id=inactive_role_user.id, role_id=inactive_education_role.id),
+            ]
+        )
+        db.commit()
+
+        rows, total = booking.list_class_head_teacher_options(db, page=1, page_size=10)
+
+        assert total == 1
+        assert [row.id for row in rows] == [education_user.id]
+    finally:
+        db.close()
+
+
 def test_class_pull_candidate_rejects_assigned_order() -> None:
     """Verify class pull candidates exclude orders that already have a class."""
     order = SimpleNamespace(

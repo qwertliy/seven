@@ -75,6 +75,7 @@ from app.services.booking import (
     list_checkin_records,
     list_auto_schedule_rules,
     get_head_teacher_wechat_qr_code_map,
+    list_class_head_teacher_options,
     list_schedules,
     list_site_options,
     list_sites,
@@ -432,17 +433,7 @@ def list_class_head_teacher_options_route(
     current_user: UnifiedUser = Depends(require_permission("education:class:view")),
 ):
     """List active system users for education class head teacher selectors."""
-    query = db.query(UnifiedUser).filter(UnifiedUser.is_deleted.is_(False), UnifiedUser.status == "ACTIVE")
-    if keyword and keyword.strip():
-        like = f"%{keyword.strip()}%"
-        query = query.filter(
-            UnifiedUser.real_name.ilike(like)
-            | UnifiedUser.username.ilike(like)
-            | UnifiedUser.phone.ilike(like)
-            | UnifiedUser.email.ilike(like)
-        )
-    total = query.count()
-    users = query.order_by(UnifiedUser.id.asc()).offset((page - 1) * page_size).limit(page_size).all()
+    users, total = list_class_head_teacher_options(db, keyword=keyword, page=page, page_size=page_size)
     department_map = {
         item.id: item.name
         for item in db.query(UnifiedDepartment.id, UnifiedDepartment.name).filter(UnifiedDepartment.is_deleted.is_(False)).all()
