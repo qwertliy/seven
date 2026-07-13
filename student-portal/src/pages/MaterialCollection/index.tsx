@@ -1,0 +1,416 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Button, Text, View } from "@tarojs/components";
+import { useRouter } from "@tarojs/taro";
+import AppPage from "@/components/AppPage";
+import type { BasicProfileDraft } from "@/components/BasicProfileForm";
+import EducationProfileSection, { type EducationProfileDraft } from "@/components/EducationProfileSection";
+import HeadTeacherWechatModal from "@/components/HeadTeacherWechatModal";
+import IdentityProfileSection, { type IdentityProfileDraft, validateIdentityProfileDraft } from "@/components/IdentityProfileSection";
+import MaterialFieldRenderer, { fieldLabel } from "@/components/MaterialFieldRenderer";
+import StudentPageHeader from "@/components/StudentPageHeader";
+import StudentTabBar from "@/components/StudentTabBar";
+import Toast from "@/components/Toast";
+import { fetchBasicProfile, fetchMaterialContext, saveBasicProfile, saveMaterialContext, type StudentBasicProfile } from "@/api/profile";
+import type { FileAsset, MaterialContext, MaterialField, MaterialSubmissionItem, MaterialValue, MaterialValues } from "@/types/material";
+import {
+  ROUTES,
+  STUDENT_PORTAL_SELECTED_ORDER_ID_KEY,
+  getStorageText,
+  setStorageText,
+} from "@/utils/platform";
+import "./index.css";
+
+type MaterialListItem = {
+  key: string;
+  title: string;
+  desc: string;
+  groupName: string;
+  required: boolean;
+  value: MaterialValue;
+  field?: MaterialField;
+  kind: "identity" | "education" | "material";
+};
+
+function hasMaterialValue(value: MaterialValue) {
+  if (typeof value === "string") return value.trim().length > 0;
+  if (Array.isArray(value)) return value.length > 0;
+  if (value && typeof value === "object") return Object.values(value).some((item) => item !== "" && item !== null && item !== undefined);
+  return value !== null && value !== undefined;
+}
+
+function normalizeInitialValue(field: MaterialField, item?: MaterialSubmissionItem): MaterialValue {
+  if (!item) return field.fieldType === "BOOLEAN" ? false : "";
+  if (field.fieldType === "FILE" || field.fieldType === "IMAGE") return item.fileItems || [];
+  if (field.fieldType === "CHECKBOX") return Array.isArray(item.valueJson) ? item.valueJson as string[] : [];
+  if (field.fieldType === "ADDRESS") return item.valueJson as MaterialValue ?? item.valueText ?? null;
+  return item.valueText ?? item.valueJson as MaterialValue ?? null;
+}
+
+function normalizeSubmissionValue(field: MaterialField, value: MaterialValue): MaterialSubmissionItem {
+  if (field.fieldType === "FILE" || field.fieldType === "IMAGE") {
+    return { fieldId: field.fieldId, fieldCode: field.fieldCode, fieldName: field.fieldName, fileItems: Array.isArray(value) ? value as FileAsset[] : [] };
+  }
+  if (field.fieldType === "CHECKBOX") return { fieldId: field.fieldId, fieldCode: field.fieldCode, fieldName: field.fieldName, valueJson: Array.isArray(value) ? value : [] };
+  if (field.fieldType === "ADDRESS") return { fieldId: field.fieldId, fieldCode: field.fieldCode, fieldName: field.fieldName, valueJson: value };
+  if (field.fieldType === "DATE") return { fieldId: field.fieldId, fieldCode: field.fieldCode, fieldName: field.fieldName, valueText: typeof value === "string" ? value.slice(0, 10) : undefined };
+  if (typeof value === "string") return { fieldId: field.fieldId, fieldCode: field.fieldCode, fieldName: field.fieldName, valueText: value };
+  return { fieldId: field.fieldId, fieldCode: field.fieldCode, fieldName: field.fieldName, valueJson: value };
+}
+
+function groupNameOf(field: MaterialField) {
+  return field.groupName === "联系方式" ? "证书收件信息" : field.groupName || "报名资料";
+}
+
+function materialValueDesc(value: MaterialValue) {
+  if (Array.isArray(value)) {
+    if (!value.length) return "未提交";
+    const first = value[0] as FileAsset | string;
+    return typeof first === "string" ? `已选择 ${value.length} 项` : `${(first as FileAsset).name || "已上传文件"}${value.length > 1 ? ` 等 ${value.length} 个` : ""}`;
+  }
+  if (typeof value === "boolean") return value ? "已选择是" : "未选择";
+  if (typeof value === "string" || typeof value === "number") return String(value || "未填写");
+  if (value && typeof value === "object") return Object.values(value).filter(Boolean).join(" / ") || "已填写";
+  return "未填写";
+}
+
+function fieldIconClass(item: MaterialListItem) {
+  if (item.kind === "identity") return "icon-shenfenzheng";
+  if (item.kind === "education") return "icon-xueli";
+  if (item.field?.fieldType === "IMAGE") return "icon-tupian";
+  if (item.field?.fieldType === "FILE") return "icon-shangchuan";
+  if (item.field?.fieldType === "DATE") return "icon-yueke";
+  return "icon-daiban";
+}
+
+function identityComplete(profile: StudentBasicProfile | null) {
+  if (!profile) return false;
+  return Boolean(profile.nation && profile.idCardAddress && profile.idCardFrontFile && profile.idCardBackFile);
+}
+
+function educationComplete(profile: StudentBasicProfile | null) {
+  if (!profile) return false;
+  return Boolean(profile.educationCertificateFile && profile.schoolName && profile.graduationDate);
+}
+
+function completionText(filled: number, total: number) {
+  if (!total) return "暂无必填资料";
+  if (filled >= total) return "必填资料已全部填写，提交后等待教务审核。";
+  return `还有 ${total - filled} 项必填资料待补充，请尽快处理。`;
+}
+
+/** Render the redesigned student material collection page. */
+function MaterialCollectionPage() {
+  const router = useRouter();
+  const [context, setContext] = useState<MaterialContext | null>(null);
+  const [profile, setProfile] = useState<StudentBasicProfile | null>(null);
+  const [selectedOrderId, setSelectedOrderId] = useState<number | undefined>(undefined);
+  const [values, setValues] = useState<MaterialValues>({});
+  const [identityDraft, setIdentityDraft] = useState<IdentityProfileDraft>({});
+  const [educationDraft, setEducationDraft] = useState<EducationProfileDraft>({});
+  const [activeKey, setActiveKey] = useState<string>("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [toast, setToast] = useState("");
+  const [wechatModalOpen, setWechatModalOpen] = useState(false);
+  const [identityValidationTrigger, setIdentityValidationTrigger] = useState(0);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(""), 2600);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    const queryOrderId = router.params.orderId ? Number(router.params.orderId) : NaN;
+    const storageOrderId = Number(getStorageText(STUDENT_PORTAL_SELECTED_ORDER_ID_KEY) || "");
+    const nextSelectedOrderId = Number.isFinite(queryOrderId) && queryOrderId > 0 ? queryOrderId : Number.isFinite(storageOrderId) && storageOrderId > 0 ? storageOrderId : undefined;
+    setSelectedOrderId(nextSelectedOrderId);
+    Promise.all([fetchBasicProfile(), fetchMaterialContext(nextSelectedOrderId)])
+      .then(([basicProfile, materialContext]) => {
+        const fields = materialContext.template?.fields || [];
+        const itemByFieldId = new Map((materialContext.items || []).map((item) => [item.fieldId, item]));
+        setProfile(basicProfile);
+        setContext(materialContext);
+        setValues(fields.reduce<MaterialValues>((result, field) => {
+          result[String(field.fieldId)] = normalizeInitialValue(field, itemByFieldId.get(field.fieldId));
+          return result;
+        }, {}));
+        const qrCodeUrl = materialContext.order?.headTeacher?.wechatQrCodeUrl;
+        const orderId = materialContext.order?.id;
+        const storageKey = orderId ? `student-portal-head-teacher-wechat:${orderId}` : "";
+        if (qrCodeUrl && storageKey && getStorageText(storageKey) !== "shown") {
+          setWechatModalOpen(true);
+          setStorageText(storageKey, "shown");
+        }
+      })
+      .catch((error) => setToast(error instanceof Error ? error.message : "资料加载失败"))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const fields = context?.template?.fields || [];
+  const sortedFields = useMemo(() => [...fields].sort((left, right) => (left.sort || 0) - (right.sort || 0) || left.fieldId - right.fieldId), [fields]);
+  const identityDone = identityComplete(profile);
+  const educationDone = educationComplete(profile);
+  const materialItems = useMemo<MaterialListItem[]>(() => {
+    const items: MaterialListItem[] = profile ? [
+      {
+        key: "identity",
+        title: "身份证件认证",
+        desc: identityDone ? "身份证正反面信息已补充" : "请补充身份证正反面信息",
+        groupName: "基础资料",
+        required: true,
+        value: identityDone,
+        kind: "identity",
+      },
+      {
+        key: "education",
+        title: "学历证明",
+        desc: educationDone ? "学历证明、所在学校和毕业时间已补充" : "请补充学历证明、所在学校和毕业时间",
+        groupName: "基础资料",
+        required: true,
+        value: educationDone,
+        kind: "education",
+      },
+    ] : [];
+    sortedFields.forEach((field) => {
+      if (field.allowStudentFill === false) return;
+      const value = values[String(field.fieldId)];
+      items.push({
+        key: String(field.fieldId),
+        title: fieldLabel(field),
+        desc: field.customHelpText || materialValueDesc(value),
+        groupName: groupNameOf(field),
+        required: field.isRequired,
+        value,
+        field,
+        kind: "material",
+      });
+    });
+    return items;
+  }, [educationDone, identityDone, profile, sortedFields, values]);
+  const groupedItems = useMemo(() => {
+    const grouped = new Map<string, MaterialListItem[]>();
+    materialItems.forEach((item) => grouped.set(item.groupName, [...(grouped.get(item.groupName) || []), item]));
+    return Array.from(grouped.entries()).map(([groupName, items]) => ({ groupName, items }));
+  }, [materialItems]);
+  const requiredItems = materialItems.filter((item) => item.required);
+  const requiredTotal = requiredItems.length;
+  const requiredFilled = requiredItems.filter((item) => item.kind === "identity" ? identityDone : item.kind === "education" ? educationDone : hasMaterialValue(item.value)).length;
+  const percent = requiredTotal ? Math.round((requiredFilled / requiredTotal) * 100) : 0;
+  const activeItem = materialItems.find((item) => item.key === activeKey) || null;
+
+  const basicDraft = useMemo<BasicProfileDraft>(() => ({ ...identityDraft, ...educationDraft }), [educationDraft, identityDraft]);
+
+  const handleIdentityDraftChange = useCallback((draft: IdentityProfileDraft) => {
+    setIdentityDraft(draft);
+  }, []);
+
+  const handleEducationDraftChange = useCallback((draft: EducationProfileDraft) => {
+    setEducationDraft(draft);
+  }, []);
+
+  function updateValue(field: MaterialField, value: MaterialValue) {
+    setValues((previous) => ({ ...previous, [String(field.fieldId)]: value }));
+  }
+
+  function buildAllItems() {
+    return sortedFields
+      .filter((field) => field.allowStudentFill !== false)
+      .map((field) => normalizeSubmissionValue(field, values[String(field.fieldId)]));
+  }
+
+  async function saveActiveItem() {
+    if (!activeItem || !context) return;
+    if (uploading) {
+      setToast("文件正在上传，请稍候");
+      return;
+    }
+    if (activeItem.kind === "identity") {
+      const identityErrors = validateIdentityProfileDraft(basicDraft);
+      if (identityErrors.length) {
+        setIdentityValidationTrigger((value) => value + 1);
+        setToast(identityErrors[0]);
+        return;
+      }
+    }
+    if (activeItem.kind === "education") {
+      if (!educationDraft.educationCertificateFile?.key) {
+        setToast("请上传学历证明附件");
+        return;
+      }
+      if (!educationDraft.schoolName?.trim()) {
+        setToast("请填写所在学校");
+        return;
+      }
+      if (!educationDraft.graduationDate?.trim()) {
+        setToast("请选择毕业时间");
+        return;
+      }
+    }
+    if (activeItem.required && activeItem.kind === "material" && !hasMaterialValue(activeItem.value)) {
+      setToast(`请补充${activeItem.title}`);
+      return;
+    }
+    setSaving(true);
+    try {
+      if (activeItem.kind === "identity" || activeItem.kind === "education") {
+        if (!profile) {
+          setToast("基础资料还未加载完成");
+          return;
+        }
+        const savedProfile = await saveBasicProfile(basicDraft);
+        setProfile(savedProfile);
+      } else {
+        await saveMaterialContext(buildAllItems(), selectedOrderId);
+      }
+      setToast("资料已保存");
+      setActiveKey("");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "资料保存失败");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <AppPage className="material-collection-page" showBack={false} title="资料收集">
+      <Toast message={toast} />
+      <HeadTeacherWechatModal open={wechatModalOpen} teacher={context?.order?.headTeacher} onClose={() => setWechatModalOpen(false)} />
+      <View className="material-collection-hero">
+        <StudentPageHeader title="资料收集" backFallbackUrl={ROUTES.studentService} />
+        <View className="material-collection-head">
+          <Text className="material-collection-student">
+            <Text className="iconfont icon-yonghu material-collection-student-icon" />
+            {context?.student?.studentName || profile?.studentName || "学员"} · {context?.order?.certificateName || context?.order?.productName || "报名资料"}
+          </Text>
+          <View className="material-progress-card">
+            <View className="material-progress-row">
+              <Text className="material-progress-label">资料完成进度</Text>
+              <Text className="material-progress-count">已完成 <Text className="material-progress-strong">{requiredFilled}</Text>/共 {requiredTotal}</Text>
+            </View>
+            <View className="material-progress-track"><View className="material-progress-fill" style={{ width: `${percent}%` }} /></View>
+            <Text className="material-progress-hint">{completionText(requiredFilled, requiredTotal)}</Text>
+          </View>
+        </View>
+      </View>
+      <View className="material-collection-shell">
+        {loading ? (
+          <View className="material-collection-state">
+            <Text className="step-title">正在加载报名资料</Text>
+            <Text className="state-desc">正在读取后台配置的资料表单</Text>
+          </View>
+        ) : context ? (
+          <>
+            {groupedItems.map((group) => (
+              <View className="material-doc-group" key={group.groupName}>
+                <View className="material-doc-group-head">
+                  <Text className="material-doc-group-title">{group.groupName}</Text>
+                  <Text className="material-doc-group-tag">{group.items.length} 项</Text>
+                </View>
+                {group.items.map((item) => {
+                  const done = item.kind === "identity" ? identityDone : item.kind === "education" ? educationDone : hasMaterialValue(item.value);
+                  return (
+                    <View className="material-doc-item" key={item.key} onClick={() => setActiveKey(item.key)}>
+                      <View className={`material-doc-thumb ${done ? "done" : item.required ? "todo" : "optional"}`}>
+                        <Text className={`iconfont ${fieldIconClass(item)} material-doc-icon`} />
+                      </View>
+                      <View className="material-doc-body">
+                        <View className="material-doc-name-row">
+                          <View className="material-doc-title-main">
+                            <Text className="material-doc-name">{item.title}</Text>
+                            {item.required ? <Text className="material-doc-required">*</Text> : <Text className="material-doc-optional">选填</Text>}
+                          </View>
+                          <Text className={`material-doc-status ${done ? "pass" : item.required ? "pending" : "optional"}`}>{done ? "已填写" : item.required ? "待提交" : "可补充"}</Text>
+                        </View>
+                        <Text className="material-doc-desc">{item.desc}</Text>
+                      </View>
+                      <View className="material-doc-side">
+                        <Text className="material-doc-arrow">›</Text>
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            ))}
+            <View className="material-collection-tip">资料仅本人可见，敏感信息已脱敏展示。提交后由教务复核，审核结果以后台处理为准。</View>
+          </>
+        ) : (
+          <View className="material-collection-state">
+            <Text className="step-title">暂未找到资料表单</Text>
+            <Text className="state-desc">当前学员暂未匹配到可填写的报名资料。</Text>
+          </View>
+        )}
+      </View>
+      <StudentTabBar active="service" />
+      {activeItem ? (
+        <View className="material-detail-layer">
+          <View className="material-detail-panel">
+            <View className="material-detail-nav">
+              <StudentPageHeader title={activeItem.title} onBack={() => setActiveKey("")} />
+            </View>
+            <View className="material-detail-body">
+              <View className="material-detail-result">
+                <Text className={`material-detail-result-text ${activeItem.kind === "identity" ? (identityDone ? "pass" : "pending") : activeItem.kind === "education" ? (educationDone ? "pass" : "pending") : hasMaterialValue(activeItem.value) ? "pass" : "pending"}`}>
+                  {activeItem.kind === "identity"
+                    ? identityDone ? "已补充 · 可继续修改身份证件信息" : "待补充 · 请完善身份证件信息"
+                    : activeItem.kind === "education"
+                      ? educationDone ? "已补充 · 可继续修改学历证明" : "待补充 · 请完善学历证明"
+                      : hasMaterialValue(activeItem.value) ? "已填写 · 保存后等待教务复核" : "待提交 · 请按要求填写或上传"}
+                </Text>
+              </View>
+              <View className="material-detail-section">
+                <Text className="material-detail-section-title">提交要求</Text>
+                <View className="material-require-list">
+                  <Text className="material-require-item">内容真实准确，图片或附件需清晰完整。</Text>
+                  <Text className="material-require-item">带星号项目为必填，提交后由教务人工复核。</Text>
+                  {activeItem.field?.customHelpText ? <Text className="material-require-item">{activeItem.field.customHelpText}</Text> : null}
+                </View>
+              </View>
+              <View className="material-detail-section">
+                <Text className="material-detail-section-title">{activeItem.kind === "identity" ? "身份证件信息" : activeItem.kind === "education" ? "学历证明" : "当前提交"}</Text>
+                {activeItem.kind === "identity" && profile ? (
+                  <IdentityProfileSection profile={profile} onChange={setProfile} onDraftChange={handleIdentityDraftChange} onToast={setToast} validationTrigger={identityValidationTrigger} />
+                ) : activeItem.kind === "education" && profile ? (
+                  <EducationProfileSection profile={profile} onChange={setProfile} onDraftChange={handleEducationDraftChange} onToast={setToast} />
+                ) : activeItem.field ? (
+                  <View className="material-detail-field-card">
+                    <View className="material-field-head">
+                      <Text className="material-field-label">{fieldLabel(activeItem.field)}</Text>
+                      <View className="field-badges">
+                        {activeItem.required ? <Text className="field-badge required">必填</Text> : <Text className="field-badge muted">选填</Text>}
+                      </View>
+                    </View>
+                    <MaterialFieldRenderer
+                      field={activeItem.field}
+                      value={values[String(activeItem.field.fieldId)]}
+                      onChange={(value) => updateValue(activeItem.field!, value)}
+                      onBusyChange={setUploading}
+                    />
+                  </View>
+                ) : null}
+              </View>
+              <View className="material-detail-section">
+                <Text className="material-detail-section-title">处理记录</Text>
+                <View className="material-history-item">
+                  <Text className="material-history-ver">当前</Text>
+                  <View className="material-history-body">
+                    <Text className="material-history-status">{activeItem.kind === "identity" ? (identityDone ? "已补充" : "待补充") : activeItem.kind === "education" ? (educationDone ? "已补充" : "待补充") : hasMaterialValue(activeItem.value) ? "已填写" : "待提交"}</Text>
+                    <Text className="material-history-desc">当前接口暂未返回逐项审核历史，保存后可由教务在后台复核。</Text>
+                  </View>
+                </View>
+              </View>
+            </View>
+            <View className="material-detail-footer">
+              <Button className="primary-button material-detail-save-button" disabled={saving || uploading} onClick={() => void saveActiveItem()}>
+                {uploading ? "文件上传中" : saving ? "保存中" : "保存本项资料"}
+              </Button>
+            </View>
+          </View>
+        </View>
+      ) : null}
+    </AppPage>
+  );
+}
+
+export default MaterialCollectionPage;

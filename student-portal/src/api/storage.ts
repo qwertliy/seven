@@ -64,6 +64,8 @@ export async function uploadFileToQiniu(file: LocalUploadFile, fieldCode?: strin
     url: credential.uploadUrl,
     filePath: file.path,
     name: "file",
+    header: {},
+    withCredentials: false,
     formData: {
       token: credential.token,
       key: credential.key,
