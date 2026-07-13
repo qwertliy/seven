@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Input, Text, View } from "@tarojs/components";
-import { runIdCardOcr, type StudentBasicProfile } from "@/api/profile";
+import { validateIdCardOcr, type StudentBasicProfile } from "@/api/profile";
 import ProfileImageField from "@/components/ProfileImageField";
 import type { FileAsset } from "@/types/material";
 
@@ -8,6 +8,7 @@ export type IdentityProfileDraft = {
   nation?: string;
   householdRegion?: Record<string, unknown> | null;
   idCardAddress?: string;
+  idCardValidPeriod?: string;
   idCardFrontFile?: FileAsset | null;
   idCardBackFile?: FileAsset | null;
 };
@@ -57,6 +58,13 @@ function fileKey(file?: FileAsset | null) {
   return file?.key || "";
 }
 
+function idCardValidPeriodText(raw?: Record<string, unknown> | null) {
+  const validFrom = typeof raw?.validFrom === "string" ? raw.validFrom : "";
+  const validTo = typeof raw?.validTo === "string" ? raw.validTo : "";
+  if (validFrom && validTo) return `${validFrom} 至 ${validTo}`;
+  return validTo || validFrom;
+}
+
 export function validateIdentityProfileDraft(draft: IdentityProfileDraft) {
   const errors: string[] = [];
   if (!draft.idCardFrontFile?.key) errors.push("请上传身份证正面照片");
@@ -71,8 +79,11 @@ function IdentityProfileSection({ profile, onChange, onDraftChange, onToast, val
   const [nation, setNation] = useState(profile.nation || "");
   const [householdRegion, setHouseholdRegion] = useState(regionText(profile.householdRegion));
   const [idCardAddress, setIdCardAddress] = useState(profile.idCardAddress || "");
+  const [idCardValidPeriod, setIdCardValidPeriod] = useState(profile.idCardValidPeriod || idCardValidPeriodText(profile.idCardOcrRaw));
   const [frontFile, setFrontFile] = useState<FileAsset | null>(profile.idCardFrontFile || null);
   const [backFile, setBackFile] = useState<FileAsset | null>(profile.idCardBackFile || null);
+  const [pendingFrontFile, setPendingFrontFile] = useState<FileAsset | null>(null);
+  const [pendingBackFile, setPendingBackFile] = useState<FileAsset | null>(null);
   const [frontError, setFrontError] = useState("");
   const [backError, setBackError] = useState("");
   const [recognizing, setRecognizing] = useState(false);
@@ -85,8 +96,11 @@ function IdentityProfileSection({ profile, onChange, onDraftChange, onToast, val
     setNation(profile.nation || "");
     setHouseholdRegion(regionText(profile.householdRegion));
     setIdCardAddress(profile.idCardAddress || "");
+    setIdCardValidPeriod(profile.idCardValidPeriod || idCardValidPeriodText(profile.idCardOcrRaw));
     setFrontFile(profile.idCardFrontFile || null);
     setBackFile(profile.idCardBackFile || null);
+    setPendingFrontFile(null);
+    setPendingBackFile(null);
     lastOcrSignatureRef.current = `${fileKey(profile.idCardFrontFile)}|${fileKey(profile.idCardBackFile)}`;
     setOcrError("");
     setFrontError("");
@@ -98,19 +112,23 @@ function IdentityProfileSection({ profile, onChange, onDraftChange, onToast, val
       nation,
       householdRegion: householdRegion ? regionPayload(householdRegion) : null,
       idCardAddress,
+      idCardValidPeriod,
       idCardFrontFile: persistableFileAsset(frontFile),
       idCardBackFile: persistableFileAsset(backFile),
     });
-  }, [backFile, frontFile, householdRegion, idCardAddress, nation, onDraftChange]);
+  }, [backFile, frontFile, householdRegion, idCardAddress, idCardValidPeriod, nation, onDraftChange]);
 
   useEffect(() => {
-    if (!ocrTrigger || (!frontFile && !backFile) || recognizing) return;
-    const currentSignature = `${fileKey(frontFile)}|${fileKey(backFile)}`;
+    if (!pendingFrontFile && !pendingBackFile) return;
+    const nextFrontFile = pendingFrontFile || frontFile;
+    const nextBackFile = pendingBackFile || backFile;
+    if (!ocrTrigger || (!nextFrontFile && !nextBackFile) || recognizing) return;
+    const currentSignature = `${fileKey(nextFrontFile)}|${fileKey(nextBackFile)}`;
     if (currentSignature === lastOcrSignatureRef.current) return;
     lastOcrSignatureRef.current = currentSignature;
     setOcrError("");
     setRecognizing(true);
-    runIdCardOcr({ frontFile: persistableFileAsset(frontFile), backFile: persistableFileAsset(backFile) })
+    validateIdCardOcr({ frontFile: persistableFileAsset(nextFrontFile), backFile: persistableFileAsset(nextBackFile) })
       .then((result) => {
         if (result.status !== "SUCCESS") {
           const message = result.message || "身份证识别失败，请确认照片与上传面一致";
@@ -119,9 +137,21 @@ function IdentityProfileSection({ profile, onChange, onDraftChange, onToast, val
           else setFrontError(message);
           return;
         }
+        if (pendingFrontFile) setFrontFile(pendingFrontFile);
+        if (pendingBackFile) setBackFile(pendingBackFile);
+        setPendingFrontFile(null);
+        setPendingBackFile(null);
         setFrontError("");
         setBackError("");
-        onChange(result.profile);
+        if (result.profilePatch) {
+          onChange({
+            ...profile,
+            ...result.profilePatch,
+            idCardFrontFile: pendingFrontFile || frontFile,
+            idCardBackFile: pendingBackFile || backFile,
+            idCardOcrStatus: "SUCCESS",
+          });
+        }
         onToast(result.message || "身份证信息已自动识别");
       })
       .catch((error) => {
@@ -130,8 +160,12 @@ function IdentityProfileSection({ profile, onChange, onDraftChange, onToast, val
         if (ocrSource === "back") setBackError(message);
         else setFrontError(message);
       })
-      .finally(() => setRecognizing(false));
-  }, [backFile, frontFile, ocrSource, ocrTrigger, onChange, onToast, recognizing]);
+      .finally(() => {
+        setPendingFrontFile(null);
+        setPendingBackFile(null);
+        setRecognizing(false);
+      });
+  }, [backFile, frontFile, ocrSource, ocrTrigger, onChange, onToast, pendingBackFile, pendingFrontFile, profile, recognizing]);
 
   useEffect(() => {
     if (!validationTrigger) return;
@@ -164,9 +198,17 @@ function IdentityProfileSection({ profile, onChange, onDraftChange, onToast, val
               markerIcon="icon-shenfenzheng"
               markerText="人像面"
               invalid={Boolean(frontError)}
+              validating={recognizing && ocrSource === "front"}
+              deferPreviewUntilValidated
               onChange={(file) => {
-                setFrontFile(file);
-                setFrontError(file?.key ? "" : "请上传身份证正面照片");
+                if (!file) {
+                  setFrontFile(null);
+                  setPendingFrontFile(null);
+                  setFrontError("请上传身份证正面照片");
+                  return;
+                }
+                setPendingFrontFile(file);
+                setFrontError("");
                 setOcrError("");
                 setOcrSource("front");
                 setOcrTrigger((value) => value + 1);
@@ -184,9 +226,17 @@ function IdentityProfileSection({ profile, onChange, onDraftChange, onToast, val
               markerIcon="icon-shenfenzhengbeimian"
               markerText="国徽面"
               invalid={Boolean(backError)}
+              validating={recognizing && ocrSource === "back"}
+              deferPreviewUntilValidated
               onChange={(file) => {
-                setBackFile(file);
-                setBackError(file?.key ? "" : "请上传身份证反面照片");
+                if (!file) {
+                  setBackFile(null);
+                  setPendingBackFile(null);
+                  setBackError("请上传身份证反面照片");
+                  return;
+                }
+                setPendingBackFile(file);
+                setBackError("");
                 setOcrError("");
                 setOcrSource("back");
                 setOcrTrigger((value) => value + 1);
@@ -208,6 +258,10 @@ function IdentityProfileSection({ profile, onChange, onDraftChange, onToast, val
       <View className="material-field-card">
         <View className="material-field-head"><Text className="material-field-label">身份证地址</Text></View>
         <Input className="mobile-input" value={idCardAddress} placeholder="上传身份证后可自动识别" onInput={(event) => setIdCardAddress(String(event.detail.value || ""))} />
+      </View>
+      <View className="material-field-card">
+        <View className="material-field-head"><Text className="material-field-label">身份证件有效期</Text></View>
+        <Input className="mobile-input" value={idCardValidPeriod} placeholder="例如：2024-01-01 至 2044-01-01 或 长期" onInput={(event) => setIdCardValidPeriod(String(event.detail.value || ""))} />
       </View>
     </View>
   );

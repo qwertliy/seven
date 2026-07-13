@@ -82,6 +82,24 @@ function fieldIconClass(item: MaterialListItem) {
   return "icon-daiban";
 }
 
+function maskIdCardNo(value?: string | null) {
+  const text = String(value || "").trim();
+  if (text.length <= 8) return text || "-";
+  return `${text.slice(0, 4)}**********${text.slice(-4)}`;
+}
+
+function lastValidPeriod(value?: string | null) {
+  const text = String(value || "").trim();
+  if (!text) return "-";
+  const parts = text.split(/\s*(?:至|到|~|—|–|\s-\s)\s*/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : text;
+}
+
+function identityCardDesc(profile: StudentBasicProfile | null, done: boolean) {
+  if (!done || !profile) return "请补充身份证正反面信息";
+  return `身份证: ${maskIdCardNo(profile.idCardNo)} 有效期:${lastValidPeriod(profile.idCardValidPeriod)}`;
+}
+
 function identityComplete(profile: StudentBasicProfile | null) {
   if (!profile) return false;
   return Boolean(profile.nation && profile.idCardAddress && profile.idCardFrontFile && profile.idCardBackFile);
@@ -157,7 +175,7 @@ function MaterialCollectionPage() {
       {
         key: "identity",
         title: "身份证件认证",
-        desc: identityDone ? "身份证正反面信息已补充" : "请补充身份证正反面信息",
+        desc: identityCardDesc(profile, identityDone),
         groupName: "基础资料",
         required: true,
         value: identityDone,
@@ -310,6 +328,7 @@ function MaterialCollectionPage() {
                 </View>
                 {group.items.map((item) => {
                   const done = item.kind === "identity" ? identityDone : item.kind === "education" ? educationDone : hasMaterialValue(item.value);
+                  const statusText = done ? "已通过" : item.required ? "待提交" : "可补充";
                   return (
                     <View className="material-doc-item" key={item.key} onClick={() => setActiveKey(item.key)}>
                       <View className={`material-doc-thumb ${done ? "done" : item.required ? "todo" : "optional"}`}>
@@ -321,7 +340,7 @@ function MaterialCollectionPage() {
                             <Text className="material-doc-name">{item.title}</Text>
                             {item.required ? <Text className="material-doc-required">*</Text> : <Text className="material-doc-optional">选填</Text>}
                           </View>
-                          <Text className={`material-doc-status ${done ? "pass" : item.required ? "pending" : "optional"}`}>{done ? "已填写" : item.required ? "待提交" : "可补充"}</Text>
+                          <Text className={`material-doc-status ${done ? "pass" : item.required ? "pending" : "optional"}`}>{statusText}</Text>
                         </View>
                         <Text className="material-doc-desc">{item.desc}</Text>
                       </View>
@@ -402,7 +421,7 @@ function MaterialCollectionPage() {
               </View>
             </View>
             <View className="material-detail-footer">
-              <Button className="primary-button material-detail-save-button" disabled={saving || uploading} onClick={() => void saveActiveItem()}>
+              <Button className={`primary-button material-detail-save-button ${activeItem.kind === "identity" ? "identity" : ""}`} disabled={saving || uploading} onClick={() => void saveActiveItem()}>
                 {uploading ? "文件上传中" : saving ? "保存中" : "保存本项资料"}
               </Button>
             </View>

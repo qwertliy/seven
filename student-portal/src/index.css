@@ -820,12 +820,17 @@ page {
 
 .identity-upload-card .profile-image-field.compact,
 .identity-upload-card .profile-image-field.compact .profile-image-preview,
-.identity-upload-card .profile-image-field.compact .image-upload-add.single {
+.identity-upload-card .profile-image-field.compact .image-upload-add.single,
+.profile-upload-card .profile-image-field.compact,
+.profile-upload-card .profile-image-field.compact .profile-image-preview,
+.profile-upload-card .profile-image-field.compact .image-upload-add.single {
   width: 100%;
 }
 
 .identity-upload-card .profile-image-field.compact .profile-image-preview,
-.identity-upload-card .profile-image-field.compact .image-upload-add.single {
+.identity-upload-card .profile-image-field.compact .image-upload-add.single,
+.profile-upload-card .profile-image-field.compact .profile-image-preview,
+.profile-upload-card .profile-image-field.compact .image-upload-add.single {
   height: 92px;
   min-height: 92px;
   aspect-ratio: auto;
@@ -834,21 +839,39 @@ page {
 }
 
 .identity-upload-card .profile-image-field.compact .profile-image-preview image,
-.identity-upload-card .profile-image-field.compact .profile-image-preview img {
+.identity-upload-card .profile-image-field.compact .profile-image-preview img,
+.profile-upload-card .profile-image-field.compact .profile-image-preview image,
+.profile-upload-card .profile-image-field.compact .profile-image-preview img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.identity-upload-card .profile-image-field.compact .image-upload-add.single {
+.identity-upload-card .profile-image-field.compact .image-upload-add.single,
+.profile-upload-card .profile-image-field.compact .image-upload-add.single {
   color: #5b6472;
   background: linear-gradient(180deg, #f8faff 0%, #eef6ff 100%);
 }
 
 .identity-upload-card .profile-image-field.invalid .profile-image-preview,
-.identity-upload-card .profile-image-field.invalid .image-upload-add.single {
+.identity-upload-card .profile-image-field.invalid .image-upload-add.single,
+.profile-upload-card .profile-image-field.invalid .profile-image-preview,
+.profile-upload-card .profile-image-field.invalid .image-upload-add.single {
   border: 1px solid #f35b55;
   box-shadow: inset 0 0 0 1px #f35b55;
+  box-sizing: border-box;
+}
+
+.identity-upload-card .profile-image-field.validating .profile-image-preview,
+.identity-upload-card .profile-image-field.validating .image-upload-add.single,
+.profile-upload-card .profile-image-field.validating .profile-image-preview,
+.profile-upload-card .profile-image-field.validating .image-upload-add.single {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(#f8faff, #f8faff) padding-box,
+    repeating-linear-gradient(90deg, #4b7ef5 0 10px, #dbeafe 10px 18px) border-box;
+  background-size: auto, 56px 100%;
+  animation: identity-validating-border 0.9s linear infinite;
   box-sizing: border-box;
 }
 
@@ -1344,6 +1367,12 @@ page {
 @keyframes profile-image-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@keyframes identity-validating-border {
+  to {
+    background-position: 0 0, 56px 0;
   }
 }
 

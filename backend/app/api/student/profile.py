@@ -19,6 +19,8 @@ from app.services.student_portal import (
     serialize_student_basic_profile,
     get_student_materials,
     save_student_materials,
+    validate_student_id_card_ocr,
+    validate_student_education_certificate_ocr,
 )
 
 router = APIRouter(prefix="/profile")
@@ -70,6 +72,24 @@ def run_id_card_ocr_route(
     return success_response(run_student_id_card_ocr(db, current_student, payload), get_request_id())
 
 
+@router.post("/id-card-ocr/validate")
+@audit_log(
+    module="student",
+    module_name="学员端",
+    operation_type="OCR",
+    action="student:profile:id-card-ocr:validate",
+    default_content="学员校验身份证 OCR",
+    is_sensitive=True,
+    source="WEB_STUDENT",
+)
+def validate_id_card_ocr_route(
+    payload: StudentIdCardOcrRequest,
+    current_student: Student = Depends(get_current_student),
+):
+    """Run current student's ID-card OCR validation without saving profile fields."""
+    return success_response(validate_student_id_card_ocr(current_student, payload), get_request_id())
+
+
 @router.post("/education-certificate-ocr")
 @audit_log(
     module="student",
@@ -87,6 +107,24 @@ def run_education_certificate_ocr_route(
 ):
     """Run current student's education-certificate OCR."""
     return success_response(run_student_education_certificate_ocr(db, current_student, payload), get_request_id())
+
+
+@router.post("/education-certificate-ocr/validate")
+@audit_log(
+    module="student",
+    module_name="学员端",
+    operation_type="OCR",
+    action="student:profile:education-certificate-ocr:validate",
+    default_content="学员校验学历证明 OCR",
+    is_sensitive=True,
+    source="WEB_STUDENT",
+)
+def validate_education_certificate_ocr_route(
+    payload: StudentEducationCertificateOcrRequest,
+    current_student: Student = Depends(get_current_student),
+):
+    """Run current student's education-certificate OCR validation without saving profile fields."""
+    return success_response(validate_student_education_certificate_ocr(current_student, payload), get_request_id())
 
 
 @router.get("/materials")

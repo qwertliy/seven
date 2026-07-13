@@ -13,6 +13,8 @@ type ProfileImageFieldProps = {
   fieldCode: ProfileImageFieldCode;
   compact?: boolean;
   invalid?: boolean;
+  validating?: boolean;
+  deferPreviewUntilValidated?: boolean;
   markerIcon?: string;
   markerText?: string;
   onChange: (file: FileAsset | null) => void;
@@ -53,7 +55,18 @@ async function chooseOneImage(fieldCode: ProfileImageFieldCode): Promise<{ local
 }
 
 /** Render one profile image upload tile backed by Qiniu. */
-function ProfileImageField({ file, label, fieldCode, compact = false, invalid = false, markerIcon, markerText, onChange }: ProfileImageFieldProps) {
+function ProfileImageField({
+  file,
+  label,
+  fieldCode,
+  compact = false,
+  invalid = false,
+  validating = false,
+  deferPreviewUntilValidated = false,
+  markerIcon,
+  markerText,
+  onChange,
+}: ProfileImageFieldProps) {
   const [uploading, setUploading] = useState(false);
   const [previewFile, setPreviewFile] = useState<FileAsset | null>(file);
 
@@ -75,11 +88,13 @@ function ProfileImageField({ file, label, fieldCode, compact = false, invalid = 
   }, [fieldCode, previewFile]);
 
   async function handleChoose() {
-    if (uploading) return;
+    if (uploading || validating) return;
     setUploading(true);
     try {
       const result = await chooseOneImage(fieldCode);
-      setPreviewFile(result.asset);
+      if (!deferPreviewUntilValidated) {
+        setPreviewFile(result.asset);
+      }
       onChange(result.asset);
     } catch (error) {
       if (String((error as { errMsg?: string })?.errMsg || "").includes("cancel")) return;
@@ -90,12 +105,13 @@ function ProfileImageField({ file, label, fieldCode, compact = false, invalid = 
   }
 
   function handleRemove() {
+    if (uploading || validating) return;
     setPreviewFile(null);
     onChange(null);
   }
 
   return (
-    <View className={`profile-image-field ${compact ? "compact" : ""} ${invalid ? "invalid" : ""} ${uploading ? "uploading" : ""}`}>
+    <View className={`profile-image-field ${compact ? "compact" : ""} ${invalid ? "invalid" : ""} ${uploading ? "uploading" : ""} ${validating ? "validating" : ""}`}>
       {previewFile?.url ? (
         <View className="profile-image-preview">
           <Image src={previewFile.url} mode="aspectFill" onClick={() => previewImage(previewFile.url || "")} />
@@ -105,20 +121,20 @@ function ProfileImageField({ file, label, fieldCode, compact = false, invalid = 
               <Text>{markerText}</Text>
             </View>
           ) : null}
-          {uploading ? (
+          {uploading || validating ? (
             <View className="profile-image-loading">
               <View className="profile-image-spinner" />
-              <Text>上传中</Text>
+              <Text>{validating ? "校验中" : "上传中"}</Text>
             </View>
           ) : null}
-          <Button className="image-upload-remove" onClick={handleRemove}>×</Button>
+          {uploading || validating ? null : <Button className="image-upload-remove" onClick={handleRemove}>×</Button>}
         </View>
       ) : (
-        <Button className="image-upload-add single" disabled={uploading} onClick={() => void handleChoose()}>
-          {uploading ? (
+        <Button className="image-upload-add single" disabled={uploading || validating} onClick={() => void handleChoose()}>
+          {uploading || validating ? (
             <>
               <View className="profile-image-spinner" />
-              <Text>上传中</Text>
+              <Text>{validating ? "校验中" : "上传中"}</Text>
             </>
           ) : (
             <>

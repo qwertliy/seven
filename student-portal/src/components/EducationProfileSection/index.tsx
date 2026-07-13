@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Input, Picker, Text, View } from "@tarojs/components";
-import { runEducationCertificateOcr, type StudentBasicProfile } from "@/api/profile";
+import { validateEducationCertificateOcr, type StudentBasicProfile } from "@/api/profile";
 import ProfileImageField from "@/components/ProfileImageField";
 import { formatDate } from "@/utils/date";
 import type { FileAsset } from "@/types/material";
@@ -49,6 +49,8 @@ function EducationProfileSection({ profile, onChange, onDraftChange, onToast }: 
   const [schoolName, setSchoolName] = useState(profile.schoolName || "");
   const [graduationDate, setGraduationDate] = useState(profile.graduationDate || "");
   const [educationCertificateFile, setEducationCertificateFile] = useState<FileAsset | null>(profile.educationCertificateFile || null);
+  const [pendingEducationCertificateFile, setPendingEducationCertificateFile] = useState<FileAsset | null>(null);
+  const [educationCertificateError, setEducationCertificateError] = useState("");
   const [recognizingEducation, setRecognizingEducation] = useState(false);
   const [educationOcrTrigger, setEducationOcrTrigger] = useState(0);
   const lastEducationOcrFileRef = useRef(fileKey(profile.educationCertificateFile));
@@ -57,6 +59,8 @@ function EducationProfileSection({ profile, onChange, onDraftChange, onToast }: 
     setSchoolName(profile.schoolName || "");
     setGraduationDate(profile.graduationDate || "");
     setEducationCertificateFile(profile.educationCertificateFile || null);
+    setPendingEducationCertificateFile(null);
+    setEducationCertificateError("");
     lastEducationOcrFileRef.current = fileKey(profile.educationCertificateFile);
   }, [profile]);
 
@@ -69,22 +73,39 @@ function EducationProfileSection({ profile, onChange, onDraftChange, onToast }: 
   }, [educationCertificateFile, graduationDate, onDraftChange, schoolName]);
 
   useEffect(() => {
-    if (!educationOcrTrigger || !educationCertificateFile || recognizingEducation) return;
-    const currentFileKey = fileKey(educationCertificateFile);
+    if (!pendingEducationCertificateFile) return;
+    if (!educationOcrTrigger || recognizingEducation) return;
+    const currentFileKey = fileKey(pendingEducationCertificateFile);
     if (!currentFileKey || currentFileKey === lastEducationOcrFileRef.current) return;
     lastEducationOcrFileRef.current = currentFileKey;
+    setEducationCertificateError("");
     setRecognizingEducation(true);
-    runEducationCertificateOcr({ file: persistableFileAsset(educationCertificateFile) })
+    validateEducationCertificateOcr({ file: persistableFileAsset(pendingEducationCertificateFile) })
       .then((result) => {
-        onChange(result.profile);
+        if (result.status !== "SUCCESS") {
+          setEducationCertificateError(result.message || "学历证明识别失败，请重新上传清晰图片");
+          return;
+        }
+        setEducationCertificateFile(pendingEducationCertificateFile);
+        setPendingEducationCertificateFile(null);
+        setEducationCertificateError("");
+        onChange({
+          ...profile,
+          ...result.profilePatch,
+          educationCertificateFile: pendingEducationCertificateFile,
+          educationCertificateOcrStatus: "SUCCESS",
+        });
         onToast(result.message || "学历证明信息已自动识别");
       })
       .catch((error) => {
         lastEducationOcrFileRef.current = "";
-        onToast(error instanceof Error ? error.message : "学历证明识别失败");
+        setEducationCertificateError(error instanceof Error ? error.message : "学历证明识别失败");
       })
-      .finally(() => setRecognizingEducation(false));
-  }, [educationCertificateFile, educationOcrTrigger, onChange, onToast, recognizingEducation]);
+      .finally(() => {
+        setPendingEducationCertificateFile(null);
+        setRecognizingEducation(false);
+      });
+  }, [educationOcrTrigger, onChange, onToast, pendingEducationCertificateFile, profile, recognizingEducation]);
 
   return (
     <View className="profile-section-card">
@@ -95,19 +116,34 @@ function EducationProfileSection({ profile, onChange, onDraftChange, onToast }: 
         </View>
         <Text className="profile-status">{recognizingEducation ? "识别中" : educationOcrStatusText(profile.educationCertificateOcrStatus)}</Text>
       </View>
-      <View className="material-field-card">
+      <View className="material-field-card profile-upload-card">
         <View className="material-field-head">
           <Text className="material-field-label">学历证明附件</Text>
+          <Text className="field-badge required">必填</Text>
         </View>
         <ProfileImageField
           file={educationCertificateFile}
           label="上传学历证明"
           fieldCode="education_certificate"
+          compact
+          markerIcon="icon-xueli"
+          markerText="学历证明"
+          invalid={Boolean(educationCertificateError)}
+          validating={recognizingEducation}
+          deferPreviewUntilValidated
           onChange={(file) => {
-            setEducationCertificateFile(file);
+            if (!file) {
+              setEducationCertificateFile(null);
+              setPendingEducationCertificateFile(null);
+              setEducationCertificateError("请上传学历证明附件");
+              return;
+            }
+            setPendingEducationCertificateFile(file);
+            setEducationCertificateError("");
             setEducationOcrTrigger((value) => value + 1);
           }}
         />
+        {educationCertificateError ? <Text className="identity-photo-error">{educationCertificateError}</Text> : null}
       </View>
       <Text className="profile-ocr-note">
         上传学历证明后会自动识别并填充所在学校和毕业时间，识别结果仍可手动修正。

@@ -37,6 +37,7 @@ class StudentBasicProfileRequest(BaseModel):
     nation: str | None = Field(default=None, max_length=32)
     household_region: dict | None = Field(default=None, alias="householdRegion")
     id_card_address: str | None = Field(default=None, alias="idCardAddress", max_length=255)
+    id_card_valid_period: str | None = Field(default=None, alias="idCardValidPeriod", max_length=64)
     id_card_front_file: FileAssetRequest | None = Field(default=None, alias="idCardFrontFile")
     id_card_back_file: FileAssetRequest | None = Field(default=None, alias="idCardBackFile")
     school_name: str | None = Field(default=None, alias="schoolName", max_length=128)

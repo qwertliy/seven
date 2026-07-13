@@ -643,6 +643,7 @@ COLUMN_COMMENTS: Mapping[str, str] = {
     "id": "主键ID",
     "household_region": "户口所在地",
     "id_card_address": "身份证地址",
+    "id_card_valid_period": "身份证件有效期",
     "id_card_back_file": "身份证反面附件",
     "id_card_front_file": "身份证正面附件",
     "id_card_no": "身份证号",
