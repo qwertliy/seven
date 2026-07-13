@@ -461,6 +461,7 @@ export type FinanceInvoiceApplicationItem = {
   ledgerNo?: string;
   allocationId?: number;
   studentId?: number;
+  idCardNo?: string;
   studentNameSnapshot?: string;
   phoneSnapshot?: string;
   productNameSnapshot?: string;

@@ -2674,8 +2674,6 @@ def _validate_invoice_tax_fields(payload, seller_snapshot: dict[str, Any] | None
         raise AppError("FINANCE-INVOICE-TITLE-001", "请填写发票抬头", 400)
     if invoice_type not in INVOICE_TYPE_LABELS:
         raise AppError("FINANCE-INVOICE-TYPE-001", "发票类型不支持", 400)
-    if title_type == "PERSONAL" and not _normalize_text(getattr(payload, "person_id_no", None)):
-        raise AppError("FINANCE-INVOICE-IDNO-001", "个人抬头必须填写身份证号", 400)
     if title_type == "ENTERPRISE" and not tax_no:
         raise AppError("FINANCE-INVOICE-TAX-001", "企业抬头必须填写纳税人识别号", 400)
     if title_type == "ENTERPRISE" and tax_no and not INVOICE_TAX_NO_PATTERN.fullmatch(tax_no.upper()):
@@ -4415,8 +4413,64 @@ def _get_invoice_application_items(db: Session, application_id: int) -> list[Fin
     )
 
 
-def _serialize_invoice_application_item(row: FinanceInvoiceApplicationItem) -> dict[str, Any]:
+def _invoice_item_student_profile_map(db: Session, items: list[FinanceInvoiceApplicationItem]) -> dict[int, dict[str, str | None]]:
+    """Return order student profiles used by invoice application items."""
+    order_ids = {item.order_id for item in items if item.order_id}
+    order_profile_map: dict[int, dict[str, str | None]] = {}
+    if order_ids:
+        order_rows = (
+            db.query(COrder.id, COrder.customer_name, Student.student_name, Student.id_card_no)
+            .outerjoin(Student, and_(Student.id == COrder.student_id, Student.is_deleted.is_(False)))
+            .filter(COrder.id.in_(order_ids), COrder.is_deleted.is_(False))
+            .all()
+        )
+        order_profile_map = {
+            order_id: {"studentName": student_name or customer_name, "idCardNo": id_card_no}
+            for order_id, customer_name, student_name, id_card_no in order_rows
+        }
+
+    student_ids = {
+        item.student_id
+        for item in items
+        if item.student_id and (not item.order_id or item.order_id not in order_profile_map)
+    }
+    student_profile_map: dict[int, dict[str, str | None]] = {}
+    if student_ids:
+        student_rows = (
+            db.query(Student.id, Student.student_name, Student.id_card_no)
+            .filter(Student.id.in_(student_ids), Student.is_deleted.is_(False))
+            .all()
+        )
+        student_profile_map = {
+            student_id: {"studentName": student_name, "idCardNo": id_card_no}
+            for student_id, student_name, id_card_no in student_rows
+        }
+
+    result: dict[int, dict[str, str | None]] = {}
+    for item in items:
+        profile = order_profile_map.get(item.order_id) if item.order_id else None
+        if profile is None and item.student_id:
+            profile = student_profile_map.get(item.student_id)
+        if profile is not None:
+            result[item.id] = profile
+    return result
+
+
+def _serialize_invoice_application_item(row: FinanceInvoiceApplicationItem, student_profile_map: dict[int, dict[str, str | None]] | None = None) -> dict[str, Any]:
     """Serialize one invoice application item."""
+    source_snapshot = row.source_snapshot if isinstance(row.source_snapshot, dict) else {}
+    invoice_info = source_snapshot.get("invoiceInfo") if isinstance(source_snapshot.get("invoiceInfo"), dict) else {}
+    student_profile = student_profile_map.get(row.id, {}) if student_profile_map else {}
+    id_card_no = (
+        source_snapshot.get("personIdNo")
+        or source_snapshot.get("idCardNo")
+        or source_snapshot.get("id_card_no")
+        or invoice_info.get("personIdNo")
+        or invoice_info.get("idCardNo")
+    )
+    if not id_card_no:
+        id_card_no = student_profile.get("idCardNo")
+    student_name_snapshot = student_profile.get("studentName") or row.student_name_snapshot
     return {
         "id": row.id,
         "applicationId": row.application_id,
@@ -4429,14 +4483,15 @@ def _serialize_invoice_application_item(row: FinanceInvoiceApplicationItem) -> d
         "ledgerNo": row.ledger_no,
         "allocationId": row.allocation_id,
         "studentId": row.student_id,
-        "studentNameSnapshot": row.student_name_snapshot,
+        "idCardNo": id_card_no,
+        "studentNameSnapshot": student_name_snapshot,
         "phoneSnapshot": row.phone_snapshot,
         "productNameSnapshot": row.product_name_snapshot,
         "invoiceAmount": _money(row.invoice_amount),
         "issuedAmount": _money(row.issued_amount),
         "redFlushedAmount": _money(row.red_flushed_amount),
         "remark": row.remark,
-        "sourceSnapshot": row.source_snapshot or {},
+        "sourceSnapshot": source_snapshot,
     }
 
 
@@ -4473,7 +4528,11 @@ def _invoice_application_file_urls(row: FinanceInvoiceApplication) -> dict[str, 
     return result
 
 
-def _serialize_invoice_application(row: FinanceInvoiceApplication, items: list[FinanceInvoiceApplicationItem] | None = None) -> dict[str, Any]:
+def _serialize_invoice_application(
+    row: FinanceInvoiceApplication,
+    items: list[FinanceInvoiceApplicationItem] | None = None,
+    student_profile_map: dict[int, dict[str, str | None]] | None = None,
+) -> dict[str, Any]:
     """Serialize one invoice application."""
     file_urls = _invoice_application_file_urls(row)
     return {
@@ -4531,7 +4590,7 @@ def _serialize_invoice_application(row: FinanceInvoiceApplication, items: list[F
         "voidReason": row.void_reason,
         "exceptionReason": row.exception_reason,
         "remark": row.remark,
-        "items": [_serialize_invoice_application_item(item) for item in (items or [])],
+        "items": [_serialize_invoice_application_item(item, student_profile_map) for item in (items or [])],
         "createdAt": row.created_at.isoformat() if row.created_at else None,
         "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
     }
@@ -4706,7 +4765,8 @@ def get_finance_invoice_application_detail(db: Session, application_id: int, cur
     """Get finance invoice application detail."""
     row = _get_invoice_application_or_404(db, application_id)
     _assert_related_visible(row.owner_id, row.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:detail")[1])
-    result = _serialize_invoice_application(row, _get_invoice_application_items(db, row.id))
+    items = _get_invoice_application_items(db, row.id)
+    result = _serialize_invoice_application(row, items, _invoice_item_student_profile_map(db, items))
     request_owner_id = (
         db.query(FinanceInvoiceApprovalRequest.created_by)
         .filter(
@@ -4735,7 +4795,8 @@ def get_my_finance_invoice_application_detail(db: Session, application_id: int, 
     )
     if request_owner_id != current_user.id:
         raise AppError("INVOICE-APPLICATION-FORBIDDEN-001", "只能查看本人提交的发票申请", 403)
-    result = _serialize_invoice_application(row, _get_invoice_application_items(db, row.id))
+    items = _get_invoice_application_items(db, row.id)
+    result = _serialize_invoice_application(row, items, _invoice_item_student_profile_map(db, items))
     result["applicantId"] = request_owner_id
     result["applicantName"] = _get_user_profile_map(db, {request_owner_id}).get(request_owner_id, {}).get("name") if request_owner_id else None
     result["relatedInvoices"] = _invoice_application_related_records(db, row)
