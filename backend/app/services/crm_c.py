@@ -159,7 +159,7 @@ C_ORDER_RELATED_APPROVAL_LABELS = {
     "crm_c_order_student_replacement": "订单换人审批",
 }
 
-DEAL_PAY_METHODS = {"ONLINE", "BANK_TRANSFER", "FREE_SERVICE"}
+DEAL_PAY_METHODS = {"ONLINE", "SCAN_PAY", "BANK_TRANSFER", "FREE_SERVICE"}
 C_ORDER_SORT_FIELDS = {"createdAt"}
 C_ORDER_SORT_ORDERS = {"ascend", "descend"}
 C_ORDER_ROW_OPERATION_SCOPE_PERMISSIONS = (
@@ -624,6 +624,18 @@ def _c_order_payment_subject_map(db: Session, rows: list[COrder]) -> dict[int, d
             "paymentBusinessSubjectSnapshot": payment_order.business_subject_snapshot,
         }
     return result
+
+
+def _c_order_payment_subject_condition(subject_id: int):
+    """Build the payment subject filter for order rows and historical payment orders."""
+    payment_order_subject_exists = exists().where(
+        CPaymentOrder.order_id == COrder.id,
+        CPaymentOrder.business_subject_id == subject_id,
+    )
+    return or_(
+        COrder.payment_business_subject_id == subject_id,
+        payment_order_subject_exists,
+    )
 
 
 def _c_order_head_teacher_map(db: Session, rows: list[COrder]) -> dict[int, dict[str, Any] | None]:
@@ -4911,17 +4923,18 @@ def _apply_receipt_account_payload(
     if status not in {"ACTIVE", "DISABLED"}:
         raise AppError("SETTINGS-RECEIPT-ACCOUNT-STATUS-001", "收款账户状态不合法", 400)
     account_type = payload.account_type.upper()
-    if account_type not in {"BANK"}:
+    if account_type not in {"BANK", "BANK_TRANSFER", "SCAN_PAY"}:
         raise AppError("SETTINGS-RECEIPT-ACCOUNT-TYPE-001", "收款账户类型不合法", 400)
     subject = _active_business_subject_or_404(db, payload.business_subject_id)
-    account_no = payload.account_no.strip()
     item.business_subject_id = subject.id
     item.business_subject_name = subject.subject_name
     item.business_subject_snapshot = _business_subject_snapshot(subject)
     item.account_name = payload.account_name.strip()
     item.bank_name = _normalize_text(payload.bank_name)
-    item.account_no = account_no
-    item.account_no_masked = _mask_account_no(account_no)
+    if payload.account_no is not None:
+        account_no = payload.account_no.strip()
+        item.account_no = account_no
+        item.account_no_masked = _mask_account_no(account_no)
     item.account_type = account_type
     item.is_default = payload.is_default
     item.status = status
@@ -7449,7 +7462,7 @@ def create_c_order_sku_purchase(
     customer, student = _resolve_sku_purchase_customer(db, payload, current_user)
     site = resolve_order_site(db, payload.site_id, current_user)
     deal_pay_method = (payload.deal_pay_method or "ONLINE").strip().upper()
-    if deal_pay_method not in {"ONLINE", "BANK_TRANSFER"}:
+    if deal_pay_method not in {"ONLINE", "SCAN_PAY", "BANK_TRANSFER"}:
         raise AppError("CRM-C-SKU-PURCHASE-PAY-METHOD-001", "SKU单购支付方式不合法", 400)
     quantity = payload.quantity or 1
     base_price = _money(sku.base_price)
@@ -7753,7 +7766,7 @@ def confirm_c_deal(
     if deal_pay_method == "BANK_TRANSFER" and receipt_account is not None:
         if payment_business_subject_id is not None and payment_business_subject_id != receipt_account.business_subject_id:
             raise AppError("CRM-C-DEAL-BUSINESS-SUBJECT-002", "支付主体与到账账户所属主体不一致", 400)
-    if payment_business_subject_id is not None and deal_pay_method in {"ONLINE", "BANK_TRANSFER"}:
+    if payment_business_subject_id is not None and deal_pay_method in {"ONLINE", "SCAN_PAY", "BANK_TRANSFER"}:
         payment_business_subject = _active_business_subject_or_404(db, payment_business_subject_id)
     order_amount = 0 if is_free_service else (calculated_order_amount if calculated_order_amount is not None else payload.amount)
     payload.amount = order_amount
@@ -8222,6 +8235,7 @@ def list_c_orders(
     status: str | None = None,
     payment_status: str | None = None,
     invoice_status: str | None = None,
+    payment_business_subject_id: int | None = None,
     company_id: int | None = None,
     site_id: int | None = None,
     channel_id: int | None = None,
@@ -8268,6 +8282,10 @@ def list_c_orders(
             invoice_filter = COrder.invoice_status == invoice_status
         query = query.filter(invoice_filter)
         summary_query = summary_query.filter(invoice_filter)
+    if payment_business_subject_id:
+        payment_subject_filter = _c_order_payment_subject_condition(payment_business_subject_id)
+        query = query.filter(payment_subject_filter)
+        summary_query = summary_query.filter(payment_subject_filter)
     if company_id:
         query = query.filter(COrder.company_id == company_id)
         summary_query = summary_query.filter(COrder.company_id == company_id)
@@ -8421,6 +8439,7 @@ def export_c_orders(
     status: str | None = None,
     payment_status: str | None = None,
     invoice_status: str | None = None,
+    payment_business_subject_id: int | None = None,
     company_id: int | None = None,
     site_id: int | None = None,
     channel_id: int | None = None,
@@ -8447,6 +8466,7 @@ def export_c_orders(
         status=status,
         payment_status=payment_status,
         invoice_status=invoice_status,
+        payment_business_subject_id=payment_business_subject_id,
         company_id=company_id,
         site_id=site_id,
         channel_id=channel_id,

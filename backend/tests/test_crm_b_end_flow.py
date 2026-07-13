@@ -45,6 +45,8 @@ from app.schemas.crm import (
     OpportunityStageChangeRequest,
     ProjectCreateRequest,
     ProjectStageChangeRequest,
+    SystemReceiptAccountCreateRequest,
+    SystemReceiptAccountUpdateRequest,
 )
 from app.services.crm import (
     change_opportunity_stage,
@@ -60,7 +62,7 @@ from app.services.crm import (
     get_enterprise_detail,
     sync_b_contract_channel,
 )
-from app.services.crm_c import confirm_c_deal, get_c_order_detail, list_c_orders
+from app.services.crm_c import confirm_c_deal, create_receipt_account, get_c_order_detail, list_c_orders, update_receipt_account
 from app.services.crm_c import initiate_c_contract_signing
 from app.services.approval_engine import approve_task
 from app.services.finance import bind_fund_ledger_to_channel, list_channel_fund_ledgers, list_contract_fund_allocations, list_finance_invoice_channel_ledger_candidates, list_finance_invoice_contract_ledger_candidates, list_matchable_fund_ledgers
@@ -122,6 +124,65 @@ def _seed_user(db_session) -> UnifiedUser:
 def _confirm_deal_request(data: dict) -> CConfirmDealRequest:
     """Build a C-end deal request with the now-required deal remark."""
     return CConfirmDealRequest.model_validate({"remark": "测试成交备注编码QDPEL000297", **data})
+
+
+def test_update_receipt_account_can_keep_existing_account_no(db_session) -> None:
+    """Verify receipt-account edits can keep the stored account number unchanged."""
+    user = _seed_user(db_session)
+    subject = SystemBusinessSubject(
+        id=1,
+        subject_code="SUBJECT001",
+        subject_name="测试主体",
+        seller_tax_no="91500100000000000X",
+        default_tax_rate=0.06,
+        goods_code="3070202000000000000",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(subject)
+    db_session.commit()
+
+    created = create_receipt_account(
+        db_session,
+        SystemReceiptAccountCreateRequest.model_validate(
+            {
+                "businessSubjectId": subject.id,
+                "accountName": "测试扫码账户",
+                "bankName": "测试银行",
+                "accountNo": "6222020202020202",
+                "accountType": "SCAN_PAY",
+                "isDefault": True,
+                "status": "ACTIVE",
+            }
+        ),
+        user,
+    )
+    account = db_session.get(SystemReceiptAccount, created["id"])
+
+    updated = update_receipt_account(
+        db_session,
+        created["id"],
+        SystemReceiptAccountUpdateRequest.model_validate(
+            {
+                "businessSubjectId": subject.id,
+                "accountName": "测试对公账户",
+                "bankName": "测试银行",
+                "accountType": "BANK_TRANSFER",
+                "isDefault": True,
+                "status": "ACTIVE",
+            }
+        ),
+        user,
+    )
+
+    db_session.refresh(account)
+    assert account.account_no == "6222020202020202"
+    assert account.account_no_masked == "6222********0202"
+    assert account.account_type == "BANK_TRANSFER"
+    assert updated["accountType"] == "BANK_TRANSFER"
+    assert updated["accountNoMasked"] == "6222********0202"
 
 
 def _create_enterprise_and_opportunity(db_session, user: UnifiedUser, *, need_bidding: bool):
@@ -1848,6 +1909,54 @@ def test_confirm_c_deal_allows_direct_payment_without_contract_when_no_channel(d
     assert result["contract"] is None
     assert result["order"]["channelId"] is None
     assert result["order"]["contractId"] is None
+
+
+def test_confirm_c_deal_allows_scan_pay_without_channel(db_session, monkeypatch) -> None:
+    """Verify scan-pay deals keep an independent payment method code."""
+    monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+    subject = SystemBusinessSubject(
+        id=1,
+        subject_code="SCANPAY001",
+        subject_name="扫码支付主体",
+        seller_tax_no="91500100000000009X",
+        default_tax_rate=0.06,
+        goods_code="3070202000000000000",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(subject)
+    db_session.commit()
+
+    result = confirm_c_deal(
+        db_session,
+        _confirm_deal_request(
+            {
+                "sourceType": "manual",
+                "studentDealMode": "NEW",
+                "customerName": "扫码支付客户",
+                "phone": "13500135009",
+                "idCardNo": "110101199505053465",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "productId": product.id,
+                "dealPayMethod": "SCAN_PAY",
+                "businessSubjectId": subject.id,
+                "amount": 1280.0,
+                "serviceFirst": False,
+            }
+        ),
+        user,
+    )
+
+    order = db_session.query(COrder).filter(COrder.id == result["order"]["id"]).one()
+    assert order.deal_pay_method == "SCAN_PAY"
+    assert order.payment_business_subject_id == subject.id
+    assert order.payment_business_subject_name == subject.subject_name
 
 
 def test_confirm_c_deal_allows_bank_transfer_without_channel(db_session, monkeypatch) -> None:

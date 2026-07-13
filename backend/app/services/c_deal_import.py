@@ -53,6 +53,7 @@ C_DEAL_IMPORT_PAY_METHOD_LABELS = {
     "在线支付": "ONLINE",
     "线上支付": "ONLINE",
     "银联支付": "ONLINE",
+    "扫码支付": "SCAN_PAY",
     "对公转账": "BANK_TRANSFER",
     "银行转账": "BANK_TRANSFER",
     "转账": "BANK_TRANSFER",
@@ -162,12 +163,12 @@ def _resolve_c_deal_import_row(db: Session, row: CDealImportRowPayload) -> tuple
     if not product_name:
         errors.append("成交产品不能为空")
     if deal_pay_method not in DEAL_PAY_METHODS:
-        errors.append("支付方式不合法，请填写在线支付、对公转账或免费服务")
+        errors.append("支付方式不合法，请填写在线支付、扫码支付、对公转账或免费服务")
     if not remark:
         errors.append("备注不能为空")
     if deal_pay_method != "FREE_SERVICE" and training_fee_amount + appraisal_fee_amount <= 0:
         errors.append("培训费和鉴定费合计必须大于0")
-    if deal_pay_method in {"ONLINE", "BANK_TRANSFER"} and not business_subject_name:
+    if deal_pay_method in {"ONLINE", "SCAN_PAY", "BANK_TRANSFER"} and not business_subject_name:
         errors.append("支付主体不能为空")
     if deal_pay_method == "BANK_TRANSFER" and not row.service_first and not fund_ledger_no:
         errors.append("对公转账且非先服务后收费时，到账流水号不能为空")

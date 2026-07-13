@@ -154,6 +154,7 @@ RECEIVABLE_STATUS_LABELS = {
 
 DEAL_PAY_METHOD_LABELS = {
     "ONLINE": "在线支付",
+    "SCAN_PAY": "扫码支付",
     "BANK_TRANSFER": "对公转账",
     "FREE_SERVICE": "免费服务",
 }

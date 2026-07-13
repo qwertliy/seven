@@ -471,6 +471,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
   },
   DEAL_PAY_METHOD: {
     ONLINE: "在线支付",
+    SCAN_PAY: "扫码支付",
     BANK_TRANSFER: "对公转账",
     FREE_SERVICE: "免费服务",
   },
@@ -662,6 +663,7 @@ export const fixedEnumLabels: Record<string, Record<string, string>> = {
     CHINAUMS_BILLS_QR: "银联商务二维码",
     SIMULATED: "模拟支付",
     ONLINE: "在线支付",
+    SCAN_PAY: "扫码支付",
     BANK_TRANSFER: "对公转账",
     FREE_SERVICE: "免费服务",
     MANUAL: "手工录入",
@@ -1436,6 +1438,7 @@ export function ConfirmDealModal({
       dealPayMethod: normalizedDealPayMethod,
       businessSubjectId:
         normalizedDealPayMethod === "ONLINE" ||
+        normalizedDealPayMethod === "SCAN_PAY" ||
         normalizedDealPayMethod === "BANK_TRANSFER"
           ? values.businessSubjectId
           : undefined,
@@ -1966,7 +1969,7 @@ export function ConfirmDealModal({
         "depositEnabled",
         "serviceFirst",
       ] as string[];
-      if (effectiveDealPayMethod === "ONLINE") {
+      if (effectiveDealPayMethod === "ONLINE" || effectiveDealPayMethod === "SCAN_PAY") {
         names.push("businessSubjectId");
       }
       if (selectedDealPayMethod === "BANK_TRANSFER") {
@@ -2136,7 +2139,7 @@ export function ConfirmDealModal({
 
   useEffect(() => {
     if (!open) return;
-    if (effectiveDealPayMethod === "ONLINE") {
+    if (effectiveDealPayMethod === "ONLINE" || effectiveDealPayMethod === "SCAN_PAY") {
       const currentSubjectId = form.getFieldValue("businessSubjectId");
       if (defaultBusinessSubject && !currentSubjectId) {
         form.setFieldValue("businessSubjectId", defaultBusinessSubject.id);
@@ -2954,7 +2957,7 @@ export function ConfirmDealModal({
                 options={dealPayMethodOptions()}
               />
             </Form.Item>
-            {effectiveDealPayMethod === "ONLINE" ? (
+            {effectiveDealPayMethod === "ONLINE" || effectiveDealPayMethod === "SCAN_PAY" ? (
               <Form.Item
                 className="md:col-span-2"
                 label="支付主体"

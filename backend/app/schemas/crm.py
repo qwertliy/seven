@@ -294,7 +294,7 @@ class SystemReceiptAccountUpdateRequest(BaseModel):
     business_subject_id: int = Field(alias="businessSubjectId")
     account_name: str = Field(alias="accountName", min_length=1, max_length=128)
     bank_name: str | None = Field(default=None, alias="bankName", max_length=128)
-    account_no: str = Field(alias="accountNo", min_length=4, max_length=128)
+    account_no: str | None = Field(default=None, alias="accountNo", min_length=4, max_length=128)
     account_type: str = Field(default="BANK", alias="accountType", max_length=32)
     is_default: bool = Field(default=False, alias="isDefault")
     status: str = Field(default="ACTIVE", max_length=32)

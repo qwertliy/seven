@@ -1292,12 +1292,12 @@ def _resolve_product_change_payment_context(
     if _to_decimal(extra_payment_amount) <= 0:
         return None, None, None, None
     deal_pay_method = (payload.deal_pay_method or "ONLINE").strip().upper()
-    if deal_pay_method not in {"ONLINE", "BANK_TRANSFER"}:
+    if deal_pay_method not in {"ONLINE", "SCAN_PAY", "BANK_TRANSFER"}:
         raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-METHOD-001", "产品变更补款支付方式不合法", 400)
     subject = None
     receipt_account = None
     ledger = None
-    if deal_pay_method == "ONLINE":
+    if deal_pay_method in {"ONLINE", "SCAN_PAY"}:
         if payload.business_subject_id is None:
             raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-SUBJECT-001", "在线支付请选择支付主体", 400)
         subject = _active_business_subject_or_none(db, payload.business_subject_id)
@@ -1934,7 +1934,7 @@ def create_product_change_payment_qrcode(db: Session, application_id: int, expir
     _assert_c_order_access(db, current_user, order)
     if item.change_status not in {"PENDING_EXTRA_PAYMENT", "EXTRA_PAYMENT_PENDING_CONFIRM"}:
         raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-STATUS", "当前产品变更申请无需补款", 400)
-    if item.deal_pay_method and item.deal_pay_method != "ONLINE":
+    if item.deal_pay_method and item.deal_pay_method not in {"ONLINE", "SCAN_PAY"}:
         raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-METHOD-002", "当前产品变更申请不是在线支付补款", 400)
     subject = _active_business_subject_or_none(db, item.payment_business_subject_id) or _ensure_order_payment_subject(db, order)
     if subject is None:
@@ -2008,7 +2008,7 @@ def create_product_change_payment_qrcode(db: Session, application_id: int, expir
     item.payment_business_subject_id = payment_subject.id
     item.payment_business_subject_name = payment_subject.subject_name
     item.payment_business_subject_snapshot = _business_subject_snapshot(payment_subject)
-    item.deal_pay_method = "ONLINE"
+    item.deal_pay_method = item.deal_pay_method or "ONLINE"
     item.extra_payment_order_id = payment_order.id
     item.change_status = "EXTRA_PAYMENT_PENDING_CONFIRM"
     item.updated_by = current_user.id

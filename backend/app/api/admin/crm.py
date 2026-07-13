@@ -1052,6 +1052,7 @@ def list_c_orders_route(
     status: str | None = Query(default=None),
     payment_status: str | None = Query(default=None, alias="paymentStatus"),
     invoice_status: str | None = Query(default=None, alias="invoiceStatus"),
+    payment_business_subject_id: int | None = Query(default=None, alias="paymentBusinessSubjectId"),
     company_id: int | None = Query(default=None, alias="companyId"),
     site_id: int | None = Query(default=None, alias="siteId"),
     channel_id: int | None = Query(default=None, alias="channelId"),
@@ -1082,6 +1083,7 @@ def list_c_orders_route(
         status=status,
         payment_status=payment_status,
         invoice_status=invoice_status,
+        payment_business_subject_id=payment_business_subject_id,
         company_id=company_id,
         site_id=site_id,
         channel_id=channel_id,
@@ -1119,6 +1121,7 @@ def export_c_orders_route(
     status: str | None = Query(default=None),
     payment_status: str | None = Query(default=None, alias="paymentStatus"),
     invoice_status: str | None = Query(default=None, alias="invoiceStatus"),
+    payment_business_subject_id: int | None = Query(default=None, alias="paymentBusinessSubjectId"),
     company_id: int | None = Query(default=None, alias="companyId"),
     site_id: int | None = Query(default=None, alias="siteId"),
     channel_id: int | None = Query(default=None, alias="channelId"),
@@ -1147,6 +1150,7 @@ def export_c_orders_route(
         status=status,
         payment_status=payment_status,
         invoice_status=invoice_status,
+        payment_business_subject_id=payment_business_subject_id,
         company_id=company_id,
         site_id=site_id,
         channel_id=channel_id,
@@ -2027,7 +2031,15 @@ def list_business_subjects_route(
 @router.get("/settings/business-subjects/options")
 def list_business_subject_options_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_any_permission("settings:business-subject", "settings:receipt-account", "crm:c-deal:create", "crm:c-deal:invoice-apply")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission(
+            "settings:business-subject",
+            "settings:receipt-account",
+            "crm:c-deal:create",
+            "crm:c-deal:list",
+            "crm:c-deal:invoice-apply",
+        )
+    ),
 ):
     """List active business subject options."""
     _ = current_user

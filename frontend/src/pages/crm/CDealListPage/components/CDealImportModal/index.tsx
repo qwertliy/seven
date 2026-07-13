@@ -45,7 +45,7 @@ const TEMPLATE_COLUMNS = [
   "备注",
 ];
 
-const PAY_METHOD_LABELS = new Set(["在线支付", "线上支付", "银联支付", "对公转账", "银行转账", "转账", "免费服务"]);
+const PAY_METHOD_LABELS = new Set(["在线支付", "线上支付", "银联支付", "扫码支付", "对公转账", "银行转账", "转账", "免费服务"]);
 const REGION_LABELS = new Set(["主城", "区县", "省外"]);
 
 function normalizeCellValue(value: unknown) {
@@ -105,7 +105,7 @@ function validateImportRow(row: CDealImportRowPayload) {
   if (row.idCardNo && !/(^\d{15}$)|(^\d{17}[\dXx]$)/.test(row.idCardNo)) errors.push("身份证号码格式不正确");
   if (row.sexLabel && !["男", "女", "MALE", "FEMALE", "1", "2"].includes(row.sexLabel)) errors.push("性别不合法");
   if (row.studentRegionTypeLabel && !REGION_LABELS.has(row.studentRegionTypeLabel)) errors.push("地区请填写主城、区县或省外");
-  if (row.dealPayMethodLabel && !PAY_METHOD_LABELS.has(row.dealPayMethodLabel)) errors.push("支付方式请填写在线支付、对公转账或免费服务");
+  if (row.dealPayMethodLabel && !PAY_METHOD_LABELS.has(row.dealPayMethodLabel)) errors.push("支付方式请填写在线支付、扫码支付、对公转账或免费服务");
   if (Number.isNaN(row.trainingFeeAmount)) errors.push("培训费必须是数字");
   if (Number.isNaN(row.appraisalFeeAmount)) errors.push("鉴定费必须是数字");
   const trainingFeeAmount = Number(row.trainingFeeAmount || 0);
@@ -115,7 +115,7 @@ function validateImportRow(row: CDealImportRowPayload) {
   if (row.dealPayMethodLabel !== "免费服务" && trainingFeeAmount + appraisalFeeAmount <= 0) {
     errors.push("非免费服务订单的培训费和鉴定费合计必须大于0");
   }
-  if (["在线支付", "线上支付", "银联支付", "对公转账", "银行转账", "转账"].includes(row.dealPayMethodLabel || "") && !row.businessSubjectName) {
+  if (["在线支付", "线上支付", "银联支付", "扫码支付", "对公转账", "银行转账", "转账"].includes(row.dealPayMethodLabel || "") && !row.businessSubjectName) {
     errors.push("支付主体不能为空");
   }
   if (["对公转账", "银行转账", "转账"].includes(row.dealPayMethodLabel || "") && !row.serviceFirst && !row.fundLedgerNo) {
@@ -284,7 +284,26 @@ function CDealImportModal({ open, onClose, onImported }: CDealImportModalProps) 
     }
     setImporting(true);
     try {
-      const result = await importCDeals(rows.map(({ clientErrors, serverErrors, status, orderNo, ...row }) => row));
+      const result = await importCDeals(
+        rows.map((row) => ({
+          customerName: row.customerName,
+          phone: row.phone,
+          idCardNo: row.idCardNo,
+          sexLabel: row.sexLabel,
+          education: row.education,
+          studentRegionTypeLabel: row.studentRegionTypeLabel,
+          isEmployed: row.isEmployed,
+          siteName: row.siteName,
+          trainingFeeAmount: row.trainingFeeAmount,
+          appraisalFeeAmount: row.appraisalFeeAmount,
+          productName: row.productName,
+          dealPayMethodLabel: row.dealPayMethodLabel,
+          businessSubjectName: row.businessSubjectName,
+          serviceFirst: row.serviceFirst,
+          fundLedgerNo: row.fundLedgerNo,
+          remark: row.remark,
+        })),
+      );
       const nextRows = mergeServerResult(rows, result);
       setRows(nextRows);
       if (result.failedCount > 0) {

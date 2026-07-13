@@ -993,11 +993,13 @@ const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
   },
   dealPayMethod: {
     ONLINE: "在线支付",
+    SCAN_PAY: "扫码支付",
     BANK_TRANSFER: "对公转账",
     FREE_SERVICE: "免费服务",
   },
   deal_pay_method: {
     ONLINE: "在线支付",
+    SCAN_PAY: "扫码支付",
     BANK_TRANSFER: "对公转账",
     FREE_SERVICE: "免费服务",
   },

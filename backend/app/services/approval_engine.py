@@ -2313,7 +2313,7 @@ def _build_c_order_low_price_title(item: COrder) -> str:
 
 def _deal_pay_method_label(value: str | None) -> str | None:
     """Return the Chinese label for one deal payment method."""
-    return {"ONLINE": "在线支付", "BANK_TRANSFER": "对公转账", "FREE_SERVICE": "免费服务"}.get(value or "", value)
+    return {"ONLINE": "在线支付", "SCAN_PAY": "扫码支付", "BANK_TRANSFER": "对公转账", "FREE_SERVICE": "免费服务"}.get(value or "", value)
 
 
 def _build_c_service_first_snapshot(db: Session, item: COrder, applicant: UnifiedUser) -> dict[str, Any]:

@@ -1346,7 +1346,7 @@ export type COrderProductChangeApplication = COrderProductChangePreview & {
   extraPaymentOrderId?: number;
   extraFundLedgerId?: number;
   extraPaymentPaid?: boolean;
-  dealPayMethod?: "ONLINE" | "BANK_TRANSFER";
+  dealPayMethod?: "ONLINE" | "SCAN_PAY" | "BANK_TRANSFER";
   paymentBusinessSubjectId?: number;
   paymentBusinessSubjectName?: string;
   receiptAccountId?: number;
@@ -1516,7 +1516,7 @@ export type CConfirmDealPayload = {
   productId: number;
   channelId?: number;
   supplierProductPriceId?: number;
-  dealPayMethod?: "ONLINE" | "BANK_TRANSFER" | "FREE_SERVICE";
+  dealPayMethod?: "ONLINE" | "SCAN_PAY" | "BANK_TRANSFER" | "FREE_SERVICE";
   depositEnabled?: boolean;
   depositAmount?: number;
   businessSubjectId?: number;
@@ -1553,7 +1553,7 @@ export type COrderSkuPurchasePayload = {
   skuId: number;
   quantity?: number;
   amount?: number;
-  dealPayMethod?: "ONLINE" | "BANK_TRANSFER";
+  dealPayMethod?: "ONLINE" | "SCAN_PAY" | "BANK_TRANSFER";
   businessSubjectId?: number;
   receiptAccountId?: number;
   remark?: string;
@@ -2285,6 +2285,10 @@ export type ReceiptAccountPayload = {
   isDefault: boolean;
   status: string;
   remark?: string;
+};
+
+export type ReceiptAccountUpdatePayload = Omit<ReceiptAccountPayload, "accountNo"> & {
+  accountNo?: string;
 };
 
 export type ReceiptAccountListResponse = {
@@ -3250,6 +3254,7 @@ export type CDealQueryParams = {
   status?: string;
   paymentStatus?: string;
   invoiceStatus?: string;
+  paymentBusinessSubjectId?: number;
   companyId?: number;
   siteId?: number;
   channelId?: number;
@@ -3503,7 +3508,7 @@ export async function createCOrderProductChangeApplication(
     discountAmount?: number;
     discountReason?: string;
     changeReason: string;
-    dealPayMethod?: "ONLINE" | "BANK_TRANSFER";
+    dealPayMethod?: "ONLINE" | "SCAN_PAY" | "BANK_TRANSFER";
     businessSubjectId?: number;
     receiptAccountId?: number;
     fundLedgerId?: number;
@@ -4275,7 +4280,7 @@ export async function createReceiptAccount(payload: ReceiptAccountPayload) {
   return response.data.data;
 }
 
-export async function updateReceiptAccount(id: number, payload: ReceiptAccountPayload) {
+export async function updateReceiptAccount(id: number, payload: ReceiptAccountUpdatePayload) {
   const response = await apiClient.put<ApiResponse<ReceiptAccountItem>>(
     `/api/admin/settings/receipt-accounts/${id}`,
     payload,

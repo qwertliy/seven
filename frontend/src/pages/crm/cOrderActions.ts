@@ -45,7 +45,7 @@ export function canShowCOrderOnlinePay(order?: COrderItem | null) {
   if (order.status === "FREE_SERVICE") return false;
   if (order.paymentStatus === "PAID" || order.paymentStatus === "FREE_SERVICE") return false;
   if (!PAYABLE_ORDER_STATUSES.has(order.status)) return false;
-  return (order.dealPayMethod || "ONLINE") === "ONLINE";
+  return ["ONLINE", "SCAN_PAY"].includes(order.dealPayMethod || "ONLINE");
 }
 
 /**
@@ -62,7 +62,7 @@ export function orderForAutoOnlinePayment(order: COrderItem, payload: CConfirmDe
         ? payload.businessSubjectId || order.paymentBusinessSubjectId
         : order.paymentBusinessSubjectId,
   };
-  if (dealPayMethod !== "ONLINE") return null;
+  if (!["ONLINE", "SCAN_PAY"].includes(dealPayMethod)) return null;
   return canShowCOrderOnlinePay(nextOrder) ? nextOrder : null;
 }
 

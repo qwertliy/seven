@@ -33,9 +33,11 @@ import {
   fetchCDeals,
   fetchCOrderProductChangeCandidates,
   fetchMatchableFundLedgers,
+  fetchBusinessSubjectOptions,
   exportCDeals,
   refreshCDealHanlianSync,
   signCContract,
+  type BusinessSubjectItem,
   type CContractSignInitiation,
   type CDealQueryParams,
   type CPaymentHanlianSyncRecord,
@@ -317,6 +319,7 @@ type DealSearchFilters = {
   channelId?: number;
   hasInvoice?: boolean;
   invoiceStatus?: string;
+  paymentBusinessSubjectId?: number;
   productSelection?: ProductCascadeValue;
   ownerId?: number;
   teacherId?: number;
@@ -361,6 +364,9 @@ function CDealListPage() {
   const [channelOptions, setChannelOptions] = useState<
     SystemOrderChannelOption[]
   >([]);
+  const [paymentBusinessSubjects, setPaymentBusinessSubjects] = useState<
+    BusinessSubjectItem[]
+  >([]);
   const [fieldOptions, setFieldOptions] = useState<FieldOptionGroups>({});
   const [ownerScopeType, setOwnerScopeType] = useState("SELF");
   const [submittedFilters, setSubmittedFilters] = useState<DealSearchFilters>({
@@ -370,6 +376,7 @@ function CDealListPage() {
     channelId: undefined,
     hasInvoice: undefined,
     invoiceStatus: undefined,
+    paymentBusinessSubjectId: undefined,
     productSelection: undefined,
     ownerId: undefined,
     teacherId: undefined,
@@ -393,6 +400,8 @@ function CDealListPage() {
   const [channelId, setChannelId] = useState<number>();
   const [hasInvoice, setHasInvoice] = useState<boolean | undefined>();
   const [invoiceStatus, setInvoiceStatus] = useState<string>();
+  const [paymentBusinessSubjectId, setPaymentBusinessSubjectId] =
+    useState<number>();
   const [createdRangeKey, setCreatedRangeKey] =
     useState<CreatedRangeKey>("all");
   const [createdAtRange, setCreatedAtRange] = useState<DateRangeValue>(null);
@@ -768,17 +777,20 @@ function CDealListPage() {
 
   const loadMeta = async () => {
     try {
-      const [meta, options, sites, channels] = await Promise.all([
-        fetchCCrmMetaOptions(),
-        fetchCFieldOptions(),
-        fetchOrganizationSiteOptions(),
-        fetchSystemOrderChannelOptions(),
-      ]);
+      const [meta, options, sites, channels, paymentSubjects] =
+        await Promise.all([
+          fetchCCrmMetaOptions(),
+          fetchCFieldOptions(),
+          fetchOrganizationSiteOptions(),
+          fetchSystemOrderChannelOptions(),
+          fetchBusinessSubjectOptions(),
+        ]);
       setUsers(meta.customerUsers);
       setOwnerScopeType(meta.customerOwnerScopeType);
       setFieldOptions(options);
       setSiteOptions(sites);
       setChannelOptions(channels);
+      setPaymentBusinessSubjects(paymentSubjects);
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "加载基础选项失败",
@@ -794,6 +806,7 @@ function CDealListPage() {
     siteId: submittedFilters.siteId,
     channelId: submittedFilters.channelId,
     hasInvoice: submittedFilters.hasInvoice,
+    paymentBusinessSubjectId: submittedFilters.paymentBusinessSubjectId,
     productId: submittedFilters.productSelection?.productId,
     certificateId: submittedFilters.productSelection?.certificateId,
     workTypeId: submittedFilters.productSelection?.workTypeId,
@@ -880,6 +893,9 @@ function CDealListPage() {
       invoiceStatus: hasPatch("invoiceStatus")
         ? patch.invoiceStatus
         : invoiceStatus,
+      paymentBusinessSubjectId: hasPatch("paymentBusinessSubjectId")
+        ? patch.paymentBusinessSubjectId
+        : paymentBusinessSubjectId,
       productSelection: hasPatch("productSelection")
         ? patch.productSelection
         : productSelection,
@@ -1231,6 +1247,7 @@ function CDealListPage() {
     setSiteId(undefined);
     setChannelId(undefined);
     setHasInvoice(undefined);
+    setPaymentBusinessSubjectId(undefined);
     setProductSelection(undefined);
     setCreatedRangeKey("all");
     setCreatedAtRange(null);
@@ -1246,6 +1263,7 @@ function CDealListPage() {
       channelId: undefined,
       hasInvoice: undefined,
       invoiceStatus: undefined,
+      paymentBusinessSubjectId: undefined,
       productSelection: undefined,
       ownerId: undefined,
       teacherId: undefined,
@@ -1602,6 +1620,22 @@ function CDealListPage() {
                 { value: true, label: "是" },
                 { value: false, label: "否" },
               ]}
+            />
+          </div>
+          <div className="c-deal-filter-payment-subject">
+            <label className="prototype-filter-label">支付主体</label>
+            <Select
+              allowClear
+              showSearch
+              placeholder="全部支付主体"
+              value={paymentBusinessSubjectId}
+              onChange={(value) =>
+                setPaymentBusinessSubjectId(value as number | undefined)
+              }
+              options={paymentBusinessSubjects.map((item) => ({
+                value: item.id,
+                label: item.subjectName,
+              }))}
             />
           </div>
           <div className="c-deal-filter-product">
@@ -2237,8 +2271,7 @@ function CDealListPage() {
             } else if (
               !shouldWaitApproval &&
               result.order.paymentStatus === "PARTIAL" &&
-              (result.order.dealPayMethod || payload.dealPayMethod || "ONLINE") ===
-                "ONLINE"
+              ["ONLINE", "SCAN_PAY"].includes(result.order.dealPayMethod || payload.dealPayMethod || "ONLINE")
             ) {
               void openPaymentOrder(result.order);
             } else {
