@@ -149,6 +149,15 @@ def _normalize_text(value: str | None) -> str | None:
     return normalized or None
 
 
+def _json_text_ilike(column: Any, keyword: str) -> Any:
+    """Return a cross-database fuzzy match condition for JSON text values."""
+    escaped_keyword = json.dumps(keyword, ensure_ascii=True)[1:-1]
+    conditions = [cast(column, String).ilike(f"%{keyword}%")]
+    if escaped_keyword and escaped_keyword != keyword:
+        conditions.append(cast(column, String).ilike(f"%{escaped_keyword}%"))
+    return or_(*conditions)
+
+
 def _serialize_time(value: datetime | None) -> str | None:
     """Serialize a datetime value for API responses."""
     return value.isoformat() if value else None
@@ -250,13 +259,14 @@ def serialize_schedule(item: EducationSchedule) -> dict[str, Any]:
     """Serialize one education schedule row."""
     teacher_ids = item.teacher_ids or ([item.teacher_id] if item.teacher_id is not None else [])
     teacher_names = item.teacher_names or ([item.teacher_name] if item.teacher_name else [])
+    display_teacher_name = "、".join(teacher_names) if teacher_names else item.teacher_name
     return {
         "id": item.id,
         "courseName": item.course_name,
         "certificateShortName": item.certificate_short_name or _certificate_short_name_from_course(item.course_name),
         "courseType": item.course_type,
         "teacherId": item.teacher_id,
-        "teacherName": item.teacher_name,
+        "teacherName": display_teacher_name,
         "teacherIds": teacher_ids,
         "teacherNames": teacher_names,
         "siteId": item.site_id,
@@ -2421,15 +2431,16 @@ def list_schedules(
             or_(
                 EducationSchedule.course_name.ilike(like),
                 EducationSchedule.teacher_name.ilike(like),
-                cast(EducationSchedule.teacher_names, String).ilike(like),
+                _json_text_ilike(EducationSchedule.teacher_names, normalized_keyword),
                 EducationSchedule.site_name.ilike(like),
             )
         )
     if course_type:
         query = query.filter(EducationSchedule.course_type == course_type)
     if teacher_name:
-        like = f"%{teacher_name.strip()}%"
-        query = query.filter(or_(EducationSchedule.teacher_name.ilike(like), cast(EducationSchedule.teacher_names, String).ilike(like)))
+        normalized_teacher_name = teacher_name.strip()
+        like = f"%{normalized_teacher_name}%"
+        query = query.filter(or_(EducationSchedule.teacher_name.ilike(like), _json_text_ilike(EducationSchedule.teacher_names, normalized_teacher_name)))
     if site_id is not None:
         query = query.filter(EducationSchedule.site_id == site_id)
     if status:
@@ -2488,13 +2499,16 @@ def list_teaching_plans(
             or_(
                 EducationSchedule.course_name.ilike(like),
                 EducationSchedule.teacher_name.ilike(like),
+                _json_text_ilike(EducationSchedule.teacher_names, normalized_keyword),
                 EducationSchedule.site_name.ilike(like),
             )
         )
     if course_type:
         query = query.filter(EducationSchedule.course_type == course_type)
     if teacher_name:
-        query = query.filter(EducationSchedule.teacher_name.ilike(f"%{teacher_name.strip()}%"))
+        normalized_teacher_name = teacher_name.strip()
+        like = f"%{normalized_teacher_name}%"
+        query = query.filter(or_(EducationSchedule.teacher_name.ilike(like), _json_text_ilike(EducationSchedule.teacher_names, normalized_teacher_name)))
     if site_id is not None:
         query = query.filter(EducationSchedule.site_id == site_id)
     if status:

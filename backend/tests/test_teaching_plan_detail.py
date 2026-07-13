@@ -10,6 +10,7 @@ from app.models.booking import EducationClass, EducationClassStudent, EducationS
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.business import COrder, Student
 from app.services.booking import get_teaching_plan_detail, list_teaching_plan_eligible_students
+from app.services.booking import list_teaching_plans
 
 
 def _db_session():
@@ -101,6 +102,37 @@ def test_teaching_plan_detail_students_include_product_name_and_class() -> None:
         assert detail["students"][0]["productName"] == "测试报名产品"
         assert detail["students"][0]["classId"] == class_item.id
         assert detail["students"][0]["className"] == "测试分班班级"
+    finally:
+        db.close()
+
+
+def test_teaching_plan_list_uses_multiple_teacher_names_and_filters_them() -> None:
+    """Verify teaching plan list displays and searches all schedule teacher names."""
+    db = _db_session()
+    try:
+        schedule = EducationSchedule(
+            id=1,
+            course_name="多讲师课程",
+            certificate_short_name="证书A",
+            course_type="OFFLINE",
+            teacher_id=1,
+            teacher_name="旧主讲师",
+            teacher_ids=[1, 2],
+            teacher_names=["张老师", "李老师"],
+            site_id=1,
+            start_time=datetime(2026, 7, 10, 9, 0, 0),
+            end_time=datetime(2026, 7, 10, 12, 0, 0),
+            status="CONFIRMED",
+            is_deleted=False,
+        )
+        db.add(schedule)
+        db.commit()
+
+        rows, total = list_teaching_plans(db, teacher_name="李老师", page=1, page_size=10)
+
+        assert total == 1
+        assert rows[0]["teacherName"] == "张老师、李老师"
+        assert rows[0]["teacherNames"] == ["张老师", "李老师"]
     finally:
         db.close()
 

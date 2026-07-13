@@ -214,6 +214,14 @@ function resolveCourseNameClassName(value?: string | null) {
   return "teaching-plan-course-name";
 }
 
+function formatTeacherNames(item?: Pick<TeachingPlanItem, "teacherName" | "teacherNames"> | null) {
+  const names = item?.teacherNames?.filter(Boolean);
+  if (names?.length) {
+    return names.join("、");
+  }
+  return item?.teacherName || "-";
+}
+
 type TeachingPlanStatCardProps = {
   title: string;
   value: string | number;
@@ -699,7 +707,7 @@ function TeachingPlanPage() {
         </button>
       ),
     },
-    { title: "讲师", dataIndex: "teacherName", width: 120, render: (value) => value || "-" },
+    { title: "讲师", dataIndex: "teacherName", width: 180, render: (_, record) => formatTeacherNames(record) },
     { title: "站点", dataIndex: "siteName", width: 150, render: (value) => value || "-" },
     {
       title: "上课时间",
@@ -972,7 +980,7 @@ function TeachingPlanPage() {
               <Descriptions bordered size="small" column={{ xs: 1, md: 2 }}>
                 <Descriptions.Item label="课程名称">{activePlan.courseName}</Descriptions.Item>
                 <Descriptions.Item label="课程类型">{COURSE_TYPE_LABELS[activePlan.courseType]}</Descriptions.Item>
-                <Descriptions.Item label="讲师">{activePlan.teacherName || "-"}</Descriptions.Item>
+                <Descriptions.Item label="讲师">{formatTeacherNames(activePlan)}</Descriptions.Item>
                 <Descriptions.Item label="站点">{activePlan.siteName || "-"}</Descriptions.Item>
                 <Descriptions.Item label="上课日期">{formatDate(activePlan.startTime)}</Descriptions.Item>
                 <Descriptions.Item label="上课时间">
