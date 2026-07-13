@@ -65,6 +65,7 @@ import ProductChangePaymentModal from "@/pages/crm/components/ProductChangePayme
 import StudentReplacementApplicationDrawer from "@/pages/crm/components/StudentReplacementApplicationDrawer";
 import COrderActions from "@/pages/crm/components/COrderActions";
 import COrderDetailDrawer from "@/pages/crm/components/COrderDetailDrawer";
+import CDealImportModal from "./components/CDealImportModal";
 import StudentMaterialModal from "@/pages/education/FireOperatorLifecyclePage/StudentMaterialModal";
 import RebateApplicationSubmitDrawer from "@/components/finance/RebateApplicationSubmitDrawer";
 import InvoiceApprovalSubmitDrawer from "@/components/finance/InvoiceApprovalSubmitDrawer";
@@ -460,6 +461,7 @@ function CDealListPage() {
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [invoiceOrders, setInvoiceOrders] = useState<COrderItem[]>([]);
   const [dealOpen, setDealOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [dealSubmitting, setDealSubmitting] = useState(false);
   const [contractSigningOrderId, setContractSigningOrderId] =
     useState<number>();
@@ -1508,6 +1510,14 @@ function CDealListPage() {
             添加成交
           </Button>
         </PermissionControl>
+        <PermissionControl permission="crm:c-deal:import">
+          <Button
+            className="c-deal-action-button"
+            onClick={() => setImportOpen(true)}
+          >
+            导入成交
+          </Button>
+        </PermissionControl>
         <PermissionControl permission="crm:c-deal:export">
           <Button
             className="c-deal-action-button c-deal-action-export"
@@ -2147,6 +2157,14 @@ function CDealListPage() {
         onSubmitted={async () => {
           await loadData();
           setSelectedOrderIds([]);
+        }}
+      />
+      <CDealImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImported={async () => {
+          await loadData();
+          setImportOpen(false);
         }}
       />
       <Modal

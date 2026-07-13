@@ -74,7 +74,11 @@ function FundLedgerExactSearch({
           value={ledgerNo}
           placeholder={placeholder}
           onChange={(event) => setLedgerNo(event.target.value)}
-          onPressEnter={() => void search()}
+          onPressEnter={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            void search();
+          }}
         />
         <Button icon={<Search size={16} />} loading={loading} disabled={disabled} onClick={() => void search()}>
           搜索

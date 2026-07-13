@@ -3221,6 +3221,59 @@ export async function exportCDeals(params?: Omit<CDealQueryParams, "page" | "pag
   return response.data;
 }
 
+export type CDealImportRowPayload = {
+  rowNo: number;
+  customerName?: string;
+  phone?: string;
+  idCardNo?: string;
+  sexLabel?: string;
+  education?: string;
+  studentRegionTypeLabel?: string;
+  isEmployed?: boolean;
+  siteName?: string;
+  channelName?: string;
+  trainingFeeAmount?: number;
+  appraisalFeeAmount?: number;
+  productName?: string;
+  dealPayMethodLabel?: string;
+  businessSubjectName?: string;
+  serviceFirst?: boolean;
+  fundLedgerNo?: string;
+  remark?: string;
+};
+
+export type CDealImportResultRow = {
+  rowNo: number;
+  status: "PENDING" | "SUCCESS" | "FAILED";
+  orderId?: number;
+  orderNo?: string;
+  errors: string[];
+};
+
+export type CDealImportResult = {
+  total: number;
+  successCount: number;
+  failedCount: number;
+  importedOrderIds: number[];
+  approvalInstanceIds?: number[];
+  rows: CDealImportResultRow[];
+};
+
+export async function downloadCDealImportTemplate() {
+  const response = await apiClient.get<Blob>("/api/admin/crm/c-deals/import-template", {
+    responseType: "blob",
+  });
+  return response.data;
+}
+
+export async function importCDeals(rows: CDealImportRowPayload[]) {
+  const response = await apiClient.post<ApiResponse<CDealImportResult>>(
+    "/api/admin/crm/c-deals/import",
+    { rows },
+  );
+  return response.data.data;
+}
+
 export async function fetchCDealDetail(id: number) {
   const response = await apiClient.get<ApiResponse<{
     order: COrderItem;
@@ -3888,6 +3941,7 @@ export async function createIncomeFundLedger(payload: FinanceFundLedgerIncomePay
 
 export async function fetchMatchableFundLedgers(params?: {
   receiptAccountId?: number;
+  businessSubjectId?: number;
   channelId?: number;
   keyword?: string;
   ledgerNo?: string;

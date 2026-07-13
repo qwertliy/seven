@@ -831,8 +831,33 @@ def _order_receipt_account_or_none(db: Session, order: COrder) -> SystemReceiptA
 
 def _apply_receipt_subject_filter(query, db: Session, account: SystemReceiptAccount):
     """Filter ledgers to the receipt account's business subject instead of one account only."""
+    return _apply_business_subject_filter(query, db, account.business_subject_id, fallback_account=account)
+
+
+def _apply_business_subject_filter(
+    query,
+    db: Session,
+    business_subject_id: int | None,
+    *,
+    fallback_account: SystemReceiptAccount | None = None,
+):
+    """Filter ledgers to one business subject using subject metadata and receipt accounts."""
     account_filters = []
-    for subject_account in _receipt_accounts_for_subject(db, account):
+    if business_subject_id is not None:
+        subject_accounts = (
+            db.query(SystemReceiptAccount)
+            .filter(
+                SystemReceiptAccount.business_subject_id == business_subject_id,
+                SystemReceiptAccount.is_deleted.is_(False),
+                SystemReceiptAccount.status == "ACTIVE",
+            )
+            .all()
+        )
+    elif fallback_account is not None:
+        subject_accounts = _receipt_accounts_for_subject(db, fallback_account)
+    else:
+        subject_accounts = []
+    for subject_account in subject_accounts:
         account_name, account_no_masked = _receipt_account_identity(subject_account)
         conditions = []
         if account_name:
@@ -842,11 +867,11 @@ def _apply_receipt_subject_filter(query, db: Session, account: SystemReceiptAcco
         if conditions:
             account_filters.append(and_(*conditions))
     raw_filters = []
-    if account.business_subject_id is not None:
+    if business_subject_id is not None:
         raw_filters.extend(
             [
-                FinanceFundLedger.raw_payload["businessSubjectId"].as_string() == str(account.business_subject_id),
-                FinanceFundLedger.raw_payload["business_subject_id"].as_string() == str(account.business_subject_id),
+                FinanceFundLedger.raw_payload["businessSubjectId"].as_string() == str(business_subject_id),
+                FinanceFundLedger.raw_payload["business_subject_id"].as_string() == str(business_subject_id),
             ]
         )
     filters = [*account_filters, *raw_filters]
@@ -936,6 +961,7 @@ def _matchable_fund_ledgers_query(
     current_user: UnifiedUser,
     *,
     receipt_account_id: int | None = None,
+    business_subject_id: int | None = None,
     channel_id: int | None = None,
     keyword: str | None = None,
     ledger_no: str | None = None,
@@ -957,6 +983,8 @@ def _matchable_fund_ledgers_query(
     if receipt_account_id is not None:
         account = _receipt_account_or_404(db, receipt_account_id)
         query = _apply_receipt_subject_filter(query, db, account)
+    elif business_subject_id is not None:
+        query = _apply_business_subject_filter(query, db, business_subject_id)
     if channel_id is not None:
         query = query.filter(or_(FinanceFundLedger.channel_id.is_(None), FinanceFundLedger.channel_id == channel_id))
     if ledger_no:
@@ -979,6 +1007,7 @@ def list_matchable_fund_ledgers(
     current_user: UnifiedUser,
     *,
     receipt_account_id: int | None = None,
+    business_subject_id: int | None = None,
     channel_id: int | None = None,
     keyword: str | None = None,
     ledger_no: str | None = None,
@@ -986,7 +1015,15 @@ def list_matchable_fund_ledgers(
     page_size: int = 10,
 ):
     """List income fund ledgers that can still be allocated."""
-    query = _matchable_fund_ledgers_query(db, current_user, receipt_account_id=receipt_account_id, channel_id=channel_id, keyword=keyword, ledger_no=ledger_no)
+    query = _matchable_fund_ledgers_query(
+        db,
+        current_user,
+        receipt_account_id=receipt_account_id,
+        business_subject_id=business_subject_id,
+        channel_id=channel_id,
+        keyword=keyword,
+        ledger_no=ledger_no,
+    )
     total = query.count()
     rows = query.order_by(FinanceFundLedger.occurred_at.desc().nullslast(), FinanceFundLedger.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
