@@ -172,6 +172,7 @@ export type EducationClassAssignmentStats = {
   pendingCount: number;
   autoAssignedCount: number;
   manualAssignedCount: number;
+  todayHeadTeacherAssignedCount: number;
   totalCount: number;
 };
 

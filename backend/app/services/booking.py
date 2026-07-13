@@ -768,10 +768,19 @@ def get_class_assignment_stats(db: Session) -> dict[str, int]:
     failed_count = base.filter(EducationClassAssignmentRecord.status == "FAILED").count()
     success_count = base.filter(EducationClassAssignmentRecord.status == "SUCCESS").count()
     ignored_count = base.filter(EducationClassAssignmentRecord.status == "IGNORED").count()
+    today_start = datetime.combine(date.today(), time.min)
+    today_end = datetime.combine(date.today(), time.max)
+    today_head_teacher_assigned_count = base.filter(
+        EducationClassAssignmentRecord.status.in_(["SUCCESS", "IGNORED"]),
+        EducationClassAssignmentRecord.head_teacher_id.is_not(None),
+        EducationClassAssignmentRecord.handled_at >= today_start,
+        EducationClassAssignmentRecord.handled_at <= today_end,
+    ).count()
     return {
         "pendingCount": failed_count,
         "autoAssignedCount": success_count,
         "manualAssignedCount": ignored_count,
+        "todayHeadTeacherAssignedCount": today_head_teacher_assigned_count,
         "totalCount": failed_count + success_count + ignored_count,
     }
 

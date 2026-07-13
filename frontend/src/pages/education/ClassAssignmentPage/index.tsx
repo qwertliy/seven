@@ -44,6 +44,7 @@ const STATS_META = [
   { key: "pendingCount", label: "待分班" },
   { key: "autoAssignedCount", label: "已自动分班" },
   { key: "manualAssignedCount", label: "已手动分班" },
+  { key: "todayHeadTeacherAssignedCount", label: "班主任今日分配学员" },
 ] as const;
 
 const ASSIGNED_DATE_RANGE_OPTIONS = [
@@ -67,6 +68,7 @@ type ClassAssignmentStats = {
   pendingCount: number;
   autoAssignedCount: number;
   manualAssignedCount: number;
+  todayHeadTeacherAssignedCount: number;
   totalCount: number;
 };
 
@@ -136,7 +138,13 @@ function ClassAssignmentPage() {
   const [pendingState, setPendingState] = useState<ListState>(() => createListState());
   const [assignedState, setAssignedState] = useState<ListState>(() => createListState());
   const [statsLoading, setStatsLoading] = useState(false);
-  const [stats, setStats] = useState<ClassAssignmentStats>({ pendingCount: 0, autoAssignedCount: 0, manualAssignedCount: 0, totalCount: 0 });
+  const [stats, setStats] = useState<ClassAssignmentStats>({
+    pendingCount: 0,
+    autoAssignedCount: 0,
+    manualAssignedCount: 0,
+    todayHeadTeacherAssignedCount: 0,
+    totalCount: 0,
+  });
   const [productOptions, setProductOptions] = useState<CourseProductOption[]>([]);
   const [ruleOptions, setRuleOptions] = useState<EducationClassRuleItem[]>([]);
   const [classOptions, setClassOptions] = useState<EducationClassItem[]>([]);

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -62,8 +62,8 @@ def test_auto_class_lookup_is_limited_to_selected_head_teacher() -> None:
 def test_class_assignment_stats_counts_statuses() -> None:
     """Verify automatic class assignment stats map statuses into the new counters."""
     base = MagicMock()
-    base.filter.side_effect = [base, base, base, base]
-    base.count.side_effect = [3, 5, 2]
+    base.filter.side_effect = [base, base, base, base, base]
+    base.count.side_effect = [3, 5, 2, 0]
 
     db = MagicMock()
     db.query.return_value = base
@@ -74,8 +74,75 @@ def test_class_assignment_stats_counts_statuses() -> None:
         "pendingCount": 3,
         "autoAssignedCount": 5,
         "manualAssignedCount": 2,
+        "todayHeadTeacherAssignedCount": 0,
         "totalCount": 10,
     }
+
+
+def test_class_assignment_stats_counts_today_head_teacher_assigned_students() -> None:
+    """Verify class assignment stats count today's records assigned to head teachers."""
+    db = _db_session()
+    try:
+        today = datetime.now().replace(hour=10, minute=0, second=0, microsecond=0)
+        yesterday = today - timedelta(days=1)
+        db.add_all(
+            [
+                EducationClassAssignmentRecord(
+                    order_id=1,
+                    student_id=1,
+                    order_no="QDPEL000001",
+                    head_teacher_id=11,
+                    head_teacher_name_snapshot="班主任A",
+                    status="SUCCESS",
+                    retry_count=0,
+                    handled_at=today,
+                    source="ORDER_EFFECTIVE",
+                    is_deleted=False,
+                ),
+                EducationClassAssignmentRecord(
+                    order_id=2,
+                    student_id=2,
+                    order_no="QDPEL000002",
+                    head_teacher_id=12,
+                    head_teacher_name_snapshot="班主任B",
+                    status="IGNORED",
+                    retry_count=0,
+                    handled_at=today,
+                    source="MANUAL_ASSIGN",
+                    is_deleted=False,
+                ),
+                EducationClassAssignmentRecord(
+                    order_id=3,
+                    student_id=3,
+                    order_no="QDPEL000003",
+                    head_teacher_id=13,
+                    head_teacher_name_snapshot="班主任C",
+                    status="SUCCESS",
+                    retry_count=0,
+                    handled_at=yesterday,
+                    source="ORDER_EFFECTIVE",
+                    is_deleted=False,
+                ),
+                EducationClassAssignmentRecord(
+                    order_id=4,
+                    student_id=4,
+                    order_no="QDPEL000004",
+                    head_teacher_id=None,
+                    status="SUCCESS",
+                    retry_count=0,
+                    handled_at=today,
+                    source="ORDER_EFFECTIVE",
+                    is_deleted=False,
+                ),
+            ]
+        )
+        db.commit()
+
+        stats = booking.get_class_assignment_stats(db)
+
+        assert stats["todayHeadTeacherAssignedCount"] == 2
+    finally:
+        db.close()
 
 
 def test_list_assigned_class_assignments_filters_head_teacher_and_handled_time() -> None:
