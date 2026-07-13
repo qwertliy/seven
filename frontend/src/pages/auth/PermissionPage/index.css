@@ -292,6 +292,12 @@
   font-size: 13px;
 }
 
+.perm-role-user-count-btn.ant-btn {
+  height: 24px;
+  padding: 0 4px;
+  font-weight: 600;
+}
+
 .perm-btn-danger {
   color: #ef4444 !important;
 }

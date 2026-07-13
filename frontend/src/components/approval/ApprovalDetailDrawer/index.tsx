@@ -11,7 +11,15 @@ import {
   type TableColumnsType,
 } from "antd";
 import { EyeOutlined } from "@ant-design/icons";
-import { ArrowRight, Check, Clock3, Hourglass, Printer, X } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  Clock3,
+  Download,
+  Hourglass,
+  Printer,
+  X,
+} from "lucide-react";
 import {
   approveApprovalTask,
   fetchApprovalInstanceDetail,
@@ -28,7 +36,10 @@ import {
 } from "@/api/crm";
 import { buildApprovalSnapshotDisplayItems } from "@/components/approval/approvalSnapshot";
 import { getApprovalBizTypeLabel } from "@/components/approval/approvalBizTypes";
-import { printApprovalInstance } from "@/components/approval/approvalPrint";
+import {
+  downloadApprovalInstance,
+  printApprovalInstance,
+} from "@/components/approval/approvalPrint";
 import FilePreviewModal from "@/components/FilePreviewModal";
 import useAuth from "@/components/auth/useAuth";
 import DataTable from "@/components/DataTable";
@@ -45,6 +56,8 @@ type ApprovalDetailDrawerProps = {
   instanceId?: number;
   onClose: () => void;
   onActionSuccess?: () => void | Promise<void>;
+  onCancelInstance?: (instance: ApprovalInstanceItem) => void | Promise<void>;
+  canCancelInstance?: (instance: ApprovalInstanceItem) => boolean;
 };
 
 type ApprovalDetailData = {
@@ -1085,6 +1098,8 @@ function ApprovalDetailDrawer({
   instanceId,
   onClose,
   onActionSuccess,
+  onCancelInstance,
+  canCancelInstance,
 }: ApprovalDetailDrawerProps) {
   const [messageApi, contextHolder] = message.useMessage();
   const { user } = useAuth();
@@ -1154,6 +1169,12 @@ function ApprovalDetailDrawer({
   }, [instanceId, messageApi, open]);
 
   const instance = detail?.instance;
+  const canCancelCurrentInstance = Boolean(
+    instance &&
+      onCancelInstance &&
+      instance.status === "RUNNING" &&
+      (!canCancelInstance || canCancelInstance(instance)),
+  );
   const snapshotItems = useMemo(
     () => buildApprovalSnapshotDisplayItems(instance),
     [instance],
@@ -2334,6 +2355,37 @@ function ApprovalDetailDrawer({
     }
   }
 
+  function handleDownload() {
+    if (!detail) {
+      messageApi.warning("审批详情加载完成后再下载");
+      return;
+    }
+    try {
+      const printUserName = user?.realName || user?.username || "-";
+      downloadApprovalInstance({
+        ...detail,
+        printUserName,
+        studentReplacementDetail: isOrderStudentReplacementApproval(
+          detail.instance,
+        )
+          ? studentReplacementDetail
+          : undefined,
+      });
+      messageApi.success("审批详情已开始下载");
+    } catch (error) {
+      messageApi.error(
+        error instanceof Error ? error.message : "下载审批详情失败",
+      );
+    }
+  }
+
+  function handleCancelInstance() {
+    if (!instance || !onCancelInstance) {
+      return;
+    }
+    void onCancelInstance(instance);
+  }
+
   return (
     <>
       {contextHolder}
@@ -2354,6 +2406,23 @@ function ApprovalDetailDrawer({
             >
               打印
             </Button>
+            <Button
+              className="h-9 min-w-[82px] rounded-[4px]"
+              icon={<Download className="h-4 w-4" />}
+              disabled={loading || !detail}
+              onClick={handleDownload}
+            >
+              下载
+            </Button>
+            {canCancelCurrentInstance ? (
+              <Button
+                danger
+                className="h-9 min-w-[82px] rounded-[4px]"
+                onClick={handleCancelInstance}
+              >
+                撤回
+              </Button>
+            ) : null}
             {currentTask ? (
               <>
                 <Button

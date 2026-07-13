@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Button, Input, Modal, QRCode, Select, Spin, message } from "antd";
+import { Alert, Button, Input, Modal, QRCode, Spin, message } from "antd";
 import { Copy, RefreshCw } from "lucide-react";
 import {
   confirmProductChangeBankTransferPayment,
@@ -12,6 +12,7 @@ import {
   type ProductChangePaymentOrderStatus,
 } from "@/api/crm";
 import PermissionControl from "@/components/auth/PermissionControl";
+import FundLedgerExactSearch from "@/components/finance/FundLedgerExactSearch";
 import { formatCurrency } from "@/components/crm/crmShared";
 import StatusTag from "@/components/StatusTag";
 import { formatDateTime } from "@/utils/date";
@@ -57,8 +58,7 @@ function ProductChangePaymentModal({
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [simulating, setSimulating] = useState(false);
-  const [fundLedgerOptions, setFundLedgerOptions] = useState<FinanceFundLedgerItem[]>([]);
-  const [selectedFundLedgerId, setSelectedFundLedgerId] = useState<number>();
+  const [selectedFundLedger, setSelectedFundLedger] = useState<FinanceFundLedgerItem | null>(null);
 
   const paymentUrl = payment?.billQRCode || "";
   const latestApplication = payment?.productChangeApplication || item;
@@ -74,8 +74,7 @@ function ProductChangePaymentModal({
       setPayment(null);
       setLoading(false);
       setSyncing(false);
-      setFundLedgerOptions([]);
-      setSelectedFundLedgerId(undefined);
+      setSelectedFundLedger(null);
       return;
     }
     let ignore = false;
@@ -84,10 +83,6 @@ function ProductChangePaymentModal({
       setLoading(true);
       try {
         if (item.dealPayMethod === "BANK_TRANSFER") {
-          if (item.receiptAccountId) {
-            const response = await fetchMatchableFundLedgers({ receiptAccountId: item.receiptAccountId, page: 1, pageSize: 10 });
-            if (!ignore) setFundLedgerOptions(response.items);
-          }
           return;
         }
         const result = await createProductChangePaymentQrCode(item.id, { expireMinutes: 30 });
@@ -113,13 +108,13 @@ function ProductChangePaymentModal({
   }, [open, item?.dealPayMethod, item?.id, item?.receiptAccountId]);
 
   async function handleConfirmBankTransfer() {
-    if (!item || !selectedFundLedgerId) {
+    if (!item || !selectedFundLedger) {
       messageApi.warning("请选择收款流水");
       return;
     }
     setSyncing(true);
     try {
-      const result = await confirmProductChangeBankTransferPayment(item.id, { fundLedgerId: selectedFundLedgerId });
+      const result = await confirmProductChangeBankTransferPayment(item.id, { fundLedgerId: selectedFundLedger.id });
       messageApi.success(result.changeStatus === "APPLIED" ? "补款已确认，产品变更已生效" : "补款已确认，已进入后续审批");
       await onPaid?.(result);
     } catch (error) {
@@ -177,6 +172,19 @@ function ProductChangePaymentModal({
     }
   }
 
+  async function loadFundLedgers(ledgerNo: string) {
+    if (!item?.receiptAccountId) {
+      return [];
+    }
+    const response = await fetchMatchableFundLedgers({
+      receiptAccountId: item.receiptAccountId,
+      ledgerNo,
+      page: 1,
+      pageSize: 10,
+    });
+    return response.items;
+  }
+
   return (
     <Modal destroyOnHidden open={open} title="产品变更补款" width={560} footer={null} onCancel={onClose}>
       {contextHolder}
@@ -229,10 +237,13 @@ function ProductChangePaymentModal({
                 showIcon
                 message="当前产品变更选择对公转账补款，请选择到账流水确认补款。"
               />
-              <SelectFundLedger
-                items={fundLedgerOptions}
-                value={selectedFundLedgerId}
-                onChange={setSelectedFundLedgerId}
+              <FundLedgerExactSearch
+                value={selectedFundLedger}
+                onChange={setSelectedFundLedger}
+                loadLedgers={loadFundLedgers}
+                minUnsettledAmount={Number(item?.extraPaymentAmount || 0)}
+                disabled={!item?.receiptAccountId}
+                emptyDescription="请输入完整流水号后搜索产品变更补款流水"
               />
               <div className="flex justify-end">
                 <PermissionControl permission="crm:c-order:product-change:pay">
@@ -282,35 +293,6 @@ function ProductChangePaymentModal({
         </div>
       </Spin>
     </Modal>
-  );
-}
-
-function SelectFundLedger({
-  items,
-  value,
-  onChange,
-}: {
-  items: FinanceFundLedgerItem[];
-  value?: number;
-  onChange: (value?: number) => void;
-}) {
-  return (
-    <div>
-      <div className="mb-1 text-xs text-slate-500">收款流水</div>
-      <Select
-        allowClear
-        showSearch
-        className="w-full"
-        placeholder="请选择收款流水"
-        value={value}
-        optionFilterProp="label"
-        onChange={(nextValue) => onChange(nextValue)}
-        options={items.map((item) => ({
-          value: item.id,
-          label: `${item.ledgerNo} / 剩余${formatCurrency(item.unsettledAmount)} / ${item.counterpartyName || "-"}`,
-        }))}
-      />
-    </div>
   );
 }
 

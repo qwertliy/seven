@@ -58,6 +58,16 @@ FINANCE_PROCESS_MODE_MANUAL = "MANUAL_REFUND"
 FINANCE_PROCESS_MODE_ONLINE_RETRY = "ONLINE_RETRY"
 
 
+def _refund_subject_name(order: COrder | None) -> str | None:
+    """Resolve the payment or receipt subject used by one refund order."""
+    if order is None:
+        return None
+    receipt_snapshot = order.receipt_account_snapshot if isinstance(order.receipt_account_snapshot, dict) else {}
+    return _normalize_text(order.payment_business_subject_name) or _normalize_text(
+        receipt_snapshot.get("businessSubjectName") or receipt_snapshot.get("business_subject_name")
+    )
+
+
 def _to_decimal(value: object | None) -> Decimal:
     """Convert a numeric value into a two-decimal Decimal."""
     return Decimal(str(value or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -800,6 +810,7 @@ def _build_refund_snapshot(db: Session, item: COrderRefundApplication, applicant
         "studentName": order.customer_name if order else None,
         "phone": order.phone if order else None,
         "productName": order.product_name if order else None,
+        "refundSubjectName": _refund_subject_name(order),
         "paidAmount": _money(item.paid_amount),
         "refundableAmount": _money(item.refundable_amount),
         "refundAmount": _money(item.refund_amount),

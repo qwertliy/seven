@@ -28,6 +28,7 @@ from app.schemas.crm import CPaymentRecordCreateRequest
 from app.schemas.admin_manage import FinanceInvoiceOnlineRedFlushRequest, FinanceInvoiceOrderApprovalSubmitRequest, FinanceInvoiceRedFlushRequest
 from app.schemas.student_portal import StudentInvoiceApplyRequest
 from app.services.chinaums_pay import (
+    check_chinaums_payment_qrcode_support,
     create_appraisal_fee_advance_payment_qrcode,
     create_chinaums_payment_qrcode,
     finalize_paid_order,
@@ -37,7 +38,7 @@ from app.services.chinaums_pay import (
     refresh_chinaums_payment_qrcode,
     sync_chinaums_payment_status,
 )
-from app.services.crm_c import cancel_c_order, create_c_payment_record, ensure_c_order_effective_side_effects, list_c_order_ledger_records, simulate_c_order_payment
+from app.services.crm_c import cancel_c_order, create_c_payment_record, ensure_c_order_effective_side_effects, list_c_order_ledger_records, list_c_payment_records, simulate_c_order_payment
 from app.services.c_order_refunds import _create_refund_fund_ledger
 from app.services.finance import create_finance_appraisal_fee_application_from_orders, handle_invoice_approval_finished, list_finance_invoice_order_candidates, online_red_flush_finance_invoice_application, preview_finance_appraisal_fee_application, red_flush_finance_invoice_application, submit_finance_invoice_order_approval_request
 from app.services.finance import create_payment_channel_config
@@ -787,6 +788,218 @@ def test_create_qrcode_prefers_order_bound_business_subject(monkeypatch) -> None
         assert result["paymentOrderId"] != payment_order.id
         assert result["billQRCode"] == "https://pay.example/new"
         assert db.query(CPaymentOrder).filter(CPaymentOrder.id == result["paymentOrderId"]).one().business_subject_id == 12
+    finally:
+        db.close()
+
+
+def test_create_qrcode_prefers_requested_business_subject(monkeypatch) -> None:
+    """Verify an explicitly requested payment subject overrides stale order subject data."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        _seed_business_subject(db, 12, "公共学校")
+        _seed_business_subject(db, 13, "重庆锦辉职业培训学校")
+        public_config = _seed_payment_config(db, 12)
+        _seed_payment_config(db, 13)
+        order, payment_order = _seed_payment_order(db, order_amount=1680)
+        order.payment_business_subject_id = 13
+        order.payment_business_subject_name = "重庆锦辉职业培训学校"
+        order.payment_business_subject_snapshot = {"id": 13, "subjectName": "重庆锦辉职业培训学校"}
+        payment_order.status = "CLOSED"
+        payment_order.bill_qrcode = None
+        db.add(order)
+        db.commit()
+        _FakeChinaumsClient.response = {"errCode": "SUCCESS", "billQRCode": "https://pay.example/public-school"}
+        _FakeChinaumsClient.post_called = 0
+        _FakeChinaumsClient.last_payload = None
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        result = create_chinaums_payment_qrcode(
+            db,
+            ChinaumsBillQrCodeCreateRequest.model_validate({"orderId": order.id, "businessSubjectId": 12, "amountCent": 68000, "expireMinutes": 30}),
+            user,
+        )
+
+        created = db.query(CPaymentOrder).filter(CPaymentOrder.id == result["paymentOrderId"]).one()
+        db.refresh(order)
+        assert _FakeChinaumsClient.post_called == 1
+        assert _FakeChinaumsClient.last_payload["totalAmount"] == 68000
+        assert created.business_subject_id == 12
+        assert created.business_subject_name == "公共学校"
+        assert created.payment_config_id == public_config.id
+        assert order.payment_business_subject_id == 12
+        assert order.payment_business_subject_name == "公共学校"
+    finally:
+        db.close()
+
+
+def test_create_qrcode_uses_receipt_account_subject_for_tail_payment(monkeypatch) -> None:
+    """Verify a partial bank-transfer order uses its receipt-account subject for tail online payment."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        receipt_account = _seed_receipt_account(db, 12, "公共学校", account_name="公共学校：公对公")
+        payment_config = _seed_payment_config(db, 12)
+        order, payment_order = _seed_payment_order(db, order_amount=1680)
+        order.paid_amount = Decimal("1000.00")
+        order.payment_status = "PARTIAL"
+        order.status = "PARTIAL_PAID"
+        order.payment_business_subject_id = None
+        order.payment_business_subject_name = None
+        order.payment_business_subject_snapshot = None
+        order.receipt_account_id = receipt_account.id
+        order.receipt_account_snapshot = {
+            "id": receipt_account.id,
+            "accountName": receipt_account.account_name,
+            "businessSubjectId": 12,
+            "businessSubjectName": "公共学校",
+        }
+        payment_order.status = "CLOSED"
+        payment_order.bill_qrcode = None
+        db.add(order)
+        db.commit()
+        _FakeChinaumsClient.response = {"errCode": "SUCCESS", "billQRCode": "https://pay.example/public-school-tail"}
+        _FakeChinaumsClient.post_called = 0
+        _FakeChinaumsClient.last_payload = None
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        result = create_chinaums_payment_qrcode(
+            db,
+            ChinaumsBillQrCodeCreateRequest.model_validate({"orderId": order.id, "amountCent": 68000, "expireMinutes": 30}),
+            user,
+        )
+
+        created = db.query(CPaymentOrder).filter(CPaymentOrder.id == result["paymentOrderId"]).one()
+        db.refresh(order)
+        assert _FakeChinaumsClient.post_called == 1
+        assert _FakeChinaumsClient.last_payload["totalAmount"] == 68000
+        assert created.business_subject_id == 12
+        assert created.business_subject_name == "公共学校"
+        assert created.payment_config_id == payment_config.id
+        assert order.payment_business_subject_id == 12
+        assert order.payment_business_subject_name == "公共学校"
+    finally:
+        db.close()
+
+
+def test_create_qrcode_resolves_legacy_receipt_account_snapshot_id(monkeypatch) -> None:
+    """Verify legacy orders resolve the payment subject through receipt account id in snapshot."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        _seed_business_subject(db, 13, "重庆锦辉职业培训学校")
+        receipt_account = _seed_receipt_account(db, 12, "公共学校", account_name="公共学校：扫码支付")
+        payment_config = _seed_payment_config(db, 12)
+        _seed_payment_config(db, 13)
+        order, payment_order = _seed_payment_order(db, order_amount=1680)
+        order.paid_amount = Decimal("1000.00")
+        order.payment_status = "PARTIAL"
+        order.status = "PARTIAL_PAID"
+        order.payment_business_subject_id = 13
+        order.payment_business_subject_name = "重庆锦辉职业培训学校"
+        order.payment_business_subject_snapshot = {"id": 13, "subjectName": "重庆锦辉职业培训学校"}
+        order.receipt_account_id = None
+        order.receipt_account_snapshot = {
+            "id": receipt_account.id,
+            "accountName": receipt_account.account_name,
+            "accountNoMasked": receipt_account.account_no_masked,
+            "accountType": "BANK",
+        }
+        payment_order.status = "CLOSED"
+        payment_order.bill_qrcode = None
+        db.add(order)
+        db.commit()
+        _FakeChinaumsClient.response = {"errCode": "SUCCESS", "billQRCode": "https://pay.example/public-school-legacy"}
+        _FakeChinaumsClient.post_called = 0
+        _FakeChinaumsClient.last_payload = None
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        result = create_chinaums_payment_qrcode(
+            db,
+            ChinaumsBillQrCodeCreateRequest.model_validate({"orderId": order.id, "amountCent": 68000, "expireMinutes": 30}),
+            user,
+        )
+
+        created = db.query(CPaymentOrder).filter(CPaymentOrder.id == result["paymentOrderId"]).one()
+        db.refresh(order)
+        assert _FakeChinaumsClient.post_called == 1
+        assert created.business_subject_id == 12
+        assert created.business_subject_name == "公共学校"
+        assert created.payment_config_id == payment_config.id
+        assert order.payment_business_subject_id == 12
+        assert order.payment_business_subject_name == "公共学校"
+    finally:
+        db.close()
+
+
+def test_create_qrcode_reports_unsupported_receipt_subject() -> None:
+    """Verify receipt-account subjects without payment config do not fall back to the default config."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        _seed_payment_config(db, 13)
+        receipt_account = _seed_receipt_account(db, 12, "重庆瀚联科技有限公司", account_name="瀚联：扫码支付")
+        order, payment_order = _seed_payment_order(db, order_amount=1680)
+        order.paid_amount = Decimal("1000.00")
+        order.payment_status = "PARTIAL"
+        order.status = "PARTIAL_PAID"
+        order.receipt_account_id = receipt_account.id
+        order.receipt_account_snapshot = {
+            "id": receipt_account.id,
+            "accountName": receipt_account.account_name,
+            "accountNoMasked": receipt_account.account_no_masked,
+        }
+        payment_order.status = "CLOSED"
+        payment_order.bill_qrcode = None
+        db.add(order)
+        db.commit()
+
+        with pytest.raises(AppError) as exc_info:
+            create_chinaums_payment_qrcode(
+                db,
+                ChinaumsBillQrCodeCreateRequest.model_validate({"orderId": order.id, "amountCent": 68000, "expireMinutes": 30}),
+                user,
+            )
+
+        assert exc_info.value.code == "CHINAUMS-PAY-CONFIG-001"
+        assert "主体【重庆瀚联科技有限公司】不支持在线支付" in exc_info.value.message
+        assert db.query(CPaymentOrder).filter(CPaymentOrder.order_id == order.id, CPaymentOrder.business_subject_id == 13, CPaymentOrder.status == "QR_CREATED").count() == 0
+    finally:
+        db.close()
+
+
+def test_check_qrcode_support_reports_unsupported_subject_without_creating_order() -> None:
+    """Verify payment support check fails early without creating a payment order."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        _seed_payment_config(db, 13)
+        receipt_account = _seed_receipt_account(db, 12, "重庆瀚联科技有限公司", account_name="瀚联：扫码支付")
+        order, payment_order = _seed_payment_order(db, order_amount=1680)
+        order.paid_amount = Decimal("1000.00")
+        order.payment_status = "PARTIAL"
+        order.status = "PARTIAL_PAID"
+        order.receipt_account_id = receipt_account.id
+        order.receipt_account_snapshot = {
+            "id": receipt_account.id,
+            "accountName": receipt_account.account_name,
+            "accountNoMasked": receipt_account.account_no_masked,
+        }
+        payment_order.status = "CLOSED"
+        payment_order.bill_qrcode = None
+        db.add(order)
+        db.commit()
+
+        with pytest.raises(AppError) as exc_info:
+            check_chinaums_payment_qrcode_support(
+                db,
+                ChinaumsBillQrCodeCreateRequest.model_validate({"orderId": order.id, "amountCent": 68000, "expireMinutes": 30}),
+                user,
+            )
+
+        assert exc_info.value.code == "CHINAUMS-PAY-CONFIG-001"
+        assert "主体【重庆瀚联科技有限公司】不支持在线支付" in exc_info.value.message
+        assert db.query(CPaymentOrder).filter(CPaymentOrder.order_id == order.id, CPaymentOrder.status == "QR_CREATED").count() == 0
     finally:
         db.close()
 
@@ -2138,6 +2351,10 @@ def test_partial_payment_creates_fund_ledger_and_leaves_order_partial() -> None:
         assert float(order.unpaid_amount) == 8300
         assert ledger.amount == 500
         assert ledger.transaction_no == "SIM-DEPOSIT-500"
+        receivable = db.query(FinanceReceivable).filter(FinanceReceivable.order_id == order.id, FinanceReceivable.is_deleted.is_(False)).one()
+        assert receivable.source_snapshot["receivableTrigger"] == "PARTIAL_PAYMENT_TAIL"
+        assert float(receivable.received_amount) == 500
+        assert float(receivable.outstanding_amount) == 8300
     finally:
         db.close()
 
@@ -2324,6 +2541,64 @@ def test_bank_transfer_payment_sends_feishu_deal_success_card(monkeypatch) -> No
         assert log.send_status == "SUCCESS"
         assert log.trigger_scene == "BANK_TRANSFER_PAID"
         assert log.payload["data"]["template_variable"]["amount"] == "1680.00"
+    finally:
+        db.close()
+
+
+def test_list_c_payment_records_filters_paid_at_iso_z_window() -> None:
+    """Verify C-end payment list filters string paid_at by ISO Z time window."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        included = CPaymentRecord(
+            payment_no="CP202607060001",
+            order_id=order.id,
+            target_type="C_ORDER",
+            target_id=order.id,
+            target_no=order.order_no,
+            customer_id=order.customer_id,
+            owner_id=order.owner_id,
+            amount=100,
+            pay_method="BANK_TRANSFER",
+            transaction_no="TXN202607060001",
+            paid_at="2026-07-06T08:00:00",
+            status="PAID",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        excluded = CPaymentRecord(
+            payment_no="CP202607130001",
+            order_id=order.id,
+            target_type="C_ORDER",
+            target_id=order.id,
+            target_no=order.order_no,
+            customer_id=order.customer_id,
+            owner_id=order.owner_id,
+            amount=200,
+            pay_method="BANK_TRANSFER",
+            transaction_no="TXN202607130001",
+            paid_at="2026-07-13T00:00:00",
+            status="PAID",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([included, excluded])
+        db.commit()
+
+        items, total, stats = list_c_payment_records(
+            db,
+            user,
+            paid_from="2026-07-05T16:00:00.000Z",
+            paid_to="2026-07-12T15:59:59.999Z",
+        )
+
+        assert total == 1
+        assert [item["paymentNo"] for item in items] == ["CP202607060001"]
+        assert stats["total"] == 1
+        assert stats["totalAmount"] == 100.0
     finally:
         db.close()
 

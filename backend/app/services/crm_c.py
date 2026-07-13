@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from html import escape
 from pathlib import Path
 
-from sqlalchemy import String, and_, case, cast, exists, func, inspect, not_, or_, text, tuple_
+from sqlalchemy import DateTime, String, and_, case, cast, exists, func, inspect, not_, or_, text, tuple_
 from sqlalchemy.orm import Session, load_only
 
 from app.core.config import get_settings
@@ -414,6 +414,15 @@ def _money(value: object | None) -> float:
     return float(value or 0)
 
 
+def c_order_fund_ledger_match_amount(order: COrder) -> float:
+    """Return the amount a bank-transfer ledger should match for one C-end order."""
+    if getattr(order, "deposit_enabled", False) and _money(getattr(order, "paid_amount", 0)) <= 0:
+        deposit_amount = _money(getattr(order, "deposit_amount", None))
+        if deposit_amount > 0:
+            return deposit_amount
+    return _money(getattr(order, "amount", 0))
+
+
 def _decimal_money(value: object | None) -> Decimal:
     """Convert one nullable amount into Decimal with two-decimal business precision."""
     return Decimal(str(value or 0))
@@ -715,6 +724,29 @@ def _format_order_paid_at_boundary(value: str | None) -> str | None:
     """Normalize paid_at query boundaries to comparable ISO datetime text."""
     parsed = _parse_datetime_text(value)
     return parsed.isoformat() if parsed else value
+
+
+def _format_c_payment_paid_at_boundary(value: str | None) -> str | None:
+    """Normalize C-end payment paid_at query boundaries to comparable text."""
+    parsed = _parse_datetime_text(value)
+    if parsed is None:
+        return value
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
+    return parsed.isoformat(timespec="microseconds")
+
+
+def _is_postgresql_session(db: Session) -> bool:
+    """Return whether the current session is bound to PostgreSQL."""
+    bind = db.get_bind()
+    return bool(bind is not None and bind.dialect.name == "postgresql")
+
+
+def _c_payment_paid_at_filter_column(db: Session):
+    """Return the comparable paid_at expression for C-end payment record queries."""
+    if _is_postgresql_session(db):
+        return cast(func.nullif(CPaymentRecord.paid_at, ""), DateTime(timezone=True))
+    return CPaymentRecord.paid_at
 
 
 def _normalize_phone(value: str | None) -> str | None:
@@ -7152,9 +7184,9 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             raise AppError("CRM-C-DEAL-FUND-LEDGER-004", "选择的收款流水不存在", 404)
         if channel is not None and ledger.channel_id is not None and ledger.channel_id != channel.id:
             raise AppError("CRM-C-DEAL-FUND-LEDGER-006", "请选择未关联渠道或当前成交渠道下的收款流水", 400)
-        expected_amount = calculated_order_amount if calculated_order_amount is not None else payload.amount
+        expected_amount = deposit_amount if deposit_enabled and deposit_amount is not None else (calculated_order_amount if calculated_order_amount is not None else payload.amount)
         if _money(ledger.unsettled_amount) < _money(expected_amount):
-            raise AppError("CRM-C-DEAL-FUND-LEDGER-005", "流水剩余可匹配金额不足以覆盖本次成交金额", 400)
+            raise AppError("CRM-C-DEAL-FUND-LEDGER-005", "流水剩余可匹配金额不足以覆盖本次匹配金额", 400)
     if receipt_account is not None:
         if receipt_account.business_subject_id is None:
             raise AppError("CRM-C-DEAL-BUSINESS-SUBJECT-001", "到账账户未配置主体，请先到主体管理补充", 400)
@@ -7288,8 +7320,8 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         receipt_account_snapshot=_receipt_account_snapshot(receipt_account) if receipt_account else None,
         deposit_enabled=deposit_enabled,
         deposit_amount=deposit_amount,
-        fund_ledger_id=payload.fund_ledger_id,
-        fund_ledger_approval_status="PENDING_APPROVAL" if payload.fund_ledger_id is not None else None,
+        fund_ledger_id=None,
+        fund_ledger_approval_status=None,
         fund_ledger_snapshot=None,
         free_service_approval_status="PENDING_APPROVAL" if is_free_service else None,
         service_first=service_first,
@@ -7407,39 +7439,18 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             channel_type=channel.channel_type if channel else None,
         )
     fund_allocation = None
-    fund_ledger_approval_instance = None
     if payload.fund_ledger_id is not None:
-        ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == payload.fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
-        if ledger is None:
-            raise AppError("CRM-C-DEAL-FUND-LEDGER-004", "选择的收款流水不存在", 404)
-        order.fund_ledger_snapshot = {
-            "id": ledger.id,
-            "ledgerNo": ledger.ledger_no,
-            "amount": _money(ledger.amount),
-            "unsettledAmount": _money(ledger.unsettled_amount),
-            "counterpartyName": ledger.counterparty_name,
-            "accountName": ledger.account_name,
-            "accountNoMasked": ledger.account_no_masked,
-            "transactionNo": ledger.transaction_no,
-            "occurredAt": ledger.occurred_at.isoformat() if ledger.occurred_at else None,
-        }
-        db.add(order)
-        db.commit()
-        from app.services.approval_engine import submit_c_order_fund_ledger_for_approval
+        from app.services.finance import link_c_order_fund_ledger
 
-        fund_ledger_approval_instance = submit_c_order_fund_ledger_for_approval(
+        fund_result = link_c_order_fund_ledger(
             db,
-            order_id=order.id,
-            operator=current_user,
-            submit_source="AUTO",
-            comment="订单关联收款流水后自动提交财务确认审批",
-            trigger_type="ON_CREATE",
+            order.id,
+            fund_ledger_id=payload.fund_ledger_id,
+            current_user=current_user,
+            remark="成交时直接关联收款流水",
         )
+        fund_allocation = db.query(FinanceFundLedgerAllocation).filter(FinanceFundLedgerAllocation.id == fund_result.get("allocationId")).first()
         order = _get_c_order_or_404(db, order.id)
-        order.fund_ledger_approval_instance_id = fund_ledger_approval_instance.id
-        db.add(order)
-        db.commit()
-        db.refresh(order)
     free_service_approval_instance = None
     service_first_approval_instance = None
     if is_free_service:
@@ -7514,7 +7525,7 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
             "dealPayMethod": deal_pay_method,
             "receiptAccountId": receipt_account.id if receipt_account else None,
             "fundLedgerId": payload.fund_ledger_id,
-            "fundLedgerApprovalInstanceId": fund_ledger_approval_instance.id if fund_ledger_approval_instance else None,
+            "fundLedgerApprovalInstanceId": None,
             "fundAllocationId": fund_allocation.id if fund_allocation else None,
             "freeServiceApprovalInstanceId": free_service_approval_instance.id if free_service_approval_instance else None,
             "serviceFirst": service_first,
@@ -8236,16 +8247,32 @@ def list_c_payment_records(
     if status:
         query = query.filter(CPaymentRecord.status == status)
         summary_query = summary_query.filter(CPaymentRecord.status == status)
-    paid_start = _parse_datetime_text(paid_from)
+    paid_at_column = _c_payment_paid_at_filter_column(db)
+    use_datetime_boundary = _is_postgresql_session(db)
+    paid_start = _parse_datetime_text(paid_from) if use_datetime_boundary else _format_c_payment_paid_at_boundary(paid_from)
     if paid_start:
-        query = query.filter(CPaymentRecord.paid_at >= paid_start)
-        summary_query = summary_query.filter(CPaymentRecord.paid_at >= paid_start)
-    paid_end = _parse_datetime_text(paid_to)
+        query = query.filter(paid_at_column >= paid_start)
+        summary_query = summary_query.filter(paid_at_column >= paid_start)
+    paid_end = _parse_datetime_text(paid_to) if use_datetime_boundary else _format_c_payment_paid_at_boundary(paid_to)
     if paid_end:
         if len(paid_to or "") <= 10:
-            paid_end = paid_end + timedelta(days=1) - timedelta(microseconds=1)
-        query = query.filter(CPaymentRecord.paid_at <= paid_end)
-        summary_query = summary_query.filter(CPaymentRecord.paid_at <= paid_end)
+            parsed_end = _parse_datetime_text(paid_to)
+            if parsed_end:
+                if use_datetime_boundary:
+                    paid_end = parsed_end + timedelta(days=1) - timedelta(microseconds=1)
+                else:
+                    if parsed_end.tzinfo is not None:
+                        parsed_end = parsed_end.astimezone(UTC).replace(tzinfo=None)
+                    paid_end = (parsed_end + timedelta(days=1) - timedelta(microseconds=1)).isoformat(timespec="microseconds")
+            elif not use_datetime_boundary and isinstance(paid_end, str):
+                paid_end = f"{paid_end}T23:59:59.999999"
+        elif not use_datetime_boundary and isinstance(paid_end, str):
+            parsed_end = _parse_datetime_text(paid_to)
+            if parsed_end and parsed_end.tzinfo is not None:
+                parsed_end = parsed_end.astimezone(UTC).replace(tzinfo=None)
+                paid_end = parsed_end.isoformat(timespec="microseconds")
+        query = query.filter(paid_at_column <= paid_end)
+        summary_query = summary_query.filter(paid_at_column <= paid_end)
     total = query.count()
     rows = query.order_by(CPaymentRecord.created_at.desc(), CPaymentRecord.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     order_map = {item.id: item for item in _c_order_query(db).filter(COrder.id.in_([row.order_id for row in rows] or [-1])).all()}
