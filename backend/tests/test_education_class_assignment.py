@@ -1,3 +1,4 @@
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -9,7 +10,7 @@ import app.models  # noqa: F401
 from app.core.exceptions import AppError
 from app.db.base import Base
 from app.models.auth import DataPermissionRule, UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.booking import EducationClass
+from app.models.booking import EducationClass, EducationClassAssignmentRecord
 from app.models.business import COrder
 from app.services import booking
 
@@ -75,6 +76,62 @@ def test_class_assignment_stats_counts_statuses() -> None:
         "manualAssignedCount": 2,
         "totalCount": 10,
     }
+
+
+def test_list_assigned_class_assignments_filters_head_teacher_and_handled_time() -> None:
+    """Verify assigned class assignment records can be filtered by head teacher and handled time."""
+    db = _db_session()
+    try:
+        in_range = EducationClassAssignmentRecord(
+            order_id=1,
+            order_no="QDPEL000001",
+            head_teacher_id=11,
+            head_teacher_name_snapshot="班主任A",
+            status="SUCCESS",
+            retry_count=0,
+            handled_at=datetime(2026, 7, 13, 10, 0, 0),
+            source="ORDER_EFFECTIVE",
+            is_deleted=False,
+        )
+        wrong_teacher = EducationClassAssignmentRecord(
+            order_id=2,
+            order_no="QDPEL000002",
+            head_teacher_id=12,
+            head_teacher_name_snapshot="班主任B",
+            status="SUCCESS",
+            retry_count=0,
+            handled_at=datetime(2026, 7, 13, 11, 0, 0),
+            source="ORDER_EFFECTIVE",
+            is_deleted=False,
+        )
+        out_of_range = EducationClassAssignmentRecord(
+            order_id=3,
+            order_no="QDPEL000003",
+            head_teacher_id=11,
+            head_teacher_name_snapshot="班主任A",
+            status="IGNORED",
+            retry_count=0,
+            handled_at=datetime(2026, 7, 1, 10, 0, 0),
+            source="MANUAL_ASSIGN",
+            is_deleted=False,
+        )
+        db.add_all([in_range, wrong_teacher, out_of_range])
+        db.commit()
+
+        rows, total = booking.list_class_assignment_records(
+            db,
+            assignment_scope="ASSIGNED",
+            head_teacher_id=11,
+            assigned_at_start="2026-07-13T00:00:00",
+            assigned_at_end="2026-07-13T23:59:59",
+            page=1,
+            page_size=10,
+        )
+
+        assert total == 1
+        assert [row.order_no for row in rows] == ["QDPEL000001"]
+    finally:
+        db.close()
 
 
 def test_class_pull_candidate_rejects_assigned_order() -> None:

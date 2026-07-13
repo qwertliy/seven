@@ -426,6 +426,9 @@ export async function fetchEducationClassAssignments(params?: {
   keyword?: string;
   productId?: number;
   ruleId?: number;
+  headTeacherId?: number;
+  assignedAtStart?: string;
+  assignedAtEnd?: string;
   status?: EducationClassAssignmentStatus;
   assignmentScope?: "PENDING" | "ASSIGNED";
   page?: number;

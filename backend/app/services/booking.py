@@ -775,6 +775,14 @@ def get_class_assignment_stats(db: Session) -> dict[str, int]:
     }
 
 
+def _parse_assignment_time_boundary(value: str | None) -> datetime | None:
+    """Parse an optional assignment time boundary from request query text."""
+    normalized = _normalize_text(value)
+    if not normalized:
+        return None
+    return datetime.fromisoformat(normalized.replace("Z", "+00:00"))
+
+
 def _get_site_or_404(db: Session, site_id: int) -> EducationSite:
     """Return one active site by ID or raise an error."""
     item = (
@@ -2653,6 +2661,9 @@ def list_class_assignment_records(
     keyword: str | None = None,
     product_id: int | None = None,
     rule_id: int | None = None,
+    head_teacher_id: int | None = None,
+    assigned_at_start: str | None = None,
+    assigned_at_end: str | None = None,
     status: str | None = None,
     assignment_scope: str | None = None,
     page: int = 1,
@@ -2677,6 +2688,14 @@ def list_class_assignment_records(
         query = query.filter(EducationClassAssignmentRecord.product_id == product_id)
     if rule_id is not None:
         query = query.filter(EducationClassAssignmentRecord.rule_id == rule_id)
+    if head_teacher_id is not None:
+        query = query.filter(EducationClassAssignmentRecord.head_teacher_id == head_teacher_id)
+    assigned_start = _parse_assignment_time_boundary(assigned_at_start)
+    assigned_end = _parse_assignment_time_boundary(assigned_at_end)
+    if assigned_start is not None:
+        query = query.filter(EducationClassAssignmentRecord.handled_at >= assigned_start)
+    if assigned_end is not None:
+        query = query.filter(EducationClassAssignmentRecord.handled_at <= assigned_end)
     if status:
         query = query.filter(EducationClassAssignmentRecord.status == status)
     elif assignment_scope == "PENDING":
