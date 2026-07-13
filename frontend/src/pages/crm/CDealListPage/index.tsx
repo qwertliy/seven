@@ -1364,13 +1364,9 @@ function CDealListPage() {
       messageApi.warning("订单未配置到账账户，无法按收款主体查询流水");
       return [];
     }
-    if (channelIds.length > 1) {
-      messageApi.warning("请选择渠道一致的订单批量关联流水");
-      return [];
-    }
     const response = await fetchMatchableFundLedgers({
       receiptAccountId: receiptSubjectAnchor.receiptAccountId,
-      channelId: channelIds[0],
+      channelId: channelIds.length === 1 ? channelIds[0] : undefined,
       ledgerNo,
       page: 1,
       pageSize: 10,

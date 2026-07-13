@@ -76,7 +76,7 @@ function COrderFundLedgerApprovalModal({ open, orders, onClose, onSubmitted }: P
     if (!selectedOrders.length) {
       return [];
     }
-    if (!receiptAccountAnchorId || !canUseReceiptSubject || !channelIds.length) {
+    if (!receiptAccountAnchorId || !canUseReceiptSubject) {
       return [];
     }
     const response = await fetchMatchableFundLedgers({
@@ -174,7 +174,7 @@ function COrderFundLedgerApprovalModal({ open, orders, onClose, onSubmitted }: P
             onChange={setSelectedLedger}
             loadLedgers={loadLedgers}
             minUnsettledAmount={baseAmount}
-            disabled={!selectedOrders.length || !receiptAccountAnchorId || !canUseReceiptSubject || channelIds.length !== 1}
+            disabled={!selectedOrders.length || !receiptAccountAnchorId || !canUseReceiptSubject}
             emptyDescription={selectedOrders.length ? "请输入完整流水号后搜索可关联流水" : "请先选择订单再进行流水关联"}
           />
           <Input.TextArea rows={3} maxLength={500} showCount placeholder="备注" value={remark} onChange={(event) => setRemark(event.target.value)} />
