@@ -34,7 +34,6 @@ import {
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
 import DataTable from "@/components/DataTable";
-import FileAssetList from "@/components/FileAssetList";
 import FilePreviewModal from "@/components/FilePreviewModal";
 import FileUploader from "@/components/FileUploader";
 import PageHeader from "@/components/PageHeader";
@@ -504,13 +503,13 @@ function TeachingPlanPage() {
     setPaperSheetOpen(true);
   }
 
-  function openPaperSheetPreview(record: TeachingPlanItem | TeachingPlanDetail) {
+  function openPaperSheetPreview(record: TeachingPlanItem | TeachingPlanDetail, initialFile?: FileAsset) {
     const files = record.paperSignSheetFiles || [];
     if (!files.length) {
       return;
     }
     setPaperPreviewFiles(files);
-    setPaperPreviewInitialFile(files[0]);
+    setPaperPreviewInitialFile(initialFile || files[0]);
     setPaperPreviewPlanId(record.id);
   }
 
@@ -971,30 +970,48 @@ function TeachingPlanPage() {
         </div>
         {activePlan ? (
           <div className="teaching-plan-detail-modal-content space-y-5">
-            <Descriptions bordered size="small" column={{ xs: 1, md: 2 }}>
-              <Descriptions.Item label="课程名称">{activePlan.courseName}</Descriptions.Item>
-              <Descriptions.Item label="课程类型">{COURSE_TYPE_LABELS[activePlan.courseType]}</Descriptions.Item>
-              <Descriptions.Item label="讲师">{activePlan.teacherName || "-"}</Descriptions.Item>
-              <Descriptions.Item label="站点">{activePlan.siteName || "-"}</Descriptions.Item>
-              <Descriptions.Item label="上课日期">{formatDate(activePlan.startTime)}</Descriptions.Item>
-              <Descriptions.Item label="上课时间">
-                {formatTime(activePlan.startTime)} - {formatTime(activePlan.endTime)}
-              </Descriptions.Item>
-              <Descriptions.Item label="拉取人数">{activePlan.pulledCount || 0}人</Descriptions.Item>
-              <Descriptions.Item label="出勤人数">{activePlan.attendedCount || 0}人</Descriptions.Item>
-              <Descriptions.Item label="出勤率">{activePlan.attendanceRate || 0}%</Descriptions.Item>
-              <Descriptions.Item label="纸质签到表">
-                <FileAssetList
-                  files={activePlan.paperSignSheetFiles || []}
-                  bizType="education/teaching-plan/sign-sheet"
-                  bizId={activePlan.id}
-                  size="small"
-                  showThumb={false}
-                  emptyText="未上传"
-                />
-              </Descriptions.Item>
-              <Descriptions.Item label="备注" span={2}>{activePlan.remark || "-"}</Descriptions.Item>
-            </Descriptions>
+            <div className="teaching-plan-detail-summary">
+              <Descriptions bordered size="small" column={{ xs: 1, md: 2 }}>
+                <Descriptions.Item label="课程名称">{activePlan.courseName}</Descriptions.Item>
+                <Descriptions.Item label="课程类型">{COURSE_TYPE_LABELS[activePlan.courseType]}</Descriptions.Item>
+                <Descriptions.Item label="讲师">{activePlan.teacherName || "-"}</Descriptions.Item>
+                <Descriptions.Item label="站点">{activePlan.siteName || "-"}</Descriptions.Item>
+                <Descriptions.Item label="上课日期">{formatDate(activePlan.startTime)}</Descriptions.Item>
+                <Descriptions.Item label="上课时间">
+                  {formatTime(activePlan.startTime)} - {formatTime(activePlan.endTime)}
+                </Descriptions.Item>
+                <Descriptions.Item label="拉取人数">{activePlan.pulledCount || 0}人</Descriptions.Item>
+                <Descriptions.Item label="出勤人数">{activePlan.attendedCount || 0}人</Descriptions.Item>
+                <Descriptions.Item label="出勤率">{activePlan.attendanceRate || 0}%</Descriptions.Item>
+                <Descriptions.Item label="备注">{activePlan.remark || "-"}</Descriptions.Item>
+              </Descriptions>
+              <div className="teaching-plan-paper-column">
+                <div className="teaching-plan-paper-column-header">
+                  <span>纸质签到表</span>
+                  <Tag color={activePlan.paperSignSheetFiles?.length ? "green" : "default"}>
+                    {activePlan.paperSignSheetFiles?.length || 0}份
+                  </Tag>
+                </div>
+                {activePlan.paperSignSheetFiles?.length ? (
+                  <div className="teaching-plan-paper-file-list">
+                    {activePlan.paperSignSheetFiles.map((file, index) => (
+                      <button
+                        key={file.key || file.url || `${file.name}-${index}`}
+                        type="button"
+                        className="teaching-plan-paper-file-item"
+                        title={file.name || `签到表${index + 1}`}
+                        onClick={() => openPaperSheetPreview(activePlan, file)}
+                      >
+                        <span className="teaching-plan-paper-file-name">{file.name || `签到表${index + 1}`}</span>
+                        <EyeOutlined className="teaching-plan-paper-file-icon" />
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="teaching-plan-paper-empty">未上传</div>
+                )}
+              </div>
+            </div>
 
             <div>
               <div className="teaching-plan-detail-stats">
