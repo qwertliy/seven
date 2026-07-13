@@ -121,9 +121,11 @@ export type ApprovalInstanceItem = {
   applicantDepartmentId?: number;
   applicantDepartmentName?: string;
   submitSource: string;
+  submitSourceLabel?: string;
   snapshotJson: Record<string, unknown>;
   variablesJson: Record<string, unknown>;
   latestAction?: string;
+  latestActionLabel?: string;
   latestActionAt?: string;
   submittedAt?: string;
   finishedAt?: string;
@@ -141,6 +143,7 @@ export type ApprovalTimelineItem = {
   instanceId: number;
   instanceNo: string;
   action: string;
+  actionLabel?: string;
   operatorId?: number;
   operatorName?: string;
   fromStatus?: string;
@@ -454,7 +457,7 @@ export async function submitPublicFeishuApprovalAction(payload: {
   }>(response);
 }
 
-export async function cancelApprovalInstance(instanceId: number, comment?: string) {
+export async function cancelApprovalInstance(instanceId: number, comment: string) {
   const response = await apiClient.post<ApiResponse<ApprovalInstanceItem>>(
     `/api/admin/approval/instances/${instanceId}/cancel`,
     { comment },

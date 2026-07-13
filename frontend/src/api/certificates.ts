@@ -15,6 +15,7 @@ export type WorkTypeItem = {
   legacyId?: number;
   code: string;
   name: string;
+  workTypeCategory?: string;
   sort: number;
   status: StatusValue;
   remark?: string;
@@ -107,6 +108,7 @@ export type CertificateOptionItem = {
 
 export type WorkTypeFormPayload = {
   name: string;
+  workTypeCategory?: string;
   sort: number;
   status: StatusValue;
   remark?: string;

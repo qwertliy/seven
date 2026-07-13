@@ -11,7 +11,15 @@ import {
   type TableColumnsType,
 } from "antd";
 import { EyeOutlined } from "@ant-design/icons";
-import { ArrowRight, Check, Clock3, Hourglass, Printer, X } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  Clock3,
+  Download,
+  Hourglass,
+  Printer,
+  X,
+} from "lucide-react";
 import {
   approveApprovalTask,
   fetchApprovalInstanceDetail,
@@ -28,7 +36,10 @@ import {
 } from "@/api/crm";
 import { buildApprovalSnapshotDisplayItems } from "@/components/approval/approvalSnapshot";
 import { getApprovalBizTypeLabel } from "@/components/approval/approvalBizTypes";
-import { printApprovalInstance } from "@/components/approval/approvalPrint";
+import {
+  downloadApprovalInstance,
+  printApprovalInstance,
+} from "@/components/approval/approvalPrint";
 import FilePreviewModal from "@/components/FilePreviewModal";
 import useAuth from "@/components/auth/useAuth";
 import DataTable from "@/components/DataTable";
@@ -45,6 +56,8 @@ type ApprovalDetailDrawerProps = {
   instanceId?: number;
   onClose: () => void;
   onActionSuccess?: () => void | Promise<void>;
+  onCancelInstance?: (instance: ApprovalInstanceItem) => void | Promise<void>;
+  canCancelInstance?: (instance: ApprovalInstanceItem) => boolean;
 };
 
 type ApprovalDetailData = {
@@ -1085,11 +1098,14 @@ function ApprovalDetailDrawer({
   instanceId,
   onClose,
   onActionSuccess,
+  onCancelInstance,
+  canCancelInstance,
 }: ApprovalDetailDrawerProps) {
   const [messageApi, contextHolder] = message.useMessage();
   const { user } = useAuth();
   const [loading, setLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  const [downloadLoading, setDownloadLoading] = useState(false);
   const [detail, setDetail] = useState<ApprovalDetailData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [studentReplacementDetail, setStudentReplacementDetail] =
@@ -1154,6 +1170,12 @@ function ApprovalDetailDrawer({
   }, [instanceId, messageApi, open]);
 
   const instance = detail?.instance;
+  const canCancelCurrentInstance = Boolean(
+    instance &&
+      onCancelInstance &&
+      instance.status === "RUNNING" &&
+      (!canCancelInstance || canCancelInstance(instance)),
+  );
   const snapshotItems = useMemo(
     () => buildApprovalSnapshotDisplayItems(instance),
     [instance],
@@ -2334,6 +2356,40 @@ function ApprovalDetailDrawer({
     }
   }
 
+  async function handleDownload() {
+    if (!detail) {
+      messageApi.warning("审批详情加载完成后再下载");
+      return;
+    }
+    setDownloadLoading(true);
+    try {
+      const printUserName = user?.realName || user?.username || "-";
+      await downloadApprovalInstance({
+        ...detail,
+        printUserName,
+        studentReplacementDetail: isOrderStudentReplacementApproval(
+          detail.instance,
+        )
+          ? studentReplacementDetail
+          : undefined,
+      });
+      messageApi.success("审批详情PDF已开始下载");
+    } catch (error) {
+      messageApi.error(
+        error instanceof Error ? error.message : "下载审批详情失败",
+      );
+    } finally {
+      setDownloadLoading(false);
+    }
+  }
+
+  function handleCancelInstance() {
+    if (!instance || !onCancelInstance) {
+      return;
+    }
+    void onCancelInstance(instance);
+  }
+
   return (
     <>
       {contextHolder}
@@ -2354,6 +2410,24 @@ function ApprovalDetailDrawer({
             >
               打印
             </Button>
+            <Button
+              className="h-9 min-w-[82px] rounded-[4px]"
+              icon={<Download className="h-4 w-4" />}
+              disabled={loading || !detail}
+              loading={downloadLoading}
+              onClick={() => void handleDownload()}
+            >
+              下载
+            </Button>
+            {canCancelCurrentInstance ? (
+              <Button
+                danger
+                className="h-9 min-w-[82px] rounded-[4px]"
+                onClick={handleCancelInstance}
+              >
+                撤回
+              </Button>
+            ) : null}
             {currentTask ? (
               <>
                 <Button

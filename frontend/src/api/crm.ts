@@ -911,6 +911,7 @@ export type FinanceFundLedgerItem = {
   ownerId?: number;
   ownerName?: string;
   channelId?: number;
+  channelName?: string;
   createdAt?: string;
   rawPayload?: Record<string, unknown>;
 };
@@ -1538,8 +1539,8 @@ export type CDealProductOption = {
 };
 
 export type ReceiptAccountSnapshot = {
-  id: number;
-  accountName: string;
+  id?: number;
+  accountName?: string;
   bankName?: string;
   accountNoMasked?: string;
   accountType?: string;
@@ -2446,6 +2447,7 @@ export type ContractApprovalRecordItem = {
   submittedAt?: string;
   finishedAt?: string;
   latestAction?: string;
+  latestActionLabel?: string;
   latestActionAt?: string;
   createdAt?: string;
 };
@@ -3283,6 +3285,22 @@ export async function createCDealPaymentQrCode(
   return response.data.data;
 }
 
+export async function checkCDealPaymentQrCode(
+  id: number,
+  payload?: ChinaumsPaymentQrCodePayload,
+) {
+  const response = await apiClient.get<ApiResponse<{
+    supported: boolean;
+    businessSubjectId?: number;
+    businessSubjectName?: string;
+    paymentConfigId?: number;
+  }>>(
+    `/api/admin/crm/c-deals/${id}/payment/qrcode/check`,
+    { params: payload ?? {} },
+  );
+  return response.data.data;
+}
+
 export async function refreshCDealPaymentQrCode(
   id: number,
   payload?: ChinaumsPaymentQrCodePayload,
@@ -3873,6 +3891,7 @@ export async function fetchMatchableFundLedgers(params?: {
   receiptAccountId?: number;
   channelId?: number;
   keyword?: string;
+  ledgerNo?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -3959,6 +3978,7 @@ export async function fetchFinanceReceivableDetail(id: number) {
 
 export async function fetchReceivableMatchLedgers(id: number, params?: {
   keyword?: string;
+  ledgerNo?: string;
   page?: number;
   pageSize?: number;
 }) {

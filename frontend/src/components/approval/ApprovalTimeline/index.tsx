@@ -42,7 +42,7 @@ function ApprovalTimeline({ items }: ApprovalTimelineProps) {
             <div className="min-w-0 flex-1 pb-3">
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <div className="text-sm font-medium text-slate-900">
-                  {actionLabelMap[item.action] || item.action}
+                  {item.actionLabel || actionLabelMap[item.action] || item.action}
                 </div>
                 <div className="text-xs text-slate-400">
                   {formatDateTime(item.createdAt)}

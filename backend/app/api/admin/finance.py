@@ -84,8 +84,8 @@ from app.services.finance import (
     submit_finance_invoice_channel_approval_request,
     submit_finance_invoice_contract_approval_request,
     submit_finance_invoice_order_approval_request,
-    submit_c_order_fund_ledger_approval,
-    batch_submit_c_order_fund_ledger_approval,
+    link_c_order_fund_ledger,
+    batch_link_c_order_fund_ledger,
     submit_finance_supplier_expense_application_request,
     submit_finance_rebate_application,
     submit_finance_rebate_application_request,
@@ -179,6 +179,7 @@ def list_matchable_fund_ledgers_route(
     receipt_account_id: int | None = Query(default=None, alias="receiptAccountId"),
     channel_id: int | None = Query(default=None, alias="channelId"),
     keyword: str | None = Query(default=None),
+    ledger_no: str | None = Query(default=None, alias="ledgerNo"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
@@ -191,6 +192,7 @@ def list_matchable_fund_ledgers_route(
         receipt_account_id=receipt_account_id,
         channel_id=channel_id,
         keyword=keyword,
+        ledger_no=ledger_no,
         page=page,
         page_size=page_size,
     )
@@ -311,17 +313,17 @@ def submit_finance_invoice_order_approval_request_route(
     return success_response(submit_finance_invoice_order_approval_request(db, payload, current_user), get_request_id(), status_code=201)
 
 
-@router.post("/crm/c-deals/{order_id}/fund-ledger-approval-requests")
+@router.post("/crm/c-deals/{order_id}/fund-ledger-links")
 @audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="crm:c-deal:fund-ledger-apply", default_content="关联订单流水", is_sensitive=True)
-def submit_c_order_fund_ledger_approval_route(
+def link_c_order_fund_ledger_route(
     order_id: int,
     payload: COrderFundLedgerApprovalSubmitRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-deal:fund-ledger-apply")),
 ):
-    """Submit one C-end order fund-ledger confirmation approval request."""
+    """Directly associate one C-end order with a fund ledger."""
     return success_response(
-        submit_c_order_fund_ledger_approval(
+        link_c_order_fund_ledger(
             db,
             order_id,
             fund_ledger_id=payload.fund_ledger_id,
@@ -333,16 +335,59 @@ def submit_c_order_fund_ledger_approval_route(
     )
 
 
-@router.post("/crm/c-deals/fund-ledger-approval-requests/batch")
+@router.post("/crm/c-deals/{order_id}/fund-ledger-approval-requests")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="crm:c-deal:fund-ledger-apply", default_content="关联订单流水", is_sensitive=True)
+def link_c_order_fund_ledger_compat_route(
+    order_id: int,
+    payload: COrderFundLedgerApprovalSubmitRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:fund-ledger-apply")),
+):
+    """Directly associate one C-end order with a fund ledger through the legacy path."""
+    return success_response(
+        link_c_order_fund_ledger(
+            db,
+            order_id,
+            fund_ledger_id=payload.fund_ledger_id,
+            current_user=current_user,
+            remark=payload.remark,
+        ),
+        get_request_id(),
+        status_code=201,
+    )
+
+
+@router.post("/crm/c-deals/fund-ledger-links/batch")
 @audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="crm:c-deal:fund-ledger-apply", default_content="批量关联订单流水", is_sensitive=True)
-def batch_submit_c_order_fund_ledger_approval_route(
+def batch_link_c_order_fund_ledger_route(
     payload: COrderFundLedgerBatchApprovalSubmitRequest,
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("crm:c-deal:fund-ledger-apply")),
 ):
-    """Submit batch C-end order fund-ledger confirmation approval requests."""
+    """Directly associate multiple C-end orders with one fund ledger."""
     return success_response(
-        batch_submit_c_order_fund_ledger_approval(
+        batch_link_c_order_fund_ledger(
+            db,
+            payload.order_ids,
+            fund_ledger_id=payload.fund_ledger_id,
+            current_user=current_user,
+            remark=payload.remark,
+        ),
+        get_request_id(),
+        status_code=201,
+    )
+
+
+@router.post("/crm/c-deals/fund-ledger-approval-requests/batch")
+@audit_log(module="finance", module_name="财务管理", operation_type="UPDATE", action="crm:c-deal:fund-ledger-apply", default_content="批量关联订单流水", is_sensitive=True)
+def batch_link_c_order_fund_ledger_compat_route(
+    payload: COrderFundLedgerBatchApprovalSubmitRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:fund-ledger-apply")),
+):
+    """Directly associate multiple C-end orders through the legacy path."""
+    return success_response(
+        batch_link_c_order_fund_ledger(
             db,
             payload.order_ids,
             fund_ledger_id=payload.fund_ledger_id,
@@ -606,13 +651,14 @@ def get_finance_receivable_detail_route(
 def list_receivable_match_ledgers_route(
     receivable_id: int,
     keyword: str | None = Query(default=None),
+    ledger_no: str | None = Query(default=None, alias="ledgerNo"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("finance:receivable:confirm-income")),
 ):
     """List fund ledgers that can be matched to one receivable."""
-    items, total = list_receivable_match_ledgers(db, receivable_id, current_user, keyword=keyword, page=page, page_size=page_size)
+    items, total = list_receivable_match_ledgers(db, receivable_id, current_user, keyword=keyword, ledger_no=ledger_no, page=page, page_size=page_size)
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
 
 

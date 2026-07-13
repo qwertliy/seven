@@ -7,6 +7,7 @@ class StatusUpdateRequest(BaseModel):
 
 class WorkTypeCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
+    work_type_category: str | None = Field(default=None, alias="workTypeCategory", max_length=64)
     sort: int = 0
     status: str = "ACTIVE"
     remark: str | None = None
@@ -14,6 +15,7 @@ class WorkTypeCreateRequest(BaseModel):
 
 class WorkTypeUpdateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
+    work_type_category: str | None = Field(default=None, alias="workTypeCategory", max_length=64)
     sort: int = 0
     status: str = "ACTIVE"
     remark: str | None = None

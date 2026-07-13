@@ -70,6 +70,8 @@ const approvalStatusLabelMap: Record<string, string> = {
 
 const approvalActionLabelMap: Record<string, string> = {
   SUBMIT: "提交审批",
+  AUTO_SUBMIT: "自动提交审批",
+  AUTO_APPROVE: "自动通过",
   APPROVE: "审批通过",
   REJECT: "审批驳回",
   CANCEL: "撤回审批",
@@ -364,7 +366,8 @@ function ContractDetailPage() {
                 item.createdAt
             )}
             {" · "}
-            {approvalActionLabelMap[item.latestAction || ""] ||
+            {item.latestActionLabel ||
+              approvalActionLabelMap[item.latestAction || ""] ||
               approvalStatusLabelMap[item.status] ||
               item.status}
           </span>
