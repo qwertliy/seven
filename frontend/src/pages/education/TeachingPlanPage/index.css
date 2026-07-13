@@ -153,6 +153,18 @@
   padding-inline: 8px;
 }
 
+.teaching-plan-course-name {
+  color: #2563eb;
+}
+
+.teaching-plan-course-name-monitor {
+  color: #0f766e;
+}
+
+.teaching-plan-course-name-maintenance {
+  color: #b45309;
+}
+
 .teaching-plan-rate-progress .ant-progress-bg {
   height: 4px !important;
 }

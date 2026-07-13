@@ -187,11 +187,6 @@ function OperationLogList({ loading, records }: { loading: boolean; records: Ope
   );
 }
 
-function courseTypeTag(value: ScheduleCourseType) {
-  const color = value === "LIVE" ? "gold" : value === "ONE_TO_ONE" ? "cyan" : "green";
-  return <Tag color={color}>{COURSE_TYPE_LABELS[value]}</Tag>;
-}
-
 function scheduleStatusTag(value: ScheduleStatus) {
   const colorMap: Record<ScheduleStatus, string> = {
     PENDING: "orange",
@@ -210,6 +205,13 @@ function attendanceStatusTag(value: TeachingPlanStudentAttendanceStatus) {
     LEAVE: "blue",
   };
   return <Tag color={colorMap[value]}>{ATTENDANCE_STATUS_LABELS[value]}</Tag>;
+}
+
+function resolveCourseNameClassName(value?: string | null) {
+  const courseName = value || "";
+  if (courseName.includes("监控")) return "teaching-plan-course-name teaching-plan-course-name-monitor";
+  if (courseName.includes("维保")) return "teaching-plan-course-name teaching-plan-course-name-maintenance";
+  return "teaching-plan-course-name";
 }
 
 type TeachingPlanStatCardProps = {
@@ -684,12 +686,13 @@ function TeachingPlanPage() {
       dataIndex: "courseName",
       width: 200,
       render: (value: string, record) => (
-        <div>
-          <button type="button" className="prototype-link border-0 bg-transparent p-0 text-left font-medium" onClick={() => openDetail(record)}>
-            {value}
-          </button>
-          <div className="mt-1">{courseTypeTag(record.courseType)}</div>
-        </div>
+        <button
+          type="button"
+          className={`prototype-link border-0 bg-transparent p-0 text-left font-medium ${resolveCourseNameClassName(value)}`}
+          onClick={() => openDetail(record)}
+        >
+          {value}
+        </button>
       ),
     },
     { title: "讲师", dataIndex: "teacherName", width: 120, render: (value) => value || "-" },
