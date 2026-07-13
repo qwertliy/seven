@@ -936,7 +936,6 @@ def _matchable_fund_ledgers_query(
     current_user: UnifiedUser,
     *,
     receipt_account_id: int | None = None,
-    channel_id: int | None = None,
     keyword: str | None = None,
     ledger_no: str | None = None,
 ):
@@ -957,8 +956,6 @@ def _matchable_fund_ledgers_query(
     if receipt_account_id is not None:
         account = _receipt_account_or_404(db, receipt_account_id)
         query = _apply_receipt_subject_filter(query, db, account)
-    if channel_id is not None:
-        query = query.filter(or_(FinanceFundLedger.channel_id.is_(None), FinanceFundLedger.channel_id == channel_id))
     if ledger_no:
         query = query.filter(FinanceFundLedger.ledger_no == ledger_no.strip())
     if keyword:
@@ -986,7 +983,13 @@ def list_matchable_fund_ledgers(
     page_size: int = 10,
 ):
     """List income fund ledgers that can still be allocated."""
-    query = _matchable_fund_ledgers_query(db, current_user, receipt_account_id=receipt_account_id, channel_id=channel_id, keyword=keyword, ledger_no=ledger_no)
+    query = _matchable_fund_ledgers_query(
+        db,
+        current_user,
+        receipt_account_id=receipt_account_id,
+        keyword=keyword,
+        ledger_no=ledger_no,
+    )
     total = query.count()
     rows = query.order_by(FinanceFundLedger.occurred_at.desc().nullslast(), FinanceFundLedger.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
@@ -1004,7 +1007,8 @@ def list_channel_matchable_fund_ledgers(
     page_size: int = 10,
 ):
     """List matchable income ledgers available for one channel."""
-    query = _matchable_fund_ledgers_query(db, current_user, channel_id=channel_id, keyword=keyword, ledger_no=ledger_no)
+    _ = channel_id
+    query = _matchable_fund_ledgers_query(db, current_user, keyword=keyword, ledger_no=ledger_no)
     total = query.count()
     rows = query.order_by(FinanceFundLedger.occurred_at.desc().nullslast(), FinanceFundLedger.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
@@ -1171,14 +1175,6 @@ def _contract_channel_id(db: Session, contract_id: int) -> int | None:
     )
 
 
-def _assert_ledger_available_for_channel(ledger: FinanceFundLedger, channel: SystemOrderChannel | None) -> None:
-    """Validate that one ledger is unbound or belongs to the selected channel."""
-    if channel is None:
-        return
-    if ledger.channel_id is not None and ledger.channel_id != channel.id:
-        raise AppError("FINANCE-ALLOC-LEDGER-CHANNEL-001", "请选择未关联渠道或当前成交渠道下的收款流水", 400)
-
-
 def allocate_order_bank_transfer_ledger(
     db: Session,
     order: COrder,
@@ -1194,7 +1190,6 @@ def allocate_order_bank_transfer_ledger(
     ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
     if ledger is None:
         raise AppError("FINANCE-LEDGER-NOT_FOUND-001", "资金流水不存在", 404)
-    _assert_ledger_available_for_channel(ledger, channel)
     account = _order_receipt_account_or_none(db, order)
     if account is not None and not _ledger_account_matches_receipt_subject(db, ledger, account):
         raise AppError("FINANCE-ALLOC-LEDGER-ACCOUNT-001", "请选择当前收款主体下的收款流水", 400)
@@ -1248,8 +1243,6 @@ def link_c_order_fund_ledger(
     if account is not None and not _ledger_account_matches_receipt_subject(db, ledger, account):
         raise AppError("FINANCE-C-ORDER-FUND-LEDGER-004", "请选择当前收款主体下的收款流水", 400)
     channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.id == order.channel_id, SystemOrderChannel.is_deleted.is_(False)).first() if order.channel_id else None
-    if channel is not None and ledger.channel_id is not None and ledger.channel_id != channel.id:
-        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-006", "请选择未关联渠道或当前成交渠道下的收款流水", 400)
     if _to_decimal(ledger.unsettled_amount) <= Decimal("0"):
         raise AppError("FINANCE-C-ORDER-FUND-LEDGER-007", "流水剩余可匹配金额不足", 400)
     match_amount = _to_decimal(c_order_fund_ledger_match_amount(order))
@@ -1337,8 +1330,6 @@ def batch_link_c_order_fund_ledger(
         account = _order_receipt_account_or_none(db, order)
         if account is not None and not _ledger_account_matches_receipt_subject(db, ledger, account):
             raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-005", f"订单【{order.order_no}】请选择当前收款主体下的收款流水", 400)
-        if channel is not None and ledger.channel_id is not None and ledger.channel_id != channel.id:
-            raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-007", f"订单【{order.order_no}】请选择当前成交渠道下的收款流水", 400)
         total_amount += _to_decimal(c_order_fund_ledger_match_amount(order))
     if _to_decimal(ledger.unsettled_amount) < total_amount:
         raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-008", "流水剩余可匹配金额不足以覆盖所选订单金额", 400)
@@ -3170,7 +3161,6 @@ def bind_fund_ledger_to_channel(
     if channel is None:
         raise AppError("FINANCE-LEDGER-CHANNEL-001", "关联渠道不存在", 404)
     _assert_related_visible(ledger.owner_id, ledger.created_by, _get_scope_user_ids(db, current_user, "finance:fund-ledger:view")[1], "当前流水无权限访问")
-    _assert_ledger_available_for_channel(ledger, channel)
     ledger.channel_id = channel.id
     raw_payload = ledger.raw_payload if isinstance(ledger.raw_payload, dict) else {}
     ledger.raw_payload = {**raw_payload, "channelId": channel.id, "channelName": channel.channel_name}
@@ -6121,8 +6111,6 @@ def list_receivable_match_ledgers(
         order = db.query(COrder).filter(COrder.id == receivable.order_id, COrder.is_deleted.is_(False)).first()
         receipt_account_id = order.receipt_account_id if order else None
     query = _matchable_fund_ledgers_query(db, current_user, receipt_account_id=receipt_account_id, keyword=keyword, ledger_no=ledger_no)
-    if order and order.channel_id:
-        query = query.filter(or_(FinanceFundLedger.channel_id.is_(None), FinanceFundLedger.channel_id == order.channel_id))
     total = query.count()
     rows = query.order_by(FinanceFundLedger.occurred_at.desc().nullslast(), FinanceFundLedger.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
@@ -6159,13 +6147,10 @@ def confirm_receivable_income(
         account = _order_receipt_account_or_none(db, order)
         if account is not None and not _ledger_account_matches_receipt_subject(db, ledger, account):
             raise AppError("FINANCE-RECEIVABLE-INCOME-LEDGER-ACCOUNT-001", "请选择订单收款主体下的收款流水", 400)
-    if order and order.channel_id:
-        if ledger.channel_id is not None and ledger.channel_id != order.channel_id:
-            raise AppError("FINANCE-RECEIVABLE-INCOME-LEDGER-CHANNEL-001", "请选择未关联渠道或当前订单渠道下的收款流水", 400)
-        if ledger.channel_id is None:
-            ledger.channel_id = order.channel_id
-            ledger.updated_by = current_user.id
-            db.add(ledger)
+    if order and order.channel_id and ledger.channel_id is None:
+        ledger.channel_id = order.channel_id
+        ledger.updated_by = current_user.id
+        db.add(ledger)
     receivable.payment_method = "BANK_TRANSFER"
     receivable.updated_by = current_user.id
     db.add(receivable)
@@ -6241,17 +6226,11 @@ def batch_confirm_order_tail_receivables(
             fallback_receipt_account_ids.add(account.id)
     if len(receipt_subject_ids) > 1 or (receipt_subject_ids and fallback_receipt_account_ids) or len(fallback_receipt_account_ids) > 1:
         raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-ACCOUNT-001", "请选择收款主体一致的订单批量关联流水", 400)
-    channel_ids = {order.channel_id for order in orders if order.channel_id}
-    if len(channel_ids) > 1:
-        raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-CHANNEL-001", "请选择渠道一致的订单批量关联流水", 400)
-
     for order in orders:
         account = receipt_accounts_by_order.get(order.id)
         if account is not None and not _ledger_account_matches_receipt_subject(db, ledger, account):
             raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-ACCOUNT-002", f"订单【{order.order_no}】请选择当前收款主体下的收款流水", 400)
-    channel_id = next(iter(channel_ids), None)
-    if channel_id and ledger.channel_id is not None and ledger.channel_id != channel_id:
-        raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-CHANNEL-002", "请选择未关联渠道或当前订单渠道下的收款流水", 400)
+    channel_id = next((order.channel_id for order in orders if order.channel_id), None)
 
     for order_id in normalized_order_ids:
         order = order_map[order_id]

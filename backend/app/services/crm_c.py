@@ -7179,8 +7179,6 @@ def confirm_c_deal(db: Session, payload: CConfirmDealRequest, current_user: Unif
         ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == payload.fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
         if ledger is None:
             raise AppError("CRM-C-DEAL-FUND-LEDGER-004", "选择的收款流水不存在", 404)
-        if channel is not None and ledger.channel_id is not None and ledger.channel_id != channel.id:
-            raise AppError("CRM-C-DEAL-FUND-LEDGER-006", "请选择未关联渠道或当前成交渠道下的收款流水", 400)
         expected_amount = deposit_amount if deposit_enabled and deposit_amount is not None else (calculated_order_amount if calculated_order_amount is not None else payload.amount)
         if _money(ledger.unsettled_amount) < _money(expected_amount):
             raise AppError("CRM-C-DEAL-FUND-LEDGER-005", "流水剩余可匹配金额不足以覆盖本次匹配金额", 400)

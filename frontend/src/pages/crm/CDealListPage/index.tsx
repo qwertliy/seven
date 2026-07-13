@@ -1353,9 +1353,6 @@ function CDealListPage() {
       return [];
     }
     const receiptSubjectAnchor = sameReceiptSubjectAnchor(selectedOrders);
-    const channelIds = Array.from(
-      new Set(selectedOrders.map((order) => order.channelId).filter(Boolean)),
-    );
     if (!receiptSubjectAnchor.valid) {
       messageApi.warning("请选择收款主体一致的订单批量关联流水");
       return [];
@@ -1366,7 +1363,6 @@ function CDealListPage() {
     }
     const response = await fetchMatchableFundLedgers({
       receiptAccountId: receiptSubjectAnchor.receiptAccountId,
-      channelId: channelIds.length === 1 ? channelIds[0] : undefined,
       ledgerNo,
       page: 1,
       pageSize: 10,

@@ -63,7 +63,17 @@ from app.services.crm import (
 from app.services.crm_c import confirm_c_deal, get_c_order_detail, list_c_orders
 from app.services.crm_c import initiate_c_contract_signing
 from app.services.approval_engine import approve_task
-from app.services.finance import bind_fund_ledger_to_channel, list_channel_fund_ledgers, list_contract_fund_allocations, list_finance_invoice_channel_ledger_candidates, list_finance_invoice_contract_ledger_candidates
+from app.services.finance import (
+    batch_link_c_order_fund_ledger,
+    bind_fund_ledger_to_channel,
+    link_c_order_fund_ledger,
+    list_channel_fund_ledgers,
+    list_channel_matchable_fund_ledgers,
+    list_contract_fund_allocations,
+    list_finance_invoice_channel_ledger_candidates,
+    list_finance_invoice_contract_ledger_candidates,
+    list_matchable_fund_ledgers,
+)
 from app.services.fund_ledger_allocation_release import release_order_fund_ledger_allocations_after_refund
 from app.services.students import list_student_orders
 
@@ -2080,6 +2090,323 @@ def test_confirm_c_deal_deposit_bank_transfer_matches_deposit_amount(db_session,
     assert receivable.payment_method == "BANK_TRANSFER"
     assert receivable.received_amount == 300
     assert receivable.outstanding_amount == 980
+
+
+def _seed_cross_channel_fund_ledger_case(db_session):
+    """Seed one unpaid C-order and one available ledger under a different channel."""
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+    subject = SystemBusinessSubject(
+        id=1,
+        subject_code="SUBJECT001",
+        subject_name="测试主体",
+        seller_tax_no="91500100000000000X",
+        default_tax_rate=0.06,
+        goods_code="3070200000000000000",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    receipt_account = SystemReceiptAccount(
+        id=1,
+        business_subject_id=subject.id,
+        business_subject_name=subject.subject_name,
+        business_subject_snapshot={"id": subject.id, "subjectName": subject.subject_name},
+        account_name="跨渠道到账账户",
+        bank_name="测试银行",
+        account_no="6222020202020606",
+        account_no_masked="6222****0606",
+        account_type="BANK",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    order_channel = SystemOrderChannel(
+        id=1,
+        channel_code="QDORDER000001",
+        channel_name="订单成交渠道",
+        channel_type="NORMAL",
+        source_type="MANUAL",
+        status="ACTIVE",
+        approval_status="APPROVED",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    ledger_channel = SystemOrderChannel(
+        id=2,
+        channel_code="QDLEDGER000001",
+        channel_name="流水所属渠道",
+        channel_type="NORMAL",
+        source_type="MANUAL",
+        status="ACTIVE",
+        approval_status="APPROVED",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    order = COrder(
+        order_no="COCROSSCHANNEL001",
+        owner_id=user.id,
+        customer_name="跨渠道流水客户",
+        phone="13900139066",
+        product_id=product.id,
+        product_name=product.product_name,
+        amount=1280,
+        paid_amount=0,
+        unpaid_amount=1280,
+        refunded_amount=0,
+        payment_status="UNPAID",
+        status="PENDING_PAY",
+        deal_pay_method="BANK_TRANSFER",
+        receipt_account_id=receipt_account.id,
+        channel_id=order_channel.id,
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    ledger = FinanceFundLedger(
+        ledger_no="FLCROSSCHANNEL001",
+        direction="INCOME",
+        amount=1280,
+        occurred_at=datetime(2026, 7, 13, tzinfo=UTC),
+        biz_type="C_ORDER_PAYMENT",
+        source_table="manual",
+        source_no="RCROSSCHANNEL001",
+        counterparty_name="跨渠道流水客户",
+        pay_method="BANK_TRANSFER",
+        pay_channel="对公转账",
+        account_name=receipt_account.account_name,
+        account_no_masked=receipt_account.account_no_masked,
+        channel_id=ledger_channel.id,
+        match_status="UNMATCHED",
+        confirm_status="CONFIRMED",
+        settled_amount=0,
+        unsettled_amount=1280,
+        owner_id=user.id,
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add_all([subject, receipt_account, order_channel, ledger_channel, order, ledger])
+    db_session.commit()
+    return user, order, ledger, order_channel
+
+
+def test_matchable_fund_ledgers_include_different_channel_for_order_binding(db_session) -> None:
+    """Verify generic order-binding ledger search does not hide ledgers from other channels."""
+    user, _order, ledger, order_channel = _seed_cross_channel_fund_ledger_case(db_session)
+
+    items, total = list_matchable_fund_ledgers(
+        db_session,
+        user,
+        receipt_account_id=1,
+        channel_id=order_channel.id,
+        ledger_no=ledger.ledger_no,
+    )
+
+    assert total == 1
+    assert items[0]["id"] == ledger.id
+
+
+def test_channel_matchable_fund_ledgers_include_different_channel(db_session) -> None:
+    """Verify B-end channel ledger binding search no longer hides ledgers from other channels."""
+    user, _order, ledger, order_channel = _seed_cross_channel_fund_ledger_case(db_session)
+
+    items, total = list_channel_matchable_fund_ledgers(
+        db_session,
+        user,
+        channel_id=order_channel.id,
+        ledger_no=ledger.ledger_no,
+    )
+
+    assert total == 1
+    assert items[0]["id"] == ledger.id
+
+
+def test_link_c_order_fund_ledger_allows_different_channel_ledger(db_session) -> None:
+    """Verify a C-end order can bind an available ledger that already belongs to another channel."""
+    user, order, ledger, _order_channel = _seed_cross_channel_fund_ledger_case(db_session)
+
+    result = link_c_order_fund_ledger(
+        db_session,
+        order.id,
+        fund_ledger_id=ledger.id,
+        current_user=user,
+        remark="跨渠道流水匹配订单",
+    )
+    db_session.refresh(order)
+    db_session.refresh(ledger)
+
+    assert result["fundLedgerId"] == ledger.id
+    assert order.payment_status == "PAID"
+    assert order.fund_ledger_id == ledger.id
+    assert ledger.channel_id == 2
+    assert ledger.unsettled_amount == 0
+
+
+def test_batch_link_c_order_fund_ledger_allows_different_channel_ledger(db_session) -> None:
+    """Verify batch order ledger binding allows a ledger that belongs to another channel."""
+    user, order, ledger, _order_channel = _seed_cross_channel_fund_ledger_case(db_session)
+
+    result = batch_link_c_order_fund_ledger(
+        db_session,
+        [order.id],
+        fund_ledger_id=ledger.id,
+        current_user=user,
+        remark="批量跨渠道流水匹配订单",
+    )
+    db_session.refresh(order)
+    db_session.refresh(ledger)
+
+    assert result["items"][0]["fundLedgerId"] == ledger.id
+    assert order.payment_status == "PAID"
+    assert order.fund_ledger_id == ledger.id
+    assert ledger.channel_id == 2
+    assert ledger.unsettled_amount == 0
+
+
+def test_contract_channel_binding_allows_different_channel_ledger(db_session) -> None:
+    """Verify contract receipt binding can use an exact ledger from another channel."""
+    user, _order, ledger, order_channel = _seed_cross_channel_fund_ledger_case(db_session)
+
+    result = bind_fund_ledger_to_channel(
+        db_session,
+        ledger_id=ledger.id,
+        channel_id=order_channel.id,
+        current_user=user,
+        remark="合同收款跨渠道绑定",
+    )
+
+    assert result.channel_id == order_channel.id
+
+
+def test_confirm_receivable_income_allows_different_channel_ledger(db_session) -> None:
+    """Verify single receivable income matching ignores ledger channel ownership."""
+    user, order, ledger, _order_channel = _seed_cross_channel_fund_ledger_case(db_session)
+    receivable = FinanceReceivable(
+        receivable_no="ARXCROSS001",
+        receivable_type="C_ORDER",
+        source_table="c_orders",
+        source_id=order.id,
+        source_no=order.order_no,
+        payer_name=order.customer_name,
+        order_id=order.id,
+        total_amount=1280,
+        received_amount=0,
+        outstanding_amount=1280,
+        status="PENDING",
+        payment_method="BANK_TRANSFER",
+        owner_id=user.id,
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(receivable)
+    db_session.commit()
+
+    from app.services.finance import confirm_receivable_income
+
+    result = confirm_receivable_income(
+        db_session,
+        receivable.id,
+        fund_ledger_id=ledger.id,
+        settled_amount=1280,
+        remark="尾款跨渠道匹配",
+        current_user=user,
+    )
+    db_session.refresh(ledger)
+    db_session.refresh(receivable)
+
+    assert result["status"] == "SETTLED"
+    assert receivable.fund_ledger_id == ledger.id
+    assert ledger.channel_id == 2
+    assert ledger.unsettled_amount == 0
+
+
+def test_batch_confirm_order_tail_receivables_allows_different_channel_ledger(db_session) -> None:
+    """Verify batch tail receivable matching ignores ledger channel ownership."""
+    user, order, ledger, _order_channel = _seed_cross_channel_fund_ledger_case(db_session)
+    order.status = "PARTIAL_PAID"
+    order.payment_status = "PARTIAL"
+    order.paid_amount = 300
+    order.unpaid_amount = 980
+    ledger.amount = 980
+    ledger.unsettled_amount = 980
+    receivable = FinanceReceivable(
+        receivable_no="ARXBATCH001",
+        receivable_type="C_ORDER",
+        source_table="c_orders",
+        source_id=order.id,
+        source_no=order.order_no,
+        payer_name=order.customer_name,
+        order_id=order.id,
+        total_amount=980,
+        received_amount=0,
+        outstanding_amount=980,
+        status="PENDING",
+        payment_method="BANK_TRANSFER",
+        owner_id=user.id,
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(receivable)
+    db_session.commit()
+
+    from app.services.finance import batch_confirm_order_tail_receivables
+
+    result = batch_confirm_order_tail_receivables(
+        db_session,
+        order_ids=[order.id],
+        fund_ledger_id=ledger.id,
+        remark="批量尾款跨渠道匹配",
+        current_user=user,
+    )
+    db_session.refresh(ledger)
+
+    assert result["items"][0]["receivableId"] == receivable.id
+    assert ledger.channel_id == 2
+    assert ledger.unsettled_amount == 0
+
+
+def test_confirm_c_deal_allows_different_channel_ledger(db_session, monkeypatch) -> None:
+    """Verify deal creation can directly bind an exact ledger from another channel."""
+    monkeypatch.setattr("app.services.feishu_deal_success.is_feishu_approval_enabled", lambda: False)
+    user, _existing_order, ledger, order_channel = _seed_cross_channel_fund_ledger_case(db_session)
+
+    result = confirm_c_deal(
+        db_session,
+        _confirm_deal_request(
+            {
+                "sourceType": "manual",
+                "studentDealMode": "NEW",
+                "customerName": "成交跨渠道流水客户",
+                "phone": "13500135066",
+                "idCardNo": "110101199505053466",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "productId": 1,
+                "channelId": order_channel.id,
+                "dealPayMethod": "BANK_TRANSFER",
+                "receiptAccountId": 1,
+                "fundLedgerId": ledger.id,
+                "amount": 1280.0,
+                "serviceFirst": False,
+            }
+        ),
+        user,
+    )
+    created_order = db_session.query(COrder).filter(COrder.id == result["order"]["id"]).one()
+    db_session.refresh(ledger)
+
+    assert created_order.fund_ledger_id == ledger.id
+    assert created_order.payment_status == "PAID"
+    assert ledger.channel_id == 2
+    assert ledger.unsettled_amount == 0
 
 
 def test_confirm_c_deal_allows_free_service_without_channel(db_session, monkeypatch) -> None:

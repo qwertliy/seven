@@ -1703,7 +1703,6 @@ export function ConfirmDealModal({
     }
     const response = await fetchMatchableFundLedgers({
       receiptAccountId: selectedReceiptAccountId,
-      channelId: selectedChannelId || undefined,
       ledgerNo,
       page: 1,
       pageSize: 10,
