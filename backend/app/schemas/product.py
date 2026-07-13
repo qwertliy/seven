@@ -9,7 +9,6 @@ class ProductStatusUpdateRequest(BaseModel):
 
 class CourseSkuBaseRequest(BaseModel):
     sku_name: str = Field(alias="skuName", min_length=1, max_length=100)
-    sku_code: str = Field(alias="skuCode", min_length=1, max_length=64)
     category: str = Field(min_length=1, max_length=32)
     certificate_ids: list[int] = Field(alias="certificateIds", min_length=1)
     delivery_template: str = Field(alias="deliveryTemplate", min_length=1, max_length=32)
