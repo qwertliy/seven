@@ -133,6 +133,7 @@ export type EducationClassAssignmentRecord = {
   studentId?: number;
   studentName?: string;
   phone?: string;
+  idCardNo?: string;
   productId?: number;
   productName?: string;
   certificateId?: number;
@@ -172,6 +173,7 @@ export type EducationClassAssignmentStats = {
   pendingCount: number;
   autoAssignedCount: number;
   manualAssignedCount: number;
+  todayHeadTeacherAssignedCount: number;
   totalCount: number;
 };
 
@@ -424,8 +426,12 @@ export async function fetchEducationHeadTeacherOptions(params?: { keyword?: stri
 
 export async function fetchEducationClassAssignments(params?: {
   keyword?: string;
+  productName?: string;
   productId?: number;
   ruleId?: number;
+  headTeacherId?: number;
+  assignedAtStart?: string;
+  assignedAtEnd?: string;
   status?: EducationClassAssignmentStatus;
   assignmentScope?: "PENDING" | "ASSIGNED";
   page?: number;

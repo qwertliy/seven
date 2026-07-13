@@ -15,6 +15,7 @@ from app.models.auth import (
     UnifiedCompany,
     UnifiedDepartment,
     UnifiedPermission,
+    UnifiedRole,
     UnifiedRolePermission,
     UnifiedUser,
     UnifiedUserRole,
@@ -148,6 +149,15 @@ def _normalize_text(value: str | None) -> str | None:
     return normalized or None
 
 
+def _json_text_ilike(column: Any, keyword: str) -> Any:
+    """Return a cross-database fuzzy match condition for JSON text values."""
+    escaped_keyword = json.dumps(keyword, ensure_ascii=True)[1:-1]
+    conditions = [cast(column, String).ilike(f"%{keyword}%")]
+    if escaped_keyword and escaped_keyword != keyword:
+        conditions.append(cast(column, String).ilike(f"%{escaped_keyword}%"))
+    return or_(*conditions)
+
+
 def _serialize_time(value: datetime | None) -> str | None:
     """Serialize a datetime value for API responses."""
     return value.isoformat() if value else None
@@ -249,13 +259,14 @@ def serialize_schedule(item: EducationSchedule) -> dict[str, Any]:
     """Serialize one education schedule row."""
     teacher_ids = item.teacher_ids or ([item.teacher_id] if item.teacher_id is not None else [])
     teacher_names = item.teacher_names or ([item.teacher_name] if item.teacher_name else [])
+    display_teacher_name = "、".join(teacher_names) if teacher_names else item.teacher_name
     return {
         "id": item.id,
         "courseName": item.course_name,
         "certificateShortName": item.certificate_short_name or _certificate_short_name_from_course(item.course_name),
         "courseType": item.course_type,
         "teacherId": item.teacher_id,
-        "teacherName": item.teacher_name,
+        "teacherName": display_teacher_name,
         "teacherIds": teacher_ids,
         "teacherNames": teacher_names,
         "siteId": item.site_id,
@@ -329,10 +340,12 @@ def serialize_schedule_student(
     item: EducationScheduleStudent,
     order_teacher_map: dict[int, dict[str, Any] | None] | None = None,
     order_map: dict[int, COrder] | None = None,
+    class_map: dict[int, EducationClass] | None = None,
 ) -> dict[str, Any]:
     """Serialize one schedule student row."""
     teacher = (order_teacher_map or {}).get(item.student_id)
     order = (order_map or {}).get(item.student_id)
+    class_item = (class_map or {}).get(item.student_id)
     return {
         "id": item.id,
         "scheduleId": item.schedule_id,
@@ -341,6 +354,8 @@ def serialize_schedule_student(
         "phone": item.phone,
         "studentNo": item.student_no,
         "productName": order.product_name if order else None,
+        "classId": class_item.id if class_item else None,
+        "className": class_item.class_name if class_item else None,
         "academicTeacherId": teacher.get("id") if teacher else None,
         "academicTeacherName": teacher.get("name") if teacher else None,
         "attendanceStatus": item.attendance_status,
@@ -374,6 +389,30 @@ def _schedule_student_order_teacher_map(db: Session, student_ids: list[int]) -> 
             "id": teacher_id,
             "name": (user.real_name if user else None) or (user.username if user else None),
         }
+    return result
+
+
+def _schedule_student_class_map(db: Session, student_ids: list[int]) -> dict[int, EducationClass]:
+    """Return latest active assigned class keyed by student id."""
+    if not student_ids:
+        return {}
+    rows = (
+        db.query(EducationClassStudent, EducationClass)
+        .join(EducationClass, EducationClass.id == EducationClassStudent.class_id)
+        .filter(
+            EducationClassStudent.student_id.in_(student_ids),
+            EducationClassStudent.is_deleted.is_(False),
+            EducationClassStudent.status == "ACTIVE",
+            EducationClass.is_deleted.is_(False),
+            EducationClass.status == "ACTIVE",
+        )
+        .order_by(EducationClassStudent.student_id.asc(), EducationClassStudent.joined_at.desc(), EducationClassStudent.id.desc())
+        .all()
+    )
+    result: dict[int, EducationClass] = {}
+    for class_student, class_item in rows:
+        if class_student.student_id not in result:
+            result[class_student.student_id] = class_item
     return result
 
 
@@ -730,7 +769,10 @@ def serialize_class_rule(
     }
 
 
-def serialize_class_assignment_record(item: EducationClassAssignmentRecord) -> dict[str, Any]:
+def serialize_class_assignment_record(
+    item: EducationClassAssignmentRecord,
+    student_id_card_map: dict[int, str | None] | None = None,
+) -> dict[str, Any]:
     """Serialize one automatic class assignment record."""
     return {
         "id": item.id,
@@ -739,6 +781,7 @@ def serialize_class_assignment_record(item: EducationClassAssignmentRecord) -> d
         "studentId": item.student_id,
         "studentName": item.student_name_snapshot,
         "phone": item.phone_snapshot,
+        "idCardNo": (student_id_card_map or {}).get(item.student_id or -1),
         "productId": item.product_id,
         "productName": item.product_name_snapshot,
         "certificateId": item.certificate_id,
@@ -767,12 +810,66 @@ def get_class_assignment_stats(db: Session) -> dict[str, int]:
     failed_count = base.filter(EducationClassAssignmentRecord.status == "FAILED").count()
     success_count = base.filter(EducationClassAssignmentRecord.status == "SUCCESS").count()
     ignored_count = base.filter(EducationClassAssignmentRecord.status == "IGNORED").count()
+    today_start = datetime.combine(date.today(), time.min)
+    today_end = datetime.combine(date.today(), time.max)
+    today_head_teacher_assigned_count = base.filter(
+        EducationClassAssignmentRecord.status.in_(["SUCCESS", "IGNORED"]),
+        EducationClassAssignmentRecord.head_teacher_id.is_not(None),
+        EducationClassAssignmentRecord.handled_at >= today_start,
+        EducationClassAssignmentRecord.handled_at <= today_end,
+    ).count()
     return {
         "pendingCount": failed_count,
         "autoAssignedCount": success_count,
         "manualAssignedCount": ignored_count,
+        "todayHeadTeacherAssignedCount": today_head_teacher_assigned_count,
         "totalCount": failed_count + success_count + ignored_count,
     }
+
+
+def _parse_assignment_time_boundary(value: str | None) -> datetime | None:
+    """Parse an optional assignment time boundary from request query text."""
+    normalized = _normalize_text(value)
+    if not normalized:
+        return None
+    return datetime.fromisoformat(normalized.replace("Z", "+00:00"))
+
+
+def list_class_head_teacher_options(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[UnifiedUser], int]:
+    """List active users that own an active education role for class head-teacher selectors."""
+    query = (
+        db.query(UnifiedUser)
+        .join(UnifiedUserRole, UnifiedUserRole.user_id == UnifiedUser.id)
+        .join(UnifiedRole, UnifiedRole.id == UnifiedUserRole.role_id)
+        .filter(
+            UnifiedUser.is_deleted.is_(False),
+            UnifiedUser.status == "ACTIVE",
+            UnifiedRole.is_deleted.is_(False),
+            UnifiedRole.status == "ACTIVE",
+            UnifiedRole.name.ilike("%教务%"),
+        )
+        .distinct()
+    )
+    normalized_keyword = _normalize_text(keyword)
+    if normalized_keyword:
+        like = f"%{normalized_keyword}%"
+        query = query.filter(
+            or_(
+                UnifiedUser.real_name.ilike(like),
+                UnifiedUser.username.ilike(like),
+                UnifiedUser.phone.ilike(like),
+                UnifiedUser.email.ilike(like),
+            )
+        )
+    total = query.count()
+    rows = query.order_by(UnifiedUser.id.asc()).offset((page - 1) * page_size).limit(page_size).all()
+    return rows, total
 
 
 def _get_site_or_404(db: Session, site_id: int) -> EducationSite:
@@ -2334,15 +2431,16 @@ def list_schedules(
             or_(
                 EducationSchedule.course_name.ilike(like),
                 EducationSchedule.teacher_name.ilike(like),
-                cast(EducationSchedule.teacher_names, String).ilike(like),
+                _json_text_ilike(EducationSchedule.teacher_names, normalized_keyword),
                 EducationSchedule.site_name.ilike(like),
             )
         )
     if course_type:
         query = query.filter(EducationSchedule.course_type == course_type)
     if teacher_name:
-        like = f"%{teacher_name.strip()}%"
-        query = query.filter(or_(EducationSchedule.teacher_name.ilike(like), cast(EducationSchedule.teacher_names, String).ilike(like)))
+        normalized_teacher_name = teacher_name.strip()
+        like = f"%{normalized_teacher_name}%"
+        query = query.filter(or_(EducationSchedule.teacher_name.ilike(like), _json_text_ilike(EducationSchedule.teacher_names, normalized_teacher_name)))
     if site_id is not None:
         query = query.filter(EducationSchedule.site_id == site_id)
     if status:
@@ -2401,13 +2499,16 @@ def list_teaching_plans(
             or_(
                 EducationSchedule.course_name.ilike(like),
                 EducationSchedule.teacher_name.ilike(like),
+                _json_text_ilike(EducationSchedule.teacher_names, normalized_keyword),
                 EducationSchedule.site_name.ilike(like),
             )
         )
     if course_type:
         query = query.filter(EducationSchedule.course_type == course_type)
     if teacher_name:
-        query = query.filter(EducationSchedule.teacher_name.ilike(f"%{teacher_name.strip()}%"))
+        normalized_teacher_name = teacher_name.strip()
+        like = f"%{normalized_teacher_name}%"
+        query = query.filter(or_(EducationSchedule.teacher_name.ilike(like), _json_text_ilike(EducationSchedule.teacher_names, normalized_teacher_name)))
     if site_id is not None:
         query = query.filter(EducationSchedule.site_id == site_id)
     if status:
@@ -2651,8 +2752,12 @@ def list_class_assignment_records(
     db: Session,
     *,
     keyword: str | None = None,
+    product_name: str | None = None,
     product_id: int | None = None,
     rule_id: int | None = None,
+    head_teacher_id: int | None = None,
+    assigned_at_start: str | None = None,
+    assigned_at_end: str | None = None,
     status: str | None = None,
     assignment_scope: str | None = None,
     page: int = 1,
@@ -2673,10 +2778,21 @@ def list_class_assignment_records(
                 EducationClassAssignmentRecord.class_name_snapshot.ilike(like),
             )
         )
+    normalized_product_name = _normalize_text(product_name)
+    if normalized_product_name:
+        query = query.filter(EducationClassAssignmentRecord.product_name_snapshot.ilike(f"%{normalized_product_name}%"))
     if product_id is not None:
         query = query.filter(EducationClassAssignmentRecord.product_id == product_id)
     if rule_id is not None:
         query = query.filter(EducationClassAssignmentRecord.rule_id == rule_id)
+    if head_teacher_id is not None:
+        query = query.filter(EducationClassAssignmentRecord.head_teacher_id == head_teacher_id)
+    assigned_start = _parse_assignment_time_boundary(assigned_at_start)
+    assigned_end = _parse_assignment_time_boundary(assigned_at_end)
+    if assigned_start is not None:
+        query = query.filter(EducationClassAssignmentRecord.handled_at >= assigned_start)
+    if assigned_end is not None:
+        query = query.filter(EducationClassAssignmentRecord.handled_at <= assigned_end)
     if status:
         query = query.filter(EducationClassAssignmentRecord.status == status)
     elif assignment_scope == "PENDING":
@@ -2691,6 +2807,19 @@ def list_class_assignment_records(
         .all()
     )
     return rows, total
+
+
+def class_assignment_student_id_card_map(db: Session, records: list[EducationClassAssignmentRecord]) -> dict[int, str | None]:
+    """Return student ID-card numbers keyed by student id for class assignment records."""
+    student_ids = sorted({row.student_id for row in records if row.student_id})
+    if not student_ids:
+        return {}
+    rows = (
+        db.query(Student.id, Student.id_card_no)
+        .filter(Student.id.in_(student_ids), Student.is_deleted.is_(False))
+        .all()
+    )
+    return {student_id: id_card_no for student_id, id_card_no in rows}
 
 
 def batch_assign_class_assignment_records(
@@ -3321,6 +3450,7 @@ def get_teaching_plan_detail(db: Session, schedule_id: int) -> dict[str, Any]:
     student_ids = [item.student_id for item in rows]
     order_map = _latest_student_order_map(db, student_ids)
     order_teacher_map = _schedule_student_order_teacher_map(db, student_ids)
+    class_map = _schedule_student_class_map(db, student_ids)
     lesson_count_map = _schedule_student_lesson_counts(db, student_ids, schedule.start_time)
     latest_practice_exam_map = _latest_practice_exam_map(db, [order.id for order in order_map.values()])
     user_ids = [order.teacher_id for order in order_map.values() if order.teacher_id]
@@ -3341,7 +3471,7 @@ def get_teaching_plan_detail(db: Session, schedule_id: int) -> dict[str, Any]:
         print_rows.append(row)
     return {
         **serialize_teaching_plan(schedule, rows),
-        "students": [serialize_schedule_student(item, order_teacher_map, order_map) for item in rows],
+        "students": [serialize_schedule_student(item, order_teacher_map, order_map, class_map) for item in rows],
         "printStudents": print_rows,
     }
 
@@ -3789,14 +3919,15 @@ def pull_teaching_plan_students(
     missing_ids = [student_id for student_id in student_ids if student_id not in found_ids]
     if missing_ids:
         raise AppError("EDU-TEACHING-PLAN-STUDENT-NOT-FOUND-001", f"学员不存在：{missing_ids[:10]}", 404)
-    passed_ids = [
+    unpassed_ids = {
         student_id
-        for student_id, in _teaching_plan_passed_student_ids_query(db, schedule)
+        for student_id, in _teaching_plan_unpassed_student_ids_query(db)
         .filter(COrder.student_id.in_(student_ids))
         .all()
-    ]
-    if passed_ids:
-        raise AppError("EDU-TEACHING-PLAN-STUDENT-PASSED-001", "所选学员该证书已通过，无需拉取", 400)
+    }
+    invalid_ids = [student_id for student_id in student_ids if student_id not in unpassed_ids]
+    if invalid_ids:
+        raise AppError("EDU-TEACHING-PLAN-STUDENT-NO-UNPASSED-ORDER-001", "所选学员无未通过考试的有效订单，无法拉取", 400)
     existing = {
         row.student_id: row
         for row in db.query(EducationScheduleStudent)
@@ -3881,49 +4012,26 @@ def _import_certificate_filter(certificate_info: str):
     )
 
 
-def _teaching_plan_certificate_filter(schedule: EducationSchedule):
-    """Build certificate matching conditions for a teaching plan schedule."""
-    certificate_short_name = (schedule.certificate_short_name or "").strip()
-    if not certificate_short_name:
-        return None
-    like = f"%{certificate_short_name}%"
-    return or_(
-        COrder.certificate_name.ilike(like),
-        Certificate.certificate_name.ilike(like),
-        Certificate.certificate_short_name.ilike(like),
-    )
-
-
-def _teaching_plan_passed_student_ids_query(db: Session, schedule: EducationSchedule):
-    """Return a query for students who have passed the schedule certificate."""
-    certificate_filter = _teaching_plan_certificate_filter(schedule)
-    if certificate_filter is None:
-        return db.query(COrder.student_id).filter(COrder.id == -1)
+def _teaching_plan_unpassed_student_ids_query(db: Session):
+    """Return a query for students with at least one valid purchased order not yet passed."""
     return (
         db.query(COrder.student_id)
-        .outerjoin(Certificate, Certificate.id == COrder.certificate_id)
         .filter(
             _effective_order_filter(),
-            COrder.exam_status == "PASSED",
-            certificate_filter,
+            or_(COrder.exam_status.is_(None), COrder.exam_status != "PASSED"),
         )
         .distinct()
     )
 
 
-def _has_passed_teaching_plan_certificate(db: Session, schedule: EducationSchedule, student_id: int) -> bool:
-    """Return whether a student already passed the teaching plan certificate."""
-    certificate_filter = _teaching_plan_certificate_filter(schedule)
-    if certificate_filter is None:
-        return False
+def _has_unpassed_teaching_plan_order(db: Session, student_id: int) -> bool:
+    """Return whether a student has at least one valid purchased order not yet passed."""
     exists_row = (
         db.query(COrder.id)
-        .outerjoin(Certificate, Certificate.id == COrder.certificate_id)
         .filter(
             _effective_order_filter(),
             COrder.student_id == student_id,
-            COrder.exam_status == "PASSED",
-            certificate_filter,
+            or_(COrder.exam_status.is_(None), COrder.exam_status != "PASSED"),
         )
         .first()
     )
@@ -3945,19 +4053,8 @@ def list_teaching_plan_eligible_students(
     query = db.query(Student).filter(Student.is_deleted.is_(False))
     query = _apply_student_scope(query, visible_user_ids)
 
-    certificate_filter = _teaching_plan_certificate_filter(schedule)
-    if certificate_filter is not None:
-        matched_student_ids = (
-            db.query(COrder.student_id)
-            .outerjoin(Certificate, Certificate.id == COrder.certificate_id)
-            .filter(_effective_order_filter(), certificate_filter)
-            .distinct()
-        )
-        passed_student_ids = _teaching_plan_passed_student_ids_query(db, schedule)
-        query = query.filter(Student.id.in_(matched_student_ids), ~Student.id.in_(passed_student_ids))
-    else:
-        passed_student_ids = _teaching_plan_passed_student_ids_query(db, schedule)
-        query = query.filter(~Student.id.in_(passed_student_ids))
+    unpassed_student_ids = _teaching_plan_unpassed_student_ids_query(db)
+    query = query.filter(Student.id.in_(unpassed_student_ids))
 
     active_schedule_student_ids = (
         db.query(EducationScheduleStudent.student_id)
@@ -4100,9 +4197,9 @@ def import_teaching_plan_students(
         result["idCardNo"] = student.id_card_no
         result["phone"] = student.phone
         result["studentNo"] = student.student_no
-        if _has_passed_teaching_plan_certificate(db, schedule, student.id):
+        if not _has_unpassed_teaching_plan_order(db, student.id):
             result["status"] = "SKIPPED"
-            result["message"] = "该学员该证书已通过，无需导入"
+            result["message"] = "该学员无未通过考试的有效订单，无法导入"
             items.append(result)
             continue
         if student.id in seen_student_ids:

@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -9,7 +10,7 @@ import app.models  # noqa: F401
 from app.core.exceptions import AppError
 from app.db.base import Base
 from app.models.auth import DataPermissionRule, UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.booking import EducationClass
+from app.models.booking import EducationClass, EducationClassAssignmentRecord
 from app.models.business import COrder
 from app.services import booking
 
@@ -61,8 +62,8 @@ def test_auto_class_lookup_is_limited_to_selected_head_teacher() -> None:
 def test_class_assignment_stats_counts_statuses() -> None:
     """Verify automatic class assignment stats map statuses into the new counters."""
     base = MagicMock()
-    base.filter.side_effect = [base, base, base, base]
-    base.count.side_effect = [3, 5, 2]
+    base.filter.side_effect = [base, base, base, base, base]
+    base.count.side_effect = [3, 5, 2, 0]
 
     db = MagicMock()
     db.query.return_value = base
@@ -73,8 +74,233 @@ def test_class_assignment_stats_counts_statuses() -> None:
         "pendingCount": 3,
         "autoAssignedCount": 5,
         "manualAssignedCount": 2,
+        "todayHeadTeacherAssignedCount": 0,
         "totalCount": 10,
     }
+
+
+def test_class_assignment_stats_counts_today_head_teacher_assigned_students() -> None:
+    """Verify class assignment stats count today's records assigned to head teachers."""
+    db = _db_session()
+    try:
+        today = datetime.now().replace(hour=10, minute=0, second=0, microsecond=0)
+        yesterday = today - timedelta(days=1)
+        db.add_all(
+            [
+                EducationClassAssignmentRecord(
+                    order_id=1,
+                    student_id=1,
+                    order_no="QDPEL000001",
+                    head_teacher_id=11,
+                    head_teacher_name_snapshot="班主任A",
+                    status="SUCCESS",
+                    retry_count=0,
+                    handled_at=today,
+                    source="ORDER_EFFECTIVE",
+                    is_deleted=False,
+                ),
+                EducationClassAssignmentRecord(
+                    order_id=2,
+                    student_id=2,
+                    order_no="QDPEL000002",
+                    head_teacher_id=12,
+                    head_teacher_name_snapshot="班主任B",
+                    status="IGNORED",
+                    retry_count=0,
+                    handled_at=today,
+                    source="MANUAL_ASSIGN",
+                    is_deleted=False,
+                ),
+                EducationClassAssignmentRecord(
+                    order_id=3,
+                    student_id=3,
+                    order_no="QDPEL000003",
+                    head_teacher_id=13,
+                    head_teacher_name_snapshot="班主任C",
+                    status="SUCCESS",
+                    retry_count=0,
+                    handled_at=yesterday,
+                    source="ORDER_EFFECTIVE",
+                    is_deleted=False,
+                ),
+                EducationClassAssignmentRecord(
+                    order_id=4,
+                    student_id=4,
+                    order_no="QDPEL000004",
+                    head_teacher_id=None,
+                    status="SUCCESS",
+                    retry_count=0,
+                    handled_at=today,
+                    source="ORDER_EFFECTIVE",
+                    is_deleted=False,
+                ),
+            ]
+        )
+        db.commit()
+
+        stats = booking.get_class_assignment_stats(db)
+
+        assert stats["todayHeadTeacherAssignedCount"] == 2
+    finally:
+        db.close()
+
+
+def test_list_assigned_class_assignments_filters_head_teacher_and_handled_time() -> None:
+    """Verify assigned class assignment records can be filtered by head teacher and handled time."""
+    db = _db_session()
+    try:
+        in_range = EducationClassAssignmentRecord(
+            order_id=1,
+            order_no="QDPEL000001",
+            head_teacher_id=11,
+            head_teacher_name_snapshot="班主任A",
+            status="SUCCESS",
+            retry_count=0,
+            handled_at=datetime(2026, 7, 13, 10, 0, 0),
+            source="ORDER_EFFECTIVE",
+            is_deleted=False,
+        )
+        wrong_teacher = EducationClassAssignmentRecord(
+            order_id=2,
+            order_no="QDPEL000002",
+            head_teacher_id=12,
+            head_teacher_name_snapshot="班主任B",
+            status="SUCCESS",
+            retry_count=0,
+            handled_at=datetime(2026, 7, 13, 11, 0, 0),
+            source="ORDER_EFFECTIVE",
+            is_deleted=False,
+        )
+        out_of_range = EducationClassAssignmentRecord(
+            order_id=3,
+            order_no="QDPEL000003",
+            head_teacher_id=11,
+            head_teacher_name_snapshot="班主任A",
+            status="IGNORED",
+            retry_count=0,
+            handled_at=datetime(2026, 7, 1, 10, 0, 0),
+            source="MANUAL_ASSIGN",
+            is_deleted=False,
+        )
+        db.add_all([in_range, wrong_teacher, out_of_range])
+        db.commit()
+
+        rows, total = booking.list_class_assignment_records(
+            db,
+            assignment_scope="ASSIGNED",
+            head_teacher_id=11,
+            assigned_at_start="2026-07-13T00:00:00",
+            assigned_at_end="2026-07-13T23:59:59",
+            page=1,
+            page_size=10,
+        )
+
+        assert total == 1
+        assert [row.order_no for row in rows] == ["QDPEL000001"]
+    finally:
+        db.close()
+
+
+def test_list_class_assignments_filters_product_name_fuzzy() -> None:
+    """Verify class assignment records can be filtered by product name keyword."""
+    db = _db_session()
+    try:
+        db.add_all(
+            [
+                EducationClassAssignmentRecord(
+                    order_id=1,
+                    order_no="QDPEL000011",
+                    product_name_snapshot="中级消防设施操作员监控方向",
+                    status="FAILED",
+                    retry_count=0,
+                    source="ORDER_EFFECTIVE",
+                    is_deleted=False,
+                ),
+                EducationClassAssignmentRecord(
+                    order_id=2,
+                    order_no="QDPEL000012",
+                    product_name_snapshot="中级消防设施操作员维保方向",
+                    status="FAILED",
+                    retry_count=0,
+                    source="ORDER_EFFECTIVE",
+                    is_deleted=False,
+                ),
+            ]
+        )
+        db.commit()
+
+        rows, total = booking.list_class_assignment_records(
+            db,
+            product_name="监控",
+            assignment_scope="PENDING",
+            page=1,
+            page_size=10,
+        )
+
+        assert total == 1
+        assert [row.order_no for row in rows] == ["QDPEL000011"]
+    finally:
+        db.close()
+
+
+def test_list_class_head_teacher_options_only_returns_education_role_users() -> None:
+    """Verify class head teacher options are limited to active users with education roles."""
+    db = _db_session()
+    try:
+        education_role = UnifiedRole(id=1, code="OPERATOR", name="教务", data_scope="ALL", status="ACTIVE", is_deleted=False)
+        crm_role = UnifiedRole(id=2, code="CRM", name="销售", data_scope="ALL", status="ACTIVE", is_deleted=False)
+        inactive_education_role = UnifiedRole(id=3, code="OLD_EDU", name="教务旧角色", data_scope="ALL", status="DISABLED", is_deleted=False)
+        education_user = UnifiedUser(
+            id=1,
+            username="edu",
+            password_hash="hashed",
+            real_name="教务老师",
+            phone="13000000001",
+            status="ACTIVE",
+            token_version=0,
+            is_deleted=False,
+        )
+        crm_user = UnifiedUser(
+            id=2,
+            username="crm",
+            password_hash="hashed",
+            real_name="销售老师",
+            phone="13000000002",
+            status="ACTIVE",
+            token_version=0,
+            is_deleted=False,
+        )
+        inactive_role_user = UnifiedUser(
+            id=3,
+            username="oldedu",
+            password_hash="hashed",
+            real_name="旧教务老师",
+            phone="13000000003",
+            status="ACTIVE",
+            token_version=0,
+            is_deleted=False,
+        )
+        db.add_all(
+            [
+                education_role,
+                crm_role,
+                inactive_education_role,
+                education_user,
+                crm_user,
+                inactive_role_user,
+                UnifiedUserRole(user_id=education_user.id, role_id=education_role.id),
+                UnifiedUserRole(user_id=crm_user.id, role_id=crm_role.id),
+                UnifiedUserRole(user_id=inactive_role_user.id, role_id=inactive_education_role.id),
+            ]
+        )
+        db.commit()
+
+        rows, total = booking.list_class_head_teacher_options(db, page=1, page_size=10)
+
+        assert total == 1
+        assert [row.id for row in rows] == [education_user.id]
+    finally:
+        db.close()
 
 
 def test_class_pull_candidate_rejects_assigned_order() -> None:

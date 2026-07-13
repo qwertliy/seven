@@ -65,6 +65,7 @@ from app.services.booking import (
     get_teaching_plan_detail,
     import_teaching_plan_students,
     batch_retry_class_assignment_records,
+    class_assignment_student_id_card_map,
     get_class_assignment_stats,
     list_teaching_plan_operation_logs,
     list_class_assignment_records,
@@ -75,6 +76,7 @@ from app.services.booking import (
     list_checkin_records,
     list_auto_schedule_rules,
     get_head_teacher_wechat_qr_code_map,
+    list_class_head_teacher_options,
     list_schedules,
     list_site_options,
     list_sites,
@@ -432,17 +434,7 @@ def list_class_head_teacher_options_route(
     current_user: UnifiedUser = Depends(require_permission("education:class:view")),
 ):
     """List active system users for education class head teacher selectors."""
-    query = db.query(UnifiedUser).filter(UnifiedUser.is_deleted.is_(False), UnifiedUser.status == "ACTIVE")
-    if keyword and keyword.strip():
-        like = f"%{keyword.strip()}%"
-        query = query.filter(
-            UnifiedUser.real_name.ilike(like)
-            | UnifiedUser.username.ilike(like)
-            | UnifiedUser.phone.ilike(like)
-            | UnifiedUser.email.ilike(like)
-        )
-    total = query.count()
-    users = query.order_by(UnifiedUser.id.asc()).offset((page - 1) * page_size).limit(page_size).all()
+    users, total = list_class_head_teacher_options(db, keyword=keyword, page=page, page_size=page_size)
     department_map = {
         item.id: item.name
         for item in db.query(UnifiedDepartment.id, UnifiedDepartment.name).filter(UnifiedDepartment.is_deleted.is_(False)).all()
@@ -643,8 +635,12 @@ def get_class_rule_detail_route(
 @router.get("/education/class-assignments")
 def list_class_assignment_records_route(
     keyword: str | None = Query(default=None),
+    product_name: str | None = Query(default=None, alias="productName"),
     product_id: int | None = Query(default=None, alias="productId"),
     rule_id: int | None = Query(default=None, alias="ruleId"),
+    head_teacher_id: int | None = Query(default=None, alias="headTeacherId"),
+    assigned_at_start: str | None = Query(default=None, alias="assignedAtStart"),
+    assigned_at_end: str | None = Query(default=None, alias="assignedAtEnd"),
     status: str | None = Query(default=None),
     assignment_scope: str | None = Query(default=None, alias="assignmentScope"),
     page: int = Query(default=1, ge=1),
@@ -656,14 +652,27 @@ def list_class_assignment_records_route(
     rows, total = list_class_assignment_records(
         db,
         keyword=keyword,
+        product_name=product_name,
         product_id=product_id,
         rule_id=rule_id,
+        head_teacher_id=head_teacher_id,
+        assigned_at_start=assigned_at_start,
+        assigned_at_end=assigned_at_end,
         status=status,
         assignment_scope=assignment_scope,
         page=page,
         page_size=page_size,
     )
-    return success_response({"items": [serialize_class_assignment_record(item) for item in rows], "page": page, "pageSize": page_size, "total": total}, get_request_id())
+    student_id_card_map = class_assignment_student_id_card_map(db, rows)
+    return success_response(
+        {
+            "items": [serialize_class_assignment_record(item, student_id_card_map) for item in rows],
+            "page": page,
+            "pageSize": page_size,
+            "total": total,
+        },
+        get_request_id(),
+    )
 
 
 @router.get("/education/class-assignments/stats")

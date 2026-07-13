@@ -34,7 +34,6 @@ import {
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
 import DataTable from "@/components/DataTable";
-import FileAssetList from "@/components/FileAssetList";
 import FilePreviewModal from "@/components/FilePreviewModal";
 import FileUploader from "@/components/FileUploader";
 import PageHeader from "@/components/PageHeader";
@@ -88,6 +87,7 @@ type DateQuickFilter = "all" | "day" | "week" | "month";
 type StudentFilterValues = {
   studentName?: string;
   productName?: string;
+  productNameKeyword?: string;
   phone?: string;
   attendanceStatus?: TeachingPlanStudentAttendanceStatus;
   attendanceTime?: "ALL" | "MORNING" | "AFTERNOON";
@@ -187,11 +187,6 @@ function OperationLogList({ loading, records }: { loading: boolean; records: Ope
   );
 }
 
-function courseTypeTag(value: ScheduleCourseType) {
-  const color = value === "LIVE" ? "gold" : value === "ONE_TO_ONE" ? "cyan" : "green";
-  return <Tag color={color}>{COURSE_TYPE_LABELS[value]}</Tag>;
-}
-
 function scheduleStatusTag(value: ScheduleStatus) {
   const colorMap: Record<ScheduleStatus, string> = {
     PENDING: "orange",
@@ -210,6 +205,21 @@ function attendanceStatusTag(value: TeachingPlanStudentAttendanceStatus) {
     LEAVE: "blue",
   };
   return <Tag color={colorMap[value]}>{ATTENDANCE_STATUS_LABELS[value]}</Tag>;
+}
+
+function resolveCourseNameClassName(value?: string | null) {
+  const courseName = value || "";
+  if (courseName.includes("监控")) return "teaching-plan-course-name teaching-plan-course-name-monitor";
+  if (courseName.includes("维保")) return "teaching-plan-course-name teaching-plan-course-name-maintenance";
+  return "teaching-plan-course-name";
+}
+
+function formatTeacherNames(item?: Pick<TeachingPlanItem, "teacherName" | "teacherNames"> | null) {
+  const names = item?.teacherNames?.filter(Boolean);
+  if (names?.length) {
+    return names.join("、");
+  }
+  return item?.teacherName || "-";
 }
 
 type TeachingPlanStatCardProps = {
@@ -298,6 +308,13 @@ function TeachingPlanPage() {
       attendanceRate: pulledCount ? Math.round((attendedCount * 1000) / pulledCount) / 10 : 0,
     };
   }, [items, total]);
+
+  const detailProductOptions = useMemo(() => {
+    const productNames = Array.from(
+      new Set((activePlan?.students || []).map((item) => item.productName?.trim()).filter(Boolean) as string[]),
+    );
+    return productNames.map((productName) => ({ label: productName, value: productName }));
+  }, [activePlan?.students]);
 
   function buildQuery(values: FilterValues, nextPage = 1, nextPageSize = pageSize, tabKey = activeTab) {
     return {
@@ -495,13 +512,13 @@ function TeachingPlanPage() {
     setPaperSheetOpen(true);
   }
 
-  function openPaperSheetPreview(record: TeachingPlanItem | TeachingPlanDetail) {
+  function openPaperSheetPreview(record: TeachingPlanItem | TeachingPlanDetail, initialFile?: FileAsset) {
     const files = record.paperSignSheetFiles || [];
     if (!files.length) {
       return;
     }
     setPaperPreviewFiles(files);
-    setPaperPreviewInitialFile(files[0]);
+    setPaperPreviewInitialFile(initialFile || files[0]);
     setPaperPreviewPlanId(record.id);
   }
 
@@ -619,6 +636,7 @@ function TeachingPlanPage() {
     const values = watchedStudentFilters || {};
     const studentName = values.studentName?.trim();
     const productName = values.productName?.trim();
+    const productNameKeyword = values.productNameKeyword?.trim();
     const phone = values.phone?.trim();
     const attendanceStatus = values.attendanceStatus;
     const attendanceTime = values.attendanceTime;
@@ -626,7 +644,10 @@ function TeachingPlanPage() {
       if (studentName && !item.studentName?.includes(studentName)) {
         return false;
       }
-      if (productName && !item.productName?.includes(productName)) {
+      if (productName && item.productName !== productName) {
+        return false;
+      }
+      if (productNameKeyword && !item.productName?.includes(productNameKeyword)) {
         return false;
       }
       if (phone && !item.phone?.includes(phone)) {
@@ -649,8 +670,7 @@ function TeachingPlanPage() {
   }, [activePlan?.students, watchedStudentFilters]);
 
   const detailAttendanceStats = useMemo(() => {
-    const students = activePlan?.students || [];
-    return students.reduce(
+    return filteredDetailStudents.reduce(
       (stats, student) => {
         const hasMorningAttendance = Boolean(student.morningSignTime);
         const hasAfternoonAttendance = Boolean(student.afternoonSignTime);
@@ -670,7 +690,7 @@ function TeachingPlanPage() {
         afternoonAttendedCount: 0,
       },
     );
-  }, [activePlan?.students]);
+  }, [filteredDetailStudents]);
 
   const columns: TableColumnsType<TeachingPlanItem> = [
     {
@@ -678,28 +698,22 @@ function TeachingPlanPage() {
       dataIndex: "courseName",
       width: 200,
       render: (value: string, record) => (
-        <div>
-          <button type="button" className="prototype-link border-0 bg-transparent p-0 text-left font-medium" onClick={() => openDetail(record)}>
-            {value}
-          </button>
-          <div className="mt-1">{courseTypeTag(record.courseType)}</div>
-        </div>
+        <button
+          type="button"
+          className={`prototype-link border-0 bg-transparent p-0 text-left font-medium ${resolveCourseNameClassName(value)}`}
+          onClick={() => openDetail(record)}
+        >
+          {value}
+        </button>
       ),
     },
-    { title: "讲师", dataIndex: "teacherName", width: 120, render: (value) => value || "-" },
+    { title: "讲师", dataIndex: "teacherName", width: 180, render: (_, record) => formatTeacherNames(record) },
     { title: "站点", dataIndex: "siteName", width: 150, render: (value) => value || "-" },
     {
       title: "上课时间",
       key: "timeRange",
-      width: 210,
-      render: (_, record) => (
-        <div>
-          <div>{formatDate(record.startTime)}</div>
-          <div className="text-xs text-slate-500">
-            {formatTime(record.startTime)} - {formatTime(record.endTime)}
-          </div>
-        </div>
-      ),
+      width: 130,
+      render: (_, record) => formatDate(record.startTime),
     },
     { title: "拉取人数", dataIndex: "pulledCount", width: 100, render: (value) => `${value || 0}人` },
     { title: "出勤人数", dataIndex: "attendedCount", width: 100, render: (value) => `${value || 0}人` },
@@ -766,14 +780,31 @@ function TeachingPlanPage() {
 
   const detailStudentColumns: TableColumnsType<TeachingPlanStudent> = [
     {
+      title: "序号",
+      key: "index",
+      width: 80,
+      render: (_, __, index) => index + 1,
+    },
+    {
       title: "学员",
       dataIndex: "studentName",
-      width: 180,
+      width: 140,
       render: (_, record) => (
-        <StudentProfilePopover studentId={record.studentId} name={record.studentName} phone={record.phone} />
+        <StudentProfilePopover
+          studentId={record.studentId}
+          name={record.studentName}
+          phone={record.phone}
+          trigger={(openDetail) => (
+            <button type="button" className="prototype-link border-0 bg-transparent p-0 text-left font-medium" onClick={openDetail}>
+              {record.studentName || "-"}
+            </button>
+          )}
+        />
       ),
     },
-    { title: "学员编号", dataIndex: "studentNo", width: 130, render: (value) => value || "-" },
+    { title: "电话号码", dataIndex: "phone", width: 140, render: (value) => value || "-" },
+    { title: "报名产品", dataIndex: "productName", width: 180, render: (value) => value || "-" },
+    { title: "分班班级", dataIndex: "className", width: 160, render: (value) => value || "-" },
     {
       title: "班主任",
       dataIndex: "academicTeacherName",
@@ -945,30 +976,48 @@ function TeachingPlanPage() {
         </div>
         {activePlan ? (
           <div className="teaching-plan-detail-modal-content space-y-5">
-            <Descriptions bordered size="small" column={{ xs: 1, md: 2 }}>
-              <Descriptions.Item label="课程名称">{activePlan.courseName}</Descriptions.Item>
-              <Descriptions.Item label="课程类型">{COURSE_TYPE_LABELS[activePlan.courseType]}</Descriptions.Item>
-              <Descriptions.Item label="讲师">{activePlan.teacherName || "-"}</Descriptions.Item>
-              <Descriptions.Item label="站点">{activePlan.siteName || "-"}</Descriptions.Item>
-              <Descriptions.Item label="上课日期">{formatDate(activePlan.startTime)}</Descriptions.Item>
-              <Descriptions.Item label="上课时间">
-                {formatTime(activePlan.startTime)} - {formatTime(activePlan.endTime)}
-              </Descriptions.Item>
-              <Descriptions.Item label="拉取人数">{activePlan.pulledCount || 0}人</Descriptions.Item>
-              <Descriptions.Item label="出勤人数">{activePlan.attendedCount || 0}人</Descriptions.Item>
-              <Descriptions.Item label="出勤率">{activePlan.attendanceRate || 0}%</Descriptions.Item>
-              <Descriptions.Item label="纸质签到表">
-                <FileAssetList
-                  files={activePlan.paperSignSheetFiles || []}
-                  bizType="education/teaching-plan/sign-sheet"
-                  bizId={activePlan.id}
-                  size="small"
-                  showThumb={false}
-                  emptyText="未上传"
-                />
-              </Descriptions.Item>
-              <Descriptions.Item label="备注" span={2}>{activePlan.remark || "-"}</Descriptions.Item>
-            </Descriptions>
+            <div className="teaching-plan-detail-summary">
+              <Descriptions bordered size="small" column={{ xs: 1, md: 2 }}>
+                <Descriptions.Item label="课程名称">{activePlan.courseName}</Descriptions.Item>
+                <Descriptions.Item label="课程类型">{COURSE_TYPE_LABELS[activePlan.courseType]}</Descriptions.Item>
+                <Descriptions.Item label="讲师">{formatTeacherNames(activePlan)}</Descriptions.Item>
+                <Descriptions.Item label="站点">{activePlan.siteName || "-"}</Descriptions.Item>
+                <Descriptions.Item label="上课日期">{formatDate(activePlan.startTime)}</Descriptions.Item>
+                <Descriptions.Item label="上课时间">
+                  {formatTime(activePlan.startTime)} - {formatTime(activePlan.endTime)}
+                </Descriptions.Item>
+                <Descriptions.Item label="拉取人数">{activePlan.pulledCount || 0}人</Descriptions.Item>
+                <Descriptions.Item label="出勤人数">{activePlan.attendedCount || 0}人</Descriptions.Item>
+                <Descriptions.Item label="出勤率">{activePlan.attendanceRate || 0}%</Descriptions.Item>
+                <Descriptions.Item label="备注">{activePlan.remark || "-"}</Descriptions.Item>
+              </Descriptions>
+              <div className="teaching-plan-paper-column">
+                <div className="teaching-plan-paper-column-header">
+                  <span>纸质签到表</span>
+                  <Tag color={activePlan.paperSignSheetFiles?.length ? "green" : "default"}>
+                    {activePlan.paperSignSheetFiles?.length || 0}份
+                  </Tag>
+                </div>
+                {activePlan.paperSignSheetFiles?.length ? (
+                  <div className="teaching-plan-paper-file-list">
+                    {activePlan.paperSignSheetFiles.map((file, index) => (
+                      <button
+                        key={file.key || file.url || `${file.name}-${index}`}
+                        type="button"
+                        className="teaching-plan-paper-file-item"
+                        title={file.name || `签到表${index + 1}`}
+                        onClick={() => openPaperSheetPreview(activePlan, file)}
+                      >
+                        <span className="teaching-plan-paper-file-name">{file.name || `签到表${index + 1}`}</span>
+                        <EyeOutlined className="teaching-plan-paper-file-icon" />
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="teaching-plan-paper-empty">未上传</div>
+                )}
+              </div>
+            </div>
 
             <div>
               <div className="teaching-plan-detail-stats">
@@ -995,20 +1044,30 @@ function TeachingPlanPage() {
               </div>
               <div className="teaching-plan-detail-search">
                 <Form form={studentFilterForm} layout="vertical" className="teaching-plan-detail-search-form">
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-6">
-                    <Form.Item name="studentName" label="学员姓名" className="mb-0">
+                  <div className="teaching-plan-detail-search-grid">
+                    <Form.Item name="studentName" label="学员姓名" className="teaching-plan-detail-search-item mb-0">
                       <Input allowClear placeholder="请输入学员姓名" />
                     </Form.Item>
-                    <Form.Item name="productName" label="学员报名产品" className="mb-0">
-                      <Input allowClear placeholder="请输入报名产品" />
+                    <Form.Item name="productName" label="学员报名产品" className="teaching-plan-detail-search-item-wide mb-0">
+                      <Select
+                        allowClear
+                        showSearch
+                        options={detailProductOptions}
+                        optionFilterProp="label"
+                        placeholder="请选择报名产品"
+                        popupMatchSelectWidth={false}
+                      />
                     </Form.Item>
-                    <Form.Item name="phone" label="学员电话" className="mb-0">
+                    <Form.Item name="productNameKeyword" label="产品名称" className="teaching-plan-detail-search-item-wide mb-0">
+                      <Input allowClear placeholder="输入中文模糊匹配产品名称" />
+                    </Form.Item>
+                    <Form.Item name="phone" label="学员电话" className="teaching-plan-detail-search-item mb-0">
                       <Input allowClear placeholder="请输入学员电话" />
                     </Form.Item>
-                    <Form.Item name="attendanceStatus" label="出勤状态" className="mb-0">
+                    <Form.Item name="attendanceStatus" label="出勤状态" className="teaching-plan-detail-search-item mb-0">
                       <Select allowClear options={ATTENDANCE_STATUS_OPTIONS} placeholder="全部状态" />
                     </Form.Item>
-                    <Form.Item name="attendanceTime" label="出勤时间" className="mb-0">
+                    <Form.Item name="attendanceTime" label="出勤时间" className="teaching-plan-detail-search-item mb-0">
                       <Select
                         allowClear
                         options={[
@@ -1019,7 +1078,7 @@ function TeachingPlanPage() {
                         placeholder="全部时间"
                       />
                     </Form.Item>
-                    <Form.Item name="academicTeacherId" label="班主任" className="mb-0">
+                    <Form.Item name="academicTeacherId" label="班主任" className="teaching-plan-detail-search-item mb-0">
                       <AcademicTeacherSelect allowClear showSearch placeholder="按班主任筛选" />
                     </Form.Item>
                   </div>

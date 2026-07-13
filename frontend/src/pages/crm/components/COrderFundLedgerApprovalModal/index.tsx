@@ -38,10 +38,6 @@ function COrderFundLedgerApprovalModal({ open, orders, onClose, onSubmitted }: P
     () => Array.from(new Set(selectedOrders.map((item) => item.receiptAccountId).filter(Boolean))),
     [selectedOrders],
   );
-  const channelIds = useMemo(
-    () => Array.from(new Set(selectedOrders.map((item) => item.channelId).filter(Boolean))),
-    [selectedOrders],
-  );
   const receiptSubjectIds = useMemo(
     () => Array.from(new Set(selectedOrders.map((item) => orderReceiptSubjectId(item)).filter(Boolean))),
     [selectedOrders],
@@ -65,7 +61,7 @@ function COrderFundLedgerApprovalModal({ open, orders, onClose, onSubmitted }: P
   const channelSummary = useMemo(() => {
     const names = Array.from(new Set(selectedOrders.map((item) => item.channelName).filter(Boolean)));
     if (!selectedOrders.length) return "-";
-    return names.length === 1 ? names[0] || "-" : "请选择渠道一致的订单";
+    return names.length === 1 ? names[0] || "-" : "多渠道订单";
   }, [selectedOrders]);
   const baseAmount = selectedOrders.length > 0
     ? selectedOrders.reduce((total, item) => total + getOrderLedgerBase(item), 0)
@@ -81,7 +77,6 @@ function COrderFundLedgerApprovalModal({ open, orders, onClose, onSubmitted }: P
     }
     const response = await fetchMatchableFundLedgers({
       receiptAccountId: receiptAccountAnchorId,
-      channelId: channelIds.length === 1 ? channelIds[0] : undefined,
       ledgerNo,
       page: 1,
       pageSize: 10,
