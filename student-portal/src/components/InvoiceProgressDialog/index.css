@@ -23,29 +23,35 @@
 }
 
 .invoice-progress-head {
-  padding: 22px 18px 14px;
+  padding: 20px 18px 14px;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
 }
 
+.invoice-progress-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .invoice-progress-icon {
-  width: 42px;
-  height: 42px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   background: #eff6ff;
   color: #4b7ef5;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 22px;
+  font-size: 16px;
   line-height: 1;
   font-weight: 800;
+  margin-right: 8px;
 }
 
 .invoice-progress-title {
-  margin-top: 12px;
   color: #1f2430;
   font-size: 17px;
   line-height: 1.35;
@@ -103,6 +109,124 @@
   font-weight: 700;
 }
 
+.invoice-progress-step-card {
+  margin: 12px 16px 0;
+  padding: 14px 8px 12px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #eef1f6;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.invoice-progress-step-card.five {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+.invoice-progress-step {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.invoice-progress-step-top {
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.invoice-progress-step-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #eef1f6;
+  color: #8b94a3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 700;
+  flex: 0 0 22px;
+}
+
+.invoice-progress-step.done .invoice-progress-step-dot,
+.invoice-progress-step.current .invoice-progress-step-dot {
+  background: #4b7ef5;
+  color: #ffffff;
+}
+
+.invoice-progress-step-line {
+  flex: 1;
+  height: 2px;
+  min-width: 0;
+  background: #eef1f6;
+}
+
+.invoice-progress-step-line-spacer {
+  flex: 1;
+  min-width: 0;
+}
+
+.invoice-progress-step-line.done {
+  background: #4b7ef5;
+}
+
+.invoice-progress-step-main {
+  min-width: 0;
+  padding-top: 7px;
+  text-align: center;
+}
+
+.invoice-progress-step-title {
+  display: block;
+  color: #1f2430;
+  font-size: 12px;
+  line-height: 1.35;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.invoice-progress-step.current .invoice-progress-step-title {
+  color: #2f8cff;
+}
+
+.invoice-progress-step-time {
+  display: block;
+  margin-top: 4px;
+  color: #8b94a3;
+  font-size: 0.3rem;
+  line-height: 1.35;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.invoice-progress-step-card.five .invoice-progress-step-dot {
+  width: 18px;
+  height: 18px;
+  flex-basis: 18px;
+  font-size: 9px;
+}
+
+.invoice-progress-step-card.five .invoice-progress-step-top {
+  height: 18px;
+}
+
+.invoice-progress-step-card.five .invoice-progress-step-title {
+  font-size: 10px;
+  line-height: 1.25;
+}
+
+.invoice-progress-step-card.five .invoice-progress-step-time {
+  margin-top: 3px;
+  font-size: 0.3rem;
+  line-height: 1.25;
+}
+
 .invoice-progress-message {
   margin: 14px 16px 0;
   padding: 12px;
@@ -138,5 +262,20 @@
 
   .invoice-progress-dialog {
     max-width: 320px;
+  }
+
+  .invoice-progress-step-card {
+    margin-left: 12px;
+    margin-right: 12px;
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+
+  .invoice-progress-step-title {
+    font-size: 11px;
+  }
+
+  .invoice-progress-step-time {
+    font-size: 0.3rem;
   }
 }

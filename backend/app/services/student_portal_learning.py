@@ -898,6 +898,8 @@ def _serialize_student_invoice(row: FinanceInvoiceApplication, order: COrder | N
         "invoiceFiles": row.invoice_files or [],
         "createdAt": _iso(row.created_at),
         "updatedAt": _iso(row.updated_at),
+        "redFlushedAt": _iso(row.red_flushed_at),
+        "redFlushReason": row.red_flush_reason,
     }
 
 

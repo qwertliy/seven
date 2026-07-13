@@ -112,6 +112,7 @@ export type StudentInvoiceRecord = {
   redFlushReason?: string | null;
   invoiceFiles?: Array<Record<string, unknown>>;
   createdAt?: string;
+  updatedAt?: string;
 };
 
 export type StudentInvoiceOrderSummary = {
