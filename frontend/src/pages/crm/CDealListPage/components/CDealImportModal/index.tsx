@@ -284,26 +284,7 @@ function CDealImportModal({ open, onClose, onImported }: CDealImportModalProps) 
     }
     setImporting(true);
     try {
-      const result = await importCDeals(
-        rows.map((row) => ({
-          customerName: row.customerName,
-          phone: row.phone,
-          idCardNo: row.idCardNo,
-          sexLabel: row.sexLabel,
-          education: row.education,
-          studentRegionTypeLabel: row.studentRegionTypeLabel,
-          isEmployed: row.isEmployed,
-          siteName: row.siteName,
-          trainingFeeAmount: row.trainingFeeAmount,
-          appraisalFeeAmount: row.appraisalFeeAmount,
-          productName: row.productName,
-          dealPayMethodLabel: row.dealPayMethodLabel,
-          businessSubjectName: row.businessSubjectName,
-          serviceFirst: row.serviceFirst,
-          fundLedgerNo: row.fundLedgerNo,
-          remark: row.remark,
-        })),
-      );
+      const result = await importCDeals(rows.map(({ clientErrors, serverErrors, status, orderNo, ...row }) => row));
       const nextRows = mergeServerResult(rows, result);
       setRows(nextRows);
       if (result.failedCount > 0) {

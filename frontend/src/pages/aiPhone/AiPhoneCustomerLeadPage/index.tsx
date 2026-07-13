@@ -384,7 +384,7 @@ export default function AiPhoneCustomerLeadPage({
   const [keyword, setKeyword] = useState("");
   const [departmentExternalId, setDepartmentExternalId] = useState<string>();
   const [customerStatus, setCustomerStatus] = useState<string>();
-  const [channelSource, setChannelSource] = useState<string>();
+  const [channelSources, setChannelSources] = useState<string[]>([]);
   const [selectedTag, setSelectedTag] = useState<string>();
   const [selectedInterest, setSelectedInterest] = useState<string>();
   const [ownerEmployeeId, setOwnerEmployeeId] = useState<string>();
@@ -643,7 +643,7 @@ export default function AiPhoneCustomerLeadPage({
         keyword,
         departmentExternalId,
         customerStatus,
-        source: channelSource,
+        sources: channelSources,
         tag: selectedTag,
         interestItem: selectedInterest,
         ownerEmployeeId,
@@ -1076,7 +1076,7 @@ export default function AiPhoneCustomerLeadPage({
     setKeyword("");
     setDepartmentExternalId(undefined);
     setCustomerStatus(undefined);
-    setChannelSource(undefined);
+    setChannelSources([]);
     setSelectedTag(undefined);
     setSelectedInterest(undefined);
     setOwnerEmployeeId(undefined);
@@ -1654,10 +1654,12 @@ export default function AiPhoneCustomerLeadPage({
               <Select
                 allowClear
                 showSearch
+                mode="multiple"
+                maxTagCount="responsive"
                 placeholder="全部渠道"
-                value={channelSource}
+                value={channelSources}
                 optionFilterProp="searchText"
-                onChange={setChannelSource}
+                onChange={setChannelSources}
                 options={channelSourceOptions}
               />
             </div>
