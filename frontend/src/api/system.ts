@@ -15,6 +15,7 @@ export type SystemOrderChannelProductPrice = {
   productNameSnapshot?: string;
   basePrice: number;
   originalPrice?: number;
+  trainingFeeOriginalPrice?: number;
   rebateAmount?: number;
   sourceType?: string;
   sourceId?: number;

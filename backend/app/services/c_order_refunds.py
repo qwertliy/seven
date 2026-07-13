@@ -68,6 +68,11 @@ def _refund_subject_name(order: COrder | None) -> str | None:
     )
 
 
+def _is_legacy_order(order: COrder) -> bool:
+    """Return whether one C-end order came from the legacy student sync."""
+    return order.source_type == "legacy_student" or order.legacy_student_id is not None or bool(order.legacy_student_num)
+
+
 def _to_decimal(value: object | None) -> Decimal:
     """Convert a numeric value into a two-decimal Decimal."""
     return Decimal(str(value or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -781,10 +786,16 @@ def get_c_order_refundable(db: Session, order_id: int, current_user: UnifiedUser
         .first()
     )
     latest_invoice_no = _normalize_text(latest_invoice.invoice_no) if latest_invoice else None
+    needs_original_invoice_file = bool(
+        latest_invoice
+        and latest_invoice.status in {"ISSUED", "PENDING_RED_FLUSH", "RED_FLUSHED", "PARTIAL_RED_FLUSHED"}
+        and _is_legacy_order(order)
+        and (latest_invoice.external_platform or "").upper() != "FAPIAOYUN"
+    )
     needs_original_invoice_no = (
         bool(latest_invoice)
         and not latest_invoice_no
-        and not (order.source_type == "legacy_student" and bool(latest_invoice.e_invoice_url))
+        and not (_is_legacy_order(order) and bool(latest_invoice.e_invoice_url))
     )
     return {
         "orderId": order.id,
@@ -794,6 +805,7 @@ def get_c_order_refundable(db: Session, order_id: int, current_user: UnifiedUser
         "refundableAmount": float(refundable_amount),
         "refundSourceType": _refund_source_type(order, payment_order),
         "needsOriginalInvoiceNo": needs_original_invoice_no,
+        "needsOriginalInvoiceFile": needs_original_invoice_file,
         "originalInvoiceNo": latest_invoice_no,
         "skuItems": _refundable_sku_items(db, order),
         "hasRebate": rebate_summary is not None,
@@ -999,6 +1011,8 @@ def create_c_order_refund_application(
     if refundable.get("needsOriginalInvoiceNo") and not original_invoice_no:
         raise AppError("C-ORDER-REFUND-ORIGINAL-001", "当前订单已开票，请填写原始发票号码", 400)
     attachment_files = _normalize_file_assets(payload.attachment_files)
+    if refundable.get("needsOriginalInvoiceFile") and not attachment_files:
+        raise AppError("C-ORDER-REFUND-ORIGINAL-FILE-001", "当前订单已开票，请先上传原发票文件", 400)
     if len(attachment_files) > 10:
         raise AppError("C-ORDER-REFUND-FILE-001", "退款附件最多上传10个", 400)
 

@@ -154,6 +154,7 @@ RECEIVABLE_STATUS_LABELS = {
 
 DEAL_PAY_METHOD_LABELS = {
     "ONLINE": "在线支付",
+    "SCAN_PAY": "扫码支付",
     "BANK_TRANSFER": "对公转账",
     "FREE_SERVICE": "免费服务",
 }
@@ -831,8 +832,33 @@ def _order_receipt_account_or_none(db: Session, order: COrder) -> SystemReceiptA
 
 def _apply_receipt_subject_filter(query, db: Session, account: SystemReceiptAccount):
     """Filter ledgers to the receipt account's business subject instead of one account only."""
+    return _apply_business_subject_filter(query, db, account.business_subject_id, fallback_account=account)
+
+
+def _apply_business_subject_filter(
+    query,
+    db: Session,
+    business_subject_id: int | None,
+    *,
+    fallback_account: SystemReceiptAccount | None = None,
+):
+    """Filter ledgers to one business subject using subject metadata and receipt accounts."""
     account_filters = []
-    for subject_account in _receipt_accounts_for_subject(db, account):
+    if business_subject_id is not None:
+        subject_accounts = (
+            db.query(SystemReceiptAccount)
+            .filter(
+                SystemReceiptAccount.business_subject_id == business_subject_id,
+                SystemReceiptAccount.is_deleted.is_(False),
+                SystemReceiptAccount.status == "ACTIVE",
+            )
+            .all()
+        )
+    elif fallback_account is not None:
+        subject_accounts = _receipt_accounts_for_subject(db, fallback_account)
+    else:
+        subject_accounts = []
+    for subject_account in subject_accounts:
         account_name, account_no_masked = _receipt_account_identity(subject_account)
         conditions = []
         if account_name:
@@ -842,11 +868,11 @@ def _apply_receipt_subject_filter(query, db: Session, account: SystemReceiptAcco
         if conditions:
             account_filters.append(and_(*conditions))
     raw_filters = []
-    if account.business_subject_id is not None:
+    if business_subject_id is not None:
         raw_filters.extend(
             [
-                FinanceFundLedger.raw_payload["businessSubjectId"].as_string() == str(account.business_subject_id),
-                FinanceFundLedger.raw_payload["business_subject_id"].as_string() == str(account.business_subject_id),
+                FinanceFundLedger.raw_payload["businessSubjectId"].as_string() == str(business_subject_id),
+                FinanceFundLedger.raw_payload["business_subject_id"].as_string() == str(business_subject_id),
             ]
         )
     filters = [*account_filters, *raw_filters]
@@ -936,6 +962,7 @@ def _matchable_fund_ledgers_query(
     current_user: UnifiedUser,
     *,
     receipt_account_id: int | None = None,
+    business_subject_id: int | None = None,
     channel_id: int | None = None,
     keyword: str | None = None,
     ledger_no: str | None = None,
@@ -957,6 +984,8 @@ def _matchable_fund_ledgers_query(
     if receipt_account_id is not None:
         account = _receipt_account_or_404(db, receipt_account_id)
         query = _apply_receipt_subject_filter(query, db, account)
+    elif business_subject_id is not None:
+        query = _apply_business_subject_filter(query, db, business_subject_id)
     if channel_id is not None:
         query = query.filter(or_(FinanceFundLedger.channel_id.is_(None), FinanceFundLedger.channel_id == channel_id))
     if ledger_no:
@@ -979,6 +1008,7 @@ def list_matchable_fund_ledgers(
     current_user: UnifiedUser,
     *,
     receipt_account_id: int | None = None,
+    business_subject_id: int | None = None,
     channel_id: int | None = None,
     keyword: str | None = None,
     ledger_no: str | None = None,
@@ -986,7 +1016,15 @@ def list_matchable_fund_ledgers(
     page_size: int = 10,
 ):
     """List income fund ledgers that can still be allocated."""
-    query = _matchable_fund_ledgers_query(db, current_user, receipt_account_id=receipt_account_id, channel_id=channel_id, keyword=keyword, ledger_no=ledger_no)
+    query = _matchable_fund_ledgers_query(
+        db,
+        current_user,
+        receipt_account_id=receipt_account_id,
+        business_subject_id=business_subject_id,
+        channel_id=channel_id,
+        keyword=keyword,
+        ledger_no=ledger_no,
+    )
     total = query.count()
     rows = query.order_by(FinanceFundLedger.occurred_at.desc().nullslast(), FinanceFundLedger.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     user_map = _get_user_profile_map(db, {row.owner_id for row in rows if row.owner_id})
@@ -2674,8 +2712,6 @@ def _validate_invoice_tax_fields(payload, seller_snapshot: dict[str, Any] | None
         raise AppError("FINANCE-INVOICE-TITLE-001", "请填写发票抬头", 400)
     if invoice_type not in INVOICE_TYPE_LABELS:
         raise AppError("FINANCE-INVOICE-TYPE-001", "发票类型不支持", 400)
-    if title_type == "PERSONAL" and not _normalize_text(getattr(payload, "person_id_no", None)):
-        raise AppError("FINANCE-INVOICE-IDNO-001", "个人抬头必须填写身份证号", 400)
     if title_type == "ENTERPRISE" and not tax_no:
         raise AppError("FINANCE-INVOICE-TAX-001", "企业抬头必须填写纳税人识别号", 400)
     if title_type == "ENTERPRISE" and tax_no and not INVOICE_TAX_NO_PATTERN.fullmatch(tax_no.upper()):
@@ -3265,6 +3301,9 @@ def _file_asset_identity(document: dict) -> str:
 
 def _serialize_rebate_snapshot_item(item: FinanceRebateApplicationItem, channel: SystemOrderChannel | None = None) -> dict[str, Any]:
     """Serialize one rebate item for approval snapshot display."""
+    source_snapshot = item.source_snapshot if isinstance(item.source_snapshot, dict) else {}
+    order_snapshot = source_snapshot.get("order") if isinstance(source_snapshot.get("order"), dict) else {}
+    base_amount = order_snapshot.get("rebateBaseAmount")
     return {
         "orderNo": item.order_no,
         "studentId": item.student_id,
@@ -3274,7 +3313,8 @@ def _serialize_rebate_snapshot_item(item: FinanceRebateApplicationItem, channel:
         "channelName": channel.channel_name if channel else None,
         "channelType": channel.channel_type if channel else None,
         "orderAmount": _to_float(item.order_amount),
-        "baseAmount": _to_float(item.default_rebate_amount) if item.default_rebate_amount is not None else None,
+        "baseAmount": _to_float(base_amount) if base_amount is not None else _to_float(item.order_amount),
+        "defaultRebateAmount": _to_float(item.default_rebate_amount) if item.default_rebate_amount is not None else None,
         "rebateAmount": _to_float(item.rebate_amount),
         "amountModified": item.amount_modified,
         "amountRemark": item.amount_remark,
@@ -4415,8 +4455,64 @@ def _get_invoice_application_items(db: Session, application_id: int) -> list[Fin
     )
 
 
-def _serialize_invoice_application_item(row: FinanceInvoiceApplicationItem) -> dict[str, Any]:
+def _invoice_item_student_profile_map(db: Session, items: list[FinanceInvoiceApplicationItem]) -> dict[int, dict[str, str | None]]:
+    """Return order student profiles used by invoice application items."""
+    order_ids = {item.order_id for item in items if item.order_id}
+    order_profile_map: dict[int, dict[str, str | None]] = {}
+    if order_ids:
+        order_rows = (
+            db.query(COrder.id, COrder.customer_name, Student.student_name, Student.id_card_no)
+            .outerjoin(Student, and_(Student.id == COrder.student_id, Student.is_deleted.is_(False)))
+            .filter(COrder.id.in_(order_ids), COrder.is_deleted.is_(False))
+            .all()
+        )
+        order_profile_map = {
+            order_id: {"studentName": student_name or customer_name, "idCardNo": id_card_no}
+            for order_id, customer_name, student_name, id_card_no in order_rows
+        }
+
+    student_ids = {
+        item.student_id
+        for item in items
+        if item.student_id and (not item.order_id or item.order_id not in order_profile_map)
+    }
+    student_profile_map: dict[int, dict[str, str | None]] = {}
+    if student_ids:
+        student_rows = (
+            db.query(Student.id, Student.student_name, Student.id_card_no)
+            .filter(Student.id.in_(student_ids), Student.is_deleted.is_(False))
+            .all()
+        )
+        student_profile_map = {
+            student_id: {"studentName": student_name, "idCardNo": id_card_no}
+            for student_id, student_name, id_card_no in student_rows
+        }
+
+    result: dict[int, dict[str, str | None]] = {}
+    for item in items:
+        profile = order_profile_map.get(item.order_id) if item.order_id else None
+        if profile is None and item.student_id:
+            profile = student_profile_map.get(item.student_id)
+        if profile is not None:
+            result[item.id] = profile
+    return result
+
+
+def _serialize_invoice_application_item(row: FinanceInvoiceApplicationItem, student_profile_map: dict[int, dict[str, str | None]] | None = None) -> dict[str, Any]:
     """Serialize one invoice application item."""
+    source_snapshot = row.source_snapshot if isinstance(row.source_snapshot, dict) else {}
+    invoice_info = source_snapshot.get("invoiceInfo") if isinstance(source_snapshot.get("invoiceInfo"), dict) else {}
+    student_profile = student_profile_map.get(row.id, {}) if student_profile_map else {}
+    id_card_no = (
+        source_snapshot.get("personIdNo")
+        or source_snapshot.get("idCardNo")
+        or source_snapshot.get("id_card_no")
+        or invoice_info.get("personIdNo")
+        or invoice_info.get("idCardNo")
+    )
+    if not id_card_no:
+        id_card_no = student_profile.get("idCardNo")
+    student_name_snapshot = student_profile.get("studentName") or row.student_name_snapshot
     return {
         "id": row.id,
         "applicationId": row.application_id,
@@ -4429,14 +4525,15 @@ def _serialize_invoice_application_item(row: FinanceInvoiceApplicationItem) -> d
         "ledgerNo": row.ledger_no,
         "allocationId": row.allocation_id,
         "studentId": row.student_id,
-        "studentNameSnapshot": row.student_name_snapshot,
+        "idCardNo": id_card_no,
+        "studentNameSnapshot": student_name_snapshot,
         "phoneSnapshot": row.phone_snapshot,
         "productNameSnapshot": row.product_name_snapshot,
         "invoiceAmount": _money(row.invoice_amount),
         "issuedAmount": _money(row.issued_amount),
         "redFlushedAmount": _money(row.red_flushed_amount),
         "remark": row.remark,
-        "sourceSnapshot": row.source_snapshot or {},
+        "sourceSnapshot": source_snapshot,
     }
 
 
@@ -4473,7 +4570,11 @@ def _invoice_application_file_urls(row: FinanceInvoiceApplication) -> dict[str, 
     return result
 
 
-def _serialize_invoice_application(row: FinanceInvoiceApplication, items: list[FinanceInvoiceApplicationItem] | None = None) -> dict[str, Any]:
+def _serialize_invoice_application(
+    row: FinanceInvoiceApplication,
+    items: list[FinanceInvoiceApplicationItem] | None = None,
+    student_profile_map: dict[int, dict[str, str | None]] | None = None,
+) -> dict[str, Any]:
     """Serialize one invoice application."""
     file_urls = _invoice_application_file_urls(row)
     return {
@@ -4531,7 +4632,7 @@ def _serialize_invoice_application(row: FinanceInvoiceApplication, items: list[F
         "voidReason": row.void_reason,
         "exceptionReason": row.exception_reason,
         "remark": row.remark,
-        "items": [_serialize_invoice_application_item(item) for item in (items or [])],
+        "items": [_serialize_invoice_application_item(item, student_profile_map) for item in (items or [])],
         "createdAt": row.created_at.isoformat() if row.created_at else None,
         "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
     }
@@ -4706,7 +4807,8 @@ def get_finance_invoice_application_detail(db: Session, application_id: int, cur
     """Get finance invoice application detail."""
     row = _get_invoice_application_or_404(db, application_id)
     _assert_related_visible(row.owner_id, row.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:detail")[1])
-    result = _serialize_invoice_application(row, _get_invoice_application_items(db, row.id))
+    items = _get_invoice_application_items(db, row.id)
+    result = _serialize_invoice_application(row, items, _invoice_item_student_profile_map(db, items))
     request_owner_id = (
         db.query(FinanceInvoiceApprovalRequest.created_by)
         .filter(
@@ -4735,7 +4837,8 @@ def get_my_finance_invoice_application_detail(db: Session, application_id: int, 
     )
     if request_owner_id != current_user.id:
         raise AppError("INVOICE-APPLICATION-FORBIDDEN-001", "只能查看本人提交的发票申请", 403)
-    result = _serialize_invoice_application(row, _get_invoice_application_items(db, row.id))
+    items = _get_invoice_application_items(db, row.id)
+    result = _serialize_invoice_application(row, items, _invoice_item_student_profile_map(db, items))
     result["applicantId"] = request_owner_id
     result["applicantName"] = _get_user_profile_map(db, {request_owner_id}).get(request_owner_id, {}).get("name") if request_owner_id else None
     result["relatedInvoices"] = _invoice_application_related_records(db, row)
@@ -5927,6 +6030,13 @@ def _special_channel_default_rebate_amount(commission_base_amount: float | Decim
     return _money(min(_to_decimal(commission_base_amount), SPECIAL_CHANNEL_DEFAULT_REBATE_AMOUNT))
 
 
+def _order_rebate_base_amount(order: COrder) -> float:
+    """Return the order amount used to calculate channel rebate."""
+    if order.commission_base_amount is not None:
+        return _money(order.commission_base_amount)
+    return _money(order.amount)
+
+
 def _serialize_candidate_order(
     order: COrder,
     channel: SystemOrderChannel | None,
@@ -5935,7 +6045,7 @@ def _serialize_candidate_order(
     channel_missing: bool,
 ) -> dict[str, Any]:
     """Serialize one candidate rebate order."""
-    rebate_base_amount = _money(order.amount)
+    rebate_base_amount = _order_rebate_base_amount(order)
     if channel is None:
         default_rebate_amount = None
         validation_message = "请选择渠道后再计算返费"
@@ -5957,6 +6067,7 @@ def _serialize_candidate_order(
         "productId": order.product_id,
         "productName": order.product_name,
         "orderAmount": _money(order.amount),
+        "rebateBaseAmount": rebate_base_amount,
         "channelId": order.channel_id if order.channel_id else channel.id if channel else None,
         "channelName": channel.channel_name if channel else None,
         "channelType": channel.channel_type if channel else None,
@@ -6368,12 +6479,12 @@ def list_finance_rebate_application_candidates(
                 or_(
                     and_(
                         or_(SystemOrderChannel.channel_code == "SPECIAL", SystemOrderChannel.channel_type == "SPECIAL"),
-                        COrder.amount > 0,
+                        func.coalesce(COrder.commission_base_amount, COrder.amount) > 0,
                     ),
                     and_(
                         SystemOrderChannel.channel_code != "SPECIAL",
                         SystemOrderChannel.channel_type != "SPECIAL",
-                        COrder.amount > SystemOrderChannelProductPrice.base_price,
+                        func.coalesce(COrder.commission_base_amount, COrder.amount) > SystemOrderChannelProductPrice.base_price,
                     ),
                 ),
             )
@@ -6437,11 +6548,11 @@ def _build_rebate_item_from_order(
     )
     if channel_price is None and not is_special_channel:
         raise AppError("FINANCE-REBATE-PRICE-001", f"订单【{order.order_no}】当前产品未配置该渠道，不能申请返费", 400)
-    rebate_base_amount = _money(order.amount)
+    rebate_base_amount = _order_rebate_base_amount(order)
     default_amount = (
         _special_channel_default_rebate_amount(rebate_base_amount)
         if is_special_channel
-        else rebate_base_amount - _money(channel_price.base_price)
+        else max(0.0, rebate_base_amount - _money(channel_price.base_price))
     )
     rebate_amount = (
         _to_decimal(payload_item.get("rebate_amount"))
@@ -6453,7 +6564,7 @@ def _build_rebate_item_from_order(
     if not is_special_channel and rebate_amount > _to_decimal(default_amount):
         raise AppError("FINANCE-REBATE-AMOUNT-002", f"订单【{order.order_no}】返费金额不能超过默认返费金额", 400)
     if is_special_channel and rebate_amount > _to_decimal(rebate_base_amount):
-        raise AppError("FINANCE-REBATE-AMOUNT-003", f"特殊渠道订单【{order.order_no}】返费金额不能超过订单金额", 400)
+        raise AppError("FINANCE-REBATE-AMOUNT-003", f"特殊渠道订单【{order.order_no}】返费金额不能超过返费基数", 400)
     transfer_screenshot_files = payload_item.get("transfer_screenshot_files") or []
     if is_special_channel and not transfer_screenshot_files:
         raise AppError("FINANCE-REBATE-TRANSFER-001", f"特殊渠道订单【{order.order_no}】必须上传转账截图", 400)
@@ -6477,7 +6588,14 @@ def _build_rebate_item_from_order(
         transfer_screenshot_files=transfer_screenshot_files,
         validation_status="PENDING",
         validation_message=None,
-        source_snapshot={"order": {"orderNo": order.order_no, "paidAt": order.paid_at, "channelId": order.channel_id}},
+        source_snapshot={
+            "order": {
+                "orderNo": order.order_no,
+                "paidAt": order.paid_at,
+                "channelId": order.channel_id,
+                "rebateBaseAmount": rebate_base_amount,
+            }
+        },
         created_by=order.created_by,
         updated_by=order.updated_by,
     )
@@ -6545,7 +6663,7 @@ def _create_rebate_application_rows(db: Session, payload, current_user: UnifiedU
         channel = channels.get(int(payload_item.channel_id)) if payload_item.channel_id is not None else None
         item_rows.append(_build_rebate_item_from_order(db, order, channel, payload_item.model_dump(by_alias=False)))
     rebate_amount = sum((_to_decimal(item.rebate_amount) for item in item_rows), Decimal("0.00"))
-    base_amount = sum((_to_decimal(item.default_rebate_amount) for item in item_rows if item.default_rebate_amount is not None), Decimal("0.00"))
+    base_amount = sum((_to_decimal(_order_rebate_base_amount(order_map[item.order_id])) for item in item_rows), Decimal("0.00"))
     rebate_rate = float(rebate_amount / base_amount) if base_amount > Decimal("0") else None
     period_month = None
     for item in item_rows:

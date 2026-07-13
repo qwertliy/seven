@@ -20,7 +20,7 @@ from app.models.approval import (
     ApprovalTrigger,
 )
 from app.models.auth import UnifiedDepartment, UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import CContract, COrder, COrderProductChangeApplication, COrderRefundApplication, Contract, ContractEntity, ContractProduct, Customer, EnterpriseCustomer, FinanceAppraisalFeeApplicationItem, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
+from app.models.business import CContract, COrder, COrderFeeItem, COrderProductChangeApplication, COrderRefundApplication, CPaymentOrder, Contract, ContractEntity, ContractProduct, Customer, EnterpriseCustomer, FinanceAppraisalFeeApplicationItem, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
 from app.services.feishu_approval import (
     find_feishu_user_id,
     find_local_user_by_feishu_identity,
@@ -1193,6 +1193,8 @@ def serialize_approval_instance(
 def _serialize_instance_snapshot_json(item: ApprovalInstance, db: Session | None = None) -> dict[str, Any]:
     """Return display-friendly snapshot JSON for one approval instance."""
     snapshot = deepcopy(item.snapshot_json) if isinstance(item.snapshot_json, dict) else {}
+    if item.biz_type in {"crm_c_order_low_price", "crm_c_free_service", "crm_c_service_first"}:
+        return _serialize_c_order_approval_snapshot_json(snapshot, db)
     if item.biz_type == "crm_c_order_product_change":
         return _serialize_product_change_snapshot_json(item, snapshot, db)
     if item.biz_type == "finance_refund":
@@ -1238,6 +1240,51 @@ def _serialize_instance_snapshot_json(item: ApprovalInstance, db: Session | None
     snapshot.pop("appraisal_fee_items", None)
     snapshot.pop("businessSubjectId", None)
     snapshot.pop("business_subject_id", None)
+    return snapshot
+
+
+def _serialize_c_order_approval_snapshot_json(snapshot: dict[str, Any], db: Session | None = None) -> dict[str, Any]:
+    """Fill display fields for C-end order approval snapshots."""
+    items = snapshot.get("orderItems") or snapshot.get("order_items")
+    if not isinstance(items, list):
+        return snapshot
+    normalized_items = [dict(value) for value in items if isinstance(value, dict)]
+    if db is not None:
+        order_ids: list[int] = []
+        for value in normalized_items:
+            raw_id = value.get("orderId") or value.get("order_id")
+            try:
+                order_id = int(raw_id)
+            except (TypeError, ValueError):
+                continue
+            if order_id > 0 and order_id not in order_ids:
+                order_ids.append(order_id)
+        if order_ids:
+            fee_rows = (
+                db.query(COrderFeeItem.order_id, COrderFeeItem.component_type, COrderFeeItem.amount)
+                .filter(COrderFeeItem.order_id.in_(order_ids), COrderFeeItem.is_deleted.is_(False))
+                .all()
+            )
+            fee_map: dict[int, dict[str, float]] = {}
+            for order_id, component_type, amount in fee_rows:
+                values = fee_map.setdefault(order_id, {"trainingFeeAmount": 0, "appraisalFeeAmount": 0})
+                if component_type == "COURSE_FEE":
+                    values["trainingFeeAmount"] += float(amount or 0)
+                elif component_type == "APPRAISAL_FEE":
+                    values["appraisalFeeAmount"] += float(amount or 0)
+            for value in normalized_items:
+                raw_id = value.get("orderId") or value.get("order_id")
+                try:
+                    order_id = int(raw_id)
+                except (TypeError, ValueError):
+                    continue
+                values = fee_map.get(order_id)
+                if not values:
+                    continue
+                value["trainingFeeAmount"] = value.get("trainingFeeAmount") if value.get("trainingFeeAmount") is not None else values["trainingFeeAmount"]
+                value["appraisalFeeAmount"] = value.get("appraisalFeeAmount") if value.get("appraisalFeeAmount") is not None else values["appraisalFeeAmount"]
+    snapshot["orderItems"] = normalized_items
+    snapshot.pop("order_items", None)
     return snapshot
 
 
@@ -2102,6 +2149,156 @@ def _build_c_free_service_title(item: COrder) -> str:
     return f"免费服务审批 - {item.order_no} - {item.customer_name}"
 
 
+def _order_ids_from_snapshot(instance: ApprovalInstance) -> list[int]:
+    """Return related C-end order ids from one approval snapshot or biz id."""
+    snapshot = instance.snapshot_json if isinstance(instance.snapshot_json, dict) else {}
+    raw_ids = snapshot.get("orderIds") or snapshot.get("order_ids")
+    result: list[int] = []
+    if isinstance(raw_ids, list):
+        for raw_id in raw_ids:
+            try:
+                order_id = int(raw_id)
+            except (TypeError, ValueError):
+                continue
+            if order_id > 0 and order_id not in result:
+                result.append(order_id)
+    if not result and instance.biz_id:
+        result.append(int(instance.biz_id))
+    return result
+
+
+def _c_order_snapshot_item(
+    db: Session,
+    item: COrder,
+    *,
+    applicant: UnifiedUser,
+    approval_base_price: float | None = None,
+    product_base_price: float | None = None,
+    product_sale_price: float | None = None,
+    channel_base_price: float | None = None,
+    channel_type: str | None = None,
+) -> dict[str, Any]:
+    """Build one compact C-end order item for batch approval snapshots."""
+    fee_rows = (
+        db.query(COrderFeeItem.component_type, COrderFeeItem.amount)
+        .filter(COrderFeeItem.order_id == item.id, COrderFeeItem.is_deleted.is_(False))
+        .all()
+    )
+    training_fee_amount = sum(float(amount or 0) for component_type, amount in fee_rows if component_type == "COURSE_FEE")
+    appraisal_fee_amount = sum(float(amount or 0) for component_type, amount in fee_rows if component_type == "APPRAISAL_FEE")
+    snapshot = _build_c_order_low_price_snapshot(
+        db,
+        item,
+        applicant,
+        approval_base_price=approval_base_price,
+        product_base_price=product_base_price,
+        product_sale_price=product_sale_price,
+        channel_base_price=channel_base_price,
+        channel_type=channel_type,
+    )
+    snapshot["orderId"] = item.id
+    snapshot["trainingFeeAmount"] = training_fee_amount
+    snapshot["appraisalFeeAmount"] = appraisal_fee_amount
+    snapshot["serviceFirstReason"] = item.service_first_reason
+    snapshot["applicationReason"] = item.remark
+    return snapshot
+
+
+def _build_c_order_batch_snapshot(
+    db: Session,
+    orders: list[COrder],
+    applicant: UnifiedUser,
+    *,
+    biz_type: str,
+    approval_base_price_map: dict[int, float | None] | None = None,
+    product_base_price_map: dict[int, float | None] | None = None,
+    product_sale_price_map: dict[int, float | None] | None = None,
+    channel_base_price_map: dict[int, float | None] | None = None,
+    channel_type_map: dict[int, str | None] | None = None,
+) -> dict[str, Any]:
+    """Build one unified import-batch snapshot for C-end order approvals."""
+    approval_base_price_map = approval_base_price_map or {}
+    product_base_price_map = product_base_price_map or {}
+    product_sale_price_map = product_sale_price_map or {}
+    channel_base_price_map = channel_base_price_map or {}
+    channel_type_map = channel_type_map or {}
+    order_items = [
+        _c_order_snapshot_item(
+            db,
+            item,
+            applicant=applicant,
+            approval_base_price=approval_base_price_map.get(item.id),
+            product_base_price=product_base_price_map.get(item.id),
+            product_sale_price=product_sale_price_map.get(item.id),
+            channel_base_price=channel_base_price_map.get(item.id),
+            channel_type=channel_type_map.get(item.id),
+        )
+        for item in orders
+    ]
+    total_amount = sum(float(item.amount or 0) for item in orders)
+    return {
+        "sourceType": "IMPORT_BATCH",
+        "sourceTypeLabel": "导入批量审批",
+        "approvalType": biz_type,
+        "approvalTypeLabel": APPROVAL_BIZ_TYPE_LABELS.get(biz_type, biz_type),
+        "orderCount": len(orders),
+        "totalAmount": total_amount,
+        "orderIds": [item.id for item in orders],
+        "orderNos": [item.order_no for item in orders],
+        "orderItems": order_items,
+        "applicantName": applicant.real_name,
+    }
+
+
+def _first_number_from_map(values: dict[int, float | None] | None, order_ids: list[int]) -> float:
+    """Return the first configured numeric batch variable value."""
+    values = values or {}
+    for order_id in order_ids:
+        value = values.get(order_id)
+        if value is not None:
+            return float(value)
+    return 0
+
+
+def _build_c_order_batch_variables(
+    db: Session,
+    orders: list[COrder],
+    applicant: UnifiedUser,
+    *,
+    approval_base_price_map: dict[int, float | None] | None = None,
+    product_base_price_map: dict[int, float | None] | None = None,
+    product_sale_price_map: dict[int, float | None] | None = None,
+    channel_base_price_map: dict[int, float | None] | None = None,
+) -> dict[str, Any]:
+    """Build variables for one unified import-batch C-end order approval."""
+    first = orders[0]
+    order_ids = [item.id for item in orders]
+    return {
+        "amount": sum(float(item.amount or 0) for item in orders),
+        "orderCount": len(orders),
+        "orderIds": order_ids,
+        "approvalBasePrice": _first_number_from_map(approval_base_price_map, order_ids),
+        "productBasePrice": _first_number_from_map(product_base_price_map, order_ids),
+        "productSalePrice": _first_number_from_map(product_sale_price_map, order_ids),
+        "channelBasePrice": _first_number_from_map(channel_base_price_map, order_ids),
+        "ownerId": first.owner_id,
+        "customerId": first.customer_id,
+        "orderId": first.id,
+        "channelId": first.channel_id,
+        "dealPayMethod": first.deal_pay_method,
+        "applicantId": applicant.id,
+        "applicantDepartmentId": applicant.department_id,
+        "applicantRoleCodes": _resolve_user_role_codes(db, applicant.id),
+    }
+
+
+def _build_c_order_batch_title(biz_type: str, orders: list[COrder]) -> str:
+    """Build one approval title for import-batch C-end order approvals."""
+    label = APPROVAL_BIZ_TYPE_LABELS.get(biz_type, biz_type)
+    first = orders[0]
+    return f"{label} - 导入批量{len(orders)}单 - {first.order_no}"
+
+
 def _build_c_order_low_price_snapshot(
     db: Session,
     item: COrder,
@@ -2175,7 +2372,7 @@ def _build_c_order_low_price_title(item: COrder) -> str:
 
 def _deal_pay_method_label(value: str | None) -> str | None:
     """Return the Chinese label for one deal payment method."""
-    return {"ONLINE": "在线支付", "BANK_TRANSFER": "对公转账", "FREE_SERVICE": "免费服务"}.get(value or "", value)
+    return {"ONLINE": "在线支付", "SCAN_PAY": "扫码支付", "BANK_TRANSFER": "对公转账", "FREE_SERVICE": "免费服务"}.get(value or "", value)
 
 
 def _build_c_service_first_snapshot(db: Session, item: COrder, applicant: UnifiedUser) -> dict[str, Any]:
@@ -2218,6 +2415,179 @@ def _build_c_service_first_variables(db: Session, item: COrder, applicant: Unifi
 def _build_c_service_first_title(item: COrder) -> str:
     """Build one C-end service-first approval title."""
     return f"先服务后收费审批 - {item.order_no} - {item.customer_name}"
+
+
+def submit_c_order_import_batch_for_approval(
+    db: Session,
+    *,
+    biz_type: str,
+    order_ids: list[int],
+    operator: UnifiedUser,
+    submit_source: str,
+    comment: str | None = None,
+    trigger_type: str | None = None,
+    approval_base_price_map: dict[int, float | None] | None = None,
+    product_base_price_map: dict[int, float | None] | None = None,
+    product_sale_price_map: dict[int, float | None] | None = None,
+    channel_base_price_map: dict[int, float | None] | None = None,
+    channel_type_map: dict[int, str | None] | None = None,
+) -> ApprovalInstance:
+    """Create one unified approval instance for imported C-end orders of the same type."""
+    if biz_type not in {"crm_c_order_low_price", "crm_c_free_service", "crm_c_service_first"}:
+        raise AppError("APPROVAL-C-ORDER-BATCH-001", "不支持的批量审批类型", 400)
+    unique_order_ids = [int(order_id) for order_id in dict.fromkeys(order_ids) if order_id]
+    if not unique_order_ids:
+        raise AppError("APPROVAL-C-ORDER-BATCH-002", "批量审批订单不能为空", 400)
+    orders = (
+        db.query(COrder)
+        .filter(COrder.id.in_(unique_order_ids), COrder.is_deleted.is_(False))
+        .order_by(COrder.id.asc())
+        .all()
+    )
+    if len(orders) != len(unique_order_ids):
+        raise AppError("APPROVAL-C-ORDER-BATCH-404", "部分批量审批订单不存在", 404)
+    running = (
+        db.query(ApprovalInstance.id)
+        .filter(
+            ApprovalInstance.biz_type == biz_type,
+            ApprovalInstance.biz_id.in_(unique_order_ids),
+            ApprovalInstance.status == "RUNNING",
+            ApprovalInstance.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if running is not None:
+        raise AppError("APPROVAL-C-ORDER-BATCH-003", "导入订单中存在审批进行中的订单", 409)
+
+    definition = (
+        db.query(ApprovalDefinition)
+        .filter(
+            ApprovalDefinition.biz_type == biz_type,
+            ApprovalDefinition.status == "ACTIVE",
+            ApprovalDefinition.is_deleted.is_(False),
+        )
+        .order_by(ApprovalDefinition.id.asc())
+        .first()
+    )
+    if definition is None or definition.current_version_id is None:
+        raise AppError("APPROVAL-C-ORDER-BATCH-004", f"未找到启用中的{APPROVAL_BIZ_TYPE_LABELS.get(biz_type, '')}定义", 400)
+    version = _get_version_or_404(db, definition.current_version_id)
+    validate_approval_dsl(version.dsl_json)
+    applicant = operator
+    first_order = orders[0]
+    instance = ApprovalInstance(
+        instance_no=_generate_instance_no(db),
+        definition_id=definition.id,
+        version_id=version.id,
+        biz_type=biz_type,
+        biz_id=first_order.id,
+        biz_code=first_order.order_no,
+        title=_build_c_order_batch_title(biz_type, orders),
+        status="RUNNING",
+        applicant_id=applicant.id,
+        applicant_department_id=applicant.department_id,
+        submit_source=submit_source,
+        snapshot_json=_build_c_order_batch_snapshot(
+            db,
+            orders,
+            applicant,
+            biz_type=biz_type,
+            approval_base_price_map=approval_base_price_map,
+            product_base_price_map=product_base_price_map,
+            product_sale_price_map=product_sale_price_map,
+            channel_base_price_map=channel_base_price_map,
+            channel_type_map=channel_type_map,
+        ),
+        variables_json=_build_c_order_batch_variables(
+            db,
+            orders,
+            applicant,
+            approval_base_price_map=approval_base_price_map,
+            product_base_price_map=product_base_price_map,
+            product_sale_price_map=product_sale_price_map,
+            channel_base_price_map=channel_base_price_map,
+        ),
+        latest_action="AUTO_SUBMIT" if submit_source == "AUTO" else "SUBMIT",
+        latest_action_at=_now_iso(),
+        feishu_approval_code=definition.feishu_approval_code,
+        submitted_at=_now_iso(),
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    db.add(instance)
+    db.flush()
+
+    start_node = _get_start_node(version.dsl_json)
+    runtime = _next_runtime_steps(
+        db=db,
+        instance=instance,
+        version=version,
+        current_node_key=start_node["key"],
+        applicant=applicant,
+        operator=operator,
+    )
+    _create_action_log(
+        db,
+        instance.id,
+        "AUTO_SUBMIT" if submit_source == "AUTO" else "SUBMIT",
+        operator.id,
+        operator.real_name,
+        None,
+        "RUNNING",
+        comment,
+        extra_json={"triggerType": trigger_type, "submitSource": submit_source, "orderIds": unique_order_ids},
+    )
+    for order in orders:
+        if biz_type == "crm_c_free_service":
+            order.free_service_approval_instance_id = instance.id
+        elif biz_type == "crm_c_service_first":
+            order.service_first_approval_instance_id = instance.id
+        db.add(order)
+    service_first_notify_ids: list[int] = []
+    if runtime["finished"]:
+        _finish_contract_instance(db, instance, "APPROVED", operator)
+        if biz_type == "crm_c_service_first":
+            service_first_notify_ids = [item.id for item in orders]
+    else:
+        for order in orders:
+            if biz_type == "crm_c_free_service":
+                _sync_c_free_service_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
+            elif biz_type == "crm_c_service_first":
+                _sync_c_service_first_approval_state(db, order, approval_status="PENDING_REVIEW", operator_id=operator.id)
+        _notify_pending_approval_tasks(db, instance=instance, applicant=applicant, operator_id=operator.id)
+    db.add(instance)
+    db.commit()
+    db.refresh(instance)
+    for order_id in service_first_notify_ids:
+        _notify_service_first_deal_success_after_commit(db, order_id, operator)
+    if is_feishu_approval_enabled():
+        sync_log = _create_sync_log(
+            db,
+            instance.id,
+            direction="OUTBOUND",
+            event_type="FEISHU_INSTANCE_CREATE",
+            request_payload={"instanceId": instance.id, "runtimeFinished": runtime["finished"]},
+            response_payload=None,
+            status="PENDING",
+        )
+        try:
+            pending_tasks = _get_instance_pending_tasks(db, instance.id)
+            feishu_result = sync_feishu_approval_instance(db, instance=instance, applicant=applicant, tasks=pending_tasks)
+            sync_log.response_payload = feishu_result
+            sync_log.status = "SUCCESS"
+            db.add(sync_log)
+            db.commit()
+            db.refresh(instance)
+        except Exception as exc:
+            sync_log.response_payload = {"message": str(exc)}
+            sync_log.status = "FAILED"
+            instance.status = "SYNC_FAILED"
+            instance.updated_by = operator.id
+            db.add(sync_log)
+            db.add(instance)
+            db.commit()
+            raise
+    return instance
 
 
 def _build_c_order_fund_ledger_snapshot(db: Session, item: COrder, applicant: UnifiedUser) -> dict[str, Any]:
@@ -2326,8 +2696,20 @@ def _sync_c_free_service_approval_state(
         ensure_c_order_effective_side_effects(db, order, operator, source="FREE_SERVICE_APPROVED")
     elif approval_status == "REJECTED":
         order.free_service_approval_status = "APPROVAL_REJECTED"
+        _cancel_c_order_after_creation_approval_finished(
+            db,
+            order,
+            reason="免费服务审批被驳回，系统自动取消订单",
+            operator_id=operator_id,
+        )
     elif approval_status == "CANCELED":
         order.free_service_approval_status = "CANCELED"
+        _cancel_c_order_after_creation_approval_finished(
+            db,
+            order,
+            reason="免费服务审批被撤回，系统自动取消订单",
+            operator_id=operator_id,
+        )
     db.add(order)
 
 
@@ -2351,8 +2733,20 @@ def _sync_c_service_first_approval_state(
         activate_service_first_order(db, order, operator)
     elif approval_status == "REJECTED":
         order.service_first_approval_status = "APPROVAL_REJECTED"
+        _cancel_c_order_after_creation_approval_finished(
+            db,
+            order,
+            reason="先服务后收费审批被驳回，系统自动取消订单",
+            operator_id=operator_id,
+        )
     elif approval_status == "CANCELED":
         order.service_first_approval_status = "CANCELED"
+        _cancel_c_order_after_creation_approval_finished(
+            db,
+            order,
+            reason="先服务后收费审批被撤回，系统自动取消订单",
+            operator_id=operator_id,
+        )
     db.add(order)
 
 
@@ -2392,6 +2786,12 @@ def _sync_c_order_low_price_approval_state(
 
         order.order_effect_status = "INVALID"
         order.order_effect_reason = LOW_PRICE_REJECTED_EFFECT_REASON
+        _cancel_c_order_after_creation_approval_finished(
+            db,
+            order,
+            reason="成交低价审批被驳回，系统自动取消订单",
+            operator_id=operator_id,
+        )
         if operator is not None:
             from app.services.c_order_refunds import create_low_price_rejected_auto_refund
 
@@ -2402,7 +2802,49 @@ def _sync_c_order_low_price_approval_state(
         if order.order_effect_status == "PENDING_APPROVAL" and order.order_effect_reason == LOW_PRICE_PENDING_EFFECT_REASON:
             order.order_effect_status = "INVALID"
             order.order_effect_reason = LOW_PRICE_CANCELED_EFFECT_REASON
+        _cancel_c_order_after_creation_approval_finished(
+            db,
+            order,
+            reason="成交低价审批被撤回，系统自动取消订单",
+            operator_id=operator_id,
+        )
     db.add(order)
+
+
+def _cancel_c_order_after_creation_approval_finished(
+    db: Session,
+    order: COrder,
+    *,
+    reason: str,
+    operator_id: int | None,
+) -> None:
+    """Cancel an order after its creation approval is rejected or canceled."""
+    if order.status in {"CANCELLED", "CANCELED"} or order.payment_status in {"CANCELLED", "CANCELED"}:
+        return
+    if order.payment_status in {"PAID", "PARTIAL", "REFUNDED"}:
+        return
+    now = datetime.now(UTC)
+    order.status = "CANCELLED"
+    order.payment_status = "CANCELLED"
+    order.canceled_at = now
+    order.cancel_reason = reason
+    order.expire_at = order.expire_at or now
+    order.updated_by = operator_id or order.updated_by
+    db.add(order)
+    (
+        db.query(CPaymentOrder)
+        .filter(
+            CPaymentOrder.order_id == order.id,
+            CPaymentOrder.status.in_(["INIT", "QR_CREATED", "WAIT_PAY"]),
+        )
+        .update(
+            {
+                "status": "CANCELLED",
+                "updated_by": operator_id or order.updated_by,
+            },
+            synchronize_session=False,
+        )
+    )
 
 
 def _notify_service_first_deal_success_after_commit(db: Session, order_id: int, operator: UnifiedUser) -> None:
@@ -3529,8 +3971,12 @@ def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_st
         handle_channel_approval_finished(db, instance, target_status, operator)
         return
     if instance.biz_type == "crm_c_order_low_price":
-        order = db.query(COrder).filter(COrder.id == instance.biz_id, COrder.is_deleted.is_(False)).first()
-        if order is not None:
+        orders = (
+            db.query(COrder)
+            .filter(COrder.id.in_(_order_ids_from_snapshot(instance)), COrder.is_deleted.is_(False))
+            .all()
+        )
+        for order in orders:
             _sync_c_order_low_price_approval_state(
                 db,
                 order,
@@ -3540,12 +3986,12 @@ def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_st
             )
         return
     if instance.biz_type == "crm_c_free_service":
-        order = (
+        orders = (
             db.query(COrder)
-            .filter(COrder.id == instance.biz_id, COrder.is_deleted.is_(False))
-            .first()
+            .filter(COrder.id.in_(_order_ids_from_snapshot(instance)), COrder.is_deleted.is_(False))
+            .all()
         )
-        if order is not None:
+        for order in orders:
             _sync_c_free_service_approval_state(
                 db,
                 order,
@@ -3554,8 +4000,12 @@ def _finish_contract_instance(db: Session, instance: ApprovalInstance, target_st
             )
         return
     if instance.biz_type == "crm_c_service_first":
-        order = db.query(COrder).filter(COrder.id == instance.biz_id, COrder.is_deleted.is_(False)).first()
-        if order is not None:
+        orders = (
+            db.query(COrder)
+            .filter(COrder.id.in_(_order_ids_from_snapshot(instance)), COrder.is_deleted.is_(False))
+            .all()
+        )
+        for order in orders:
             _sync_c_service_first_approval_state(
                 db,
                 order,
@@ -4116,7 +4566,7 @@ def approve_task(
     """Approve one pending approval task."""
     replacement_application_to_sync: int | None = None
     product_change_application_to_sync: int | None = None
-    service_first_order_to_notify: int | None = None
+    service_first_order_ids_to_notify: list[int] = []
     task = _get_task_or_404(db, task_id)
     if task.assignee_id != operator.id:
         raise AppError("APPROVAL-TASK-001", "当前任务不属于你", 403)
@@ -4175,7 +4625,7 @@ def approve_task(
     if runtime["finished"]:
         _finish_contract_instance(db, instance, "APPROVED", operator)
         if instance.biz_type == "crm_c_service_first":
-            service_first_order_to_notify = instance.biz_id
+            service_first_order_ids_to_notify = _order_ids_from_snapshot(instance)
         if instance.biz_type == "crm_c_order_student_replacement":
             replacement_application_to_sync = instance.biz_id
         if instance.biz_type == "crm_c_order_product_change":
@@ -4190,8 +4640,8 @@ def approve_task(
     db.add(instance)
     db.commit()
     db.refresh(task)
-    if service_first_order_to_notify is not None:
-        _notify_service_first_deal_success_after_commit(db, service_first_order_to_notify, operator)
+    for service_first_order_id in service_first_order_ids_to_notify:
+        _notify_service_first_deal_success_after_commit(db, service_first_order_id, operator)
     if replacement_application_to_sync is not None:
         from app.services.c_order_student_replacements import sync_student_replacement_application_to_hanlian_academy
 

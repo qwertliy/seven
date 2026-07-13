@@ -27,6 +27,7 @@ from app.schemas.crm import (
     CCustomerUpdateRequest,
     CCrmAiPhoneSyncRequest,
     CConfirmDealRequest,
+    CDealImportRequest,
     CContractTemplateSaveRequest,
     CContractTemplateVariableRequest,
     CLeadAssignRequest,
@@ -40,6 +41,7 @@ from app.schemas.crm import (
     CLeadUpdateRequest,
     COrderProductChangeFundLedgerConfirmRequest,
     COrderProductChangeApplicationCreateRequest,
+    COrderSkuPurchaseCreateRequest,
     COrderStudentReplacementApplicationCreateRequest,
     COrderRefundApplicationBatchCreateRequest,
     COrderRefundApplicationCreateRequest,
@@ -93,6 +95,7 @@ from app.services.crm_c import (
     create_c_customer,
     create_c_lead,
     create_c_payment_record,
+    create_c_order_sku_purchase,
     create_c_contract_template,
     create_customer_follow_record,
     create_field_definition,
@@ -192,6 +195,7 @@ from app.services.crm_c import (
     refresh_c_order_hanlian_sync,
     refresh_paid_order_hanlian_sync,
 )
+from app.services.c_deal_import import build_c_deal_import_template_workbook, import_c_deals
 from app.services.c_order_refunds import batch_create_c_order_refund_applications, create_c_order_refund_application, get_c_order_refundable
 from app.services.c_order_product_changes import (
     create_c_order_product_change_application,
@@ -984,6 +988,27 @@ def confirm_c_deal_route(
     return success_response(confirm_c_deal(db, payload, current_user), get_request_id(), status_code=201)
 
 
+@router.get("/crm/c-deals/import-template")
+@audit_log(module="crm", module_name="成交管理", operation_type="EXPORT", action="crm:c-deal:import", default_content="下载成交订单导入模板")
+def download_c_deal_import_template_route(
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:import")),
+):
+    """Download the C-end deal import template."""
+    _ = current_user
+    return _xlsx_response(build_c_deal_import_template_workbook(), "订单导入模板.xlsx")
+
+
+@router.post("/crm/c-deals/import")
+@audit_log(module="crm", module_name="成交管理", operation_type="IMPORT", action="crm:c-deal:import", default_content="导入成交订单", is_sensitive=True)
+def import_c_deals_route(
+    payload: CDealImportRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-deal:import")),
+):
+    """Import C-end deal orders from frontend-parsed rows."""
+    return success_response(import_c_deals(db, payload, current_user), get_request_id())
+
+
 @router.get("/crm/c-deals/student-match")
 def match_c_deal_student_route(
     phone: str | None = Query(default=None),
@@ -1027,6 +1052,7 @@ def list_c_orders_route(
     status: str | None = Query(default=None),
     payment_status: str | None = Query(default=None, alias="paymentStatus"),
     invoice_status: str | None = Query(default=None, alias="invoiceStatus"),
+    payment_business_subject_id: int | None = Query(default=None, alias="paymentBusinessSubjectId"),
     company_id: int | None = Query(default=None, alias="companyId"),
     site_id: int | None = Query(default=None, alias="siteId"),
     channel_id: int | None = Query(default=None, alias="channelId"),
@@ -1057,6 +1083,7 @@ def list_c_orders_route(
         status=status,
         payment_status=payment_status,
         invoice_status=invoice_status,
+        payment_business_subject_id=payment_business_subject_id,
         company_id=company_id,
         site_id=site_id,
         channel_id=channel_id,
@@ -1094,6 +1121,7 @@ def export_c_orders_route(
     status: str | None = Query(default=None),
     payment_status: str | None = Query(default=None, alias="paymentStatus"),
     invoice_status: str | None = Query(default=None, alias="invoiceStatus"),
+    payment_business_subject_id: int | None = Query(default=None, alias="paymentBusinessSubjectId"),
     company_id: int | None = Query(default=None, alias="companyId"),
     site_id: int | None = Query(default=None, alias="siteId"),
     channel_id: int | None = Query(default=None, alias="channelId"),
@@ -1122,6 +1150,7 @@ def export_c_orders_route(
         status=status,
         payment_status=payment_status,
         invoice_status=invoice_status,
+        payment_business_subject_id=payment_business_subject_id,
         company_id=company_id,
         site_id=site_id,
         channel_id=channel_id,
@@ -1279,6 +1308,17 @@ def get_c_order_refundable_route(
 ):
     """Get refundable amount and SKU options for one C-end order."""
     return success_response(get_c_order_refundable(db, order_id, current_user), get_request_id())
+
+
+@router.post("/crm/c-deals/sku-purchases")
+@audit_log(module="crm", module_name="CRM管理", operation_type="CREATE", action="crm:c-order:sku-purchase:create", default_content="创建SKU单购订单")
+def create_c_order_sku_purchase_route(
+    payload: COrderSkuPurchaseCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("crm:c-order:sku-purchase:create")),
+):
+    """Create one standalone SKU purchase C-end order."""
+    return success_response(create_c_order_sku_purchase(db, payload, current_user), get_request_id(), status_code=201)
 
 
 @router.get("/crm/c-deals/{order_id}")
@@ -1991,7 +2031,15 @@ def list_business_subjects_route(
 @router.get("/settings/business-subjects/options")
 def list_business_subject_options_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_any_permission("settings:business-subject", "settings:receipt-account", "crm:c-deal:create", "crm:c-deal:invoice-apply")),
+    current_user: UnifiedUser = Depends(
+        require_any_permission(
+            "settings:business-subject",
+            "settings:receipt-account",
+            "crm:c-deal:create",
+            "crm:c-deal:list",
+            "crm:c-deal:invoice-apply",
+        )
+    ),
 ):
     """List active business subject options."""
     _ = current_user
