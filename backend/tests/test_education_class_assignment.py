@@ -201,6 +201,48 @@ def test_list_assigned_class_assignments_filters_head_teacher_and_handled_time()
         db.close()
 
 
+def test_list_class_assignments_filters_product_name_fuzzy() -> None:
+    """Verify class assignment records can be filtered by product name keyword."""
+    db = _db_session()
+    try:
+        db.add_all(
+            [
+                EducationClassAssignmentRecord(
+                    order_id=1,
+                    order_no="QDPEL000011",
+                    product_name_snapshot="中级消防设施操作员监控方向",
+                    status="FAILED",
+                    retry_count=0,
+                    source="ORDER_EFFECTIVE",
+                    is_deleted=False,
+                ),
+                EducationClassAssignmentRecord(
+                    order_id=2,
+                    order_no="QDPEL000012",
+                    product_name_snapshot="中级消防设施操作员维保方向",
+                    status="FAILED",
+                    retry_count=0,
+                    source="ORDER_EFFECTIVE",
+                    is_deleted=False,
+                ),
+            ]
+        )
+        db.commit()
+
+        rows, total = booking.list_class_assignment_records(
+            db,
+            product_name="监控",
+            assignment_scope="PENDING",
+            page=1,
+            page_size=10,
+        )
+
+        assert total == 1
+        assert [row.order_no for row in rows] == ["QDPEL000011"]
+    finally:
+        db.close()
+
+
 def test_list_class_head_teacher_options_only_returns_education_role_users() -> None:
     """Verify class head teacher options are limited to active users with education roles."""
     db = _db_session()

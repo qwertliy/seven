@@ -65,6 +65,7 @@ from app.services.booking import (
     get_teaching_plan_detail,
     import_teaching_plan_students,
     batch_retry_class_assignment_records,
+    class_assignment_student_id_card_map,
     get_class_assignment_stats,
     list_teaching_plan_operation_logs,
     list_class_assignment_records,
@@ -634,6 +635,7 @@ def get_class_rule_detail_route(
 @router.get("/education/class-assignments")
 def list_class_assignment_records_route(
     keyword: str | None = Query(default=None),
+    product_name: str | None = Query(default=None, alias="productName"),
     product_id: int | None = Query(default=None, alias="productId"),
     rule_id: int | None = Query(default=None, alias="ruleId"),
     head_teacher_id: int | None = Query(default=None, alias="headTeacherId"),
@@ -650,6 +652,7 @@ def list_class_assignment_records_route(
     rows, total = list_class_assignment_records(
         db,
         keyword=keyword,
+        product_name=product_name,
         product_id=product_id,
         rule_id=rule_id,
         head_teacher_id=head_teacher_id,
@@ -660,7 +663,16 @@ def list_class_assignment_records_route(
         page=page,
         page_size=page_size,
     )
-    return success_response({"items": [serialize_class_assignment_record(item) for item in rows], "page": page, "pageSize": page_size, "total": total}, get_request_id())
+    student_id_card_map = class_assignment_student_id_card_map(db, rows)
+    return success_response(
+        {
+            "items": [serialize_class_assignment_record(item, student_id_card_map) for item in rows],
+            "page": page,
+            "pageSize": page_size,
+            "total": total,
+        },
+        get_request_id(),
+    )
 
 
 @router.get("/education/class-assignments/stats")

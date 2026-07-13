@@ -759,7 +759,10 @@ def serialize_class_rule(
     }
 
 
-def serialize_class_assignment_record(item: EducationClassAssignmentRecord) -> dict[str, Any]:
+def serialize_class_assignment_record(
+    item: EducationClassAssignmentRecord,
+    student_id_card_map: dict[int, str | None] | None = None,
+) -> dict[str, Any]:
     """Serialize one automatic class assignment record."""
     return {
         "id": item.id,
@@ -768,6 +771,7 @@ def serialize_class_assignment_record(item: EducationClassAssignmentRecord) -> d
         "studentId": item.student_id,
         "studentName": item.student_name_snapshot,
         "phone": item.phone_snapshot,
+        "idCardNo": (student_id_card_map or {}).get(item.student_id or -1),
         "productId": item.product_id,
         "productName": item.product_name_snapshot,
         "certificateId": item.certificate_id,
@@ -2734,6 +2738,7 @@ def list_class_assignment_records(
     db: Session,
     *,
     keyword: str | None = None,
+    product_name: str | None = None,
     product_id: int | None = None,
     rule_id: int | None = None,
     head_teacher_id: int | None = None,
@@ -2759,6 +2764,9 @@ def list_class_assignment_records(
                 EducationClassAssignmentRecord.class_name_snapshot.ilike(like),
             )
         )
+    normalized_product_name = _normalize_text(product_name)
+    if normalized_product_name:
+        query = query.filter(EducationClassAssignmentRecord.product_name_snapshot.ilike(f"%{normalized_product_name}%"))
     if product_id is not None:
         query = query.filter(EducationClassAssignmentRecord.product_id == product_id)
     if rule_id is not None:
@@ -2785,6 +2793,19 @@ def list_class_assignment_records(
         .all()
     )
     return rows, total
+
+
+def class_assignment_student_id_card_map(db: Session, records: list[EducationClassAssignmentRecord]) -> dict[int, str | None]:
+    """Return student ID-card numbers keyed by student id for class assignment records."""
+    student_ids = sorted({row.student_id for row in records if row.student_id})
+    if not student_ids:
+        return {}
+    rows = (
+        db.query(Student.id, Student.id_card_no)
+        .filter(Student.id.in_(student_ids), Student.is_deleted.is_(False))
+        .all()
+    )
+    return {student_id: id_card_no for student_id, id_card_no in rows}
 
 
 def batch_assign_class_assignment_records(

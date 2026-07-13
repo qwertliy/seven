@@ -133,6 +133,7 @@ export type EducationClassAssignmentRecord = {
   studentId?: number;
   studentName?: string;
   phone?: string;
+  idCardNo?: string;
   productId?: number;
   productName?: string;
   certificateId?: number;
@@ -425,6 +426,7 @@ export async function fetchEducationHeadTeacherOptions(params?: { keyword?: stri
 
 export async function fetchEducationClassAssignments(params?: {
   keyword?: string;
+  productName?: string;
   productId?: number;
   ruleId?: number;
   headTeacherId?: number;

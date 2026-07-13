@@ -3,6 +3,7 @@ import { Button, Card, DatePicker, Form, Input, Modal, Select, Space, Tabs, Tag,
 import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 import DataTable from "@/components/DataTable";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
@@ -199,6 +200,7 @@ function ClassAssignmentPage() {
         const activeAssignedDateRange = nextAssignedDateRange === undefined ? assignedDateRange : nextAssignedDateRange;
         const data = await fetchEducationClassAssignments({
           keyword: values.keyword,
+          productName: values.productName?.trim(),
           productId: values.productId,
           ruleId: values.ruleId,
           headTeacherId: isPending ? undefined : values.headTeacherId,
@@ -356,17 +358,46 @@ function ClassAssignmentPage() {
   const baseColumns: TableColumnsType<EducationClassAssignmentRecord> = useMemo(
     () => [
       { title: "状态", dataIndex: "status", width: 120, render: (value: EducationClassAssignmentStatus) => statusTag(value) },
-      { title: "订单号", dataIndex: "orderNo", width: 170, render: (value) => value || "" },
       {
         title: "学员",
         dataIndex: "studentName",
         width: 190,
         render: (_, record) =>
           record.studentId || record.studentName ? (
-            <StudentProfilePopover studentId={record.studentId} name={record.studentName || ""} phone={record.phone} />
+            <StudentProfilePopover studentId={record.studentId} name={record.studentName || ""} phone={record.phone} idCardNo={record.idCardNo} maskPhone maskIdCard />
           ) : (
             ""
           ),
+      },
+      {
+        title: "学员电话",
+        dataIndex: "phone",
+        width: 130,
+        render: (value) => (
+          <MaskedCopyText
+            value={value}
+            masked
+            maskType="phone"
+            tooltipTitle="点击复制手机号"
+            copySuccessMessage="手机号已复制"
+            copyErrorMessage="复制手机号失败"
+          />
+        ),
+      },
+      {
+        title: "身份证号",
+        dataIndex: "idCardNo",
+        width: 180,
+        render: (value) => (
+          <MaskedCopyText
+            value={value}
+            masked
+            maskType="idCard"
+            tooltipTitle="点击复制身份证号"
+            copySuccessMessage="身份证号已复制"
+            copyErrorMessage="复制身份证号失败"
+          />
+        ),
       },
       { title: "产品", dataIndex: "productName", width: 190, render: (value) => value || "" },
       { title: "证书", dataIndex: "certificateName", width: 170, render: (value) => value || "" },
@@ -378,6 +409,7 @@ function ClassAssignmentPage() {
         width: 150,
         render: (_, record) => (record.headTeacherId ? <UserProfilePopover userId={record.headTeacherId} name={record.headTeacherName || ""} /> : ""),
       },
+      { title: "订单号", dataIndex: "orderNo", width: 170, render: (value) => value || "" },
       { title: "失败原因", dataIndex: "failureReason", width: 260, ellipsis: true, render: (value) => value || "" },
       { title: "重试次数", dataIndex: "retryCount", width: 100, render: (value) => value || 0 },
       { title: "创建时间", dataIndex: "createdAt", width: 170, render: (value) => formatDateTimeSecond(value, "") },
@@ -444,6 +476,9 @@ function ClassAssignmentPage() {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-5">
             <Form.Item name="keyword" label="关键词" className="mb-0">
               <Input allowClear placeholder="订单号 / 学员 / 手机号" />
+            </Form.Item>
+            <Form.Item name="productName" label="产品名称" className="mb-0">
+              <Input allowClear placeholder="输入产品名称模糊匹配" />
             </Form.Item>
             <Form.Item name="productId" label="产品" className="mb-0">
               <Select
