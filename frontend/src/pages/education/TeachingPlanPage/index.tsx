@@ -656,8 +656,7 @@ function TeachingPlanPage() {
   }, [activePlan?.students, watchedStudentFilters]);
 
   const detailAttendanceStats = useMemo(() => {
-    const students = activePlan?.students || [];
-    return students.reduce(
+    return filteredDetailStudents.reduce(
       (stats, student) => {
         const hasMorningAttendance = Boolean(student.morningSignTime);
         const hasAfternoonAttendance = Boolean(student.afternoonSignTime);
@@ -677,7 +676,7 @@ function TeachingPlanPage() {
         afternoonAttendedCount: 0,
       },
     );
-  }, [activePlan?.students]);
+  }, [filteredDetailStudents]);
 
   const columns: TableColumnsType<TeachingPlanItem> = [
     {
@@ -796,7 +795,6 @@ function TeachingPlanPage() {
       ),
     },
     { title: "电话号码", dataIndex: "phone", width: 140, render: (value) => value || "-" },
-    { title: "学员编号", dataIndex: "studentNo", width: 130, render: (value) => value || "-" },
     { title: "报名产品", dataIndex: "productName", width: 180, render: (value) => value || "-" },
     { title: "分班班级", dataIndex: "className", width: 160, render: (value) => value || "-" },
     {
