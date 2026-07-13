@@ -812,6 +812,7 @@ export type COrderRefundable = {
   refundableAmount: number;
   refundSourceType: string;
   needsOriginalInvoiceNo?: boolean;
+  needsOriginalInvoiceFile?: boolean;
   originalInvoiceNo?: string;
   skuItems: COrderRefundSkuItem[];
   hasRebate?: boolean;
