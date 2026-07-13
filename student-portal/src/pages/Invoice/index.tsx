@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Input, Text, View } from "@tarojs/components";
 import AppPage from "@/components/AppPage";
+import InvoiceProgressDialog from "@/components/InvoiceProgressDialog";
 import InvoiceRecordCard from "@/components/InvoiceRecordCard";
 import StudentTabBar from "@/components/StudentTabBar";
 import StudentPageHeader from "@/components/StudentPageHeader";
@@ -34,6 +35,14 @@ type SelectedArchive = {
   certificateName?: string;
 };
 
+type InvoiceApplySheetOptions = {
+  title: string;
+};
+
+const defaultApplySheetOptions: InvoiceApplySheetOptions = {
+  title: "申请开票",
+};
+
 function readSelectedArchive() {
   const raw = getStorageText(STUDENT_PORTAL_SELECTED_ARCHIVE_KEY);
   if (!raw) return null;
@@ -61,8 +70,10 @@ function InvoicePage() {
   const [submittingApply, setSubmittingApply] = useState(false);
   const [applyOpen, setApplyOpen] = useState(false);
   const [applyVisible, setApplyVisible] = useState(false);
+  const [applySheetOptions, setApplySheetOptions] = useState<InvoiceApplySheetOptions>(defaultApplySheetOptions);
   const [applyingSummary, setApplyingSummary] = useState<StudentInvoiceOrderSummary | null>(null);
   const [reapplyingRecord, setReapplyingRecord] = useState<StudentInvoiceRecord | null>(null);
+  const [progressRecord, setProgressRecord] = useState<StudentInvoiceRecord | null>(null);
   const selectedArchive = useMemo(() => readSelectedArchive(), []);
 
   useEffect(() => {
@@ -194,6 +205,7 @@ function InvoicePage() {
     setInvoiceContent("培训费");
     setApplyingSummary(summary);
     setReapplyingRecord(null);
+    setApplySheetOptions(defaultApplySheetOptions);
     setInvoiceAmount(summary.availableInvoiceAmount ? String(toMoneyNumber(summary.availableInvoiceAmount)) : "");
     setApplyVisible(true);
     requestAnimationFrame(() => {
@@ -215,6 +227,7 @@ function InvoicePage() {
     setInvoiceContent("培训费");
     setApplyingSummary(summary);
     setReapplyingRecord(record);
+    setApplySheetOptions({ title: "正在重新申请开票" });
     setInvoiceAmount(record.invoiceAmount ? String(toMoneyNumber(record.invoiceAmount)) : String(toMoneyNumber(summary.availableInvoiceAmount)));
     setApplyVisible(true);
     requestAnimationFrame(() => {
@@ -223,15 +236,7 @@ function InvoicePage() {
   }
 
   function checkInvoiceProgress(item: StudentInvoiceRecord) {
-    if (item.status === "PENDING_APPROVAL" || item.status === "APPROVING") {
-      unavailable("待财务审核，审核通过后进入开票中");
-      return;
-    }
-    if (item.status === "APPROVED" || item.status === "PENDING_ISSUE") {
-      unavailable("财务审核已通过，开票系统出票中，预计1个工作日");
-      return;
-    }
-    unavailable("暂无新的进度信息");
+    setProgressRecord(item);
   }
 
   function closeApplySheet() {
@@ -240,12 +245,22 @@ function InvoicePage() {
       setApplyVisible(false);
       setApplyingSummary(null);
       setReapplyingRecord(null);
+      setApplySheetOptions(defaultApplySheetOptions);
       setSubmittingApply(false);
     }, 220);
   }
 
   const productName = selectedArchive?.selectionTitle || selectedArchive?.certificateName || selectedArchive?.productName || "当前报名服务";
-  const invoiceSummaries = overview?.summaries?.length ? overview.summaries : overview?.summary ? [overview.summary] : [];
+  const rawInvoiceSummaries = overview?.summaries?.length ? overview.summaries : overview?.summary ? [overview.summary] : [];
+  const invoiceSummaries = useMemo(
+    () => rawInvoiceSummaries.map((summary, index) => ({ summary, index })).sort((left, right) => {
+      if (left.summary.canApply !== right.summary.canApply) {
+        return left.summary.canApply ? -1 : 1;
+      }
+      return left.index - right.index;
+    }).map((item) => item.summary),
+    [rawInvoiceSummaries],
+  );
   const activeApplySummary = applyingSummary || overview?.summary || null;
   const activeProductName = activeApplySummary?.certificateName || activeApplySummary?.productName || productName;
   const activePaymentStatusText = (activeApplySummary?.paidAmount || 0) > 0 ? "已支付" : "待支付";
@@ -394,7 +409,7 @@ function InvoicePage() {
             <View className="invoice-sheet-body">
               <View className="invoice-card invoice-sheet-summary">
                 <View className="invoice-card-head">
-                  <Text className="invoice-card-title">{activeProductName}</Text>
+                  <Text className="invoice-card-title">{applySheetOptions.title}</Text>
                   <View className={`invoice-card-tag ${activeApplySummary?.canApply ? "green" : "gray"}`}>{activePaymentStatusText}</View>
                 </View>
                 <View className="invoice-detail-grid">
@@ -490,6 +505,7 @@ function InvoicePage() {
           </View>
         </View>
       ) : null}
+      <InvoiceProgressDialog visible={Boolean(progressRecord)} record={progressRecord} onClose={() => setProgressRecord(null)} />
       <StudentTabBar active="mine" />
     </AppPage>
   );
