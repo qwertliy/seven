@@ -1,9 +1,9 @@
 @font-face {
   font-family: "iconfont"; /* Project id 5205435 */
-  src: url('iconfont.woff2?t=1783588542874') format('woff2'),
-       url('iconfont.woff?t=1783588542874') format('woff'),
-       url('iconfont.ttf?t=1783588542874') format('truetype'),
-       url('iconfont.svg?t=1783588542874#iconfont') format('svg');
+  src: url('iconfont.woff2?t=1783908794804') format('woff2'),
+       url('iconfont.woff?t=1783908794804') format('woff'),
+       url('iconfont.ttf?t=1783908794804') format('truetype'),
+       url('iconfont.svg?t=1783908794804#iconfont') format('svg');
 }
 
 .iconfont {
@@ -12,6 +12,46 @@
   font-style: normal;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+.icon-erweima:before {
+  content: "\e63c";
+}
+
+.icon-chengji:before {
+  content: "\e67a";
+}
+
+.icon-shangchuan:before {
+  content: "\e733";
+}
+
+.icon-bangzhu:before {
+  content: "\e600";
+}
+
+.icon-gongzuojingli:before {
+  content: "\e656";
+}
+
+.icon-warning-full:before {
+  content: "\ea77";
+}
+
+.icon-xueli:before {
+  content: "\e636";
+}
+
+.icon-tupian:before {
+  content: "\e730";
+}
+
+.icon-shenfenzhengbeimian:before {
+  content: "\e624";
+}
+
+.icon-shenfenzheng:before {
+  content: "\e675";
 }
 
 .icon-chanpin:before {
