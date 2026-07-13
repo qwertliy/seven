@@ -28,6 +28,7 @@
 .prototype-filter-card .ant-input-number,
 .prototype-filter-card .ant-input-affix-wrapper,
 .prototype-filter-card .ant-select-single,
+.prototype-filter-card .ant-select-multiple,
 .prototype-filter-card .ant-picker {
   height: 32px;
 }
@@ -46,8 +47,26 @@
   height: 30px;
 }
 
-.prototype-filter-card .ant-select-single .ant-select-selector {
+.prototype-filter-card .ant-select-single .ant-select-selector,
+.prototype-filter-card .ant-select-multiple .ant-select-selector {
   align-items: center;
+}
+
+.prototype-filter-card .ant-select-multiple .ant-select-selector {
+  min-height: 30px;
+}
+
+.prototype-filter-card .ant-select-multiple .ant-select-selection-wrap,
+.prototype-filter-card .ant-select-multiple .ant-select-selection-overflow {
+  align-items: center;
+}
+
+.prototype-filter-card .ant-select-multiple .ant-select-selection-overflow {
+  flex-wrap: nowrap;
+}
+
+.prototype-filter-card .ant-select-multiple .ant-select-selection-item {
+  max-width: 100%;
 }
 
 .prototype-filter-card .ant-picker-range .ant-picker-input {
