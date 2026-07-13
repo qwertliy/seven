@@ -162,10 +162,11 @@ function SystemOrderChannelDetailPage() {
       render: (value?: number) => formatCurrency(value),
     },
     {
-      title: "原价",
-      dataIndex: "originalPrice",
+      title: "培训费原价",
+      dataIndex: "trainingFeeOriginalPrice",
       width: 130,
-      render: (value?: number) => formatCurrency(value),
+      render: (value?: number, record?: SystemOrderChannelProductPrice) =>
+        formatCurrency(value ?? record?.originalPrice),
     },
     {
       title: "返费金额",

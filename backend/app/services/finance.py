@@ -3300,6 +3300,9 @@ def _file_asset_identity(document: dict) -> str:
 
 def _serialize_rebate_snapshot_item(item: FinanceRebateApplicationItem, channel: SystemOrderChannel | None = None) -> dict[str, Any]:
     """Serialize one rebate item for approval snapshot display."""
+    source_snapshot = item.source_snapshot if isinstance(item.source_snapshot, dict) else {}
+    order_snapshot = source_snapshot.get("order") if isinstance(source_snapshot.get("order"), dict) else {}
+    base_amount = order_snapshot.get("rebateBaseAmount")
     return {
         "orderNo": item.order_no,
         "studentId": item.student_id,
@@ -3309,7 +3312,8 @@ def _serialize_rebate_snapshot_item(item: FinanceRebateApplicationItem, channel:
         "channelName": channel.channel_name if channel else None,
         "channelType": channel.channel_type if channel else None,
         "orderAmount": _to_float(item.order_amount),
-        "baseAmount": _to_float(item.default_rebate_amount) if item.default_rebate_amount is not None else None,
+        "baseAmount": _to_float(base_amount) if base_amount is not None else _to_float(item.order_amount),
+        "defaultRebateAmount": _to_float(item.default_rebate_amount) if item.default_rebate_amount is not None else None,
         "rebateAmount": _to_float(item.rebate_amount),
         "amountModified": item.amount_modified,
         "amountRemark": item.amount_remark,
@@ -6025,6 +6029,13 @@ def _special_channel_default_rebate_amount(commission_base_amount: float | Decim
     return _money(min(_to_decimal(commission_base_amount), SPECIAL_CHANNEL_DEFAULT_REBATE_AMOUNT))
 
 
+def _order_rebate_base_amount(order: COrder) -> float:
+    """Return the order amount used to calculate channel rebate."""
+    if order.commission_base_amount is not None:
+        return _money(order.commission_base_amount)
+    return _money(order.amount)
+
+
 def _serialize_candidate_order(
     order: COrder,
     channel: SystemOrderChannel | None,
@@ -6033,7 +6044,7 @@ def _serialize_candidate_order(
     channel_missing: bool,
 ) -> dict[str, Any]:
     """Serialize one candidate rebate order."""
-    rebate_base_amount = _money(order.amount)
+    rebate_base_amount = _order_rebate_base_amount(order)
     if channel is None:
         default_rebate_amount = None
         validation_message = "请选择渠道后再计算返费"
@@ -6055,6 +6066,7 @@ def _serialize_candidate_order(
         "productId": order.product_id,
         "productName": order.product_name,
         "orderAmount": _money(order.amount),
+        "rebateBaseAmount": rebate_base_amount,
         "channelId": order.channel_id if order.channel_id else channel.id if channel else None,
         "channelName": channel.channel_name if channel else None,
         "channelType": channel.channel_type if channel else None,
@@ -6466,12 +6478,12 @@ def list_finance_rebate_application_candidates(
                 or_(
                     and_(
                         or_(SystemOrderChannel.channel_code == "SPECIAL", SystemOrderChannel.channel_type == "SPECIAL"),
-                        COrder.amount > 0,
+                        func.coalesce(COrder.commission_base_amount, COrder.amount) > 0,
                     ),
                     and_(
                         SystemOrderChannel.channel_code != "SPECIAL",
                         SystemOrderChannel.channel_type != "SPECIAL",
-                        COrder.amount > SystemOrderChannelProductPrice.base_price,
+                        func.coalesce(COrder.commission_base_amount, COrder.amount) > SystemOrderChannelProductPrice.base_price,
                     ),
                 ),
             )
@@ -6535,11 +6547,11 @@ def _build_rebate_item_from_order(
     )
     if channel_price is None and not is_special_channel:
         raise AppError("FINANCE-REBATE-PRICE-001", f"订单【{order.order_no}】当前产品未配置该渠道，不能申请返费", 400)
-    rebate_base_amount = _money(order.amount)
+    rebate_base_amount = _order_rebate_base_amount(order)
     default_amount = (
         _special_channel_default_rebate_amount(rebate_base_amount)
         if is_special_channel
-        else rebate_base_amount - _money(channel_price.base_price)
+        else max(0.0, rebate_base_amount - _money(channel_price.base_price))
     )
     rebate_amount = (
         _to_decimal(payload_item.get("rebate_amount"))
@@ -6551,7 +6563,7 @@ def _build_rebate_item_from_order(
     if not is_special_channel and rebate_amount > _to_decimal(default_amount):
         raise AppError("FINANCE-REBATE-AMOUNT-002", f"订单【{order.order_no}】返费金额不能超过默认返费金额", 400)
     if is_special_channel and rebate_amount > _to_decimal(rebate_base_amount):
-        raise AppError("FINANCE-REBATE-AMOUNT-003", f"特殊渠道订单【{order.order_no}】返费金额不能超过订单金额", 400)
+        raise AppError("FINANCE-REBATE-AMOUNT-003", f"特殊渠道订单【{order.order_no}】返费金额不能超过返费基数", 400)
     transfer_screenshot_files = payload_item.get("transfer_screenshot_files") or []
     if is_special_channel and not transfer_screenshot_files:
         raise AppError("FINANCE-REBATE-TRANSFER-001", f"特殊渠道订单【{order.order_no}】必须上传转账截图", 400)
@@ -6575,7 +6587,14 @@ def _build_rebate_item_from_order(
         transfer_screenshot_files=transfer_screenshot_files,
         validation_status="PENDING",
         validation_message=None,
-        source_snapshot={"order": {"orderNo": order.order_no, "paidAt": order.paid_at, "channelId": order.channel_id}},
+        source_snapshot={
+            "order": {
+                "orderNo": order.order_no,
+                "paidAt": order.paid_at,
+                "channelId": order.channel_id,
+                "rebateBaseAmount": rebate_base_amount,
+            }
+        },
         created_by=order.created_by,
         updated_by=order.updated_by,
     )
@@ -6643,7 +6662,7 @@ def _create_rebate_application_rows(db: Session, payload, current_user: UnifiedU
         channel = channels.get(int(payload_item.channel_id)) if payload_item.channel_id is not None else None
         item_rows.append(_build_rebate_item_from_order(db, order, channel, payload_item.model_dump(by_alias=False)))
     rebate_amount = sum((_to_decimal(item.rebate_amount) for item in item_rows), Decimal("0.00"))
-    base_amount = sum((_to_decimal(item.default_rebate_amount) for item in item_rows if item.default_rebate_amount is not None), Decimal("0.00"))
+    base_amount = sum((_to_decimal(_order_rebate_base_amount(order_map[item.order_id])) for item in item_rows), Decimal("0.00"))
     rebate_rate = float(rebate_amount / base_amount) if base_amount > Decimal("0") else None
     period_month = None
     for item in item_rows:

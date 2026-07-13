@@ -19,6 +19,7 @@ export type FinanceRebateApplicationCandidate = {
   productId?: number;
   productName?: string;
   orderAmount: number;
+  rebateBaseAmount?: number;
   channelId?: number;
   channelName?: string;
   channelType?: string;

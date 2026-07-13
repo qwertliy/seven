@@ -44,6 +44,7 @@ type RebateSubmitRow = FinanceRebateApplicationSubmitItem & {
   productId?: number;
   productName?: string;
   orderAmount: number;
+  rebateBaseAmount?: number;
   channelName?: string;
   channelType?: string;
   isSpecialChannel?: boolean;
@@ -126,6 +127,7 @@ function toSubmitRow(
     productId: candidate.productId,
     productName: candidate.productName,
     orderAmount: candidate.orderAmount,
+    rebateBaseAmount: candidate.rebateBaseAmount ?? candidate.orderAmount,
     channelId: candidate.channelId,
     channelName: candidate.channelName,
     channelType: candidate.channelType,
@@ -183,8 +185,9 @@ function getChannelCap(
   const isSpecial = channel
     ? channel.channelType === "SPECIAL"
     : row.isSpecialChannel === true;
+  const rebateBaseAmount = Number(row.rebateBaseAmount ?? row.orderAmount ?? 0);
   if (isSpecial) {
-    const maxAmount = Number(row.orderAmount || 0);
+    const maxAmount = rebateBaseAmount;
     return {
       isSpecial,
       basePrice: undefined,
@@ -217,7 +220,7 @@ function getChannelCap(
   }
   const maxAmount = Math.max(
     0,
-    Number(row.orderAmount || 0) - Number(basePrice || 0),
+    rebateBaseAmount - Number(basePrice || 0),
   );
   return {
     isSpecial,
@@ -459,6 +462,11 @@ function RebateApplicationSubmitDrawer({
       count: rows.length,
       orderAmount: rowSnapshots.reduce(
         (sum, row) => sum + Number(row?.orderAmount || 0),
+        0,
+      ),
+      rebateBaseAmount: rowSnapshots.reduce(
+        (sum, row) =>
+          sum + Number(row?.rebateBaseAmount ?? row?.orderAmount ?? 0),
         0,
       ),
       rebateAmount: rows.reduce(
@@ -783,13 +791,15 @@ function RebateApplicationSubmitDrawer({
       },
     },
     {
-      title: "订单金额",
-      dataIndex: "orderAmount",
+      title: "返费基数",
+      dataIndex: "rebateBaseAmount",
       width: 120,
       render: (_, field) => (
         <span className="font-semibold text-emerald-600">
           {formatAmount(
-            rowSnapshots[field.name]?.orderAmount ??
+            rowSnapshots[field.name]?.rebateBaseAmount ??
+              formItems[field.name]?.rebateBaseAmount ??
+              rowSnapshots[field.name]?.orderAmount ??
               formItems[field.name]?.orderAmount,
           )}
         </span>
@@ -943,6 +953,13 @@ function RebateApplicationSubmitDrawer({
         render: formatAmount,
       },
       {
+        title: "返费基数",
+        dataIndex: "rebateBaseAmount",
+        width: 130,
+        render: (value?: number, record?: FinanceRebateApplicationCandidate) =>
+          formatAmount(value ?? record?.orderAmount),
+      },
+      {
         title: "支付时间",
         dataIndex: "paidAt",
         width: 170,
@@ -1054,7 +1071,8 @@ function RebateApplicationSubmitDrawer({
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <div className="text-sm text-slate-600">
               共 {totals.count} 个订单，订单金额{" "}
-              {formatAmount(totals.orderAmount)}，返费合计{" "}
+              {formatAmount(totals.orderAmount)}，返费基数{" "}
+              {formatAmount(totals.rebateBaseAmount)}，返费合计{" "}
               <span className="font-semibold text-rose-600">
                 {formatAmount(totals.rebateAmount)}
               </span>
