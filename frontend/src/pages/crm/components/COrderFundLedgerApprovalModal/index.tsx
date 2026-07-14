@@ -14,9 +14,23 @@ type Props = {
 
 function getOrderLedgerBase(order?: COrderItem | null) {
   if (!order) return 0;
-  return order.paymentStatus === "UNPAID"
-    ? Math.max(0, Number(order.amount || 0) - Number(order.issuedInvoiceAmount || 0) - Number(order.approvingInvoiceAmount || 0))
-    : Math.max(0, Number(order.paidAmount || 0));
+  if (order.paymentStatus === "UNPAID") {
+    const depositAmount = Number(order.depositAmount || 0);
+    if (order.depositEnabled && Number(order.paidAmount || 0) <= 0 && depositAmount > 0) {
+      return depositAmount;
+    }
+    return Math.max(0, Number(order.amount || 0));
+  }
+  return Math.max(0, Number(order.paidAmount || 0));
+}
+
+function orderLedgerBaseHint(order?: COrderItem | null) {
+  if (!order) return "请选择订单后搜索流水";
+  if (order.paymentStatus === "UNPAID" && order.depositEnabled && Number(order.paidAmount || 0) <= 0 && Number(order.depositAmount || 0) > 0) {
+    return "未支付定金订单按定金金额关联流水";
+  }
+  if (order.paymentStatus === "UNPAID") return "未支付订单按订单金额关联流水";
+  return "已支付订单按已收金额展示可关联额度";
 }
 
 function orderReceiptSubjectId(order: COrderItem) {
@@ -84,7 +98,11 @@ function COrderFundLedgerApprovalModal({ open, orders, onClose, onSubmitted }: P
   const baseAmount = selectedOrders.length > 0
     ? selectedOrders.reduce((total, item) => total + getOrderLedgerBase(item), 0)
     : 0;
-  const titleHint = isAdvanceLink ? "未支付订单默认按订单金额展示可关联额度" : "已支付订单按已收金额展示可关联额度";
+  const titleHint = selectedOrders.length === 1
+    ? orderLedgerBaseHint(firstOrder)
+    : isAdvanceLink
+      ? "批量关联时按各订单本次应收金额合计关联流水"
+      : "已支付订单按已收金额展示可关联额度";
 
   const loadLedgers = async (ledgerNo: string) => {
     if (!selectedOrders.length) {
@@ -174,7 +192,7 @@ function COrderFundLedgerApprovalModal({ open, orders, onClose, onSubmitted }: P
               <div className="mt-1 font-medium text-slate-800">{channelSummary}</div>
             </div>
             <div>
-              <div className="text-xs text-slate-500">{isAdvanceLink ? "可开票金额" : "可关联金额"}</div>
+              <div className="text-xs text-slate-500">本次关联金额</div>
               <div className="mt-1 font-medium text-slate-800">{formatCurrency(baseAmount)}</div>
             </div>
             <div className="md:col-span-4">
