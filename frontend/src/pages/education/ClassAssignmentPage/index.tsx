@@ -11,6 +11,7 @@ import UserProfilePopover from "@/components/UserProfilePopover";
 import {
   backfillEducationClassAssignments,
   batchAssignEducationClassStudents,
+  batchConfirmEducationClassStudents,
   batchRetryEducationClassAssignments,
   fetchEducationClassAssignmentStats,
   fetchEducationClassAssignments,
@@ -32,10 +33,12 @@ import "@/styles/common.css";
 const STATUS_LABELS: Record<EducationClassAssignmentStatus, string> = {
   SUCCESS: "已自动分班",
   FAILED: "待分班",
+  PENDING_CONFIRM: "待确认管理",
   IGNORED: "已手动分班",
 };
 
 const PENDING_STATUS_OPTIONS = [{ label: "待分班", value: "FAILED" }];
+const PENDING_CONFIRM_STATUS_OPTIONS = [{ label: "待确认管理", value: "PENDING_CONFIRM" }];
 const ASSIGNED_STATUS_OPTIONS = [
   { label: "已自动分班", value: "SUCCESS" },
   { label: "已手动分班", value: "IGNORED" },
@@ -43,6 +46,7 @@ const ASSIGNED_STATUS_OPTIONS = [
 
 const STATS_META = [
   { key: "pendingCount", label: "待分班" },
+  { key: "pendingConfirmCount", label: "待确认" },
   { key: "autoAssignedCount", label: "已自动分班" },
   { key: "manualAssignedCount", label: "已手动分班" },
   { key: "todayHeadTeacherAssignedCount", label: "班主任今日分配学员" },
@@ -60,13 +64,14 @@ const ASSIGNED_DATE_RANGE_OPTIONS = [
   { key: "year", label: "本年" },
 ] as const;
 
-type TabKey = "pending" | "assigned";
+type TabKey = "pending" | "pendingConfirm" | "assigned";
 type AssignedDateRangeValue = [Dayjs, Dayjs] | null;
 type AssignedDateRangeShortcutKey = (typeof ASSIGNED_DATE_RANGE_OPTIONS)[number]["key"];
 type AssignedDateRangeKey = "all" | AssignedDateRangeShortcutKey | undefined;
 
 type ClassAssignmentStats = {
   pendingCount: number;
+  pendingConfirmCount: number;
   autoAssignedCount: number;
   manualAssignedCount: number;
   todayHeadTeacherAssignedCount: number;
@@ -89,7 +94,7 @@ function createListState(): ListState {
 }
 
 function statusTag(status: EducationClassAssignmentStatus) {
-  const color = status === "SUCCESS" ? "green" : status === "FAILED" ? "red" : "blue";
+  const color = status === "SUCCESS" ? "green" : status === "FAILED" ? "red" : status === "PENDING_CONFIRM" ? "orange" : "blue";
   return <Tag color={color}>{STATUS_LABELS[status] || status}</Tag>;
 }
 
@@ -133,14 +138,17 @@ function assignedDateRangeFor(key: AssignedDateRangeShortcutKey): AssignedDateRa
 function ClassAssignmentPage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [pendingFilterForm] = Form.useForm();
+  const [pendingConfirmFilterForm] = Form.useForm();
   const [assignedFilterForm] = Form.useForm();
   const [batchAssignForm] = Form.useForm<{ classId?: number }>();
   const [activeTab, setActiveTab] = useState<TabKey>("pending");
   const [pendingState, setPendingState] = useState<ListState>(() => createListState());
+  const [pendingConfirmState, setPendingConfirmState] = useState<ListState>(() => createListState());
   const [assignedState, setAssignedState] = useState<ListState>(() => createListState());
   const [statsLoading, setStatsLoading] = useState(false);
   const [stats, setStats] = useState<ClassAssignmentStats>({
     pendingCount: 0,
+    pendingConfirmCount: 0,
     autoAssignedCount: 0,
     manualAssignedCount: 0,
     todayHeadTeacherAssignedCount: 0,
@@ -156,6 +164,7 @@ function ClassAssignmentPage() {
   const [backfilling, setBackfilling] = useState(false);
   const [retryingRecordId, setRetryingRecordId] = useState<number | null>(null);
   const [batchAssigning, setBatchAssigning] = useState(false);
+  const [batchConfirming, setBatchConfirming] = useState(false);
   const [assignModalOpen, setAssignModalOpen] = useState(false);
   const [assignMode, setAssignMode] = useState<AssignMode>("assign");
   const [assignRecordIds, setAssignRecordIds] = useState<number[]>([]);
@@ -192,8 +201,9 @@ function ClassAssignmentPage() {
   const loadRecords = useCallback(
     async (tab: TabKey, nextPage = 1, nextPageSize = 10, nextAssignedDateRange?: AssignedDateRangeValue) => {
       const isPending = tab === "pending";
-      const form = isPending ? pendingFilterForm : assignedFilterForm;
-      const updateState = isPending ? setPendingState : setAssignedState;
+      const isPendingConfirm = tab === "pendingConfirm";
+      const form = isPending ? pendingFilterForm : isPendingConfirm ? pendingConfirmFilterForm : assignedFilterForm;
+      const updateState = isPending ? setPendingState : isPendingConfirm ? setPendingConfirmState : setAssignedState;
       updateState((state) => ({ ...state, loading: true }));
       try {
         const values = form.getFieldsValue();
@@ -207,7 +217,7 @@ function ClassAssignmentPage() {
           assignedAtStart: isPending ? undefined : activeAssignedDateRange?.[0]?.startOf("day").toISOString(),
           assignedAtEnd: isPending ? undefined : activeAssignedDateRange?.[1]?.endOf("day").toISOString(),
           status: values.status,
-          assignmentScope: isPending ? "PENDING" : "ASSIGNED",
+          assignmentScope: isPending ? "PENDING" : isPendingConfirm ? "PENDING_CONFIRM" : "ASSIGNED",
           page: nextPage,
           pageSize: nextPageSize,
         });
@@ -224,7 +234,7 @@ function ClassAssignmentPage() {
         throw error;
       }
     },
-    [assignedDateRange, assignedFilterForm, pendingFilterForm],
+    [assignedDateRange, assignedFilterForm, pendingConfirmFilterForm, pendingFilterForm],
   );
 
   const refreshTab = useCallback(
@@ -235,11 +245,11 @@ function ClassAssignmentPage() {
   );
 
   const refreshAll = useCallback(async () => {
-    await Promise.all([loadStats(), loadRecords("pending", 1, 10), loadRecords("assigned", 1, 10)]);
+    await Promise.all([loadStats(), loadRecords("pending", 1, 10), loadRecords("pendingConfirm", 1, 10), loadRecords("assigned", 1, 10)]);
   }, [loadRecords, loadStats]);
 
   const updateSelectedKeys = useCallback((tab: TabKey, keys: Key[]) => {
-    const updateState = tab === "pending" ? setPendingState : setAssignedState;
+    const updateState = tab === "pending" ? setPendingState : tab === "pendingConfirm" ? setPendingConfirmState : setAssignedState;
     updateState((state) => ({ ...state, selectedRowKeys: keys }));
   }, []);
 
@@ -316,10 +326,33 @@ function ClassAssignmentPage() {
       await Promise.all([
         loadStats(),
         loadRecords("pending", pendingState.page, pendingState.pageSize),
+        loadRecords("pendingConfirm", pendingConfirmState.page, pendingConfirmState.pageSize),
         loadRecords("assigned", assignedState.page, assignedState.pageSize),
       ]);
     } finally {
       setBatchAssigning(false);
+    }
+  }
+
+  async function batchConfirm() {
+    if (!pendingConfirmState.selectedRowKeys.length) {
+      messageApi.warning("请选择待确认记录");
+      return;
+    }
+    setBatchConfirming(true);
+    try {
+      const result = await batchConfirmEducationClassStudents({
+        recordIds: pendingConfirmState.selectedRowKeys.map(Number),
+      });
+      messageApi.success(`批量确认完成，成功${result.successCount}条`);
+      clearSelectedKeys("pendingConfirm");
+      await Promise.all([
+        loadStats(),
+        loadRecords("pendingConfirm", pendingConfirmState.page, pendingConfirmState.pageSize),
+        loadRecords("assigned", assignedState.page, assignedState.pageSize),
+      ]);
+    } finally {
+      setBatchConfirming(false);
     }
   }
 
@@ -416,7 +449,7 @@ function ClassAssignmentPage() {
   );
 
   const pendingRecordColumns = useMemo(
-    () => sharedColumns.filter((column) => column.dataIndex !== "className" && column.dataIndex !== "headTeacherName"),
+    () => sharedColumns.filter((column) => "dataIndex" in column && column.dataIndex !== "className" && column.dataIndex !== "headTeacherName"),
     [sharedColumns],
   );
 
@@ -467,10 +500,17 @@ function ClassAssignmentPage() {
     [openAssignModal, sharedColumns],
   );
 
+  const pendingConfirmColumns: TableColumnsType<EducationClassAssignmentRecord> = useMemo(
+    () => sharedColumns,
+    [sharedColumns],
+  );
+
   function filterFormNode(tab: TabKey) {
-    const form = tab === "pending" ? pendingFilterForm : assignedFilterForm;
-    const current = tab === "pending" ? pendingState : assignedState;
-    const statusOptions = tab === "pending" ? PENDING_STATUS_OPTIONS : ASSIGNED_STATUS_OPTIONS;
+    const isPending = tab === "pending";
+    const isPendingConfirm = tab === "pendingConfirm";
+    const form = isPending ? pendingFilterForm : isPendingConfirm ? pendingConfirmFilterForm : assignedFilterForm;
+    const current = isPending ? pendingState : isPendingConfirm ? pendingConfirmState : assignedState;
+    const statusOptions = isPending ? PENDING_STATUS_OPTIONS : isPendingConfirm ? PENDING_CONFIRM_STATUS_OPTIONS : ASSIGNED_STATUS_OPTIONS;
     const isAssigned = tab === "assigned";
     return (
       <>
@@ -502,12 +542,12 @@ function ClassAssignmentPage() {
                 onSearch={loadRules}
               />
             </Form.Item>
-            {isAssigned ? (
+            {!isPending ? (
               <Form.Item name="status" label="状态" className="mb-0">
                 <Select allowClear options={statusOptions} placeholder="全部状态" />
               </Form.Item>
             ) : null}
-            {isAssigned ? (
+            {!isPending ? (
               <Form.Item name="headTeacherId" label="班主任" className="mb-0">
                 <Select
                   allowClear
@@ -578,19 +618,21 @@ function ClassAssignmentPage() {
   }
 
   function tableNode(tab: TabKey) {
-    const current = tab === "pending" ? pendingState : assignedState;
+    const current = tab === "pending" ? pendingState : tab === "pendingConfirm" ? pendingConfirmState : assignedState;
     return (
       <div className="prototype-table-card">
         <DataTable<EducationClassAssignmentRecord>
           rowKey="id"
-          columns={tab === "pending" ? pendingColumns : assignedColumns}
+          columns={tab === "pending" ? pendingColumns : tab === "pendingConfirm" ? pendingConfirmColumns : assignedColumns}
           dataSource={current.items}
           loading={current.loading}
           rowSelection={{
             selectedRowKeys: current.selectedRowKeys,
             preserveSelectedRowKeys: true,
             onChange: (keys) => updateSelectedKeys(tab, keys),
-            getCheckboxProps: (record) => ({ disabled: tab === "pending" ? record.status !== "FAILED" : record.status === "FAILED" }),
+            getCheckboxProps: (record) => ({
+              disabled: tab === "pending" ? record.status !== "FAILED" : tab === "pendingConfirm" ? record.status !== "PENDING_CONFIRM" : record.status === "FAILED",
+            }),
           }}
           pagination={{ current: current.page, pageSize: current.pageSize, total: current.total, showSizeChanger: true }}
           onChange={(pagination) => refreshTab(tab, pagination.current || 1, pagination.pageSize || 10)}
@@ -619,6 +661,20 @@ function ClassAssignmentPage() {
           <PermissionControl permission="education:class-assignment:backfill">
             <Button type="primary" loading={backfilling} onClick={backfillAssignments}>
               补偿未分班订单
+            </Button>
+          </PermissionControl>
+        </Space>
+      );
+    }
+    if (activeTab === "pendingConfirm") {
+      return (
+        <Space wrap>
+          <Button icon={<ReloadOutlined />} onClick={() => refreshTab("pendingConfirm", pendingConfirmState.page, pendingConfirmState.pageSize)}>
+            刷新
+          </Button>
+          <PermissionControl permission="education:class-assignment:batch-confirm">
+            <Button type="primary" loading={batchConfirming} onClick={batchConfirm} disabled={!pendingConfirmState.selectedRowKeys.length}>
+              批量确认接收
             </Button>
           </PermissionControl>
         </Space>
@@ -663,6 +719,16 @@ function ClassAssignmentPage() {
               <>
                 {filterFormNode("pending")}
                 {tableNode("pending")}
+              </>
+            ),
+          },
+          {
+            key: "pendingConfirm",
+            label: "待确认管理",
+            children: (
+              <>
+                {filterFormNode("pendingConfirm")}
+                {tableNode("pendingConfirm")}
               </>
             ),
           },
