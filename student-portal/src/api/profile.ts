@@ -33,9 +33,11 @@ export type StudentBasicProfilePayload = {
   idCardValidPeriod?: string;
   idCardFrontFile?: FileAsset | null;
   idCardBackFile?: FileAsset | null;
+  idCardOcrStatus?: string | null;
   schoolName?: string;
   graduationDate?: string;
   educationCertificateFile?: FileAsset | null;
+  educationCertificateOcrStatus?: string | null;
 };
 
 /** Fetch the basic student profile used by the material form. */

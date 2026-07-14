@@ -64,6 +64,22 @@ def normalize_phone(value: str) -> str:
     return digits or value.strip()
 
 
+def _file_asset_view_payload(file_item: dict | None, *, expires_seconds: int = 600) -> dict | None:
+    """Return one stored file asset with a short-lived accessible URL."""
+    file_data = _file_asset_payload(file_item)
+    if not file_data:
+        return None
+    if not file_data.get("url"):
+        file_data["url"] = create_private_access_url(
+            key=str(file_data["key"]),
+            visibility=file_data.get("visibility") or "PRIVATE",
+            expires_seconds=expires_seconds,
+        )["url"]
+    if not file_data.get("previewUrl"):
+        file_data["previewUrl"] = file_data["url"]
+    return file_data
+
+
 def serialize_student(student: Student) -> dict[str, Any]:
     """Serialize the current student for the student portal."""
     return {
@@ -78,13 +94,13 @@ def serialize_student(student: Student) -> dict[str, Any]:
         "householdRegion": student.household_region,
         "idCardAddress": student.id_card_address,
         "idCardValidPeriod": student.id_card_valid_period,
-        "idCardFrontFile": student.id_card_front_file,
-        "idCardBackFile": student.id_card_back_file,
+        "idCardFrontFile": _file_asset_view_payload(student.id_card_front_file),
+        "idCardBackFile": _file_asset_view_payload(student.id_card_back_file),
         "idCardOcrStatus": student.id_card_ocr_status,
         "idCardOcrAt": student.id_card_ocr_at.isoformat() if student.id_card_ocr_at else None,
         "schoolName": student.school_name,
         "graduationDate": student.graduation_date,
-        "educationCertificateFile": student.education_certificate_file,
+        "educationCertificateFile": _file_asset_view_payload(student.education_certificate_file),
         "educationCertificateOcrStatus": student.education_certificate_ocr_status,
         "educationCertificateOcrAt": student.education_certificate_ocr_at.isoformat() if student.education_certificate_ocr_at else None,
     }
@@ -418,6 +434,11 @@ def _student_file_has_key(file_item: Any, key: str) -> bool:
     return isinstance(file_item, dict) and file_item.get("key") == key
 
 
+def _student_file_asset_has_key(file_item: Any) -> bool:
+    """Return whether one saved file payload points to an uploaded asset."""
+    return isinstance(file_item, dict) and bool(_normalize_text(file_item.get("key")))
+
+
 def _assert_student_id_card_file_access(student: Student, key: str) -> bool:
     """Return whether one key belongs to current student's ID-card files."""
     return _student_file_has_key(student.id_card_front_file, key) or _student_file_has_key(student.id_card_back_file, key)
@@ -426,15 +447,37 @@ def _assert_student_id_card_file_access(student: Student, key: str) -> bool:
 def save_student_basic_profile(db: Session, student: Student, payload: StudentBasicProfileRequest) -> dict[str, Any]:
     """Save current student's basic identity profile."""
     before = serialize_student_basic_profile(student)
-    student.nation = _normalize_text(payload.nation)
-    student.household_region = _normalize_json(payload.household_region)
-    student.id_card_address = _normalize_text(payload.id_card_address)
-    student.id_card_valid_period = _normalize_text(payload.id_card_valid_period)
-    student.id_card_front_file = _file_asset_payload(payload.id_card_front_file)
-    student.id_card_back_file = _file_asset_payload(payload.id_card_back_file)
-    student.school_name = _normalize_text(payload.school_name)
-    student.graduation_date = _normalize_text(payload.graduation_date)
-    student.education_certificate_file = _file_asset_payload(payload.education_certificate_file)
+    update_fields = payload.model_fields_set
+    if "nation" in update_fields:
+        student.nation = _normalize_text(payload.nation)
+    if "household_region" in update_fields:
+        student.household_region = _normalize_json(payload.household_region)
+    if "id_card_address" in update_fields:
+        student.id_card_address = _normalize_text(payload.id_card_address)
+    if "id_card_valid_period" in update_fields:
+        student.id_card_valid_period = _normalize_text(payload.id_card_valid_period)
+    if "id_card_front_file" in update_fields:
+        student.id_card_front_file = _file_asset_payload(payload.id_card_front_file)
+        if not _student_file_asset_has_key(student.id_card_front_file):
+            student.id_card_ocr_status = None
+            student.id_card_ocr_raw = None
+            student.id_card_ocr_at = None
+        elif payload.id_card_ocr_status == "SUCCESS":
+            student.id_card_ocr_status = "SUCCESS"
+    if "id_card_back_file" in update_fields:
+        student.id_card_back_file = _file_asset_payload(payload.id_card_back_file)
+    if "school_name" in update_fields:
+        student.school_name = _normalize_text(payload.school_name)
+    if "graduation_date" in update_fields:
+        student.graduation_date = _normalize_text(payload.graduation_date)
+    if "education_certificate_file" in update_fields:
+        student.education_certificate_file = _file_asset_payload(payload.education_certificate_file)
+        if not _student_file_asset_has_key(student.education_certificate_file):
+            student.education_certificate_ocr_status = None
+            student.education_certificate_ocr_raw = None
+            student.education_certificate_ocr_at = None
+        elif payload.education_certificate_ocr_status == "SUCCESS":
+            student.education_certificate_ocr_status = "SUCCESS"
     student.updated_by = student.id
     db.add(student)
     db.commit()
@@ -451,6 +494,8 @@ def save_student_basic_profile(db: Session, student: Student, payload: StudentBa
                 "idCardValidPeriod": before.get("idCardValidPeriod"),
                 "schoolName": before.get("schoolName"),
                 "graduationDate": before.get("graduationDate"),
+                "idCardOcrStatus": before.get("idCardOcrStatus"),
+                "educationCertificateOcrStatus": before.get("educationCertificateOcrStatus"),
             },
             "after": {
                 "nation": after.get("nation"),
@@ -459,6 +504,8 @@ def save_student_basic_profile(db: Session, student: Student, payload: StudentBa
                 "idCardValidPeriod": after.get("idCardValidPeriod"),
                 "schoolName": after.get("schoolName"),
                 "graduationDate": after.get("graduationDate"),
+                "idCardOcrStatus": after.get("idCardOcrStatus"),
+                "educationCertificateOcrStatus": after.get("educationCertificateOcrStatus"),
             },
         }
     )

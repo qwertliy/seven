@@ -40,9 +40,11 @@ class StudentBasicProfileRequest(BaseModel):
     id_card_valid_period: str | None = Field(default=None, alias="idCardValidPeriod", max_length=64)
     id_card_front_file: FileAssetRequest | None = Field(default=None, alias="idCardFrontFile")
     id_card_back_file: FileAssetRequest | None = Field(default=None, alias="idCardBackFile")
+    id_card_ocr_status: str | None = Field(default=None, alias="idCardOcrStatus", max_length=32)
     school_name: str | None = Field(default=None, alias="schoolName", max_length=128)
     graduation_date: str | None = Field(default=None, alias="graduationDate", max_length=32)
     education_certificate_file: FileAssetRequest | None = Field(default=None, alias="educationCertificateFile")
+    education_certificate_ocr_status: str | None = Field(default=None, alias="educationCertificateOcrStatus", max_length=32)
 
 
 class StudentIdCardOcrRequest(BaseModel):

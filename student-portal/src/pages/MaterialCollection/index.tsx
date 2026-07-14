@@ -116,6 +116,44 @@ function completionText(filled: number, total: number) {
   return `还有 ${total - filled} 项必填资料待补充，请尽快处理。`;
 }
 
+function basicDraftFromProfile(profile: StudentBasicProfile | null): BasicProfileDraft {
+  if (!profile) return {};
+  return {
+    nation: profile.nation || "",
+    householdRegion: profile.householdRegion || null,
+    idCardAddress: profile.idCardAddress || "",
+    idCardValidPeriod: profile.idCardValidPeriod || "",
+    idCardFrontFile: profile.idCardFrontFile || null,
+    idCardBackFile: profile.idCardBackFile || null,
+    idCardOcrStatus: profile.idCardOcrStatus || null,
+    schoolName: profile.schoolName || "",
+    graduationDate: profile.graduationDate || "",
+    educationCertificateFile: profile.educationCertificateFile || null,
+    educationCertificateOcrStatus: profile.educationCertificateOcrStatus || null,
+  };
+}
+
+function identitySavePayload(draft: BasicProfileDraft): BasicProfileDraft {
+  return {
+    nation: draft.nation,
+    householdRegion: draft.householdRegion,
+    idCardAddress: draft.idCardAddress,
+    idCardValidPeriod: draft.idCardValidPeriod,
+    idCardFrontFile: draft.idCardFrontFile,
+    idCardBackFile: draft.idCardBackFile,
+    idCardOcrStatus: draft.idCardOcrStatus,
+  };
+}
+
+function educationSavePayload(draft: BasicProfileDraft): BasicProfileDraft {
+  return {
+    schoolName: draft.schoolName,
+    graduationDate: draft.graduationDate,
+    educationCertificateFile: draft.educationCertificateFile,
+    educationCertificateOcrStatus: draft.educationCertificateOcrStatus,
+  };
+}
+
 /** Render the redesigned student material collection page. */
 function MaterialCollectionPage() {
   const router = useRouter();
@@ -218,7 +256,7 @@ function MaterialCollectionPage() {
   const percent = requiredTotal ? Math.round((requiredFilled / requiredTotal) * 100) : 0;
   const activeItem = materialItems.find((item) => item.key === activeKey) || null;
 
-  const basicDraft = useMemo<BasicProfileDraft>(() => ({ ...identityDraft, ...educationDraft }), [educationDraft, identityDraft]);
+  const basicDraft = useMemo<BasicProfileDraft>(() => ({ ...basicDraftFromProfile(profile), ...identityDraft, ...educationDraft }), [educationDraft, identityDraft, profile]);
 
   const handleIdentityDraftChange = useCallback((draft: IdentityProfileDraft) => {
     setIdentityDraft(draft);
@@ -277,7 +315,7 @@ function MaterialCollectionPage() {
           setToast("基础资料还未加载完成");
           return;
         }
-        const savedProfile = await saveBasicProfile(basicDraft);
+        const savedProfile = await saveBasicProfile(activeItem.kind === "identity" ? identitySavePayload(basicDraft) : educationSavePayload(basicDraft));
         setProfile(savedProfile);
       } else {
         await saveMaterialContext(buildAllItems(), selectedOrderId);
