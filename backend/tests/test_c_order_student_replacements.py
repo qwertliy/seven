@@ -20,6 +20,7 @@ from app.schemas.crm import COrderStudentReplacementApplicationCreateRequest
 from app.services.c_order_student_replacements import (
     apply_c_order_student_replacement,
     create_c_order_student_replacement_application,
+    get_c_order_student_replacement_application_detail,
     list_student_replacement_candidate_orders,
 )
 
@@ -118,6 +119,72 @@ def test_student_replacement_allows_order_without_channel(monkeypatch) -> None:
 
         assert result["sourceOrderId"] == source_order.id
         assert result["applicationStatus"] == "APPROVING"
+        assert result["beforeSnapshot"]["order"]["idCardNo"] == source_student.id_card_no
+    finally:
+        db.close()
+
+
+def test_student_replacement_detail_fills_source_order_id_card_from_student() -> None:
+    """Verify old replacement details can show source student id-card numbers."""
+    db = _make_db()
+    try:
+        operator = _seed_user(db)
+        source_student = Student(
+            student_no="STU202607140001",
+            student_name="张三",
+            phone="13800000000",
+            id_card_no="510100199001010000",
+            gender="1",
+            student_status="ACTIVE",
+            is_deleted=False,
+            created_by=operator.id,
+            updated_by=operator.id,
+        )
+        db.add(source_student)
+        db.flush()
+        source_order = COrder(
+            order_no="CO202607140001",
+            student_id=source_student.id,
+            customer_name="张三",
+            phone="13800000000",
+            owner_id=operator.id,
+            product_id=33,
+            product_name="消防设施操作员精品班",
+            amount=1280,
+            paid_amount=1280,
+            payment_status="PAID",
+            status="PAID",
+            is_deleted=False,
+            created_by=operator.id,
+            updated_by=operator.id,
+        )
+        db.add(source_order)
+        db.flush()
+        application = COrderStudentReplacementApplication(
+            application_no="SR202607140001",
+            source_order_id=source_order.id,
+            source_order_no=source_order.order_no,
+            source_student_id=source_student.id,
+            source_student_name_snapshot="张三",
+            source_phone_snapshot="13800000000",
+            target_student_name="李四",
+            target_phone="13900000000",
+            target_id_card_no="510100199201010000",
+            target_gender="0",
+            application_status="APPROVING",
+            before_snapshot={"order": {"orderNo": source_order.order_no}},
+            after_snapshot={"targetStudent": {"studentName": "李四"}},
+            replacement_reason="旧申请缺少原身份证号",
+            is_deleted=False,
+            created_by=operator.id,
+            updated_by=operator.id,
+        )
+        db.add(application)
+        db.commit()
+
+        detail = get_c_order_student_replacement_application_detail(db, application.id, operator)
+
+        assert detail["sourceOrder"]["idCardNo"] == source_student.id_card_no
     finally:
         db.close()
 
