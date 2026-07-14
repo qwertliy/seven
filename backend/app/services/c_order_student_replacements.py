@@ -41,6 +41,7 @@ from app.services.crm_c import (
     _normalize_text,
     serialize_c_order,
 )
+from app.services.feishu_approval import sync_feishu_approval_instance_after_commit
 from app.services.students import _validate_student_payload
 
 
@@ -394,11 +395,16 @@ def create_c_order_student_replacement_application(
     )
     db.add(item)
     db.flush()
-    _submit_replacement_approval(db, item, current_user)
+    approval_instance = _submit_replacement_approval(db, item, current_user)
     set_audit_target("c_order_student_replacement_application", item.id, item.application_no)
     set_audit_content(f"提交订单【{order.order_no}】换人申请，原学员【{source_student.student_name}】，新学员【{item.target_student_name}】")
     set_audit_diff({"before": item.before_snapshot, "after": item.after_snapshot})
     db.commit()
+    sync_feishu_approval_instance_after_commit(
+        db,
+        instance_id=approval_instance.id,
+        source="crm_c_order_student_replacement",
+    )
     db.refresh(item)
     if item.application_status == "APPROVED":
         apply_c_order_student_replacement(db, item, current_user)

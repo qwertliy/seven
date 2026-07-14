@@ -43,6 +43,7 @@ from app.services.crm_c import (
 )
 from app.services.course_products import sync_order_fee_item_refunds
 from app.services.fund_ledger_allocation_release import release_order_fund_ledger_allocations_after_refund
+from app.services.feishu_approval import sync_feishu_approval_instance_after_commit
 
 
 REFUND_METHODS = {"FULL", "BY_SKU", "PARTIAL"}
@@ -1067,11 +1068,16 @@ def create_c_order_refund_application(
             item.unable_recover_rebate_files = unable_recover_files
     db.add(item)
     db.flush()
-    _submit_refund_approval(db, item, current_user)
+    approval_instance = _submit_refund_approval(db, item, current_user)
     order.refund_status = item.refund_status
     order.updated_by = current_user.id
     db.add(order)
     db.commit()
+    sync_feishu_approval_instance_after_commit(
+        db,
+        instance_id=approval_instance.id,
+        source="finance_refund",
+    )
     db.refresh(item)
     set_audit_target("c_order_refund_application", item.id, item.application_no)
     set_audit_content(f"为订单【{order.order_no}】提交退费申请，退费金额：¥{_money(item.refund_amount)}")

@@ -71,6 +71,7 @@ from app.services.crm_c import (
     sync_c_order_low_price_effect_status,
 )
 from app.services.data_scope import resolve_operation_data_scope
+from app.services.feishu_approval import sync_feishu_approval_instance_after_commit
 from app.services.c_order_refunds import (
     confirm_finance_refund_application,
     count_pending_finance_refund_applications,
@@ -4112,6 +4113,11 @@ def submit_finance_invoice_order_approval_request(db: Session, payload, current_
         for item in items:
             _sync_order_invoice_status(db, item.order_id, current_user.id)
         db.commit()
+        sync_feishu_approval_instance_after_commit(
+            db,
+            instance_id=instance.id,
+            source="finance_invoice",
+        )
     except Exception:
         db.rollback()
         raise
@@ -4199,6 +4205,11 @@ def submit_finance_invoice_contract_approval_request(db: Session, contract_id: i
             if item.order_id:
                 _sync_order_invoice_status(db, item.order_id, current_user.id)
         db.commit()
+        sync_feishu_approval_instance_after_commit(
+            db,
+            instance_id=instance.id,
+            source="finance_invoice",
+        )
     except Exception:
         db.rollback()
         raise
@@ -4289,6 +4300,11 @@ def submit_finance_invoice_channel_approval_request(db: Session, channel_id: int
         )
         instance = _submit_invoice_approval(db, request, current_user, items)
         db.commit()
+        sync_feishu_approval_instance_after_commit(
+            db,
+            instance_id=instance.id,
+            source="finance_invoice",
+        )
     except Exception:
         db.rollback()
         raise
@@ -6904,6 +6920,11 @@ def submit_finance_rebate_application_request(db: Session, payload, current_user
         instance = _submit_rebate_approval(db, application, current_user, item_rows=item_rows)
         db.add(application)
         db.commit()
+        sync_feishu_approval_instance_after_commit(
+            db,
+            instance_id=instance.id,
+            source="finance_rebate",
+        )
     except Exception:
         db.rollback()
         raise
@@ -7166,6 +7187,11 @@ def submit_finance_supplier_expense_application_request(db: Session, payload, cu
             handle_supplier_expense_approval_finished(db, instance, "APPROVED", current_user)
         db.add(application)
         db.commit()
+        sync_feishu_approval_instance_after_commit(
+            db,
+            instance_id=instance.id,
+            source="finance_supplier_expense",
+        )
     except Exception:
         db.rollback()
         raise
@@ -7383,6 +7409,11 @@ def submit_finance_rebate_application(db: Session, application_id: int, current_
     instance = _submit_rebate_approval(db, application, current_user)
     db.add(application)
     db.commit()
+    sync_feishu_approval_instance_after_commit(
+        db,
+        instance_id=instance.id,
+        source="finance_rebate",
+    )
     db.refresh(application)
     set_audit_target("finance_rebate_application", application.id, application.application_no)
     set_audit_content(f"提交返费审批【{application.application_no}】")
@@ -7880,6 +7911,12 @@ def create_finance_appraisal_fee_application_from_orders(
         db.add(application)
         created.append((application, instance, item_rows))
     db.commit()
+    for _application, instance, _rows in created:
+        sync_feishu_approval_instance_after_commit(
+            db,
+            instance_id=instance.id,
+            source="finance_appraisal_fee",
+        )
     application_ids = [application.id for application, _instance, _rows in created]
     applications = [get_finance_appraisal_fee_application_detail(db, application_id, current_user) for application_id in application_ids]
     total_amount = sum((_to_decimal(item["feeAmount"]) for item in eligible), Decimal("0.00"))
