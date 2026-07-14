@@ -4190,8 +4190,11 @@ def list_approval_instances(
     if applicant_id:
         query = query.filter(ApprovalInstance.applicant_id == applicant_id)
     if keyword:
+        keyword_like = f"%{keyword}%"
         query = query.filter(
-            (ApprovalInstance.title.ilike(f"%{keyword}%")) | (ApprovalInstance.biz_code.ilike(f"%{keyword}%"))
+            (ApprovalInstance.instance_no.ilike(keyword_like))
+            | (ApprovalInstance.title.ilike(keyword_like))
+            | (ApprovalInstance.biz_code.ilike(keyword_like))
         )
     total = query.count()
     rows = (

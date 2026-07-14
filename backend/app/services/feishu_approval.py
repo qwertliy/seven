@@ -795,15 +795,15 @@ def sync_feishu_approval_instance_after_commit(
     instance_id: int | None,
     source: str,
     raise_on_error: bool = False,
+    include_deleted_instance: bool = False,
 ) -> dict[str, Any] | None:
     """Sync one already-committed local approval instance to Feishu and persist diagnostics."""
     if not instance_id or not is_feishu_approval_sync_enabled():
         return None
-    instance = (
-        db.query(ApprovalInstance)
-        .filter(ApprovalInstance.id == instance_id, ApprovalInstance.is_deleted.is_(False))
-        .first()
-    )
+    query = db.query(ApprovalInstance).filter(ApprovalInstance.id == instance_id)
+    if not include_deleted_instance:
+        query = query.filter(ApprovalInstance.is_deleted.is_(False))
+    instance = query.first()
     if instance is None:
         return None
     sync_log = _create_sync_log(
