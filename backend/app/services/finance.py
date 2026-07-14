@@ -2175,10 +2175,14 @@ def set_default_business_subject(db: Session, subject_id: int, current_user: Uni
 
 def _serialize_payment_channel_config(row: SystemPaymentChannelConfig) -> dict[str, Any]:
     """Serialize one online payment channel configuration."""
+    receipt_snapshot = row.receipt_account_snapshot if isinstance(row.receipt_account_snapshot, dict) else {}
     return {
         "id": row.id,
         "businessSubjectId": row.business_subject_id,
         "businessSubjectName": getattr(row, "business_subject_name", None),
+        "receiptAccountId": row.receipt_account_id,
+        "receiptAccountName": receipt_snapshot.get("accountName"),
+        "receiptAccountSnapshot": receipt_snapshot or None,
         "configCode": row.config_code,
         "configName": row.config_name,
         "channelType": row.channel_type,
@@ -2255,7 +2259,40 @@ def _active_business_subject_or_error(db: Session, subject_id: int) -> SystemInv
     return subject
 
 
-def _apply_payment_channel_config_payload(row: SystemPaymentChannelConfig, payload, current_user: UnifiedUser) -> None:
+def _payment_config_receipt_account_snapshot(row: SystemReceiptAccount) -> dict[str, Any]:
+    """Build a receipt account snapshot stored on an online payment config."""
+    return {
+        "id": row.id,
+        "businessSubjectId": row.business_subject_id,
+        "businessSubjectName": row.business_subject_name,
+        "accountName": row.account_name,
+        "bankName": row.bank_name,
+        "accountNoMasked": row.account_no_masked,
+        "accountType": row.account_type,
+    }
+
+
+def _active_receipt_account_for_payment_config(db: Session, subject_id: int, receipt_account_id: int | None) -> SystemReceiptAccount:
+    """Fetch and validate the receipt account bound to one online payment config."""
+    if receipt_account_id is None:
+        raise AppError("SETTINGS-PAYMENT-CONFIG-RECEIPT-001", "请选择在线支付入账收款账户", 400)
+    account = (
+        db.query(SystemReceiptAccount)
+        .filter(
+            SystemReceiptAccount.id == receipt_account_id,
+            SystemReceiptAccount.status == "ACTIVE",
+            SystemReceiptAccount.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if account is None:
+        raise AppError("SETTINGS-PAYMENT-CONFIG-RECEIPT-002", "请选择启用中的收款账户", 400)
+    if account.business_subject_id != subject_id:
+        raise AppError("SETTINGS-PAYMENT-CONFIG-RECEIPT-003", "收款账户所属主体必须与支付配置主体一致", 400)
+    return account
+
+
+def _apply_payment_channel_config_payload(row: SystemPaymentChannelConfig, payload, current_user: UnifiedUser, receipt_account: SystemReceiptAccount) -> None:
     """Apply one payment channel configuration payload onto a model."""
     status = (payload.status or "ACTIVE").upper()
     if status not in {"ACTIVE", "DISABLED"}:
@@ -2281,6 +2318,8 @@ def _apply_payment_channel_config_payload(row: SystemPaymentChannelConfig, paylo
     if missing_fields or missing_settings:
         raise AppError("SETTINGS-PAYMENT-CONFIG-REQUIRED-001", f"银联商务配置不完整：{', '.join(missing_fields + missing_settings)}", 400)
     row.business_subject_id = payload.business_subject_id
+    row.receipt_account_id = receipt_account.id
+    row.receipt_account_snapshot = _payment_config_receipt_account_snapshot(receipt_account)
     row.config_name = _normalize_text(payload.config_name) or ""
     row.channel_type = (_normalize_text(payload.channel_type) or "CHINAUMS_BILLS_QR").upper()
     row.merchant_no = _normalize_text(payload.merchant_no)
@@ -2335,6 +2374,7 @@ def _payment_channel_config_code_exists(db: Session, config_code: str, *, except
 def create_payment_channel_config(db: Session, payload, current_user: UnifiedUser) -> dict[str, Any]:
     """Create one online payment channel configuration."""
     subject = _active_business_subject_or_error(db, payload.business_subject_id)
+    receipt_account = _active_receipt_account_for_payment_config(db, payload.business_subject_id, payload.receipt_account_id)
     _assert_payment_config_subject_available(db, payload.business_subject_id)
     config_code = _normalize_text(payload.config_code)
     if config_code and _payment_channel_config_code_exists(db, config_code):
@@ -2343,7 +2383,7 @@ def create_payment_channel_config(db: Session, payload, current_user: UnifiedUse
         config_code=config_code or _generate_biz_no(db, SystemPaymentChannelConfig, "config_code", "PAYCFG"),
         created_by=current_user.id,
     )
-    _apply_payment_channel_config_payload(row, payload, current_user)
+    _apply_payment_channel_config_payload(row, payload, current_user, receipt_account)
     db.add(row)
     try:
         db.flush()
@@ -2367,6 +2407,7 @@ def update_payment_channel_config(db: Session, config_id: int, payload, current_
     if row is None:
         raise AppError("SETTINGS-PAYMENT-CONFIG-404", "在线支付配置不存在", 404)
     subject = _active_business_subject_or_error(db, payload.business_subject_id)
+    receipt_account = _active_receipt_account_for_payment_config(db, payload.business_subject_id, payload.receipt_account_id)
     before = _serialize_payment_channel_config(row)
     _assert_payment_config_subject_available(db, payload.business_subject_id, except_id=row.id)
     if payload.config_code:
@@ -2374,7 +2415,7 @@ def update_payment_channel_config(db: Session, config_id: int, payload, current_
         if config_code and _payment_channel_config_code_exists(db, config_code, except_id=row.id):
             raise AppError("SETTINGS-PAYMENT-CONFIG-CODE-001", "配置编码已存在", 400)
         row.config_code = config_code or row.config_code
-    _apply_payment_channel_config_payload(row, payload, current_user)
+    _apply_payment_channel_config_payload(row, payload, current_user, receipt_account)
     db.add(row)
     try:
         db.flush()

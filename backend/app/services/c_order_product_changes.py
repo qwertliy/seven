@@ -44,7 +44,9 @@ from app.services.chinaums_pay import (
     _coerce_mapping,
     _chinaums_client_from_snapshot,
     _default_payment_config_for_subject,
+    _assert_payment_config_receipt_account_configured,
     _payment_config_snapshot,
+    _payment_config_receipt_account,
     _payment_subject_id_from_source_order,
     _receipt_account_for_subject,
     _payment_status_from_bill_status,
@@ -1942,6 +1944,7 @@ def create_product_change_payment_qrcode(db: Session, application_id: int, expir
     payment_config = _default_payment_config_for_subject(db, subject.id)
     if payment_config is None:
         raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-CONFIG-001", f"支付主体【{subject.subject_name}】未配置启用的在线支付参数", 400)
+    _assert_payment_config_receipt_account_configured(db, payment_config)
     payment_subject = _active_subject_for_payment_config(db, payment_config)
     payment_config_snapshot = _payment_config_snapshot(payment_config)
     active = None
@@ -2105,7 +2108,7 @@ def _finalize_product_change_extra_payment(
         updated_by=operator_id,
         remark=remark,
     )
-    receipt_account = _active_receipt_account_by_id(db, item.receipt_account_id) or _receipt_account_for_subject(
+    receipt_account = _payment_config_receipt_account(db, payment_order) or _active_receipt_account_by_id(db, item.receipt_account_id) or _receipt_account_for_subject(
         db,
         payment_order.business_subject_id or item.payment_business_subject_id,
     )

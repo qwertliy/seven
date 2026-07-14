@@ -2353,6 +2353,9 @@ export type PaymentChannelConfigItem = {
   id?: number;
   businessSubjectId: number;
   businessSubjectName?: string;
+  receiptAccountId?: number;
+  receiptAccountName?: string;
+  receiptAccountSnapshot?: Record<string, unknown>;
   configCode?: string;
   configName: string;
   channelType: string;

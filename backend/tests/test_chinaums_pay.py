@@ -68,10 +68,11 @@ def _payment_config_snapshot(subject_id: int = 1, config_id: int = 1) -> dict:
     }
 
 
-def _payment_channel_config_payload(subject_id: int, config_code: str, config_name: str) -> dict:
+def _payment_channel_config_payload(subject_id: int, config_code: str, config_name: str, receipt_account_id: int) -> dict:
     """Return one valid payment config save payload."""
     return {
         "businessSubjectId": subject_id,
+        "receiptAccountId": receipt_account_id,
         "configCode": config_code,
         "configName": config_name,
         "channelType": "CHINAUMS_BILLS_QR",
@@ -318,7 +319,7 @@ def _seed_invoice_approval_definition(db, user_id: int = 1) -> None:
 
 def _seed_receipt_account(db, subject_id: int, subject_name: str, *, account_name: str = "重庆锦辉职业培训学校收款账户", account_no: str = "6222020202020202") -> SystemReceiptAccount:
     """Seed one active default receipt account for payment-ledger tests."""
-    subject = _seed_business_subject(db, subject_id, subject_name)
+    subject = db.get(SystemBusinessSubject, subject_id) or _seed_business_subject(db, subject_id, subject_name)
     account = SystemReceiptAccount(
         business_subject_id=subject.id,
         business_subject_name=subject.subject_name,
@@ -343,8 +344,30 @@ def _seed_payment_config(db, subject_id: int = 1) -> SystemPaymentChannelConfig:
     """Seed one active default online payment config for qrcode tests."""
     if db.get(SystemBusinessSubject, subject_id) is None:
         _seed_business_subject(db, subject_id, f"支付主体{subject_id}")
+    receipt_account = (
+        db.query(SystemReceiptAccount)
+        .filter(
+            SystemReceiptAccount.business_subject_id == subject_id,
+            SystemReceiptAccount.status == "ACTIVE",
+            SystemReceiptAccount.is_deleted.is_(False),
+        )
+        .order_by(SystemReceiptAccount.is_default.desc(), SystemReceiptAccount.id.asc())
+        .first()
+    )
+    if receipt_account is None:
+        receipt_account = _seed_receipt_account(db, subject_id, f"支付主体{subject_id}")
     config = SystemPaymentChannelConfig(
         business_subject_id=subject_id,
+        receipt_account_id=receipt_account.id,
+        receipt_account_snapshot={
+            "id": receipt_account.id,
+            "businessSubjectId": receipt_account.business_subject_id,
+            "businessSubjectName": receipt_account.business_subject_name,
+            "accountName": receipt_account.account_name,
+            "bankName": receipt_account.bank_name,
+            "accountNoMasked": receipt_account.account_no_masked,
+            "accountType": receipt_account.account_type,
+        },
         config_code=f"PAYCFG{subject_id}",
         config_name=f"支付配置{subject_id}",
         channel_type="CHINAUMS_BILLS_QR",
@@ -1849,10 +1872,12 @@ def test_create_payment_channel_config_rejects_duplicate_code() -> None:
         user = _seed_user(db)
         _seed_business_subject(db, 11, "主体A")
         _seed_business_subject(db, 12, "主体B")
+        account_a = _seed_receipt_account(db, 11, "主体A", account_name="主体A收款账户")
+        account_b = _seed_receipt_account(db, 12, "主体B", account_name="主体B收款账户")
         create_payment_channel_config(
             db,
             SystemPaymentChannelConfigSaveRequest.model_validate(
-                _payment_channel_config_payload(11, "PAYCHINAUMSDEFAULT", "配置A")
+                _payment_channel_config_payload(11, "PAYCHINAUMSDEFAULT", "配置A", account_a.id)
             ),
             user,
         )
@@ -1860,7 +1885,26 @@ def test_create_payment_channel_config_rejects_duplicate_code() -> None:
             create_payment_channel_config(
                 db,
                 SystemPaymentChannelConfigSaveRequest.model_validate(
-                    _payment_channel_config_payload(12, "PAYCHINAUMSDEFAULT", "配置B")
+                    _payment_channel_config_payload(12, "PAYCHINAUMSDEFAULT", "配置B", account_b.id)
+                ),
+                user,
+            )
+    finally:
+        db.close()
+
+
+def test_create_payment_channel_config_rejects_cross_subject_receipt_account() -> None:
+    """Verify payment config receipt account must belong to the selected subject."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        _seed_business_subject(db, 11, "主体A")
+        account_b = _seed_receipt_account(db, 12, "主体B", account_name="主体B收款账户")
+        with pytest.raises(AppError, match="收款账户所属主体必须与支付配置主体一致"):
+            create_payment_channel_config(
+                db,
+                SystemPaymentChannelConfigSaveRequest.model_validate(
+                    _payment_channel_config_payload(11, "PAYCFGRECEIPT", "配置A", account_b.id)
                 ),
                 user,
             )
@@ -1899,6 +1943,47 @@ def test_sync_paid_status_finalizes_order(monkeypatch) -> None:
         assert fund_ledger.account_name == "重庆锦辉职业培训学校收款账户"
         assert fund_ledger.raw_payload["receiptAccountName"] == "重庆锦辉职业培训学校收款账户"
         assert _FakeChinaumsClient.post_called == 1
+    finally:
+        db.close()
+
+
+def test_payment_config_receipt_account_overrides_subject_default_for_ledger(monkeypatch) -> None:
+    """Verify online payment ledger uses the receipt account stored on the payment config."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        _seed_receipt_account(db, 1, "支付主体A", account_name="主体默认收款账户", account_no="6222020202020202")
+        config_account = _seed_receipt_account(db, 1, "支付主体A", account_name="银联配置收款账户", account_no="6222020202029999")
+        order, payment_order = _seed_payment_order(db)
+        snapshot = _payment_config_snapshot()
+        snapshot["receiptAccountId"] = config_account.id
+        snapshot["receiptAccountSnapshot"] = {
+            "id": config_account.id,
+            "businessSubjectId": config_account.business_subject_id,
+            "businessSubjectName": config_account.business_subject_name,
+            "accountName": config_account.account_name,
+            "bankName": config_account.bank_name,
+            "accountNoMasked": config_account.account_no_masked,
+            "accountType": config_account.account_type,
+        }
+        payment_order.payment_config_snapshot = snapshot
+        db.add(payment_order)
+        db.commit()
+        _FakeChinaumsClient.response = {
+            "billStatus": "PAID",
+            "seqId": "seq001",
+            "billPayment": {"status": "TRADE_SUCCESS", "paySeqId": "pay001", "totalAmount": payment_order.amount_cent},
+        }
+        _FakeChinaumsClient.post_called = 0
+        monkeypatch.setattr("app.services.chinaums_pay.ChinaumsPayClient", _FakeChinaumsClient)
+
+        sync_chinaums_payment_status(db, ChinaumsPaymentSyncRequest.model_validate({"orderId": order.id}), user)
+
+        fund_ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.order_id == order.id, FinanceFundLedger.is_deleted.is_(False)).one()
+        assert fund_ledger.account_name == "银联配置收款账户"
+        assert fund_ledger.account_no_masked == config_account.account_no_masked
+        assert fund_ledger.raw_payload["receiptAccountId"] == config_account.id
+        assert fund_ledger.raw_payload["receiptAccountName"] == "银联配置收款账户"
     finally:
         db.close()
 
@@ -2876,8 +2961,20 @@ def _seed_subject_receipt_account_and_payment_config(db, *, subject_id: int = 13
         created_by=1,
         updated_by=1,
     )
+    db.add(receipt_account)
+    db.flush()
     payment_config = SystemPaymentChannelConfig(
         business_subject_id=subject.id,
+        receipt_account_id=receipt_account.id,
+        receipt_account_snapshot={
+            "id": receipt_account.id,
+            "businessSubjectId": receipt_account.business_subject_id,
+            "businessSubjectName": receipt_account.business_subject_name,
+            "accountName": receipt_account.account_name,
+            "bankName": receipt_account.bank_name,
+            "accountNoMasked": receipt_account.account_no_masked,
+            "accountType": receipt_account.account_type,
+        },
         config_code=f"PCPAYCFG{subject.id}",
         config_name=f"{subject.subject_name}银联配置",
         channel_type="CHINAUMS_BILLS_QR",
@@ -2896,7 +2993,7 @@ def _seed_subject_receipt_account_and_payment_config(db, *, subject_id: int = 13
         created_by=1,
         updated_by=1,
     )
-    db.add_all([receipt_account, payment_config])
+    db.add(payment_config)
     db.commit()
     return receipt_account, payment_config
 

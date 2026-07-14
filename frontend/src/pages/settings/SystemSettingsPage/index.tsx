@@ -25,6 +25,7 @@ import {
   fetchBusinessSubjects,
   fetchCrmLeadRule,
   fetchPaymentChannelConfigs,
+  fetchReceiptAccountOptions,
   fetchReceiptAccounts,
   setDefaultBusinessSubject,
   setDefaultPaymentChannelConfig,
@@ -1052,6 +1053,7 @@ function ReceiptAccountPanel() {
 function createEmptyPaymentChannelConfig(subjectId?: number): PaymentChannelConfigItem {
   return {
     businessSubjectId: subjectId || 0,
+    receiptAccountId: undefined,
     configName: "",
     channelType: "CHINAUMS_BILLS_QR",
     isDefault: false,
@@ -1071,6 +1073,7 @@ function PaymentChannelConfigPanel() {
   const [form] = Form.useForm<PaymentChannelConfigItem>();
   const [items, setItems] = useState<PaymentChannelConfigItem[]>([]);
   const [businessSubjects, setBusinessSubjects] = useState<BusinessSubjectItem[]>([]);
+  const [receiptAccounts, setReceiptAccounts] = useState<ReceiptAccountItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
@@ -1108,6 +1111,7 @@ function PaymentChannelConfigPanel() {
 
   useEffect(() => {
     fetchBusinessSubjectOptions().then(setBusinessSubjects).catch(() => setBusinessSubjects([]));
+    fetchReceiptAccountOptions().then(setReceiptAccounts).catch(() => setReceiptAccounts([]));
   }, []);
 
   const loadConfiguredPaymentSubjectIds = async () => {
@@ -1211,6 +1215,7 @@ function PaymentChannelConfigPanel() {
   const columns: TableColumnsType<PaymentChannelConfigItem> = [
     { title: "配置名称", dataIndex: "configName", width: 180, fixed: "left" },
     { title: "所属主体", dataIndex: "businessSubjectName", width: 180, render: (value?: string) => value || "-" },
+    { title: "入账账户", dataIndex: "receiptAccountName", width: 200, render: (value?: string) => value || "-" },
     { title: "配置编码", dataIndex: "configCode", width: 160, render: (value?: string) => value || "-" },
     { title: "渠道类型", dataIndex: "channelType", width: 160, render: (value?: string) => value === "CHINAUMS_BILLS_QR" ? "银联商务二维码" : value || "-" },
     { title: "商户号", dataIndex: "merchantNo", width: 160, render: (value?: string) => value || "-" },
@@ -1331,7 +1336,7 @@ function PaymentChannelConfigPanel() {
           dataSource={items}
           loading={loading}
           pagination={{ current: page, pageSize, total, showSizeChanger: true }}
-          scroll={{ x: 1590 }}
+          scroll={{ x: 1790 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);
             setPageSize(pagination.pageSize || 10);
@@ -1354,7 +1359,30 @@ function PaymentChannelConfigPanel() {
               disabled={paymentSubjectOptions.length === 0}
               notFoundContent="暂无未配置在线支付参数的主体"
               options={paymentSubjectOptions.map((item) => ({ label: item.subjectName, value: item.id }))}
+              onChange={() => form.setFieldValue("receiptAccountId", undefined)}
             />
+          </Form.Item>
+          <Form.Item shouldUpdate={(previous, current) => previous.businessSubjectId !== current.businessSubjectId} noStyle>
+            {({ getFieldValue }) => {
+              const currentSubjectId = Number(getFieldValue("businessSubjectId") || 0);
+              const accountOptions = receiptAccounts
+                .filter((item) => item.status === "ACTIVE" && item.businessSubjectId === currentSubjectId)
+                .map((item) => ({
+                  label: item.accountNoMasked ? `${item.accountName}（${item.accountNoMasked}）` : item.accountName,
+                  value: item.id,
+                }));
+              return (
+                <Form.Item name="receiptAccountId" label="入账收款账户" rules={[{ required: true, message: "请选择入账收款账户" }]}>
+                  <Select
+                    showSearch
+                    placeholder="请选择收款账户"
+                    disabled={!currentSubjectId}
+                    notFoundContent="当前主体暂无启用收款账户"
+                    options={accountOptions}
+                  />
+                </Form.Item>
+              );
+            }}
           </Form.Item>
           <Form.Item name="configName" label="配置名称" rules={[{ required: true, message: "请输入配置名称" }, { max: 128, message: "配置名称不能超过128个字符" }]}>
             <Input placeholder="请输入配置名称" />

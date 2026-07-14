@@ -197,6 +197,7 @@ class SystemBusinessSubjectStatusRequest(BaseModel):
 
 class SystemPaymentChannelConfigSaveRequest(BaseModel):
     business_subject_id: int = Field(alias="businessSubjectId")
+    receipt_account_id: int | None = Field(default=None, alias="receiptAccountId")
     config_code: str | None = Field(default=None, alias="configCode", max_length=64)
     config_name: str = Field(alias="configName", min_length=1, max_length=128)
     channel_type: str = Field(default="CHINAUMS_BILLS_QR", alias="channelType", max_length=32)

@@ -600,6 +600,8 @@ class SystemPaymentChannelConfig(AuditMixin, Base):
     __table_args__ = (UniqueConstraint("config_code", name="uq_system_payment_channel_configs_code"),)
 
     business_subject_id: Mapped[int] = mapped_column(ForeignKey("system_business_subjects.id"), index=True, nullable=False)
+    receipt_account_id: Mapped[int | None] = mapped_column(ForeignKey("system_receipt_accounts.id"), index=True, comment="关联收款账户ID")
+    receipt_account_snapshot: Mapped[dict | None] = mapped_column(JSON, comment="关联收款账户快照")
     config_code: Mapped[str] = mapped_column(String(64), nullable=False)
     config_name: Mapped[str] = mapped_column(String(128), nullable=False)
     channel_type: Mapped[str] = mapped_column(String(32), default="CHINAUMS_BILLS_QR", nullable=False)
