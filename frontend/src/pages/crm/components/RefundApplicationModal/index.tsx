@@ -73,7 +73,10 @@ const rebatePaymentStatusLabels: Record<string, string> = {
 };
 
 function remainingAmount(order: COrderItem) {
-  return Math.max(0, Number(order.paidAmount || 0) - Number(order.refundedAmount || 0));
+  return Math.max(
+    0,
+    Number(order.paidAmount || 0) - Number(order.refundedAmount || 0),
+  );
 }
 
 function canBatchRefund(order: COrderItem) {
@@ -102,7 +105,9 @@ function RefundApplicationModal({
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [refundable, setRefundable] = useState<COrderRefundable | null>(null);
-  const [batchRefundableMap, setBatchRefundableMap] = useState<Record<number, COrderRefundable>>({});
+  const [batchRefundableMap, setBatchRefundableMap] = useState<
+    Record<number, COrderRefundable>
+  >({});
   const batchOrderIdsKey = orders.map((item) => item.id).join(",");
   const refundMethod = Form.useWatch("refundMethod", form);
   const unableRecoverRebate = Form.useWatch("unableRecoverRebate", form);
@@ -138,23 +143,34 @@ function RefundApplicationModal({
       );
       setLoading(true);
       let cancelled = false;
-      Promise.all(batchEligibleOrders.map(async (item) => [item.id, await fetchCOrderRefundable(item.id)] as const))
+      Promise.all(
+        batchEligibleOrders.map(
+          async (item) =>
+            [item.id, await fetchCOrderRefundable(item.id)] as const,
+        ),
+      )
         .then((entries) => {
           if (!cancelled) {
-            const refundableMap = Object.fromEntries(entries) as Record<number, COrderRefundable>;
+            const refundableMap = Object.fromEntries(entries) as Record<
+              number,
+              COrderRefundable
+            >;
             setBatchRefundableMap(refundableMap);
             form.setFieldValue(
               "batchItems",
               orders.map((item) => ({
                 orderId: item.id,
-                originalInvoiceNo: refundableMap[item.id]?.originalInvoiceNo || "",
+                originalInvoiceNo:
+                  refundableMap[item.id]?.originalInvoiceNo || "",
               })),
             );
           }
         })
         .catch((error) => {
           if (!cancelled) {
-            messageApi.error(error instanceof Error ? error.message : "加载批量可退信息失败");
+            messageApi.error(
+              error instanceof Error ? error.message : "加载批量可退信息失败",
+            );
           }
         })
         .finally(() => {
@@ -244,7 +260,8 @@ function RefundApplicationModal({
       !isBatch &&
       values.refundMethod === "BY_SKU" &&
       refundable &&
-      toCent(Number(values.refundAmount || 0)) > toCent(refundable.refundableAmount)
+      toCent(Number(values.refundAmount || 0)) >
+        toCent(refundable.refundableAmount)
     ) {
       messageApi.error("所选SKU退费金额不能超过订单可退金额");
       return;
@@ -256,15 +273,23 @@ function RefundApplicationModal({
     setSubmitting(true);
     try {
       if (isBatch) {
-        const batchItems = (values.batchItems || []).filter((item) => orders.some((order) => order.id === item.orderId));
-        const missingOriginalInvoiceNoOrder = batchEligibleOrders.find((order) => {
-          const refundableInfo = batchRefundableMap[order.id];
-          if (!refundableInfo?.needsOriginalInvoiceNo) return false;
-          const batchItem = batchItems.find((item) => item.orderId === order.id);
-          return !String(batchItem?.originalInvoiceNo || "").trim();
-        });
+        const batchItems = (values.batchItems || []).filter((item) =>
+          orders.some((order) => order.id === item.orderId),
+        );
+        const missingOriginalInvoiceNoOrder = batchEligibleOrders.find(
+          (order) => {
+            const refundableInfo = batchRefundableMap[order.id];
+            if (!refundableInfo?.needsOriginalInvoiceNo) return false;
+            const batchItem = batchItems.find(
+              (item) => item.orderId === order.id,
+            );
+            return !String(batchItem?.originalInvoiceNo || "").trim();
+          },
+        );
         if (missingOriginalInvoiceNoOrder) {
-          messageApi.error(`订单【${missingOriginalInvoiceNoOrder.orderNo}】请填写原始发票号码`);
+          messageApi.error(
+            `订单【${missingOriginalInvoiceNoOrder.orderNo}】请填写原始发票号码`,
+          );
           return;
         }
         const result = await batchCreateCOrderRefundApplications({
@@ -294,7 +319,9 @@ function RefundApplicationModal({
       await onSubmitted();
       onClose();
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "提交退费申请失败");
+      messageApi.error(
+        error instanceof Error ? error.message : "提交退费申请失败",
+      );
     } finally {
       setSubmitting(false);
     }
@@ -327,52 +354,125 @@ function RefundApplicationModal({
                   <div className="space-y-3">
                     {fields.map((field, index) => {
                       const currentOrder = orders[index];
-                      const currentRefundable = currentOrder ? batchRefundableMap[currentOrder.id] : undefined;
-                      const isEligible = currentOrder ? canBatchRefund(currentOrder) : false;
+                      const currentRefundable = currentOrder
+                        ? batchRefundableMap[currentOrder.id]
+                        : undefined;
+                      const isEligible = currentOrder
+                        ? canBatchRefund(currentOrder)
+                        : false;
                       return (
-                        <div key={field.key} className="rounded-[8px] border border-slate-200 bg-white p-3">
+                        <div
+                          key={field.key}
+                          className="rounded-[8px] border border-slate-200 bg-white p-3"
+                        >
                           <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                             <div>
                               <div className="text-sm font-medium text-slate-900">
                                 订单 {currentOrder?.orderNo || "-"}
                               </div>
                               <div className="mt-1 text-xs text-slate-500">
-                                {currentOrder?.createdAt ? `创建于 ${formatDateTime(currentOrder.createdAt)}` : " "}
+                                {currentOrder?.createdAt
+                                  ? `创建于 ${formatDateTime(currentOrder.createdAt)}`
+                                  : " "}
                               </div>
                             </div>
                             <div className="text-xs text-slate-500">
-                              {isEligible ? "可提交退款" : "当前订单不参与本次退款"}
+                              {isEligible
+                                ? "可提交退款"
+                                : "当前订单不参与本次退款"}
                             </div>
                           </div>
                           {currentOrder ? (
                             <div className="mb-3 grid grid-cols-2 gap-2 text-xs text-slate-600 md:grid-cols-3">
-                              <div>学员：<StudentProfilePopover studentId={currentOrder.studentId} name={currentOrder.studentName || currentOrder.customerName} phone={currentOrder.phone} /></div>
-                              <div>成交金额：{formatCurrency(currentOrder.paidAmount || 0)}</div>
-                              <div>已退金额：{formatCurrency(currentOrder.refundedAmount || 0)}</div>
-                              <div>可退金额：{formatCurrency(remainingAmount(currentOrder))}</div>
-                              <div>支付状态：{enumLabel({}, "C_PAYMENT_STATUS", currentOrder.paymentStatus)}</div>
-                              <div>开票状态：{enumLabel({}, "C_INVOICE_STATUS", currentOrder.invoiceStatus)}</div>
-                              <div>订单状态：{enumLabel({}, "C_ORDER_STATUS", currentOrder.status)}</div>
-                              <div>退款状态：{enumLabel({}, "REFUND_STATUS", currentOrder.refundStatus)}</div>
+                              <div>
+                                学员：
+                                <StudentProfilePopover
+                                  studentId={currentOrder.studentId}
+                                  name={
+                                    currentOrder.studentName ||
+                                    currentOrder.customerName
+                                  }
+                                  phone={currentOrder.phone}
+                                />
+                              </div>
+                              <div>
+                                成交金额：
+                                {formatCurrency(currentOrder.paidAmount || 0)}
+                              </div>
+                              <div>
+                                已退金额：
+                                {formatCurrency(
+                                  currentOrder.refundedAmount || 0,
+                                )}
+                              </div>
+                              <div>
+                                可退金额：
+                                {formatCurrency(remainingAmount(currentOrder))}
+                              </div>
+                              <div>
+                                支付状态：
+                                {enumLabel(
+                                  {},
+                                  "C_PAYMENT_STATUS",
+                                  currentOrder.paymentStatus,
+                                )}
+                              </div>
+                              <div>
+                                开票状态：
+                                {enumLabel(
+                                  {},
+                                  "C_INVOICE_STATUS",
+                                  currentOrder.invoiceStatus,
+                                )}
+                              </div>
+                              <div>
+                                订单状态：
+                                {enumLabel(
+                                  {},
+                                  "C_ORDER_STATUS",
+                                  currentOrder.status,
+                                )}
+                              </div>
+                              <div>
+                                退款状态：
+                                {enumLabel(
+                                  {},
+                                  "REFUND_STATUS",
+                                  currentOrder.refundStatus,
+                                )}
+                              </div>
                             </div>
                           ) : null}
                           <Form.Item name={[field.name, "orderId"]} hidden>
                             <Input />
                           </Form.Item>
-                          {isEligible && currentRefundable?.needsOriginalInvoiceNo ? (
+                          {isEligible &&
+                          currentRefundable?.needsOriginalInvoiceNo ? (
                             <Form.Item
                               name={[field.name, "originalInvoiceNo"]}
                               label="原始发票号码"
                               rules={[
-                                { required: true, message: "请填写原始发票号码" },
-                                { max: 128, message: "原始发票号码不能超过128个字符" },
+                                {
+                                  required: true,
+                                  message: "请填写原始发票号码",
+                                },
+                                {
+                                  max: 128,
+                                  message: "原始发票号码不能超过128个字符",
+                                },
                               ]}
                             >
-                              <Input placeholder="请输入原始发票号码" maxLength={128} />
+                              <Input
+                                placeholder="请输入原始发票号码"
+                                maxLength={128}
+                              />
                             </Form.Item>
                           ) : null}
-                          {isEligible && currentRefundable?.needsOriginalInvoiceNo ? (
-                            <div className="text-xs text-amber-700">该订单已开票，请必填原始发票号码</div>
+                          {isEligible &&
+                          currentRefundable?.needsOriginalInvoiceNo ? (
+                            <div className="text-xs text-amber-700">
+                              该订单已开票，请必填原始发票号码
+                            </div>
                           ) : null}
                         </div>
                       );
@@ -412,20 +512,40 @@ function RefundApplicationModal({
             />
             {refundable.hasRebate && refundable.rebateSummary ? (
               <div className="rounded-[8px] border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-                <div className="mb-2 font-medium">反费信息</div>
+                <div className="mb-2 font-medium">返费信息</div>
                 <div className="grid grid-cols-2 gap-2">
-                  <div>反费单号：{refundable.rebateSummary.applicationNo || "-"}</div>
-                  <div>反费金额：{formatCurrency(refundable.rebateSummary.rebateAmount)}</div>
-                  <div>审批状态：{rebateApprovalStatusLabels[refundable.rebateSummary.approvalStatus || ""] || "-"}</div>
-                  <div>付款状态：{rebatePaymentStatusLabels[refundable.rebateSummary.paymentStatus || ""] || "-"}</div>
-                  <div>收款对象：{refundable.rebateSummary.payeeName || "-"}</div>
-                  <div>追回应收：{refundable.rebateSummary.recoveryReceivableNo || "-"}</div>
+                  <div>
+                    返费单号：{refundable.rebateSummary.applicationNo || "-"}
+                  </div>
+                  <div>
+                    返费金额：
+                    {formatCurrency(refundable.rebateSummary.rebateAmount)}
+                  </div>
+                  <div>
+                    审批状态：
+                    {rebateApprovalStatusLabels[
+                      refundable.rebateSummary.approvalStatus || ""
+                    ] || "-"}
+                  </div>
+                  <div>
+                    付款状态：
+                    {rebatePaymentStatusLabels[
+                      refundable.rebateSummary.paymentStatus || ""
+                    ] || "-"}
+                  </div>
+                  <div>
+                    收款对象：{refundable.rebateSummary.payeeName || "-"}
+                  </div>
+                  <div>
+                    追回应收：
+                    {refundable.rebateSummary.recoveryReceivableNo || "-"}
+                  </div>
                 </div>
                 <Alert
                   className="mt-3"
                   type="warning"
                   showIcon
-                  message="当前订单已存在反费，申请退款时需要同步追回反费。退款审批通过后系统将自动生成对应应收账款。"
+                  message="当前订单已存在返费，申请退款时需要同步追回返费。退款审批通过后系统将自动生成对应应收账款。"
                 />
               </div>
             ) : null}
@@ -474,10 +594,14 @@ function RefundApplicationModal({
                         selectedRowKeys: selectedSkuIds,
                         getCheckboxProps: (record) => ({
                           disabled:
-                            toCent(record.amount) > toCent(refundable.refundableAmount),
+                            toCent(record.amount) >
+                            toCent(refundable.refundableAmount),
                         }),
                         onChange: (keys) =>
-                          form.setFieldValue("refundSkuItemIds", keys.map(Number)),
+                          form.setFieldValue(
+                            "refundSkuItemIds",
+                            keys.map(Number),
+                          ),
                       }}
                     />
                   </Form.Item>
@@ -501,7 +625,9 @@ function RefundApplicationModal({
                         return Promise.reject(new Error("退费金额必须大于0"));
                       }
                       if (Number(value) > refundable.refundableAmount) {
-                        return Promise.reject(new Error("退费金额不能超过可退金额"));
+                        return Promise.reject(
+                          new Error("退费金额不能超过可退金额"),
+                        );
                       }
                       return Promise.resolve();
                     },
@@ -537,7 +663,7 @@ function RefundApplicationModal({
               {refundable.hasRebate ? (
                 <>
                   <Form.Item name="unableRecoverRebate" valuePropName="checked">
-                    <Checkbox>无法追回反费</Checkbox>
+                    <Checkbox>无法追回返费</Checkbox>
                   </Form.Item>
                   {unableRecoverRebate ? (
                     <Form.Item

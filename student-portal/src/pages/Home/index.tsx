@@ -43,6 +43,15 @@ function formatLessonSchedule(startAt?: string | null, endAt?: string | null) {
   return `${startText.slice(0, 10)}${weekText} ${startText.slice(11, 16)}${endText ? ` - ${endText}` : ""}`;
 }
 
+/** Return a localized greeting based on the current local hour. */
+function getTimeGreeting() {
+  const hour = new Date().getHours();
+  if (hour >= 6 && hour < 11) return "上午好，欢迎回来";
+  if (hour >= 11 && hour < 13) return "中午好，欢迎回来";
+  if (hour >= 13 && hour < 18) return "下午好，欢迎回来";
+  return "晚上好，欢迎回来";
+}
+
 /** Render an animated loading placeholder for service-like data cards. */
 function ServiceCardSkeleton() {
   return (
@@ -63,6 +72,40 @@ function ServiceCardSkeleton() {
             <View className="home-skeleton-bar tiny" />
           </View>
         ))}
+      </View>
+    </View>
+  );
+}
+
+/** Render loading placeholders for the home todo list. */
+function TodoListSkeleton() {
+  return (
+    <View className="home-todo-skeleton">
+      {[0, 1, 2].map((item) => (
+        <View key={item} className="home-todo-skeleton-item">
+          <View className="home-skeleton-avatar todo" />
+          <View className="home-skeleton-main">
+            <View className="home-skeleton-bar todo-title" />
+            <View className="home-skeleton-bar todo-desc" />
+          </View>
+          <View className="home-skeleton-pill todo" />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** Render loading placeholders for the next lesson card. */
+function LessonCardSkeleton() {
+  return (
+    <View className="home-lesson-skeleton">
+      <View className="home-skeleton-pill lesson-tag" />
+      <View className="home-skeleton-bar lesson-title" />
+      <View className="home-skeleton-bar lesson-meta" />
+      <View className="home-skeleton-bar lesson-meta short" />
+      <View className="home-skeleton-actions">
+        <View className="home-skeleton-action" />
+        <View className="home-skeleton-action primary" />
       </View>
     </View>
   );
@@ -159,6 +202,7 @@ function HomePage() {
   const displayPhone = loading ? "-" : maskPhoneNumber(currentStudent?.phone || payload?.student.phone || "") || "-";
   const nextLessonTime = formatLessonSchedule(nextLesson?.startAt, nextLesson?.endAt);
   const hasNextLesson = Boolean(nextLesson);
+  const greetingText = getTimeGreeting();
 
   function openPlaceholder(message: string) {
     setToast(message);
@@ -183,7 +227,7 @@ function HomePage() {
               <Text className="iconfont icon-yonghu home-avatar-icon" />
             </View>
             <View className="home-greet" onClick={() => setSwitchVisible(true)}>
-              <Text className="home-greet-hi">下午好，欢迎回来</Text>
+              <Text className="home-greet-hi">{greetingText}</Text>
               <Text className="home-greet-name">
                 <Text className="home-greet-name-text">{displayName}</Text>
                 <Text className="iconfont icon-xiangxiaxuanze home-greet-arrow" />
@@ -221,12 +265,12 @@ function HomePage() {
         <View className="home-content">
           <View className="home-section-title">
             <Text className="iconfont icon-fuwu home-section-icon" />
-            <Text>进行中的服务</Text>
+            <Text className="home-section-label">进行中的服务</Text>
           </View>
           {loading ? (
             <ServiceCardSkeleton />
           ) : hasServiceData ? (
-          <View className="home-service-card" onClick={() => void replaceTo(ROUTES.studentService)}>
+            <View className="home-service-card" onClick={() => void replaceTo(ROUTES.studentService)}>
               <View className="home-service-head">
                 <View className="home-service-cover">
                   <Text className={`iconfont ${serviceIconClass} home-service-cover-icon ${isFireOperatorService ? "fire" : ""}`} />
@@ -262,15 +306,15 @@ function HomePage() {
           <View className="home-section-row">
             <View className="home-section-title inline">
               <Text className="iconfont icon-daiban home-section-icon warn" />
-              <Text>待办事项</Text>
-              <Text className="home-count">{payload?.todoCount || 0}</Text>
+              <Text className="home-section-label">待办事项</Text>
+              <Text className="home-section-badge">{payload?.todoCount || 0}</Text>
             </View>
             <Text className="home-more" onClick={() => openPlaceholder("待办列表待接入")}>全部 ›</Text>
           </View>
           <View className="home-todo-card">
-            {loading ? <View className="home-empty">加载中...</View> : null}
+            {loading ? <TodoListSkeleton /> : null}
             {!loading && todoItems.length === 0 ? <View className="home-empty">暂无待办事项</View> : null}
-            {todoItems.map((item) => (
+            {!loading && todoItems.map((item) => (
               <View key={item.title} className="home-todo-item" onClick={() => openPlaceholder(item.title)}>
                 <View className={`home-todo-icon ${item.color}`}>
                   <Text className={`iconfont ${item.icon} home-todo-icon-glyph`} />
@@ -286,34 +330,38 @@ function HomePage() {
 
           <View className="home-section-title">
             <Text className="iconfont icon-yueke home-section-icon" />
-            <Text>下一节课</Text>
+            <Text className="home-section-label">下一节课</Text>
           </View>
-          <View className={`home-lesson-card ${hasNextLesson ? "" : "empty"}`} onClick={() => openPlaceholder("课节详情待接入")}>
-            <Text className="home-lesson-tag">{nextLesson?.tag || "暂无课节"}</Text>
-            <Text className="home-lesson-name">{nextLesson?.title || "当前没有可展示的课节"}</Text>
-            <View className="home-lesson-meta">
-              <View className="home-lesson-meta-row">
-                <Text className="iconfont icon-shijian home-lesson-meta-icon" />
-                <Text className="home-lesson-meta-text">{nextLessonTime}</Text>
+          {loading ? (
+            <LessonCardSkeleton />
+          ) : (
+            <View className={`home-lesson-card ${hasNextLesson ? "" : "empty"}`} onClick={() => openPlaceholder("课节详情待接入")}>
+              <Text className="home-lesson-tag">{nextLesson?.tag || "暂无课节"}</Text>
+              <Text className="home-lesson-name">{nextLesson?.title || "当前没有可展示的课节"}</Text>
+              <View className="home-lesson-meta">
+                <View className="home-lesson-meta-row">
+                  <Text className="iconfont icon-shijian home-lesson-meta-icon" />
+                  <Text className="home-lesson-meta-text">{nextLessonTime}</Text>
+                </View>
+                <View className="home-lesson-meta-row">
+                  <Text className="iconfont icon-_didian home-lesson-meta-icon" />
+                  <Text className="home-lesson-meta-text">{nextLesson?.address || "地点待更新"}</Text>
+                </View>
+                <View className="home-lesson-meta-row">
+                  <Text className="iconfont icon-shouke home-lesson-meta-icon" />
+                  <Text className="home-lesson-meta-text">授课老师：{nextLesson?.teacher || "待更新"}</Text>
+                </View>
               </View>
-              <View className="home-lesson-meta-row">
-                <Text className="iconfont icon-_didian home-lesson-meta-icon" />
-                <Text className="home-lesson-meta-text">{nextLesson?.address || "地点待更新"}</Text>
-              </View>
-              <View className="home-lesson-meta-row">
-                <Text className="iconfont icon-shouke home-lesson-meta-icon" />
-                <Text className="home-lesson-meta-text">授课老师：{nextLesson?.teacher || "待更新"}</Text>
+              <View className="home-lesson-actions">
+                <Button className="home-lesson-btn ghost" onClick={() => openPlaceholder("课节详情待接入")}>课节详情</Button>
+                <Button className="home-lesson-btn primary" onClick={() => openPlaceholder("扫码签到待接入")}>扫码签到</Button>
               </View>
             </View>
-            <View className="home-lesson-actions">
-              <Button className="home-lesson-btn ghost" onClick={() => openPlaceholder("课节详情待接入")}>课节详情</Button>
-              <Button className="home-lesson-btn primary" onClick={() => openPlaceholder("扫码签到待接入")}>扫码签到</Button>
-            </View>
-          </View>
+          )}
 
           <View className="home-section-title">
             <Text className="iconfont icon-tiku home-section-icon" />
-            <Text>题库练习</Text>
+            <Text className="home-section-label">题库练习</Text>
           </View>
           <View className="home-practice-card" onClick={() => void replaceTo(ROUTES.quizHome)}>
             <View className="home-practice-ic">
@@ -329,8 +377,8 @@ function HomePage() {
 
           <View className="home-section-title">
             <Text className="iconfont icon-laba home-section-icon" />
-            <Text>重要通知</Text>
-            <Text className="home-count">{payload?.notices.count || 0}</Text>
+            <Text className="home-section-label">重要通知</Text>
+            <Text className="home-section-badge">{payload?.notices.count || 0}</Text>
           </View>
           <View className="home-notice-card">
             {notices.length === 0 ? <View className="home-empty">暂无通知</View> : null}

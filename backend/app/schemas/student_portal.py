@@ -37,11 +37,14 @@ class StudentBasicProfileRequest(BaseModel):
     nation: str | None = Field(default=None, max_length=32)
     household_region: dict | None = Field(default=None, alias="householdRegion")
     id_card_address: str | None = Field(default=None, alias="idCardAddress", max_length=255)
+    id_card_valid_period: str | None = Field(default=None, alias="idCardValidPeriod", max_length=64)
     id_card_front_file: FileAssetRequest | None = Field(default=None, alias="idCardFrontFile")
     id_card_back_file: FileAssetRequest | None = Field(default=None, alias="idCardBackFile")
+    id_card_ocr_status: str | None = Field(default=None, alias="idCardOcrStatus", max_length=32)
     school_name: str | None = Field(default=None, alias="schoolName", max_length=128)
     graduation_date: str | None = Field(default=None, alias="graduationDate", max_length=32)
     education_certificate_file: FileAssetRequest | None = Field(default=None, alias="educationCertificateFile")
+    education_certificate_ocr_status: str | None = Field(default=None, alias="educationCertificateOcrStatus", max_length=32)
 
 
 class StudentIdCardOcrRequest(BaseModel):
@@ -92,6 +95,20 @@ class StudentBookingCancelRequest(BaseModel):
     """Validate one student-side booking cancel request."""
 
     handle_remark: str | None = Field(default=None, alias="handleRemark", max_length=1000)
+
+
+class StudentInvoiceApplyRequest(BaseModel):
+    """Validate one student-side invoice application request."""
+
+    invoice_title: str = Field(alias="invoiceTitle", min_length=1, max_length=200)
+    title_type: str = Field(default="PERSONAL", alias="titleType", max_length=32)
+    tax_no: str | None = Field(default=None, alias="taxNo", max_length=64)
+    person_id_no: str | None = Field(default=None, alias="personIdNo", max_length=64)
+    buyer_email: str | None = Field(default=None, alias="buyerEmail", max_length=200)
+    buyer_mobile: str | None = Field(default=None, alias="buyerMobile", max_length=64)
+    invoice_content: str | None = Field(default=None, alias="invoiceContent", max_length=64)
+    requested_amount: float = Field(alias="requestedAmount", gt=0)
+    remark: str | None = Field(default=None, max_length=1000)
 
 
 class StudentOptionRequest(BaseModel):

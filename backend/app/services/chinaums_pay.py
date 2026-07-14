@@ -188,6 +188,17 @@ def _default_payment_config_for_subject(db: Session, subject_id: int | None) -> 
     return query.order_by(SystemPaymentChannelConfig.is_default.desc(), SystemPaymentChannelConfig.sort_order.asc(), SystemPaymentChannelConfig.id.asc()).first()
 
 
+def _payment_config_for_required_subject(db: Session, subject_id: int | None, *, missing_message: str) -> SystemPaymentChannelConfig:
+    """Return an active Chinaums config for a required subject or raise a clear business error."""
+    if subject_id is None:
+        raise AppError("CHINAUMS-PAY-SUBJECT-002", missing_message, 400)
+    payment_config = _default_payment_config_for_subject(db, subject_id)
+    if payment_config is not None:
+        return payment_config
+    subject_name = _payment_subject_name(db, subject_id) or f"ID {subject_id}"
+    raise AppError("CHINAUMS-PAY-CONFIG-001", f"主体【{subject_name}】不支持在线支付", 400)
+
+
 def _parse_notify_raw_body(raw_body: dict | str | None) -> dict:
     """Normalize Chinaums notify payload into one mapping for validation and signature checks."""
     if raw_body is None:
@@ -302,6 +313,16 @@ def _payment_order_subject_id(db: Session, payment_order: CPaymentOrder) -> int 
     return snapshot.get("businessSubjectId")
 
 
+def _latest_order_payment_subject_id(db: Session, order_id: int | None) -> int | None:
+    """Return the subject id from the latest payment order for one C-order."""
+    if not order_id:
+        return None
+    payment_order = _latest_payment_order(db, order_id)
+    if payment_order is None:
+        return None
+    return _payment_order_subject_id(db, payment_order)
+
+
 def _payment_subject_id_from_order_payments(db: Session, order_id: int) -> int | None:
     """Return the unique payment subject id used by one source order's payment orders."""
     payment_orders = (
@@ -336,6 +357,49 @@ def _receipt_account_subject_id(db: Session, receipt_account_id: int | None) -> 
     return account.business_subject_id
 
 
+def _receipt_account_from_snapshot(db: Session, snapshot: dict | None) -> SystemReceiptAccount | None:
+    """Return one active receipt account resolved from a stored receipt-account snapshot."""
+    if not isinstance(snapshot, dict):
+        return None
+    account_id = snapshot.get("id") or snapshot.get("receiptAccountId") or snapshot.get("receipt_account_id")
+    try:
+        normalized_account_id = int(account_id) if account_id else None
+    except (TypeError, ValueError):
+        normalized_account_id = None
+    if normalized_account_id:
+        account = (
+            db.query(SystemReceiptAccount)
+            .filter(
+                SystemReceiptAccount.id == normalized_account_id,
+                SystemReceiptAccount.is_deleted.is_(False),
+                SystemReceiptAccount.status == "ACTIVE",
+            )
+            .first()
+        )
+        if account is not None:
+            return account
+    account_name = _normalize_text(snapshot.get("accountName") or snapshot.get("account_name"))
+    if not account_name:
+        return None
+    rows = (
+        db.query(SystemReceiptAccount)
+        .filter(
+            SystemReceiptAccount.account_name == account_name,
+            SystemReceiptAccount.is_deleted.is_(False),
+            SystemReceiptAccount.status == "ACTIVE",
+        )
+        .order_by(SystemReceiptAccount.is_default.desc(), SystemReceiptAccount.created_at.desc(), SystemReceiptAccount.id.desc())
+        .all()
+    )
+    account_no_masked = _normalize_text(snapshot.get("accountNoMasked") or snapshot.get("account_no_masked"))
+    if account_no_masked:
+        rows = [row for row in rows if row.account_no_masked == account_no_masked]
+    subject_ids = {int(row.business_subject_id) for row in rows if row.business_subject_id}
+    if len(subject_ids) > 1:
+        raise AppError("CHINAUMS-PAY-RECEIPT-SUBJECT-001", f"到账账户【{account_name}】匹配到多个支付主体，请先补齐订单到账账户后再生成支付码", 400)
+    return rows[0] if rows else None
+
+
 def _receipt_account_subject_id_from_snapshot(snapshot: dict | None) -> int | None:
     """Return the business subject id stored in one receipt account snapshot."""
     if not isinstance(snapshot, dict):
@@ -345,6 +409,33 @@ def _receipt_account_subject_id_from_snapshot(snapshot: dict | None) -> int | No
         return int(value) if value else None
     except (TypeError, ValueError):
         return None
+
+
+def _payment_subject_name(db: Session, subject_id: int | None) -> str | None:
+    """Return one active payment subject name by id."""
+    if subject_id is None:
+        return None
+    return (
+        db.query(SystemInvoiceSubject.subject_name)
+        .filter(SystemInvoiceSubject.id == subject_id, SystemInvoiceSubject.is_deleted.is_(False))
+        .scalar()
+    )
+
+
+def _order_payment_subject_id(db: Session, order: COrder, requested_subject_id: int | None = None) -> int | None:
+    """Return the best payment subject id for one C-order QR payment request."""
+    if requested_subject_id:
+        return requested_subject_id
+    receipt_subject_id = _receipt_account_subject_id(db, order.receipt_account_id)
+    if receipt_subject_id:
+        return receipt_subject_id
+    snapshot_account = _receipt_account_from_snapshot(db, order.receipt_account_snapshot)
+    if snapshot_account is not None and snapshot_account.business_subject_id:
+        return snapshot_account.business_subject_id
+    snapshot_subject_id = _receipt_account_subject_id_from_snapshot(order.receipt_account_snapshot)
+    if snapshot_subject_id:
+        return snapshot_subject_id
+    return order.payment_business_subject_id or _latest_order_payment_subject_id(db, order.id)
 
 
 def _receipt_account_subject_id_from_ledger(db: Session, ledger: FinanceFundLedger) -> int | None:
@@ -939,7 +1030,7 @@ def finalize_paid_order(
             order.payment_business_subject_id = payment_order.business_subject_id
             order.payment_business_subject_name = payment_order.business_subject_name
             order.payment_business_subject_snapshot = payment_order.business_subject_snapshot
-    if order.payment_status == "PAID" and order.service_first:
+    if order.payment_status in {"PAID", "PARTIAL"}:
         from app.services.finance import sync_order_receivable_after_payment
 
         sync_order_receivable_after_payment(db, order, current_user)
@@ -1003,10 +1094,8 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
     if order.payment_status == "CANCELLED" or order.status in {"CANCELLED", "CANCELED"}:
         raise AppError("CHINAUMS-PAY-008", "已取消订单不能重新生成支付码", 409)
 
-    subject_id = order.payment_business_subject_id or payload.business_subject_id
-    payment_config = _default_payment_config_for_subject(db, subject_id)
-    if payment_config is None:
-        raise AppError("CHINAUMS-PAY-CONFIG-001", "请先在主体管理中配置启用的在线支付参数", 400)
+    subject_id = _order_payment_subject_id(db, order, payload.business_subject_id)
+    payment_config = _payment_config_for_required_subject(db, subject_id, missing_message="订单未找到支付主体，无法生成支付码")
     payment_subject = _active_subject_for_payment_config(db, payment_config)
     payment_config_snapshot = _payment_config_snapshot(payment_config)
     client = _chinaums_client_from_snapshot(payment_config_snapshot)
@@ -1108,6 +1197,29 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
     return _serialize_order_payment_qrcode(payment_order)
 
 
+def check_chinaums_payment_qrcode_support(db: Session, payload: ChinaumsBillQrCodeCreateRequest, current_user: UnifiedUser) -> dict:
+    """Check whether one C-end order can create a Chinaums QR payment order."""
+    if payload.order_id is None:
+        raise AppError("CHINAUMS-PAY-PARAM-001", "订单ID不能为空", 400)
+    order = _get_c_order_or_404(db, payload.order_id)
+    _assert_payment_order_access(db, current_user, order)
+    if order.payment_status == "FREE_SERVICE":
+        raise AppError("CHINAUMS-PAY-003", "免费服务订单无需生成支付码", 409)
+    if order.payment_status == "PAID":
+        raise AppError("CHINAUMS-PAY-001", "订单已支付，无需重复生成支付码", 409)
+    if order.payment_status == "CANCELLED" or order.status in {"CANCELLED", "CANCELED"}:
+        raise AppError("CHINAUMS-PAY-008", "已取消订单不能重新生成支付码", 409)
+    subject_id = _order_payment_subject_id(db, order, payload.business_subject_id)
+    payment_config = _payment_config_for_required_subject(db, subject_id, missing_message="订单未找到支付主体，无法生成支付码")
+    payment_subject = _active_subject_for_payment_config(db, payment_config)
+    return {
+        "supported": True,
+        "businessSubjectId": payment_subject.id,
+        "businessSubjectName": payment_subject.subject_name,
+        "paymentConfigId": payment_config.id,
+    }
+
+
 def refresh_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreateRequest, current_user: UnifiedUser) -> dict:
     """Force recreate one Chinaums QR payment order for a C-end order."""
     if payload.order_id is None:
@@ -1121,10 +1233,8 @@ def refresh_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCrea
     if order.payment_status == "CANCELLED" or order.status in {"CANCELLED", "CANCELED"}:
         raise AppError("CHINAUMS-PAY-008", "已取消订单不能重新生成支付码", 409)
 
-    subject_id = order.payment_business_subject_id or payload.business_subject_id
-    payment_config = _default_payment_config_for_subject(db, subject_id)
-    if payment_config is None:
-        raise AppError("CHINAUMS-PAY-CONFIG-001", "请先在主体管理中配置启用的在线支付参数", 400)
+    subject_id = _order_payment_subject_id(db, order, payload.business_subject_id)
+    payment_config = _payment_config_for_required_subject(db, subject_id, missing_message="订单未找到支付主体，无法生成支付码")
     payment_subject = _active_subject_for_payment_config(db, payment_config)
     payment_config_snapshot = _payment_config_snapshot(payment_config)
     client = _chinaums_client_from_snapshot(payment_config_snapshot)
@@ -1237,16 +1347,14 @@ def create_batch_chinaums_payment_qrcode(db: Session, payload: ChinaumsBatchBill
         remaining_cent = _to_cent(order.amount) - _to_cent(order.paid_amount)
         if remaining_cent <= 0:
             raise AppError("CHINAUMS-BATCH-PAY-AMOUNT-001", f"订单【{order.order_no}】暂无待支付尾款", 400)
-        subject_id = order.payment_business_subject_id or payload.business_subject_id
+        subject_id = _order_payment_subject_id(db, order, payload.business_subject_id)
         if subject_id:
             subject_ids.add(subject_id)
         batch_items.append({"orderId": order.id, "orderNo": order.order_no, "amountCent": remaining_cent})
     if len(subject_ids) > 1:
         raise AppError("CHINAUMS-BATCH-PAY-SUBJECT-001", "请选择支付主体一致的订单生成同一支付单", 400)
     subject_id = next(iter(subject_ids), payload.business_subject_id)
-    payment_config = _default_payment_config_for_subject(db, subject_id)
-    if payment_config is None:
-        raise AppError("CHINAUMS-PAY-CONFIG-001", "请先在主体管理中配置启用的在线支付参数", 400)
+    payment_config = _payment_config_for_required_subject(db, subject_id, missing_message="所选订单未找到支付主体，无法生成批量支付码")
     payment_subject = _active_subject_for_payment_config(db, payment_config)
     payment_config_snapshot = _payment_config_snapshot(payment_config)
     client = _chinaums_client_from_snapshot(payment_config_snapshot)

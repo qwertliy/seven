@@ -64,6 +64,22 @@ def normalize_phone(value: str) -> str:
     return digits or value.strip()
 
 
+def _file_asset_view_payload(file_item: dict | None, *, expires_seconds: int = 600) -> dict | None:
+    """Return one stored file asset with a short-lived accessible URL."""
+    file_data = _file_asset_payload(file_item)
+    if not file_data:
+        return None
+    if not file_data.get("url"):
+        file_data["url"] = create_private_access_url(
+            key=str(file_data["key"]),
+            visibility=file_data.get("visibility") or "PRIVATE",
+            expires_seconds=expires_seconds,
+        )["url"]
+    if not file_data.get("previewUrl"):
+        file_data["previewUrl"] = file_data["url"]
+    return file_data
+
+
 def serialize_student(student: Student) -> dict[str, Any]:
     """Serialize the current student for the student portal."""
     return {
@@ -77,13 +93,14 @@ def serialize_student(student: Student) -> dict[str, Any]:
         "nation": student.nation,
         "householdRegion": student.household_region,
         "idCardAddress": student.id_card_address,
-        "idCardFrontFile": student.id_card_front_file,
-        "idCardBackFile": student.id_card_back_file,
+        "idCardValidPeriod": student.id_card_valid_period,
+        "idCardFrontFile": _file_asset_view_payload(student.id_card_front_file),
+        "idCardBackFile": _file_asset_view_payload(student.id_card_back_file),
         "idCardOcrStatus": student.id_card_ocr_status,
         "idCardOcrAt": student.id_card_ocr_at.isoformat() if student.id_card_ocr_at else None,
         "schoolName": student.school_name,
         "graduationDate": student.graduation_date,
-        "educationCertificateFile": student.education_certificate_file,
+        "educationCertificateFile": _file_asset_view_payload(student.education_certificate_file),
         "educationCertificateOcrStatus": student.education_certificate_ocr_status,
         "educationCertificateOcrAt": student.education_certificate_ocr_at.isoformat() if student.education_certificate_ocr_at else None,
     }
@@ -417,6 +434,11 @@ def _student_file_has_key(file_item: Any, key: str) -> bool:
     return isinstance(file_item, dict) and file_item.get("key") == key
 
 
+def _student_file_asset_has_key(file_item: Any) -> bool:
+    """Return whether one saved file payload points to an uploaded asset."""
+    return isinstance(file_item, dict) and bool(_normalize_text(file_item.get("key")))
+
+
 def _assert_student_id_card_file_access(student: Student, key: str) -> bool:
     """Return whether one key belongs to current student's ID-card files."""
     return _student_file_has_key(student.id_card_front_file, key) or _student_file_has_key(student.id_card_back_file, key)
@@ -425,14 +447,37 @@ def _assert_student_id_card_file_access(student: Student, key: str) -> bool:
 def save_student_basic_profile(db: Session, student: Student, payload: StudentBasicProfileRequest) -> dict[str, Any]:
     """Save current student's basic identity profile."""
     before = serialize_student_basic_profile(student)
-    student.nation = _normalize_text(payload.nation)
-    student.household_region = _normalize_json(payload.household_region)
-    student.id_card_address = _normalize_text(payload.id_card_address)
-    student.id_card_front_file = _file_asset_payload(payload.id_card_front_file)
-    student.id_card_back_file = _file_asset_payload(payload.id_card_back_file)
-    student.school_name = _normalize_text(payload.school_name)
-    student.graduation_date = _normalize_text(payload.graduation_date)
-    student.education_certificate_file = _file_asset_payload(payload.education_certificate_file)
+    update_fields = payload.model_fields_set
+    if "nation" in update_fields:
+        student.nation = _normalize_text(payload.nation)
+    if "household_region" in update_fields:
+        student.household_region = _normalize_json(payload.household_region)
+    if "id_card_address" in update_fields:
+        student.id_card_address = _normalize_text(payload.id_card_address)
+    if "id_card_valid_period" in update_fields:
+        student.id_card_valid_period = _normalize_text(payload.id_card_valid_period)
+    if "id_card_front_file" in update_fields:
+        student.id_card_front_file = _file_asset_payload(payload.id_card_front_file)
+        if not _student_file_asset_has_key(student.id_card_front_file):
+            student.id_card_ocr_status = None
+            student.id_card_ocr_raw = None
+            student.id_card_ocr_at = None
+        elif payload.id_card_ocr_status == "SUCCESS":
+            student.id_card_ocr_status = "SUCCESS"
+    if "id_card_back_file" in update_fields:
+        student.id_card_back_file = _file_asset_payload(payload.id_card_back_file)
+    if "school_name" in update_fields:
+        student.school_name = _normalize_text(payload.school_name)
+    if "graduation_date" in update_fields:
+        student.graduation_date = _normalize_text(payload.graduation_date)
+    if "education_certificate_file" in update_fields:
+        student.education_certificate_file = _file_asset_payload(payload.education_certificate_file)
+        if not _student_file_asset_has_key(student.education_certificate_file):
+            student.education_certificate_ocr_status = None
+            student.education_certificate_ocr_raw = None
+            student.education_certificate_ocr_at = None
+        elif payload.education_certificate_ocr_status == "SUCCESS":
+            student.education_certificate_ocr_status = "SUCCESS"
     student.updated_by = student.id
     db.add(student)
     db.commit()
@@ -446,15 +491,21 @@ def save_student_basic_profile(db: Session, student: Student, payload: StudentBa
                 "nation": before.get("nation"),
                 "householdRegion": before.get("householdRegion"),
                 "idCardAddress": before.get("idCardAddress"),
+                "idCardValidPeriod": before.get("idCardValidPeriod"),
                 "schoolName": before.get("schoolName"),
                 "graduationDate": before.get("graduationDate"),
+                "idCardOcrStatus": before.get("idCardOcrStatus"),
+                "educationCertificateOcrStatus": before.get("educationCertificateOcrStatus"),
             },
             "after": {
                 "nation": after.get("nation"),
                 "householdRegion": after.get("householdRegion"),
                 "idCardAddress": after.get("idCardAddress"),
+                "idCardValidPeriod": after.get("idCardValidPeriod"),
                 "schoolName": after.get("schoolName"),
                 "graduationDate": after.get("graduationDate"),
+                "idCardOcrStatus": after.get("idCardOcrStatus"),
+                "educationCertificateOcrStatus": after.get("educationCertificateOcrStatus"),
             },
         }
     )
@@ -536,6 +587,15 @@ def _temporary_url_for_file(file_item: dict | None) -> str | None:
     return create_private_access_url(key=str(file_item["key"]), visibility=file_item.get("visibility") or "PRIVATE", expires_seconds=600)["url"]
 
 
+def _id_card_valid_period_text(recognized: dict[str, Any]) -> str | None:
+    """Build display text for ID-card validity recognized from OCR."""
+    valid_from = _normalize_text(recognized.get("validFrom"))
+    valid_to = _normalize_text(recognized.get("validTo"))
+    if valid_from and valid_to:
+        return f"{valid_from} 至 {valid_to}"
+    return valid_to or valid_from
+
+
 def run_student_id_card_ocr(db: Session, student: Student, payload: StudentIdCardOcrRequest) -> dict[str, Any]:
     """Run current student's ID-card OCR and persist recognized fields."""
     front_file = _file_asset_payload(payload.front_file) or student.id_card_front_file
@@ -570,6 +630,7 @@ def run_student_id_card_ocr(db: Session, student: Student, payload: StudentIdCar
     student.age = student.age or _birth_age(_normalize_text(recognized.get("birthDate")))
     student.nation = _normalize_text(recognized.get("nation")) or student.nation
     student.id_card_address = _normalize_text(recognized.get("idCardAddress")) or student.id_card_address
+    student.id_card_valid_period = _id_card_valid_period_text(recognized) or student.id_card_valid_period
     if not student.household_region:
         student.household_region = _normalize_json(recognized.get("householdRegion")) or _household_region_from_address(student.id_card_address)
     student.id_card_ocr_status = "SUCCESS"
@@ -582,6 +643,45 @@ def run_student_id_card_ocr(db: Session, student: Student, payload: StudentIdCar
     set_audit_content(f"学员【{student.student_name}】完成身份证 OCR 并回填基础信息")
     set_audit_diff({"status": "SUCCESS", "recognized": recognized})
     return {"status": "SUCCESS", "message": "识别成功", "recognized": recognized, "profile": serialize_student_basic_profile(student)}
+
+
+def validate_student_id_card_ocr(student: Student, payload: StudentIdCardOcrRequest) -> dict[str, Any]:
+    """Run current student's ID-card OCR without persisting profile changes."""
+    front_file = _file_asset_payload(payload.front_file)
+    back_file = _file_asset_payload(payload.back_file)
+    if not front_file and not back_file:
+        raise AppError("STUDENT-PORTAL-ID-CARD-FILE-MISSING", "请先上传身份证正反面", 400)
+    try:
+        recognized = recognize_id_card(_temporary_url_for_file(front_file), _temporary_url_for_file(back_file))
+    except AppError as exc:
+        status = "NOT_CONFIGURED" if exc.code in {"ID-CARD-OCR-NOT-CONFIGURED"} else "FAILED"
+        set_audit_target("student", student.id, student.student_name)
+        set_audit_content(f"学员【{student.student_name}】校验身份证 OCR，结果：{exc.message}")
+        set_audit_diff({"status": status, "message": exc.message})
+        return {"status": status, "message": exc.message, "recognized": None}
+
+    id_card_no = _normalize_text(recognized.get("idCardNo"))
+    if id_card_no and student.id_card_no and id_card_no.upper() != student.id_card_no.upper():
+        raise AppError("STUDENT-PORTAL-ID-CARD-CONFLICT", "OCR识别身份证号与当前学员身份证号不一致，请联系老师处理", 400)
+
+    set_audit_target("student", student.id, student.student_name)
+    set_audit_content(f"学员【{student.student_name}】完成身份证 OCR 校验")
+    set_audit_diff({"status": "SUCCESS", "recognized": recognized})
+    return {
+        "status": "SUCCESS",
+        "message": "识别成功",
+        "recognized": recognized,
+        "profilePatch": {
+            "studentName": _normalize_text(recognized.get("name")) or student.student_name,
+            "idCardNo": id_card_no or student.id_card_no,
+            "gender": _gender_code_from_text(_normalize_text(recognized.get("gender"))) or student.gender,
+            "age": student.age or _birth_age(_normalize_text(recognized.get("birthDate"))),
+            "nation": _normalize_text(recognized.get("nation")) or student.nation,
+            "idCardAddress": _normalize_text(recognized.get("idCardAddress")) or student.id_card_address,
+            "idCardValidPeriod": _id_card_valid_period_text(recognized) or student.id_card_valid_period,
+            "householdRegion": _normalize_json(recognized.get("householdRegion")) or _household_region_from_address(_normalize_text(recognized.get("idCardAddress"))) or student.household_region,
+        },
+    }
 
 
 def run_student_education_certificate_ocr(
@@ -621,6 +721,34 @@ def run_student_education_certificate_ocr(
     set_audit_content(f"学员【{student.student_name}】完成学历证明 OCR 并回填基础信息")
     set_audit_diff({"status": "SUCCESS", "recognized": recognized})
     return {"status": "SUCCESS", "message": "识别成功", "recognized": recognized, "profile": serialize_student_basic_profile(student)}
+
+
+def validate_student_education_certificate_ocr(student: Student, payload: StudentEducationCertificateOcrRequest) -> dict[str, Any]:
+    """Run current student's education-certificate OCR without persisting profile changes."""
+    certificate_file = _file_asset_payload(payload.file)
+    if not certificate_file:
+        raise AppError("STUDENT-PORTAL-EDUCATION-CERTIFICATE-FILE-MISSING", "请先上传学历证明附件", 400)
+    try:
+        recognized = recognize_education_certificate(_temporary_url_for_file(certificate_file))
+    except AppError as exc:
+        status = "NOT_CONFIGURED" if exc.code in {"EDUCATION-CERTIFICATE-OCR-NOT-CONFIGURED"} else "FAILED"
+        set_audit_target("student", student.id, student.student_name)
+        set_audit_content(f"学员【{student.student_name}】校验学历证明 OCR，结果：{exc.message}")
+        set_audit_diff({"status": status, "message": exc.message})
+        return {"status": status, "message": exc.message, "recognized": None}
+
+    set_audit_target("student", student.id, student.student_name)
+    set_audit_content(f"学员【{student.student_name}】完成学历证明 OCR 校验")
+    set_audit_diff({"status": "SUCCESS", "recognized": recognized})
+    return {
+        "status": "SUCCESS",
+        "message": "识别成功",
+        "recognized": recognized,
+        "profilePatch": {
+            "schoolName": _normalize_text(recognized.get("schoolName")) or student.school_name,
+            "graduationDate": _normalize_text(recognized.get("graduationDate")) or student.graduation_date,
+        },
+    }
 
 
 def _student_order_for_materials(db: Session, student: Student, order_id: int | None = None) -> COrder | None:

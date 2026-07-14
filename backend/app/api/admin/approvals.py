@@ -15,6 +15,7 @@ from app.schemas.approval import (
     ApprovalDefinitionVersionCreateRequest,
     ApprovalDefinitionVersionSaveRequest,
     ApprovalFeishuCallbackRequest,
+    ApprovalInstanceCancelRequest,
     ApprovalTaskBatchApproveRequest,
     ApprovalTaskBatchRejectRequest,
     ApprovalTaskCommentRequest,
@@ -397,9 +398,10 @@ def get_approval_instance_detail_route(
 
 
 @router.post("/approval/instances/{instance_id}/cancel")
+@audit_log(module="approval", module_name="审批管理", operation_type="CANCEL", action="approval:instance:cancel", default_content="撤回审批")
 def cancel_approval_instance_route(
     instance_id: int,
-    payload: ApprovalTaskCommentRequest,
+    payload: ApprovalInstanceCancelRequest,
     force: bool = Query(default=False),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("approval:instance:cancel")),

@@ -12,6 +12,7 @@ export type StudentBasicProfile = {
   nation?: string | null;
   householdRegion?: Record<string, unknown> | null;
   idCardAddress?: string | null;
+  idCardValidPeriod?: string | null;
   idCardFrontFile?: FileAsset | null;
   idCardBackFile?: FileAsset | null;
   idCardOcrStatus?: string | null;
@@ -29,11 +30,14 @@ export type StudentBasicProfilePayload = {
   nation?: string;
   householdRegion?: Record<string, unknown> | null;
   idCardAddress?: string;
+  idCardValidPeriod?: string;
   idCardFrontFile?: FileAsset | null;
   idCardBackFile?: FileAsset | null;
+  idCardOcrStatus?: string | null;
   schoolName?: string;
   graduationDate?: string;
   educationCertificateFile?: FileAsset | null;
+  educationCertificateOcrStatus?: string | null;
 };
 
 /** Fetch the basic student profile used by the material form. */
@@ -63,6 +67,17 @@ export async function runIdCardOcr(payload: { frontFile?: FileAsset | null; back
   return response.data;
 }
 
+/** Validate uploaded ID card images and return OCR patches without saving profile fields. */
+export async function validateIdCardOcr(payload: { frontFile?: FileAsset | null; backFile?: FileAsset | null }) {
+  const response = await apiRequest<ApiEnvelope<{
+    status: string;
+    message: string;
+    recognized?: Record<string, unknown> | null;
+    profilePatch?: Partial<StudentBasicProfile>;
+  }>>({ url: "/api/student/profile/id-card-ocr/validate", method: "POST", data: payload });
+  return response.data;
+}
+
 /** Run OCR for an uploaded education certificate and return the updated profile. */
 export async function runEducationCertificateOcr(payload: { file?: FileAsset | null }) {
   const response = await apiRequest<ApiEnvelope<{
@@ -71,6 +86,17 @@ export async function runEducationCertificateOcr(payload: { file?: FileAsset | n
     recognized?: Record<string, unknown>;
     profile: StudentBasicProfile;
   }>>({ url: "/api/student/profile/education-certificate-ocr", method: "POST", data: payload });
+  return response.data;
+}
+
+/** Validate uploaded education certificate and return OCR patches without saving profile fields. */
+export async function validateEducationCertificateOcr(payload: { file?: FileAsset | null }) {
+  const response = await apiRequest<ApiEnvelope<{
+    status: string;
+    message: string;
+    recognized?: Record<string, unknown> | null;
+    profilePatch?: Partial<StudentBasicProfile>;
+  }>>({ url: "/api/student/profile/education-certificate-ocr/validate", method: "POST", data: payload });
   return response.data;
 }
 

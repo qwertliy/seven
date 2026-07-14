@@ -6,6 +6,76 @@
   "description": "锦辉教育学员端的icon",
   "glyphs": [
     {
+      "icon_id": "5121492",
+      "name": "二维码",
+      "font_class": "erweima",
+      "unicode": "e63c",
+      "unicode_decimal": 58940
+    },
+    {
+      "icon_id": "16394885",
+      "name": "成绩",
+      "font_class": "chengji",
+      "unicode": "e67a",
+      "unicode_decimal": 59002
+    },
+    {
+      "icon_id": "14666093",
+      "name": "上传",
+      "font_class": "shangchuan",
+      "unicode": "e733",
+      "unicode_decimal": 59187
+    },
+    {
+      "icon_id": "1252",
+      "name": "帮助",
+      "font_class": "bangzhu",
+      "unicode": "e600",
+      "unicode_decimal": 58880
+    },
+    {
+      "icon_id": "1273285",
+      "name": "工作经历",
+      "font_class": "gongzuojingli",
+      "unicode": "e656",
+      "unicode_decimal": 58966
+    },
+    {
+      "icon_id": "18176289",
+      "name": "叹号,警告,危险",
+      "font_class": "warning-full",
+      "unicode": "ea77",
+      "unicode_decimal": 60023
+    },
+    {
+      "icon_id": "4372667",
+      "name": "学历",
+      "font_class": "xueli",
+      "unicode": "e636",
+      "unicode_decimal": 58934
+    },
+    {
+      "icon_id": "7193682",
+      "name": "图片",
+      "font_class": "tupian",
+      "unicode": "e730",
+      "unicode_decimal": 59184
+    },
+    {
+      "icon_id": "1268705",
+      "name": "身份证背面",
+      "font_class": "shenfenzhengbeimian",
+      "unicode": "e624",
+      "unicode_decimal": 58916
+    },
+    {
+      "icon_id": "7235938",
+      "name": "身份证",
+      "font_class": "shenfenzheng",
+      "unicode": "e675",
+      "unicode_decimal": 58997
+    },
+    {
       "icon_id": "4464993",
       "name": "产品",
       "font_class": "chanpin",

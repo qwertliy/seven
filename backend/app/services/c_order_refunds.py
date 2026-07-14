@@ -30,7 +30,17 @@ from app.schemas.chinaums_pay import ChinaumsRefundRequest
 from app.schemas.crm import COrderRefundApplicationCreateRequest
 from app.services.chinaums_pay import refund_chinaums_payment
 from app.services.crm import _get_user_profile_map
-from app.services.crm_c import assert_c_order_operation_scope, _apply_c_order_scope, _assert_c_order_access, _generate_biz_no, _money, _normalize_text, _now_iso, sync_customer_deal_status
+from app.services.crm_c import (
+    _apply_c_order_scope,
+    _assert_c_order_access,
+    _generate_biz_no,
+    _is_product_change_invalid_order,
+    _money,
+    _normalize_text,
+    _now_iso,
+    assert_c_order_operation_scope,
+    sync_customer_deal_status,
+)
 from app.services.course_products import sync_order_fee_item_refunds
 from app.services.fund_ledger_allocation_release import release_order_fund_ledger_allocations_after_refund
 
@@ -46,6 +56,16 @@ PAYMENT_REFUND_HISTORY_KEY = "paymentRefundIds"
 FINANCE_PROCESS_MODE_KEY = "financeProcessMode"
 FINANCE_PROCESS_MODE_MANUAL = "MANUAL_REFUND"
 FINANCE_PROCESS_MODE_ONLINE_RETRY = "ONLINE_RETRY"
+
+
+def _refund_subject_name(order: COrder | None) -> str | None:
+    """Resolve the payment or receipt subject used by one refund order."""
+    if order is None:
+        return None
+    receipt_snapshot = order.receipt_account_snapshot if isinstance(order.receipt_account_snapshot, dict) else {}
+    return _normalize_text(order.payment_business_subject_name) or _normalize_text(
+        receipt_snapshot.get("businessSubjectName") or receipt_snapshot.get("business_subject_name")
+    )
 
 
 def _to_decimal(value: object | None) -> Decimal:
@@ -519,13 +539,13 @@ def _create_rebate_recovery_receivable(
             "rebateApplicationNo": snapshot.get("applicationNo"),
             "rebateAmount": float(rebate_amount),
             "refundAmount": _money(item.refund_amount),
-            "reason": "退款审批通过后追回反费",
+            "reason": "退款审批通过后追回返费",
         },
         payment_method="BANK_TRANSFER",
         approval_instance_id=item.approval_instance_id,
         created_by=operator.id,
         updated_by=operator.id,
-        remark="退费审批通过后自动创建反费追回应收",
+        remark="退费审批通过后自动创建返费追回应收",
     )
     db.add(receivable)
     db.flush()
@@ -541,7 +561,7 @@ def _create_rebate_recovery_receivable(
         item.rebate_recovery_receivable_id = receivable.id
     _set_refund_rebate_snapshot(item, snapshot)
     set_audit_target("finance_receivable", receivable.id, receivable.receivable_no)
-    set_audit_content(f"退费审批通过后为订单【{order.order_no}】创建反费追回应收【{receivable.receivable_no}】，金额：¥{_money(receivable.total_amount)}")
+    set_audit_content(f"退费审批通过后为订单【{order.order_no}】创建返费追回应收【{receivable.receivable_no}】，金额：¥{_money(receivable.total_amount)}")
     set_audit_diff(
         {
             "orderNo": order.order_no,
@@ -790,6 +810,7 @@ def _build_refund_snapshot(db: Session, item: COrderRefundApplication, applicant
         "studentName": order.customer_name if order else None,
         "phone": order.phone if order else None,
         "productName": order.product_name if order else None,
+        "refundSubjectName": _refund_subject_name(order),
         "paidAmount": _money(item.paid_amount),
         "refundableAmount": _money(item.refundable_amount),
         "refundAmount": _money(item.refund_amount),
@@ -933,7 +954,7 @@ def create_c_order_refund_application(
         "crm:c-deal:refund-apply",
         operation_scope=operation_scope,
     )
-    if order.order_effect_status == "INVALID":
+    if order.order_effect_status == "INVALID" and not _is_product_change_invalid_order(order):
         raise AppError("C-ORDER-REFUND-EFFECT-001", "订单已失效，不能申请退费", 400)
     if order.status in {"PENDING_PAY", "CANCELLED", "CANCELED"} or _to_decimal(order.paid_amount) <= 0:
         raise AppError("C-ORDER-REFUND-STATUS-001", "当前订单不可申请退费", 400)
@@ -985,10 +1006,10 @@ def create_c_order_refund_application(
     _assert_refund_amount_available(refund_amount, latest_refundable_amount)
     rebate_summary = refundable.get("rebateSummary") if isinstance(refundable.get("rebateSummary"), dict) else None
     if payload.unable_recover_rebate and not rebate_summary:
-        raise AppError("C-ORDER-REFUND-REBATE-001", "当前订单没有反费记录，无需填写无法追回", 400)
+        raise AppError("C-ORDER-REFUND-REBATE-001", "当前订单没有返费记录，无需填写无法追回", 400)
     unable_recover_files = _normalize_file_assets(payload.unable_recover_rebate_files)
     if payload.unable_recover_rebate and not unable_recover_files:
-        raise AppError("C-ORDER-REFUND-REBATE-002", "请上传无法追回反费的特殊说明文件", 400)
+        raise AppError("C-ORDER-REFUND-REBATE-002", "请上传无法追回返费的特殊说明文件", 400)
     if len(unable_recover_files) > 5:
         raise AppError("C-ORDER-REFUND-REBATE-003", "特殊说明文件最多上传5个", 400)
     if not payload.unable_recover_rebate:

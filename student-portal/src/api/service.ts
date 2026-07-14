@@ -106,8 +106,13 @@ export type StudentInvoiceRecord = {
   invoiceCode?: string;
   issuedAt?: string;
   eInvoiceUrl?: string;
+  buyerEmail?: string;
+  rejectReason?: string | null;
+  redFlushedAt?: string | null;
+  redFlushReason?: string | null;
   invoiceFiles?: Array<Record<string, unknown>>;
   createdAt?: string;
+  updatedAt?: string;
 };
 
 export type StudentInvoiceOrderSummary = {
@@ -129,6 +134,18 @@ export type StudentInvoiceOverview = {
   summaries?: StudentInvoiceOrderSummary[];
   items: StudentInvoiceRecord[];
   total: number;
+};
+
+export type StudentInvoiceApplyPayload = {
+  invoiceTitle: string;
+  titleType: "PERSONAL" | "ENTERPRISE";
+  taxNo?: string;
+  personIdNo?: string;
+  buyerEmail?: string;
+  buyerMobile?: string;
+  invoiceContent?: string;
+  requestedAmount: number;
+  remark?: string;
 };
 
 export type StudentServiceOverview = {
@@ -200,6 +217,26 @@ export async function cancelStudentBooking(orderId: number, bookingId: number, h
 export async function fetchStudentInvoiceOverview(orderId?: number) {
   const response = await apiRequest<ApiEnvelope<StudentInvoiceOverview>>({
     url: orderId ? `/api/student/services/${orderId}/invoices` : "/api/student/services/invoices/overview",
+  });
+  return response.data;
+}
+
+/** Submit one student-side invoice application for approval. */
+export async function submitStudentInvoiceApplication(orderId: number, payload: StudentInvoiceApplyPayload) {
+  const response = await apiRequest<ApiEnvelope<StudentInvoiceRecord>>({
+    url: `/api/student/services/${orderId}/invoices/apply`,
+    method: "POST",
+    data: payload,
+  });
+  return response.data;
+}
+
+/** Resubmit one rejected student-side invoice application without changing its application number. */
+export async function resubmitStudentInvoiceApplication(orderId: number, requestId: number, payload: StudentInvoiceApplyPayload) {
+  const response = await apiRequest<ApiEnvelope<StudentInvoiceRecord>>({
+    url: `/api/student/services/${orderId}/invoices/${requestId}/resubmit`,
+    method: "POST",
+    data: payload,
   });
   return response.data;
 }

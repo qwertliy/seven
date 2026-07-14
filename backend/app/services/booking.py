@@ -10,7 +10,17 @@ from sqlalchemy.orm.attributes import set_committed_value
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.core.config import get_settings
-from app.models.auth import SystemConfig, SystemLog, UnifiedCompany, UnifiedDepartment, UnifiedUser, UnifiedUserWechatProfile
+from app.models.auth import (
+    SystemConfig,
+    SystemLog,
+    UnifiedCompany,
+    UnifiedDepartment,
+    UnifiedPermission,
+    UnifiedRolePermission,
+    UnifiedUser,
+    UnifiedUserRole,
+    UnifiedUserWechatProfile,
+)
 from app.models.booking import (
     EducationAutoScheduleExcludeDate,
     EducationAutoScheduleRule,
@@ -86,6 +96,7 @@ DEFAULT_MORNING_SIGN_START_TIME = time(7, 30)
 DEFAULT_MORNING_SIGN_END_TIME = time(12, 0)
 DEFAULT_AFTERNOON_SIGN_START_TIME = time(12, 1)
 DEFAULT_AFTERNOON_SIGN_END_TIME = time(19, 0)
+TEACHING_PLAN_VIEW_PERMISSIONS = {"education:teaching-plan:view", "education:teaching-service-plan:view"}
 
 AUTO_SCHEDULE_RULE_PERMISSIONS = [
     ("education:teaching:group", "教学管理", "MENU", None, None, "product:menu", 16),
@@ -351,9 +362,11 @@ def serialize_public_schedule_signing(item: EducationSchedule) -> dict[str, Any]
 def serialize_schedule_student(
     item: EducationScheduleStudent,
     order_teacher_map: dict[int, dict[str, Any] | None] | None = None,
+    order_map: dict[int, COrder] | None = None,
 ) -> dict[str, Any]:
     """Serialize one schedule student row."""
     teacher = (order_teacher_map or {}).get(item.student_id)
+    order = (order_map or {}).get(item.student_id)
     return {
         "id": item.id,
         "scheduleId": item.schedule_id,
@@ -361,6 +374,7 @@ def serialize_schedule_student(
         "studentName": item.student_name,
         "phone": item.phone,
         "studentNo": item.student_no,
+        "productName": order.product_name if order else None,
         "academicTeacherId": teacher.get("id") if teacher else None,
         "academicTeacherName": teacher.get("name") if teacher else None,
         "attendanceStatus": item.attendance_status,
@@ -909,6 +923,41 @@ def _get_booking_record_or_404(db: Session, booking_id: int) -> EducationBooking
     if item is None:
         raise AppError("EDU-BOOKING-RECORD-NOT-FOUND-001", "预约记录不存在", 404)
     return item
+
+
+def _file_asset_keys(files: list[dict] | None) -> set[str]:
+    """Return non-empty storage keys from a JSON file asset list."""
+    return {
+        str(file_asset.get("key") or "")
+        for file_asset in (files or [])
+        if isinstance(file_asset, dict) and file_asset.get("key")
+    }
+
+
+def _user_permission_codes(db: Session, user_id: int) -> set[str]:
+    """Return active permission codes granted to one backend user."""
+    rows = (
+        db.query(UnifiedPermission.code)
+        .join(UnifiedRolePermission, UnifiedRolePermission.permission_id == UnifiedPermission.id)
+        .join(UnifiedUserRole, UnifiedUserRole.role_id == UnifiedRolePermission.role_id)
+        .filter(
+            UnifiedUserRole.user_id == user_id,
+            UnifiedPermission.is_deleted.is_(False),
+            UnifiedPermission.status == "ACTIVE",
+        )
+        .all()
+    )
+    return {row[0] for row in rows}
+
+
+def assert_teaching_plan_sign_sheet_file_access(db: Session, schedule_id: int, key: str, current_user: UnifiedUser) -> None:
+    """Validate whether the current user can preview one teaching-plan sign-sheet file."""
+    permission_codes = _user_permission_codes(db, current_user.id)
+    if not permission_codes.intersection(TEACHING_PLAN_VIEW_PERMISSIONS):
+        raise AppError("AUTH-FORBIDDEN-002", "缺少权限：education:teaching-plan:view / education:teaching-service-plan:view", 403)
+    schedule = _get_schedule_or_404(db, schedule_id)
+    if key not in _file_asset_keys(schedule.paper_sign_sheet_files):
+        raise AppError("STORAGE-FILE-FORBIDDEN-001", "文件不属于当前教学计划", 403)
 
 
 def _get_teacher_or_404(db: Session, teacher_id: int) -> EducationTeacher:
@@ -4294,7 +4343,7 @@ def get_teaching_plan_detail(db: Session, schedule_id: int) -> dict[str, Any]:
         print_rows.append(row)
     return {
         **serialize_teaching_plan(schedule, rows),
-        "students": [serialize_schedule_student(item, order_teacher_map) for item in rows],
+        "students": [serialize_schedule_student(item, order_teacher_map, order_map) for item in rows],
         "printStudents": print_rows,
     }
 

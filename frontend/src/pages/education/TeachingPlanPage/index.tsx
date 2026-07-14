@@ -3,7 +3,6 @@ import {
   Button,
   DatePicker,
   Descriptions,
-  Drawer,
   Empty,
   Form,
   Input,
@@ -35,6 +34,8 @@ import {
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
 import DataTable from "@/components/DataTable";
+import FileAssetList from "@/components/FileAssetList";
+import FilePreviewModal from "@/components/FilePreviewModal";
 import FileUploader from "@/components/FileUploader";
 import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
@@ -85,8 +86,12 @@ type TeachingPlanTabKey = TeachingPlanCategory;
 type DateQuickFilter = "all" | "day" | "week" | "month";
 
 type StudentFilterValues = {
-  keyword?: string;
-  studentStatus?: StudentStatus;
+  studentName?: string;
+  productName?: string;
+  phone?: string;
+  attendanceStatus?: TeachingPlanStudentAttendanceStatus;
+  attendanceTime?: "ALL" | "MORNING" | "AFTERNOON";
+  academicTeacherId?: number;
 };
 
 type AttendanceFormValues = {
@@ -240,6 +245,7 @@ function TeachingPlanPage() {
   const [filterForm] = Form.useForm<FilterValues>();
   const [studentFilterForm] = Form.useForm<StudentFilterValues>();
   const [attendanceForm] = Form.useForm<AttendanceFormValues>();
+  const watchedStudentFilters = Form.useWatch([], studentFilterForm) as StudentFilterValues | undefined;
   const [items, setItems] = useState<TeachingPlanItem[]>([]);
   const [siteOptions, setSiteOptions] = useState<EducationSiteOption[]>([]);
   const [loading, setLoading] = useState(false);
@@ -252,7 +258,6 @@ function TeachingPlanPage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [activePlan, setActivePlan] = useState<TeachingPlanDetail | null>(null);
   const [detailLoadingPlanId, setDetailLoadingPlanId] = useState<number | null>(null);
-  const [detailTeacherId, setDetailTeacherId] = useState<number | undefined>();
   const [removingStudentId, setRemovingStudentId] = useState<number | null>(null);
   const [studentModalOpen, setStudentModalOpen] = useState(false);
   const [studentItems, setStudentItems] = useState<StudentListItem[]>([]);
@@ -265,6 +270,9 @@ function TeachingPlanPage() {
   const [qrPlan, setQrPlan] = useState<TeachingPlanItem | TeachingPlanDetail | null>(null);
   const [paperSheetOpen, setPaperSheetOpen] = useState(false);
   const [paperFiles, setPaperFiles] = useState<FileAsset[]>([]);
+  const [paperPreviewFiles, setPaperPreviewFiles] = useState<FileAsset[]>([]);
+  const [paperPreviewInitialFile, setPaperPreviewInitialFile] = useState<FileAsset | null>(null);
+  const [paperPreviewPlanId, setPaperPreviewPlanId] = useState<number | undefined>();
   const [paperSaving, setPaperSaving] = useState(false);
   const [attendanceOpen, setAttendanceOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<TeachingPlanStudent | null>(null);
@@ -418,7 +426,7 @@ function TeachingPlanPage() {
   }
 
   async function openDetail(record: TeachingPlanItem) {
-    setDetailTeacherId(undefined);
+    studentFilterForm.resetFields();
     setDetailOpen(true);
     await loadPlanDetail(record.id);
   }
@@ -485,6 +493,16 @@ function TeachingPlanPage() {
     setActivePlan((current) => (current?.id === record.id ? current : ({ ...record, students: [] } as TeachingPlanDetail)));
     setPaperFiles(record.paperSignSheetFiles || []);
     setPaperSheetOpen(true);
+  }
+
+  function openPaperSheetPreview(record: TeachingPlanItem | TeachingPlanDetail) {
+    const files = record.paperSignSheetFiles || [];
+    if (!files.length) {
+      return;
+    }
+    setPaperPreviewFiles(files);
+    setPaperPreviewInitialFile(files[0]);
+    setPaperPreviewPlanId(record.id);
   }
 
   async function submitPaperSheet() {
@@ -598,11 +616,61 @@ function TeachingPlanPage() {
 
   const filteredDetailStudents = useMemo(() => {
     const students = activePlan?.students || [];
-    if (!detailTeacherId) {
-      return students;
-    }
-    return students.filter((item) => item.academicTeacherId === detailTeacherId);
-  }, [activePlan?.students, detailTeacherId]);
+    const values = watchedStudentFilters || {};
+    const studentName = values.studentName?.trim();
+    const productName = values.productName?.trim();
+    const phone = values.phone?.trim();
+    const attendanceStatus = values.attendanceStatus;
+    const attendanceTime = values.attendanceTime;
+    return students.filter((item) => {
+      if (studentName && !item.studentName?.includes(studentName)) {
+        return false;
+      }
+      if (productName && !item.productName?.includes(productName)) {
+        return false;
+      }
+      if (phone && !item.phone?.includes(phone)) {
+        return false;
+      }
+      if (attendanceStatus && item.attendanceStatus !== attendanceStatus) {
+        return false;
+      }
+      if (attendanceTime === "MORNING" && !item.morningSignTime) {
+        return false;
+      }
+      if (attendanceTime === "AFTERNOON" && !item.afternoonSignTime) {
+        return false;
+      }
+      if (values.academicTeacherId && item.academicTeacherId !== values.academicTeacherId) {
+        return false;
+      }
+      return true;
+    });
+  }, [activePlan?.students, watchedStudentFilters]);
+
+  const detailAttendanceStats = useMemo(() => {
+    const students = activePlan?.students || [];
+    return students.reduce(
+      (stats, student) => {
+        const hasMorningAttendance = Boolean(student.morningSignTime);
+        const hasAfternoonAttendance = Boolean(student.afternoonSignTime);
+        return {
+          reservedCount: stats.reservedCount + 1,
+          attendedCount: stats.attendedCount + (hasMorningAttendance || hasAfternoonAttendance ? 1 : 0),
+          absentCount: stats.absentCount + (!hasMorningAttendance && !hasAfternoonAttendance ? 1 : 0),
+          morningAttendedCount: stats.morningAttendedCount + (hasMorningAttendance ? 1 : 0),
+          afternoonAttendedCount: stats.afternoonAttendedCount + (hasAfternoonAttendance ? 1 : 0),
+        };
+      },
+      {
+        reservedCount: 0,
+        attendedCount: 0,
+        absentCount: 0,
+        morningAttendedCount: 0,
+        afternoonAttendedCount: 0,
+      },
+    );
+  }, [activePlan?.students]);
 
   const columns: TableColumnsType<TeachingPlanItem> = [
     {
@@ -644,8 +712,22 @@ function TeachingPlanPage() {
     {
       title: "纸质签到表",
       dataIndex: "paperSignSheetFiles",
-      width: 120,
-      render: (value?: FileAsset[]) => (value?.length ? <Tag color="green">{value.length}份</Tag> : <Tag>未上传</Tag>),
+      width: 150,
+      render: (value: FileAsset[] | undefined, record) =>
+        value?.length ? (
+          <Space size={4}>
+            <Tag color="green">{value.length}份</Tag>
+            <Button
+              type="text"
+              size="small"
+              icon={<EyeOutlined />}
+              title="查看纸质签到表"
+              onClick={() => openPaperSheetPreview(record)}
+            />
+          </Space>
+        ) : (
+          <Tag>未上传</Tag>
+        ),
     },
     { title: "状态", dataIndex: "status", width: 100, render: (value: ScheduleStatus) => scheduleStatusTag(value) },
     { title: "创建时间", dataIndex: "createdAt", width: 170, render: (value) => formatDateTime(value) },
@@ -822,17 +904,20 @@ function TeachingPlanPage() {
         />
       </div>
 
-      <Drawer
+      <Modal
         title="课程详情"
-        width={1040}
+        className="teaching-plan-detail-modal"
+        width="min(1180px, calc(100vw - 32px))"
         open={detailOpen}
-        destroyOnClose
-        onClose={() => {
+        footer={null}
+        destroyOnHidden
+        onCancel={() => {
           setDetailOpen(false);
           setActivePlan(null);
         }}
-        extra={
-          activePlan ? (
+      >
+        <div className="teaching-plan-detail-modal-actions">
+          {activePlan ? (
             <Space wrap>
               <PermissionControl anyOf={["education:teaching-plan:pull-students", "education:teaching-service-plan:pull-students"]}>
                 <Button icon={<UserAddOutlined />} onClick={() => openPullStudentModal(activePlan)}>
@@ -856,11 +941,10 @@ function TeachingPlanPage() {
                 </Button>
               </PermissionControl>
             </Space>
-          ) : null
-        }
-      >
+          ) : null}
+        </div>
         {activePlan ? (
-          <div className="space-y-5">
+          <div className="teaching-plan-detail-modal-content space-y-5">
             <Descriptions bordered size="small" column={{ xs: 1, md: 2 }}>
               <Descriptions.Item label="课程名称">{activePlan.courseName}</Descriptions.Item>
               <Descriptions.Item label="课程类型">{COURSE_TYPE_LABELS[activePlan.courseType]}</Descriptions.Item>
@@ -873,26 +957,95 @@ function TeachingPlanPage() {
               <Descriptions.Item label="拉取人数">{activePlan.pulledCount || 0}人</Descriptions.Item>
               <Descriptions.Item label="出勤人数">{activePlan.attendedCount || 0}人</Descriptions.Item>
               <Descriptions.Item label="出勤率">{activePlan.attendanceRate || 0}%</Descriptions.Item>
-              <Descriptions.Item label="纸质签到表">{activePlan.paperSignSheetFiles?.length ? `${activePlan.paperSignSheetFiles.length}份` : "未上传"}</Descriptions.Item>
+              <Descriptions.Item label="纸质签到表">
+                <FileAssetList
+                  files={activePlan.paperSignSheetFiles || []}
+                  bizType="education/teaching-plan/sign-sheet"
+                  bizId={activePlan.id}
+                  size="small"
+                  showThumb={false}
+                  emptyText="未上传"
+                />
+              </Descriptions.Item>
               <Descriptions.Item label="备注" span={2}>{activePlan.remark || "-"}</Descriptions.Item>
             </Descriptions>
 
             <div>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-base font-semibold text-slate-900">上课学员</div>
-                <Space wrap>
-                  <AcademicTeacherSelect
-                    allowClear
-                    showSearch
-                    className="min-w-[220px]"
-                    placeholder="按班主任筛选"
-                    value={detailTeacherId}
-                    onChange={(value) => setDetailTeacherId(value as number | undefined)}
-                  />
-                  <div className="text-sm text-slate-500">
-                    共{activePlan.students.length}人，当前显示{filteredDetailStudents.length}人
+              <div className="teaching-plan-detail-stats">
+                <div className="teaching-plan-detail-stat-item">
+                  <span>预约总人数</span>
+                  <strong>{detailAttendanceStats.reservedCount}</strong>
+                </div>
+                <div className="teaching-plan-detail-stat-item">
+                  <span>总出勤人数</span>
+                  <strong>{detailAttendanceStats.attendedCount}</strong>
+                </div>
+                <div className="teaching-plan-detail-stat-item">
+                  <span>未出勤人数</span>
+                  <strong>{detailAttendanceStats.absentCount}</strong>
+                </div>
+                <div className="teaching-plan-detail-stat-item">
+                  <span>上午出勤人数</span>
+                  <strong>{detailAttendanceStats.morningAttendedCount}</strong>
+                </div>
+                <div className="teaching-plan-detail-stat-item">
+                  <span>下午出勤人数</span>
+                  <strong>{detailAttendanceStats.afternoonAttendedCount}</strong>
+                </div>
+              </div>
+              <div className="teaching-plan-detail-search">
+                <Form form={studentFilterForm} layout="vertical" className="teaching-plan-detail-search-form">
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-6">
+                    <Form.Item name="studentName" label="学员姓名" className="mb-0">
+                      <Input allowClear placeholder="请输入学员姓名" />
+                    </Form.Item>
+                    <Form.Item name="productName" label="学员报名产品" className="mb-0">
+                      <Input allowClear placeholder="请输入报名产品" />
+                    </Form.Item>
+                    <Form.Item name="phone" label="学员电话" className="mb-0">
+                      <Input allowClear placeholder="请输入学员电话" />
+                    </Form.Item>
+                    <Form.Item name="attendanceStatus" label="出勤状态" className="mb-0">
+                      <Select allowClear options={ATTENDANCE_STATUS_OPTIONS} placeholder="全部状态" />
+                    </Form.Item>
+                    <Form.Item name="attendanceTime" label="出勤时间" className="mb-0">
+                      <Select
+                        allowClear
+                        options={[
+                          { label: "全部", value: "ALL" },
+                          { label: "上午", value: "MORNING" },
+                          { label: "下午", value: "AFTERNOON" },
+                        ]}
+                        placeholder="全部时间"
+                      />
+                    </Form.Item>
+                    <Form.Item name="academicTeacherId" label="班主任" className="mb-0">
+                      <AcademicTeacherSelect allowClear showSearch placeholder="按班主任筛选" />
+                    </Form.Item>
                   </div>
-                </Space>
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-sm text-slate-500">
+                      共{activePlan.students.length}人，当前显示{filteredDetailStudents.length}人
+                    </div>
+                    <div className="ml-auto flex flex-wrap items-center gap-3">
+                      <Button
+                        icon={<SearchOutlined />}
+                        type="primary"
+                        onClick={() => studentFilterForm.submit()}
+                      >
+                        查询
+                      </Button>
+                      <Button
+                        icon={<ReloadOutlined />}
+                        onClick={() => {
+                          studentFilterForm.resetFields();
+                        }}
+                      >
+                        重置
+                      </Button>
+                    </div>
+                  </div>
+                </Form>
               </div>
               <DataTable<TeachingPlanStudent>
                 rowKey="id"
@@ -908,7 +1061,7 @@ function TeachingPlanPage() {
         ) : (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无课程详情" />
         )}
-      </Drawer>
+      </Modal>
 
       <Modal
         title="拉取上课学员"
@@ -966,7 +1119,7 @@ function TeachingPlanPage() {
       <Modal title="签到二维码" open={Boolean(qrPlan)} footer={null} destroyOnHidden onCancel={() => setQrPlan(null)}>
         {qrPlan ? (
           <div className="flex flex-col items-center gap-4 py-2">
-            <QRCode value={getSignUrl(qrPlan)} size={220} />
+            <QRCode value={getSignUrl(qrPlan)} size={350} />
             <div className="text-center">
               <div className="font-medium text-slate-900">{qrPlan.courseName}</div>
               <div className="mt-1 text-sm text-slate-500">
@@ -1013,6 +1166,19 @@ function TeachingPlanPage() {
           onChange={setPaperFiles}
         />
       </Modal>
+
+      <FilePreviewModal
+        open={paperPreviewFiles.length > 0}
+        files={paperPreviewFiles}
+        initialFile={paperPreviewInitialFile}
+        bizType="education/teaching-plan/sign-sheet"
+        bizId={paperPreviewPlanId}
+        onClose={() => {
+          setPaperPreviewFiles([]);
+          setPaperPreviewInitialFile(null);
+          setPaperPreviewPlanId(undefined);
+        }}
+      />
 
       <Modal
         title="登记出勤"

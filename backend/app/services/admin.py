@@ -405,6 +405,125 @@ def delete_role(db: Session, role_id: int) -> None:
     db.commit()
 
 
+def _get_role_or_error(db: Session, role_id: int) -> UnifiedRole:
+    """Return one active role or raise a business error."""
+    role = db.query(UnifiedRole).filter(UnifiedRole.id == role_id, UnifiedRole.is_deleted.is_(False)).first()
+    if role is None:
+        raise AppError("ROLE-NOT_FOUND-001", "角色不存在", 404)
+    return role
+
+
+def collect_department_child_ids(db: Session, department_ids: list[int]) -> list[int]:
+    """Return department ids including all descendants of the given departments."""
+    normalized_ids = [item for item in dict.fromkeys(department_ids) if item > 0]
+    if not normalized_ids:
+        return []
+    departments = (
+        db.query(UnifiedDepartment.id, UnifiedDepartment.parent_id)
+        .filter(UnifiedDepartment.is_deleted.is_(False))
+        .all()
+    )
+    children_by_parent: dict[int, list[int]] = {}
+    existing_ids: set[int] = set()
+    for department in departments:
+        existing_ids.add(department.id)
+        if department.parent_id is not None:
+            children_by_parent.setdefault(department.parent_id, []).append(department.id)
+    result: set[int] = set()
+    stack = [item for item in normalized_ids if item in existing_ids]
+    while stack:
+        dept_id = stack.pop()
+        if dept_id in result:
+            continue
+        result.add(dept_id)
+        stack.extend(children_by_parent.get(dept_id, []))
+    return sorted(result)
+
+
+def pull_role_users(
+    db: Session,
+    role_id: int,
+    user_ids: list[int],
+    department_ids: list[int],
+    include_children: bool,
+    operator_id: int | None = None,
+) -> dict:
+    """Attach selected or department-scoped users to one role idempotently."""
+    role = _get_role_or_error(db, role_id)
+    normalized_user_ids = {item for item in user_ids if item > 0}
+    normalized_department_ids = [item for item in dict.fromkeys(department_ids) if item > 0]
+    effective_department_ids = (
+        collect_department_child_ids(db, normalized_department_ids)
+        if include_children
+        else normalized_department_ids
+    )
+
+    if effective_department_ids:
+        department_user_ids = {
+            row.id
+            for row in db.query(UnifiedUser.id)
+            .filter(
+                UnifiedUser.department_id.in_(effective_department_ids),
+                UnifiedUser.is_deleted.is_(False),
+            )
+            .all()
+        }
+        normalized_user_ids.update(department_user_ids)
+
+    if not normalized_user_ids:
+        raise AppError("ROLE-PULL-USERS-EMPTY-001", "请选择需要拉取的用户", 400)
+
+    valid_user_rows = (
+        db.query(UnifiedUser.id, UnifiedUser.real_name)
+        .filter(
+            UnifiedUser.id.in_(sorted(normalized_user_ids)),
+            UnifiedUser.is_deleted.is_(False),
+        )
+        .all()
+    )
+    valid_user_ids = {row.id for row in valid_user_rows}
+    if not valid_user_ids:
+        raise AppError("ROLE-PULL-USERS-EMPTY-002", "可拉取用户不存在或已删除", 400)
+
+    existing_user_ids = {
+        row.user_id
+        for row in db.query(UnifiedUserRole.user_id)
+        .filter(
+            UnifiedUserRole.role_id == role_id,
+            UnifiedUserRole.user_id.in_(valid_user_ids),
+        )
+        .all()
+    }
+    target_user_ids = sorted(valid_user_ids - existing_user_ids)
+    for user_id in target_user_ids:
+        db.add(UnifiedUserRole(user_id=user_id, role_id=role_id, created_by=operator_id or 1))
+    db.commit()
+
+    user_name_map = {row.id: row.real_name for row in valid_user_rows}
+    sample_names = [user_name_map.get(user_id, str(user_id)) for user_id in target_user_ids[:10]]
+    set_audit_target("unified_role", role.id, role.name)
+    set_audit_content(f"为角色【{role.name}】拉取用户 {len(target_user_ids)} 人")
+    set_audit_diff(
+        {
+            "roleId": role.id,
+            "roleName": role.name,
+            "requestedUserIds": sorted(normalized_user_ids),
+            "departmentIds": normalized_department_ids,
+            "effectiveDepartmentIds": effective_department_ids,
+            "includeChildren": include_children,
+            "addedUserIds": target_user_ids,
+            "addedUserNames": sample_names,
+            "skippedExistingCount": len(existing_user_ids),
+        }
+    )
+    return {
+        "roleId": role.id,
+        "addedCount": len(target_user_ids),
+        "skippedExistingCount": len(existing_user_ids),
+        "userIds": target_user_ids,
+    }
+
+
 def create_permission(db: Session, payload: PermissionCreateRequest) -> UnifiedPermission:
     if db.query(UnifiedPermission).filter(UnifiedPermission.code == payload.code).first() is not None:
         raise AppError("PERM-CONFLICT-001", "权限编码已存在", 409)

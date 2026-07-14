@@ -16,7 +16,12 @@ from app.models.business import (
     FinanceInvoiceApprovalRequestItem,
     Student,
 )
-from app.services.c_order_student_replacements import apply_c_order_student_replacement
+from app.schemas.crm import COrderStudentReplacementApplicationCreateRequest
+from app.services.c_order_student_replacements import (
+    apply_c_order_student_replacement,
+    create_c_order_student_replacement_application,
+    list_student_replacement_candidate_orders,
+)
 
 
 def _make_db():
@@ -41,6 +46,80 @@ def _seed_user(db) -> UnifiedUser:
     db.add(user)
     db.commit()
     return user
+
+
+def test_student_replacement_allows_order_without_channel(monkeypatch) -> None:
+    """Verify C-order student replacement no longer requires a bound channel."""
+    db = _make_db()
+    try:
+        operator = _seed_user(db)
+
+        def fake_submit_replacement_approval(_db, item, _applicant):
+            item.approval_instance_id = 1
+            item.application_status = "APPROVING"
+            _db.add(item)
+            return None
+
+        monkeypatch.setattr(
+            "app.services.c_order_student_replacements._submit_replacement_approval",
+            fake_submit_replacement_approval,
+        )
+
+        source_student = Student(
+            student_no="STU202607090001",
+            student_name="张三",
+            phone="13800000000",
+            id_card_no="510100199001010000",
+            gender="1",
+            student_status="ACTIVE",
+            is_deleted=False,
+            created_by=operator.id,
+            updated_by=operator.id,
+        )
+        db.add(source_student)
+        db.flush()
+        source_order = COrder(
+            order_no="CO202607090001",
+            student_id=source_student.id,
+            customer_name="张三",
+            phone="13800000000",
+            owner_id=operator.id,
+            product_id=33,
+            product_name="消防设施操作员精品班",
+            amount=1280,
+            paid_amount=1280,
+            payment_status="PAID",
+            status="PAID",
+            channel_id=None,
+            is_deleted=False,
+            created_by=operator.id,
+            updated_by=operator.id,
+        )
+        db.add(source_order)
+        db.commit()
+
+        candidates = list_student_replacement_candidate_orders(db, source_order.id, operator)
+        candidate = next(item for item in candidates["items"] if item["id"] == source_order.id)
+        assert candidate["replaceable"] is True
+        assert candidate["replacementBlockReason"] is None
+
+        result = create_c_order_student_replacement_application(
+            db,
+            COrderStudentReplacementApplicationCreateRequest(
+                sourceOrderId=source_order.id,
+                targetStudentName="李四",
+                targetPhone="13900000000",
+                targetIdCardNo="510100199201010000",
+                targetGender="0",
+                replacementReason="无渠道订单换人",
+            ),
+            operator,
+        )
+
+        assert result["sourceOrderId"] == source_order.id
+        assert result["applicationStatus"] == "APPROVING"
+    finally:
+        db.close()
 
 
 def test_apply_student_replacement_inherits_order_fields_and_retargets_invoice_records(monkeypatch) -> None:

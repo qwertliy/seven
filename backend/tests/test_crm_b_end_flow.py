@@ -25,6 +25,7 @@ from app.models.business import (
     FinanceInvoiceApprovalRequest,
     FinanceInvoiceApplication,
     FinanceInvoiceApplicationItem,
+    FinanceReceivable,
     OpportunityBidding,
     Student,
     SystemBusinessSubject,
@@ -116,6 +117,11 @@ def _seed_user(db_session) -> UnifiedUser:
     db_session.add_all([company, role, user, UnifiedUserRole(user_id=1, role_id=1), site])
     db_session.commit()
     return user
+
+
+def _confirm_deal_request(data: dict) -> CConfirmDealRequest:
+    """Build a C-end deal request with the now-required deal remark."""
+    return CConfirmDealRequest.model_validate({"remark": "测试成交备注编码QDPEL000297", **data})
 
 
 def _create_enterprise_and_opportunity(db_session, user: UnifiedUser, *, need_bidding: bool):
@@ -599,7 +605,7 @@ def test_c_contract_signing_url_uses_online_frontend_domain(db_session) -> None:
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "manual",
                 "studentDealMode": "NEW",
@@ -1182,7 +1188,7 @@ def test_confirm_c_deal_rejects_existing_effective_certificate_order(db_session)
     with pytest.raises(AppError) as exc_info:
         confirm_c_deal(
             db_session,
-            CConfirmDealRequest.model_validate(
+            _confirm_deal_request(
                 {
                     "sourceType": "customer",
                     "sourceId": customer.id,
@@ -1205,6 +1211,36 @@ def test_confirm_c_deal_rejects_existing_effective_certificate_order(db_session)
 
     assert exc_info.value.code == "CRM-C-DEAL-STUDENT-CERTIFICATE-EXISTS"
     assert exc_info.value.message == f"该学员已有{certificate.certificate_name}标准班型订单，不能再次成交对应产品"
+
+
+def test_confirm_c_deal_requires_remark(db_session) -> None:
+    """Verify deal confirmation requires a business remark."""
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+
+    with pytest.raises(AppError) as exc_info:
+        confirm_c_deal(
+            db_session,
+            CConfirmDealRequest.model_validate(
+                {
+                    "sourceType": "manual",
+                    "studentDealMode": "NEW",
+                    "customerName": "缺备注客户",
+                    "phone": "13800138100",
+                    "idCardNo": "110101199301011234",
+                    "sex": "1",
+                    "studentRegionType": "MAIN_CITY",
+                    "isEmployed": True,
+                    "productId": product.id,
+                    "amount": 1280.0,
+                    "remark": "   ",
+                }
+            ),
+            user,
+        )
+
+    assert exc_info.value.code == "CRM-C-DEAL-REMARK-001"
+    assert exc_info.value.message == "请填写成交备注"
 
 
 def test_confirm_c_deal_allows_same_certificate_non_standard_product(db_session) -> None:
@@ -1270,7 +1306,7 @@ def test_confirm_c_deal_allows_same_certificate_non_standard_product(db_session)
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "customer",
                 "sourceId": customer.id,
@@ -1357,7 +1393,7 @@ def test_confirm_c_deal_ignores_existing_single_service_order_for_standard_block
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "customer",
                 "sourceId": customer.id,
@@ -1416,7 +1452,7 @@ def test_confirm_c_deal_accepts_existing_student_without_identity_payload(db_ses
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "studentDealMode": "EXISTING",
                 "studentId": student.id,
@@ -1458,7 +1494,7 @@ def test_confirm_c_deal_updates_source_customer_basic_info(db_session) -> None:
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "customer",
                 "sourceId": customer.id,
@@ -1518,7 +1554,7 @@ def test_confirm_c_deal_allows_service_first_without_channel(db_session, monkeyp
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "manual",
                 "studentDealMode": "NEW",
@@ -1576,7 +1612,7 @@ def test_service_first_approval_sends_feishu_deal_success_card(db_session, monke
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "manual",
                 "studentDealMode": "NEW",
@@ -1697,7 +1733,7 @@ def test_confirm_c_deal_bank_transfer_with_fund_ledger_sends_feishu_deal_success
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "manual",
                 "studentDealMode": "NEW",
@@ -1752,7 +1788,7 @@ def test_confirm_c_deal_creates_contract_approval_instance_when_required(db_sess
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "manual",
                 "studentDealMode": "NEW",
@@ -1789,7 +1825,7 @@ def test_confirm_c_deal_allows_direct_payment_without_contract_when_no_channel(d
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "manual",
                 "studentDealMode": "NEW",
@@ -1874,7 +1910,7 @@ def test_confirm_c_deal_allows_bank_transfer_without_channel(db_session, monkeyp
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "manual",
                 "studentDealMode": "NEW",
@@ -1917,6 +1953,135 @@ def test_confirm_c_deal_allows_bank_transfer_without_channel(db_session, monkeyp
     assert order.payment_status == "PAID"
 
 
+def test_confirm_c_deal_deposit_bank_transfer_matches_deposit_amount(db_session, monkeypatch) -> None:
+    """Verify deposit deals only require and allocate the deposit amount from a linked ledger."""
+    monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+    user = _seed_user(db_session)
+    _certificate, product = _seed_certificate_product(db_session)
+    _seed_c_order_fund_ledger_approval_definition(db_session)
+    subject = SystemBusinessSubject(
+        id=1,
+        subject_code="SUBJECT001",
+        subject_name="测试主体",
+        seller_tax_no="91500100000000000X",
+        default_tax_rate=0.06,
+        goods_code="3070200000000000000",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    receipt_account = SystemReceiptAccount(
+        business_subject_id=subject.id,
+        business_subject_name=subject.subject_name,
+        business_subject_snapshot={"id": subject.id, "subjectName": subject.subject_name},
+        account_name="定金到账账户",
+        bank_name="测试银行",
+        account_no="6222020202020303",
+        account_no_masked="6222****0303",
+        account_type="BANK",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add_all([subject, receipt_account])
+    db_session.flush()
+    ledger = FinanceFundLedger(
+        ledger_no="FL202607010003",
+        direction="INCOME",
+        amount=300,
+        occurred_at=datetime.now(UTC),
+        biz_type="C_ORDER_PAYMENT",
+        source_table="manual",
+        source_no="R202607010003",
+        counterparty_name="定金客户",
+        pay_method="BANK_TRANSFER",
+        pay_channel="对公转账",
+        account_name=receipt_account.account_name,
+        account_no_masked=receipt_account.account_no_masked,
+        match_status="UNMATCHED",
+        confirm_status="CONFIRMED",
+        settled_amount=0,
+        unsettled_amount=300,
+        owner_id=user.id,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(ledger)
+    db_session.commit()
+
+    result = confirm_c_deal(
+        db_session,
+        _confirm_deal_request(
+            {
+                "sourceType": "manual",
+                "studentDealMode": "NEW",
+                "customerName": "定金对公客户",
+                "phone": "13500135005",
+                "idCardNo": "110101199505053461",
+                "sex": "1",
+                "studentRegionType": "MAIN_CITY",
+                "isEmployed": True,
+                "productId": product.id,
+                "dealPayMethod": "BANK_TRANSFER",
+                "receiptAccountId": receipt_account.id,
+                "fundLedgerId": ledger.id,
+                "depositEnabled": True,
+                "depositAmount": 300.0,
+                "amount": 1280.0,
+                "serviceFirst": False,
+            }
+        ),
+        user,
+    )
+
+    order = db_session.query(COrder).filter(COrder.id == result["order"]["id"]).one()
+    assert order.fund_ledger_approval_status == "APPROVING"
+
+    task = (
+        db_session.query(ApprovalTask)
+        .filter(
+            ApprovalTask.instance_id == order.fund_ledger_approval_instance_id,
+            ApprovalTask.status == "PENDING",
+            ApprovalTask.is_deleted.is_(False),
+        )
+        .one()
+    )
+    approve_task(db_session, task_id=task.id, comment="同意", operator=user)
+    db_session.refresh(order)
+    db_session.refresh(ledger)
+    allocation = (
+        db_session.query(FinanceFundLedgerAllocation)
+        .filter(
+            FinanceFundLedgerAllocation.fund_ledger_id == ledger.id,
+            FinanceFundLedgerAllocation.target_id == order.id,
+            FinanceFundLedgerAllocation.target_type == "C_ORDER",
+            FinanceFundLedgerAllocation.is_deleted.is_(False),
+        )
+        .one()
+    )
+
+    assert allocation.allocated_amount == 300
+    assert ledger.unsettled_amount == 0
+    assert order.paid_amount == 300
+    assert order.unpaid_amount == 980
+    assert order.payment_status == "PARTIAL"
+    receivable = (
+        db_session.query(FinanceReceivable)
+        .filter(
+            FinanceReceivable.order_id == order.id,
+            FinanceReceivable.receivable_type == "C_ORDER",
+            FinanceReceivable.is_deleted.is_(False),
+        )
+        .one()
+    )
+    assert receivable.source_snapshot["receivableTrigger"] == "PARTIAL_PAYMENT_TAIL"
+    assert receivable.payment_method == "BANK_TRANSFER"
+    assert receivable.received_amount == 300
+    assert receivable.outstanding_amount == 980
+
+
 def test_confirm_c_deal_allows_free_service_without_channel(db_session, monkeypatch) -> None:
     """Verify a no-channel deal can use the free-service payment method."""
     monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
@@ -1926,7 +2091,7 @@ def test_confirm_c_deal_allows_free_service_without_channel(db_session, monkeypa
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "sourceType": "manual",
                 "studentDealMode": "NEW",
@@ -2045,7 +2210,7 @@ def test_manual_existing_student_deal_owner_uses_current_user(db_session) -> Non
 
     result = confirm_c_deal(
         db_session,
-        CConfirmDealRequest.model_validate(
+        _confirm_deal_request(
             {
                 "studentDealMode": "EXISTING",
                 "studentId": student.id,

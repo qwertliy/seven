@@ -10,6 +10,13 @@ function hasEffectiveOrderStatus(order?: COrderItem | null) {
   return !order?.orderEffectStatus || order.orderEffectStatus === "VALID";
 }
 
+function canUseFinancialActions(order?: COrderItem | null) {
+  return Boolean(
+    order &&
+    (hasEffectiveOrderStatus(order) || (order.orderEffectStatus === "INVALID" && order.orderEffectReason === "PRODUCT_CHANGED")),
+  );
+}
+
 /**
  * Return whether a C-end order still needs the customer contract to be signed.
  */
@@ -46,6 +53,7 @@ export function canShowCOrderOnlinePay(order?: COrderItem | null) {
  */
 export function orderForAutoOnlinePayment(order: COrderItem, payload: CConfirmDealPayload, requiresApproval = false) {
   const dealPayMethod = payload.dealPayMethod || "ONLINE";
+  if (requiresApproval || payload.serviceFirst || order.serviceFirst) return null;
   const nextOrder = {
     ...order,
     dealPayMethod,
@@ -54,7 +62,7 @@ export function orderForAutoOnlinePayment(order: COrderItem, payload: CConfirmDe
         ? payload.businessSubjectId || order.paymentBusinessSubjectId
         : order.paymentBusinessSubjectId,
   };
-  if (requiresApproval || dealPayMethod !== "ONLINE") return null;
+  if (dealPayMethod !== "ONLINE") return null;
   return canShowCOrderOnlinePay(nextOrder) ? nextOrder : null;
 }
 
@@ -95,7 +103,7 @@ export function remainingCOrderRefundAmount(order: COrderItem) {
  */
 export function canApplyCOrderRefund(order: COrderItem) {
   return (
-    hasEffectiveOrderStatus(order) &&
+    canUseFinancialActions(order) &&
     order.status !== "PENDING_PAY" &&
     order.status !== "CANCELLED" &&
     order.status !== "CANCELED" &&
@@ -123,7 +131,6 @@ export function canApplyCOrderProductChange(order: COrderItem) {
 export function canApplyCOrderStudentReplacement(order: COrderItem) {
   return (
     Boolean(order.studentId) &&
-    Boolean(order.channelId) &&
     hasEffectiveOrderStatus(order) &&
     (order.paymentStatus === "PAID" || order.status === "FREE_SERVICE" || order.status === "EFFECTIVE_PENDING_PAYMENT")
   );
@@ -150,7 +157,7 @@ export function canApplyCOrderInvoice(order: COrderItem) {
     order.paymentStatus === "PAID" &&
     order.status !== "CANCELLED" &&
     order.status !== "CANCELED" &&
-    hasEffectiveOrderStatus(order) &&
+    canUseFinancialActions(order) &&
     availableCOrderInvoiceAmount(order) > 0
   );
 }
@@ -163,7 +170,7 @@ export function canApplyCOrderAdvanceInvoice(order: COrderItem) {
     order.paymentStatus === "UNPAID" &&
     order.status !== "CANCELLED" &&
     order.status !== "CANCELED" &&
-    hasEffectiveOrderStatus(order) &&
+    canUseFinancialActions(order) &&
     availableCOrderInvoiceAmount(order) > 0
   );
 }

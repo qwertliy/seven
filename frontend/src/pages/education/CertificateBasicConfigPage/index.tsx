@@ -59,6 +59,7 @@ type DirectionModalState =
 
 type TypeFormValues = {
   name: string;
+  workTypeCategory?: string;
   sort: number;
   status: StatusValue;
   remark?: string;
@@ -142,6 +143,7 @@ function TypeFormModal({
     try {
       const payload: WorkTypeFormPayload = {
         name: values.name.trim(),
+        workTypeCategory: values.workTypeCategory?.trim() || undefined,
         sort: values.sort ?? 0,
         status: values.status,
         remark: values.remark?.trim() || undefined,
@@ -186,6 +188,7 @@ function TypeFormModal({
         layout="vertical"
         initialValues={{
           name: record?.name ?? "",
+          workTypeCategory: record?.workTypeCategory ?? "",
           sort: record?.sort ?? 0,
           status: record?.status ?? "ACTIVE",
           remark: record?.remark ?? "",
@@ -197,6 +200,13 @@ function TypeFormModal({
           rules={[{ required: true, message: "工种名称不能为空" }]}
         >
           <Input placeholder="请输入工种名称" />
+        </Form.Item>
+        <Form.Item
+          name="workTypeCategory"
+          label="工种分类"
+          rules={[{ max: 64, message: "工种分类不能超过64个字符" }]}
+        >
+          <Input placeholder="请输入工种分类" />
         </Form.Item>
         <Form.Item name="sort" label="排序">
           <InputNumber min={0} precision={0} className="w-full" />
@@ -583,6 +593,12 @@ function CertificateBasicConfigPage() {
 
   const typeColumns: TableColumnsType<WorkTypeItem> = [
     { title: "工种名称", dataIndex: "name", width: 180 },
+    {
+      title: "工种分类",
+      dataIndex: "workTypeCategory",
+      width: 160,
+      render: (value?: string) => value || "-",
+    },
     { title: "工种编码", dataIndex: "code", width: 160 },
     {
       title: "状态",

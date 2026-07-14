@@ -130,10 +130,15 @@ class FinanceInvoiceIssueRequest(BaseModel):
 
 class FinanceInvoiceRedFlushRequest(BaseModel):
     amount: float = Field(gt=0)
-    red_flush_invoice_no: str | None = Field(default=None, alias="redFlushInvoiceNo", max_length=128)
-    red_flush_files: list[dict] = Field(default_factory=list, alias="redFlushFiles")
+    red_flush_invoice_no: str = Field(alias="redFlushInvoiceNo", min_length=1, max_length=128)
+    red_flush_files: list[dict] = Field(alias="redFlushFiles", min_length=1)
     reason: str = Field(min_length=1, max_length=1000)
     trigger_type: str = Field(default="MANUAL", alias="triggerType", max_length=32)
+
+
+class FinanceInvoiceOnlineRedFlushRequest(BaseModel):
+    amount: float = Field(gt=0)
+    reason: str = Field(default="财务手动发起线上红冲", min_length=1, max_length=1000)
 
 
 class FinanceInvoiceVoidRequest(BaseModel):
@@ -324,6 +329,12 @@ class RoleUpdateRequest(BaseModel):
     status: str = "ACTIVE"
     permission_ids: list[int] = Field(default_factory=list, alias="permissionIds")
     remark: str | None = None
+
+
+class RolePullUsersRequest(BaseModel):
+    user_ids: list[int] = Field(default_factory=list, alias="userIds")
+    department_ids: list[int] = Field(default_factory=list, alias="departmentIds")
+    include_children: bool = Field(default=True, alias="includeChildren")
 
 
 class RoleOperationPermissionScopeItem(BaseModel):

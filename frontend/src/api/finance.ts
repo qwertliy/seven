@@ -528,6 +528,8 @@ export type FinanceInvoiceApplication = {
   applicationNo: string;
   requestId: number;
   approvalInstanceId?: number;
+  applicantId?: number;
+  applicantName?: string;
   applicationMode: string;
   batchInvoiceMode?: string;
   sourceType: string;
@@ -561,6 +563,10 @@ export type FinanceInvoiceApplication = {
   externalErrorCode?: string;
   externalErrorMessage?: string;
   eInvoiceUrl?: string;
+  invoiceFileUrl?: string;
+  invoiceImageUrl?: string;
+  invoicePdfFileUrl?: string;
+  invoiceXmlFileUrl?: string;
   invoiceQrCode?: string;
   pdfStatus?: string;
   pdfFetchedAt?: string;
@@ -571,6 +577,8 @@ export type FinanceInvoiceApplication = {
   redFlushedAmount: number;
   redFlushStatus?: string;
   redFlushReason?: string;
+  redFlushInvoiceNo?: string;
+  redFlushFiles?: FileAsset[];
   voidedAt?: string;
   voidReason?: string;
   exceptionReason?: string;
@@ -763,22 +771,22 @@ export async function submitFinanceInvoiceChannelApprovalRequest(
   return response.data.data;
 }
 
-export async function submitCOrderFundLedgerApprovalRequest(
+export async function linkCOrderFundLedger(
   orderId: number,
   payload: { fundLedgerId?: number; remark?: string },
 ) {
   const response = await apiClient.post<ApiResponse<Record<string, unknown>>>(
-    `/api/admin/crm/c-deals/${orderId}/fund-ledger-approval-requests`,
+    `/api/admin/crm/c-deals/${orderId}/fund-ledger-links`,
     payload,
   );
   return response.data.data;
 }
 
-export async function batchSubmitCOrderFundLedgerApprovalRequest(
+export async function batchLinkCOrderFundLedger(
   payload: { orderIds: number[]; fundLedgerId: number; remark?: string },
 ) {
   const response = await apiClient.post<ApiResponse<Record<string, unknown>>>(
-    "/api/admin/crm/c-deals/fund-ledger-approval-requests/batch",
+    "/api/admin/crm/c-deals/fund-ledger-links/batch",
     payload,
   );
   return response.data.data;
@@ -866,13 +874,25 @@ export async function issueFinanceInvoiceApplication(id: number, payload: {
 
 export async function redFlushFinanceInvoiceApplication(id: number, payload: {
   amount: number;
-  redFlushInvoiceNo?: string;
-  redFlushFiles?: FileAsset[];
+  redFlushInvoiceNo: string;
+  redFlushFiles: FileAsset[];
   reason: string;
   triggerType?: string;
 }) {
   const response = await apiClient.post<ApiResponse<FinanceInvoiceApplication>>(
     `/api/admin/finance/invoice-applications/${id}/red-flush`,
+    payload,
+  );
+  notifyBadgeCountsRefresh();
+  return response.data.data;
+}
+
+export async function onlineRedFlushFinanceInvoiceApplication(id: number, payload: {
+  amount: number;
+  reason: string;
+}) {
+  const response = await apiClient.post<ApiResponse<FinanceInvoiceApplication>>(
+    `/api/admin/finance/invoice-applications/${id}/online-red-flush`,
     payload,
   );
   notifyBadgeCountsRefresh();
