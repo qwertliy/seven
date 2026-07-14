@@ -406,13 +406,20 @@ def import_c_deals(db: Session, payload: CDealImportRequest, current_user: Unifi
     product_sale_price_map: dict[int, float | None] = {}
     channel_base_price_map: dict[int, float | None] = {}
     channel_type_map: dict[int, str | None] = {}
+    deal_success_order_ids: list[int] = []
     for row in normalized_rows:
         row_payload = payload_map.get(row.row_no)
         if row_payload is None:
             final_rows.append({"rowNo": row.row_no, "status": "FAILED", "errors": ["导入行解析失败"]})
             continue
         try:
-            result = confirm_c_deal(db, row_payload, current_user, auto_submit_order_approval=False)
+            result = confirm_c_deal(
+                db,
+                row_payload,
+                current_user,
+                auto_submit_order_approval=False,
+                send_deal_success_notification=False,
+            )
         except AppError as exc:
             db.rollback()
             final_rows.append({"rowNo": row.row_no, "status": "FAILED", "errors": [exc.message]})
@@ -458,6 +465,12 @@ def import_c_deals(db: Session, payload: CDealImportRequest, current_user: Unifi
                 approval_order_ids["crm_c_free_service"].append(normalized_order_id)
             if row_payload.service_first:
                 approval_order_ids["crm_c_service_first"].append(normalized_order_id)
+            if (
+                order.get("paymentStatus") == "PAID"
+                and (row_payload.deal_pay_method == "BANK_TRANSFER" or row_payload.fund_ledger_id is not None)
+                and row_payload.service_first is not True
+            ):
+                deal_success_order_ids.append(normalized_order_id)
         final_rows.append({"rowNo": row.row_no, "status": "SUCCESS", "orderId": order_id, "orderNo": order_no, "errors": []})
 
     approval_instance_ids: list[int] = []
@@ -481,6 +494,27 @@ def import_c_deals(db: Session, payload: CDealImportRequest, current_user: Unifi
             channel_type_map=channel_type_map if biz_type == "crm_c_order_low_price" else None,
         )
         approval_instance_ids.append(instance.id)
+
+    if deal_success_order_ids:
+        from app.models.business import COrder
+        from app.services.feishu_deal_success import TRIGGER_IMPORT_BATCH_PAID, notify_c_order_import_batch_deal_success
+
+        deal_success_orders = (
+            db.query(COrder)
+            .filter(COrder.id.in_(deal_success_order_ids), COrder.is_deleted.is_(False))
+            .order_by(COrder.id.asc())
+            .all()
+        )
+        try:
+            notify_c_order_import_batch_deal_success(
+                db,
+                deal_success_orders,
+                trigger_scene=TRIGGER_IMPORT_BATCH_PAID,
+                operator=current_user,
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
 
     success_count = sum(1 for row in final_rows if row["status"] == "SUCCESS")
     failed_count = len(final_rows) - success_count

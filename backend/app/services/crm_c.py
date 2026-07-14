@@ -7629,6 +7629,7 @@ def confirm_c_deal(
     current_user: UnifiedUser,
     *,
     auto_submit_order_approval: bool = True,
+    send_deal_success_notification: bool = True,
 ) -> dict:
     """Confirm a C-end deal and create customer, order and electronic contract."""
     if payload.source_type not in {"lead", "customer", "manual"}:
@@ -8097,6 +8098,8 @@ def confirm_c_deal(
         db.commit()
         db.refresh(order)
     if (
+        send_deal_success_notification
+        and
         order.payment_status == "PAID"
         and (order.deal_pay_method == "BANK_TRANSFER" or payload.fund_ledger_id is not None)
         and payload.service_first is not True

@@ -2167,6 +2167,12 @@ def _order_ids_from_snapshot(instance: ApprovalInstance) -> list[int]:
     return result
 
 
+def _is_import_batch_instance(instance: ApprovalInstance) -> bool:
+    """Return whether one approval instance was created for imported batch orders."""
+    snapshot = instance.snapshot_json if isinstance(instance.snapshot_json, dict) else {}
+    return snapshot.get("sourceType") == "IMPORT_BATCH" or snapshot.get("source_type") == "IMPORT_BATCH"
+
+
 def _c_order_snapshot_item(
     db: Session,
     item: COrder,
@@ -2543,11 +2549,11 @@ def submit_c_order_import_batch_for_approval(
         elif biz_type == "crm_c_service_first":
             order.service_first_approval_instance_id = instance.id
         db.add(order)
-    service_first_notify_ids: list[int] = []
+    service_first_notify_instance: ApprovalInstance | None = None
     if runtime["finished"]:
         _finish_contract_instance(db, instance, "APPROVED", operator)
         if biz_type == "crm_c_service_first":
-            service_first_notify_ids = [item.id for item in orders]
+            service_first_notify_instance = instance
     else:
         for order in orders:
             if biz_type == "crm_c_free_service":
@@ -2558,8 +2564,8 @@ def submit_c_order_import_batch_for_approval(
     db.add(instance)
     db.commit()
     db.refresh(instance)
-    for order_id in service_first_notify_ids:
-        _notify_service_first_deal_success_after_commit(db, order_id, operator)
+    if service_first_notify_instance is not None:
+        _notify_service_first_approval_deal_success_after_commit(db, service_first_notify_instance, operator)
     if is_feishu_approval_enabled():
         sync_log = _create_sync_log(
             db,
@@ -2919,6 +2925,34 @@ def _notify_service_first_deal_success_after_commit(db: Session, order_id: int, 
         db.commit()
     except Exception:
         db.rollback()
+
+
+def _notify_service_first_approval_deal_success_after_commit(db: Session, instance: ApprovalInstance, operator: UnifiedUser) -> None:
+    """Send Feishu deal success card after a service-first approval instance is approved."""
+    order_ids = _order_ids_from_snapshot(instance)
+    if _is_import_batch_instance(instance):
+        from app.services.feishu_deal_success import TRIGGER_IMPORT_BATCH_SERVICE_FIRST_APPROVED, notify_c_order_import_batch_deal_success
+
+        orders = (
+            db.query(COrder)
+            .filter(COrder.id.in_(order_ids or [-1]), COrder.is_deleted.is_(False))
+            .order_by(COrder.id.asc())
+            .all()
+        )
+        try:
+            notify_c_order_import_batch_deal_success(
+                db,
+                orders,
+                trigger_scene=TRIGGER_IMPORT_BATCH_SERVICE_FIRST_APPROVED,
+                operator=operator,
+                event_key=f"c_order_deal_success:service_first_batch:{instance.id}",
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+        return
+    for order_id in order_ids:
+        _notify_service_first_deal_success_after_commit(db, order_id, operator)
 
 
 def _sync_c_order_fund_ledger_approval_state(
@@ -4626,7 +4660,7 @@ def approve_task(
     """Approve one pending approval task."""
     replacement_application_to_sync: int | None = None
     product_change_application_to_sync: int | None = None
-    service_first_order_ids_to_notify: list[int] = []
+    service_first_instance_to_notify: ApprovalInstance | None = None
     task = _get_task_or_404(db, task_id)
     if task.assignee_id != operator.id:
         raise AppError("APPROVAL-TASK-001", "当前任务不属于你", 403)
@@ -4685,7 +4719,7 @@ def approve_task(
     if runtime["finished"]:
         _finish_contract_instance(db, instance, "APPROVED", operator)
         if instance.biz_type == "crm_c_service_first":
-            service_first_order_ids_to_notify = _order_ids_from_snapshot(instance)
+            service_first_instance_to_notify = instance
         if instance.biz_type == "crm_c_order_student_replacement":
             replacement_application_to_sync = instance.biz_id
         if instance.biz_type == "crm_c_order_product_change":
@@ -4700,8 +4734,8 @@ def approve_task(
     db.add(instance)
     db.commit()
     db.refresh(task)
-    for service_first_order_id in service_first_order_ids_to_notify:
-        _notify_service_first_deal_success_after_commit(db, service_first_order_id, operator)
+    if service_first_instance_to_notify is not None:
+        _notify_service_first_approval_deal_success_after_commit(db, service_first_instance_to_notify, operator)
     if replacement_application_to_sync is not None:
         from app.services.c_order_student_replacements import sync_student_replacement_application_to_hanlian_academy
 
