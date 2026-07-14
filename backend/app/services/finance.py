@@ -788,6 +788,41 @@ def _receipt_account_identity(account: SystemReceiptAccount) -> tuple[str | None
     return account.account_name, account.account_no_masked or _mask_account_no(account.account_no)
 
 
+def _receipt_account_snapshot(account: SystemReceiptAccount) -> dict[str, Any]:
+    """Build a stable receipt-account snapshot for payment-related order fields."""
+    return {
+        "id": account.id,
+        "accountName": account.account_name,
+        "bankName": account.bank_name,
+        "accountNoMasked": account.account_no_masked or _mask_account_no(account.account_no),
+        "accountType": account.account_type,
+        "businessSubjectId": account.business_subject_id,
+        "businessSubjectName": account.business_subject_name,
+        "businessSubjectSnapshot": account.business_subject_snapshot,
+    }
+
+
+def _business_subject_snapshot(subject: SystemInvoiceSubject | None) -> dict[str, Any] | None:
+    """Build a stable business-subject snapshot for payment-related order fields."""
+    if subject is None:
+        return None
+    return {
+        "id": subject.id,
+        "subjectCode": subject.subject_code,
+        "subjectName": subject.subject_name,
+        "shortName": subject.short_name,
+        "sellerTaxNo": subject.seller_tax_no,
+        "defaultTaxRate": float(subject.default_tax_rate or 0),
+        "goodsCode": subject.goods_code,
+        "normalInvoiceTypeCode": subject.normal_invoice_type_code,
+        "specialInvoiceTypeCode": subject.special_invoice_type_code,
+        "sellerAddress": subject.seller_address,
+        "sellerPhone": subject.seller_phone,
+        "sellerBankName": subject.seller_bank_name,
+        "sellerBankAccount": subject.seller_bank_account,
+    }
+
+
 def _normalize_receipt_account_type(account_type: str | None) -> str | None:
     """Normalize legacy receipt account types to the configured payment type."""
     if not account_type:
@@ -848,6 +883,76 @@ def _ledger_account_matches_receipt_subject(db: Session, ledger: FinanceFundLedg
             continue
         return True
     return False
+
+
+def _receipt_account_from_ledger(db: Session, ledger: FinanceFundLedger) -> SystemReceiptAccount | None:
+    """Resolve the active receipt account represented by one fund ledger."""
+    raw_payload = ledger.raw_payload if isinstance(ledger.raw_payload, dict) else {}
+    raw_account_id = raw_payload.get("receiptAccountId") or raw_payload.get("receipt_account_id")
+    if raw_account_id is not None:
+        try:
+            account = (
+                db.query(SystemReceiptAccount)
+                .filter(
+                    SystemReceiptAccount.id == int(raw_account_id),
+                    SystemReceiptAccount.is_deleted.is_(False),
+                    SystemReceiptAccount.status == "ACTIVE",
+                )
+                .first()
+            )
+            if account is not None:
+                return account
+        except (TypeError, ValueError):
+            pass
+    account_name = _normalize_text(ledger.account_name)
+    account_no_masked = _normalize_text(ledger.account_no_masked)
+    if not account_name and not account_no_masked:
+        return None
+    query = db.query(SystemReceiptAccount).filter(
+        SystemReceiptAccount.is_deleted.is_(False),
+        SystemReceiptAccount.status == "ACTIVE",
+    )
+    if account_name:
+        query = query.filter(SystemReceiptAccount.account_name == account_name)
+    if account_no_masked:
+        query = query.filter(SystemReceiptAccount.account_no_masked == account_no_masked)
+    return query.order_by(SystemReceiptAccount.is_default.desc(), SystemReceiptAccount.id.desc()).first()
+
+
+def _sync_order_bank_transfer_fields_from_ledger(db: Session, order: COrder, ledger: FinanceFundLedger) -> None:
+    """Backfill order payment method and receipt subject fields from a matched fund ledger."""
+    account = _receipt_account_from_ledger(db, ledger)
+    order.deal_pay_method = "BANK_TRANSFER"
+    if account is not None:
+        order.receipt_account_id = account.id
+        order.receipt_account_snapshot = _receipt_account_snapshot(account)
+        if account.business_subject_id is not None:
+            subject = (
+                db.query(SystemInvoiceSubject)
+                .filter(
+                    SystemInvoiceSubject.id == account.business_subject_id,
+                    SystemInvoiceSubject.is_deleted.is_(False),
+                )
+                .first()
+            )
+            order.payment_business_subject_id = account.business_subject_id
+            order.payment_business_subject_name = account.business_subject_name or (subject.subject_name if subject else None)
+            order.payment_business_subject_snapshot = account.business_subject_snapshot or _business_subject_snapshot(subject)
+    elif isinstance(ledger.raw_payload, dict):
+        subject_id = ledger.raw_payload.get("businessSubjectId") or ledger.raw_payload.get("business_subject_id")
+        try:
+            subject_id_int = int(subject_id) if subject_id is not None else None
+        except (TypeError, ValueError):
+            subject_id_int = None
+        if subject_id_int is not None:
+            subject = (
+                db.query(SystemInvoiceSubject)
+                .filter(SystemInvoiceSubject.id == subject_id_int, SystemInvoiceSubject.is_deleted.is_(False))
+                .first()
+            )
+            order.payment_business_subject_id = subject_id_int
+            order.payment_business_subject_name = subject.subject_name if subject else order.payment_business_subject_name
+            order.payment_business_subject_snapshot = _business_subject_snapshot(subject) or order.payment_business_subject_snapshot
 
 
 def _order_receipt_account_or_none(db: Session, order: COrder) -> SystemReceiptAccount | None:
@@ -1153,6 +1258,7 @@ def _sync_target_after_allocation(db: Session, target_type: str, target: object,
         if receivable.order_id:
             order = db.query(COrder).filter(COrder.id == receivable.order_id, COrder.is_deleted.is_(False)).first()
             if order is not None:
+                _sync_order_bank_transfer_fields_from_ledger(db, order, ledger)
                 _sync_target_after_allocation(db, "C_ORDER", order, amount, ledger, operator)
 
 
@@ -6392,7 +6498,7 @@ def batch_confirm_order_tail_receivables(
     remark: str | None,
     current_user: UnifiedUser,
 ) -> dict:
-    """Confirm multiple partial-order tail receivables with one income fund ledger."""
+    """Confirm multiple order receivables with one income fund ledger."""
     normalized_order_ids = list(dict.fromkeys(int(order_id) for order_id in order_ids))
     if not normalized_order_ids:
         raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-ORDER-001", "请选择要关联尾款的订单", 400)
@@ -6436,10 +6542,6 @@ def batch_confirm_order_tail_receivables(
 
     for order_id in normalized_order_ids:
         order = order_map[order_id]
-        paid_amount = _to_decimal(order.paid_amount)
-        outstanding_amount = max(_to_decimal(order.amount) - paid_amount, Decimal("0"))
-        if order.status != "PARTIAL_PAID" or paid_amount <= Decimal("0") or outstanding_amount <= Decimal("0"):
-            raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-ORDER-STATUS-001", f"订单【{order.order_no}】不是可关联尾款的部分支付订单", 400)
         receivable = (
             db.query(FinanceReceivable)
             .filter(
@@ -6453,11 +6555,21 @@ def batch_confirm_order_tail_receivables(
             .first()
         )
         if receivable is None:
-            raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-RECEIVABLE-404", f"订单【{order.order_no}】未找到未结清尾款应收", 404)
+            raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-RECEIVABLE-404", f"订单【{order.order_no}】未找到未结清应收", 404)
+        paid_amount = _to_decimal(order.paid_amount)
+        outstanding_amount = max(_to_decimal(order.amount) - paid_amount, Decimal("0"))
+        can_confirm_partial_tail = order.status == "PARTIAL_PAID" and paid_amount > Decimal("0") and outstanding_amount > Decimal("0")
+        can_confirm_effective_receivable = (
+            order.status == "EFFECTIVE_PENDING_PAYMENT"
+            and order.payment_status in {"UNPAID", "PARTIAL"}
+            and _to_decimal(receivable.outstanding_amount) > Decimal("0")
+        )
+        if not (can_confirm_partial_tail or can_confirm_effective_receivable):
+            raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-ORDER-STATUS-001", f"订单【{order.order_no}】不是可关联流水的待收款订单", 400)
         if visible_user_ids is not None and {candidate for candidate in [receivable.owner_id, receivable.created_by] if candidate is not None}.isdisjoint(visible_user_ids):
             raise AppError("AUTH-FORBIDDEN-003", f"订单【{order.order_no}】尾款应收无权限访问", 403)
         if receivable.payment_method and receivable.payment_method != "BANK_TRANSFER":
-            raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-PAYMENT-METHOD-001", f"订单【{order.order_no}】尾款应收不是对公转账收款方式", 400)
+            raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-PAYMENT-METHOD-001", f"订单【{order.order_no}】应收不是对公转账收款方式", 400)
         receivable_rows.append((order, receivable, _to_decimal(receivable.outstanding_amount)))
 
     total_amount = sum((amount for _, _, amount in receivable_rows), Decimal("0"))

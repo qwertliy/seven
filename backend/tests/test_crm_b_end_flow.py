@@ -2677,6 +2677,132 @@ def test_batch_confirm_order_tail_receivables_allows_different_channel_ledger(db
     assert ledger.unsettled_amount == 0
 
 
+def test_batch_confirm_order_receivable_backfills_legacy_effective_order_payment_fields(db_session) -> None:
+    """Verify legacy effective receivable orders can bind ledgers and backfill payment fields."""
+    user = _seed_user(db_session)
+    subject = SystemBusinessSubject(
+        subject_code="SUBJECTLEGACY001",
+        subject_name="老单收款主体",
+        seller_tax_no="91500100000000999X",
+        default_tax_rate=0.06,
+        goods_code="3070200000000000000",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(subject)
+    db_session.flush()
+    receipt_account = SystemReceiptAccount(
+        business_subject_id=subject.id,
+        business_subject_name=subject.subject_name,
+        business_subject_snapshot={"id": subject.id, "subjectName": subject.subject_name},
+        account_name="老单到账账户",
+        bank_name="测试银行",
+        account_no="6222020202029999",
+        account_no_masked="6222****9999",
+        account_type="BANK",
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(receipt_account)
+    db_session.flush()
+    order = COrder(
+        order_no="DDLEGACY001",
+        owner_id=user.id,
+        customer_name="老单客户",
+        phone="13900139999",
+        product_name="老单课程",
+        amount=1550,
+        paid_amount=0,
+        unpaid_amount=1550,
+        refunded_amount=0,
+        payment_status="UNPAID",
+        status="EFFECTIVE_PENDING_PAYMENT",
+        deal_pay_method=None,
+        receipt_account_id=None,
+        payment_business_subject_id=None,
+        payment_business_subject_name=None,
+        payment_business_subject_snapshot=None,
+        service_first=True,
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    ledger = FinanceFundLedger(
+        ledger_no="FLLEGACY001",
+        direction="INCOME",
+        amount=1550,
+        occurred_at=datetime(2026, 7, 13, tzinfo=UTC),
+        biz_type="C_ORDER_PAYMENT",
+        source_table="manual",
+        source_no="RLEGACY001",
+        counterparty_name="老单客户",
+        pay_method="BANK_TRANSFER",
+        pay_channel="对公转账",
+        account_name=receipt_account.account_name,
+        account_no_masked=receipt_account.account_no_masked,
+        match_status="UNMATCHED",
+        confirm_status="CONFIRMED",
+        settled_amount=0,
+        unsettled_amount=1550,
+        owner_id=user.id,
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add_all([order, ledger])
+    db_session.flush()
+    receivable = FinanceReceivable(
+        receivable_no="ARLEGACY001",
+        receivable_type="C_ORDER",
+        source_table="c_orders",
+        source_id=order.id,
+        source_no=order.order_no,
+        payer_name=order.customer_name,
+        order_id=order.id,
+        total_amount=1550,
+        received_amount=0,
+        outstanding_amount=1550,
+        status="PENDING",
+        payment_method=None,
+        owner_id=user.id,
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(receivable)
+    db_session.commit()
+
+    from app.services.finance import batch_confirm_order_tail_receivables
+
+    result = batch_confirm_order_tail_receivables(
+        db_session,
+        order_ids=[order.id],
+        fund_ledger_id=ledger.id,
+        remark="老单应收关联流水",
+        current_user=user,
+    )
+    db_session.refresh(order)
+    db_session.refresh(receivable)
+    db_session.refresh(ledger)
+
+    assert result["items"][0]["receivableId"] == receivable.id
+    assert order.payment_status == "PAID"
+    assert order.status == "PAID"
+    assert order.deal_pay_method == "BANK_TRANSFER"
+    assert order.receipt_account_id == receipt_account.id
+    assert order.receipt_account_snapshot["accountName"] == receipt_account.account_name
+    assert order.payment_business_subject_id == subject.id
+    assert order.payment_business_subject_name == subject.subject_name
+    assert order.payment_business_subject_snapshot["subjectName"] == subject.subject_name
+    assert receivable.status == "SETTLED"
+    assert receivable.payment_method == "BANK_TRANSFER"
+    assert ledger.unsettled_amount == 0
+
+
 def test_confirm_c_deal_allows_different_channel_ledger(db_session, monkeypatch) -> None:
     """Verify deal creation can directly bind an exact ledger from another channel."""
     monkeypatch.setattr("app.services.feishu_deal_success.is_feishu_approval_enabled", lambda: False)
