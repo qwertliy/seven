@@ -4015,6 +4015,7 @@ export async function createIncomeFundLedger(payload: FinanceFundLedgerIncomePay
 export async function fetchMatchableFundLedgers(params?: {
   receiptAccountId?: number;
   businessSubjectId?: number;
+  accountType?: string;
   channelId?: number;
   keyword?: string;
   ledgerNo?: string;

@@ -171,6 +171,7 @@ PAY_METHOD_LABELS = {
     "alipay": "支付宝",
     "bank": "银行转账",
 }
+LEDGER_DEAL_PAY_METHODS = {"SCAN_PAY", "BANK_TRANSFER"}
 
 REBATE_APPROVAL_STATUS_LABELS = {
     "PENDING_APPROVAL": "待审批",
@@ -787,19 +788,41 @@ def _receipt_account_identity(account: SystemReceiptAccount) -> tuple[str | None
     return account.account_name, account.account_no_masked or _mask_account_no(account.account_no)
 
 
-def _receipt_accounts_for_subject(db: Session, account: SystemReceiptAccount) -> list[SystemReceiptAccount]:
+def _normalize_receipt_account_type(account_type: str | None) -> str | None:
+    """Normalize legacy receipt account types to the configured payment type."""
+    if not account_type:
+        return None
+    normalized = account_type.strip().upper()
+    return "BANK_TRANSFER" if normalized == "BANK" else normalized
+
+
+def _receipt_accounts_for_subject(
+    db: Session,
+    account: SystemReceiptAccount,
+    *,
+    account_type: str | None = None,
+) -> list[SystemReceiptAccount]:
     """Return active receipt accounts under the same business subject."""
+    normalized_account_type = _normalize_receipt_account_type(account_type)
     if account.business_subject_id is None:
-        return [account]
-    return (
+        rows = [account]
+        if normalized_account_type is not None:
+            rows = [row for row in rows if _normalize_receipt_account_type(row.account_type) == normalized_account_type]
+        return rows
+    query = (
         db.query(SystemReceiptAccount)
         .filter(
             SystemReceiptAccount.business_subject_id == account.business_subject_id,
             SystemReceiptAccount.is_deleted.is_(False),
             SystemReceiptAccount.status == "ACTIVE",
         )
-        .all()
     )
+    if normalized_account_type is not None:
+        if normalized_account_type == "BANK_TRANSFER":
+            query = query.filter(SystemReceiptAccount.account_type.in_(["BANK_TRANSFER", "BANK"]))
+        else:
+            query = query.filter(SystemReceiptAccount.account_type == normalized_account_type)
+    return query.all()
 
 
 def _ledger_account_matches_receipt_subject(db: Session, ledger: FinanceFundLedger, account: SystemReceiptAccount) -> bool:
@@ -809,7 +832,11 @@ def _ledger_account_matches_receipt_subject(db: Session, ledger: FinanceFundLedg
         raw_subject_id = raw_payload.get("businessSubjectId") or raw_payload.get("business_subject_id")
         if raw_subject_id is not None:
             try:
-                if int(raw_subject_id) == int(account.business_subject_id):
+                raw_account_type = _normalize_receipt_account_type(raw_payload.get("accountType") or raw_payload.get("account_type"))
+                expected_account_type = _normalize_receipt_account_type(account.account_type)
+                if int(raw_subject_id) == int(account.business_subject_id) and (
+                    raw_account_type is None or raw_account_type == expected_account_type
+                ):
                     return True
             except (TypeError, ValueError):
                 pass
@@ -832,7 +859,13 @@ def _order_receipt_account_or_none(db: Session, order: COrder) -> SystemReceiptA
 
 def _apply_receipt_subject_filter(query, db: Session, account: SystemReceiptAccount):
     """Filter ledgers to the receipt account's business subject instead of one account only."""
-    return _apply_business_subject_filter(query, db, account.business_subject_id, fallback_account=account)
+    return _apply_business_subject_filter(
+        query,
+        db,
+        account.business_subject_id,
+        fallback_account=account,
+        account_type=account.account_type,
+    )
 
 
 def _apply_business_subject_filter(
@@ -841,21 +874,24 @@ def _apply_business_subject_filter(
     business_subject_id: int | None,
     *,
     fallback_account: SystemReceiptAccount | None = None,
+    account_type: str | None = None,
 ):
     """Filter ledgers to one business subject using subject metadata and receipt accounts."""
     account_filters = []
+    normalized_account_type = _normalize_receipt_account_type(account_type)
     if business_subject_id is not None:
-        subject_accounts = (
-            db.query(SystemReceiptAccount)
-            .filter(
-                SystemReceiptAccount.business_subject_id == business_subject_id,
-                SystemReceiptAccount.is_deleted.is_(False),
-                SystemReceiptAccount.status == "ACTIVE",
-            )
-            .all()
+        subject_account_query = db.query(SystemReceiptAccount).filter(
+            SystemReceiptAccount.business_subject_id == business_subject_id,
+            SystemReceiptAccount.is_deleted.is_(False),
+            SystemReceiptAccount.status == "ACTIVE",
         )
+        if normalized_account_type == "BANK_TRANSFER":
+            subject_account_query = subject_account_query.filter(SystemReceiptAccount.account_type.in_(["BANK_TRANSFER", "BANK"]))
+        elif normalized_account_type is not None:
+            subject_account_query = subject_account_query.filter(SystemReceiptAccount.account_type == normalized_account_type)
+        subject_accounts = subject_account_query.all()
     elif fallback_account is not None:
-        subject_accounts = _receipt_accounts_for_subject(db, fallback_account)
+        subject_accounts = _receipt_accounts_for_subject(db, fallback_account, account_type=normalized_account_type)
     else:
         subject_accounts = []
     for subject_account in subject_accounts:
@@ -869,11 +905,23 @@ def _apply_business_subject_filter(
             account_filters.append(and_(*conditions))
     raw_filters = []
     if business_subject_id is not None:
-        raw_filters.extend(
-            [
-                FinanceFundLedger.raw_payload["businessSubjectId"].as_string() == str(business_subject_id),
-                FinanceFundLedger.raw_payload["business_subject_id"].as_string() == str(business_subject_id),
+        subject_conditions = [
+            FinanceFundLedger.raw_payload["businessSubjectId"].as_string() == str(business_subject_id),
+            FinanceFundLedger.raw_payload["business_subject_id"].as_string() == str(business_subject_id),
+        ]
+        if normalized_account_type is not None:
+            subject_conditions = [
+                and_(
+                    condition,
+                    or_(
+                        FinanceFundLedger.raw_payload["accountType"].as_string() == normalized_account_type,
+                        FinanceFundLedger.raw_payload["account_type"].as_string() == normalized_account_type,
+                    ),
+                )
+                for condition in subject_conditions
             ]
+        raw_filters.extend(
+            subject_conditions
         )
     filters = [*account_filters, *raw_filters]
     if not filters:
@@ -904,6 +952,7 @@ def create_income_fund_ledger(
     amount_decimal = _to_decimal(amount)
     if amount_decimal <= Decimal("0"):
         raise AppError("FINANCE-LEDGER-AMOUNT-001", "流水金额必须大于0", 400)
+    account_type = _normalize_receipt_account_type(account.account_type) or "BANK_TRANSFER"
     ledger = FinanceFundLedger(
         ledger_no=_generate_biz_no(db, FinanceFundLedger, "ledger_no", "FL"),
         direction="INCOME",
@@ -915,8 +964,8 @@ def create_income_fund_ledger(
         counterparty_name=_normalize_text(counterparty_name),
         enterprise_id=channel.source_id if channel and channel.source_type == "B_CONTRACT" else None,
         channel_id=channel.id if channel else None,
-        pay_method="BANK_TRANSFER",
-        pay_channel="BANK_TRANSFER",
+        pay_method=account_type,
+        pay_channel=account_type,
         account_name=account.account_name,
         account_no_masked=account.account_no_masked or _mask_account_no(account.account_no),
         transaction_no=_normalize_text(transaction_no),
@@ -926,6 +975,7 @@ def create_income_fund_ledger(
         unsettled_amount=float(amount_decimal),
         raw_payload={
             "receiptAccountId": account.id,
+            "accountType": account_type,
             "bankName": account.bank_name,
             "businessSubjectId": account.business_subject_id,
             "businessSubjectName": account.business_subject_name,
@@ -963,6 +1013,7 @@ def _matchable_fund_ledgers_query(
     *,
     receipt_account_id: int | None = None,
     business_subject_id: int | None = None,
+    account_type: str | None = None,
     channel_id: int | None = None,
     keyword: str | None = None,
     ledger_no: str | None = None,
@@ -985,7 +1036,7 @@ def _matchable_fund_ledgers_query(
         account = _receipt_account_or_404(db, receipt_account_id)
         query = _apply_receipt_subject_filter(query, db, account)
     elif business_subject_id is not None:
-        query = _apply_business_subject_filter(query, db, business_subject_id)
+        query = _apply_business_subject_filter(query, db, business_subject_id, account_type=account_type)
     if channel_id is not None:
         query = query.filter(or_(FinanceFundLedger.channel_id.is_(None), FinanceFundLedger.channel_id == channel_id))
     if ledger_no:
@@ -1009,6 +1060,7 @@ def list_matchable_fund_ledgers(
     *,
     receipt_account_id: int | None = None,
     business_subject_id: int | None = None,
+    account_type: str | None = None,
     channel_id: int | None = None,
     keyword: str | None = None,
     ledger_no: str | None = None,
@@ -1021,6 +1073,7 @@ def list_matchable_fund_ledgers(
         current_user,
         receipt_account_id=receipt_account_id,
         business_subject_id=business_subject_id,
+        account_type=account_type,
         channel_id=channel_id,
         keyword=keyword,
         ledger_no=ledger_no,
@@ -1265,8 +1318,8 @@ def link_c_order_fund_ledger(
     )
     if order is None:
         raise AppError("FINANCE-C-ORDER-FUND-LEDGER-404", "订单不存在", 404)
-    if order.deal_pay_method != "BANK_TRANSFER":
-        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-001", "只有对公转账订单可以关联流水", 400)
+    if order.deal_pay_method not in LEDGER_DEAL_PAY_METHODS:
+        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-001", "只有扫码支付和对公转账订单可以关联流水", 400)
     if order.payment_status != "UNPAID":
         raise AppError("FINANCE-C-ORDER-FUND-LEDGER-009", "只有未支付订单可以关联流水", 400)
     if fund_ledger_id is None:
@@ -1356,8 +1409,8 @@ def batch_link_c_order_fund_ledger(
     channels_by_order: dict[int, SystemOrderChannel | None] = {}
     for order_id in normalized_order_ids:
         order = order_map[order_id]
-        if order.deal_pay_method != "BANK_TRANSFER":
-            raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-004", f"订单【{order.order_no}】不是对公转账订单", 400)
+        if order.deal_pay_method not in LEDGER_DEAL_PAY_METHODS:
+            raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-004", f"订单【{order.order_no}】不是扫码支付或对公转账订单", 400)
         if order.payment_status != "UNPAID":
             raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-009", f"订单【{order.order_no}】不是未支付订单", 400)
         channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.id == order.channel_id, SystemOrderChannel.is_deleted.is_(False)).first() if order.channel_id else None

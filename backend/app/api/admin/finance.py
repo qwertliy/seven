@@ -178,6 +178,7 @@ def create_income_fund_ledger_route(
 def list_matchable_fund_ledgers_route(
     receipt_account_id: int | None = Query(default=None, alias="receiptAccountId"),
     business_subject_id: int | None = Query(default=None, alias="businessSubjectId"),
+    account_type: str | None = Query(default=None, alias="accountType"),
     channel_id: int | None = Query(default=None, alias="channelId"),
     keyword: str | None = Query(default=None),
     ledger_no: str | None = Query(default=None, alias="ledgerNo"),
@@ -192,6 +193,7 @@ def list_matchable_fund_ledgers_route(
         current_user,
         receipt_account_id=receipt_account_id,
         business_subject_id=business_subject_id,
+        account_type=account_type,
         channel_id=channel_id,
         keyword=keyword,
         ledger_no=ledger_no,

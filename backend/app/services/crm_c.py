@@ -160,6 +160,7 @@ C_ORDER_RELATED_APPROVAL_LABELS = {
 }
 
 DEAL_PAY_METHODS = {"ONLINE", "SCAN_PAY", "BANK_TRANSFER", "FREE_SERVICE"}
+LEDGER_DEAL_PAY_METHODS = {"SCAN_PAY", "BANK_TRANSFER"}
 C_ORDER_SORT_FIELDS = {"createdAt"}
 C_ORDER_SORT_ORDERS = {"ascend", "descend"}
 C_ORDER_ROW_OPERATION_SCOPE_PERMISSIONS = (
@@ -1011,19 +1012,36 @@ def _default_business_subject_or_404(db: Session) -> SystemInvoiceSubject:
     return subject
 
 
-def _active_receipt_account_for_subject_or_404(db: Session, subject_id: int | None) -> SystemReceiptAccount:
+def _normalize_receipt_account_type(account_type: str | None) -> str | None:
+    """Normalize legacy receipt account types."""
+    if not account_type:
+        return None
+    normalized = account_type.strip().upper()
+    return "BANK_TRANSFER" if normalized == "BANK" else normalized
+
+
+def _active_receipt_account_for_subject_or_404(
+    db: Session,
+    subject_id: int | None,
+    *,
+    account_type: str | None = None,
+) -> SystemReceiptAccount:
     """Return the default active receipt account under one business subject."""
     subject = _active_business_subject_or_404(db, subject_id)
-    account = (
+    normalized_account_type = _normalize_receipt_account_type(account_type)
+    query = (
         db.query(SystemReceiptAccount)
         .filter(
             SystemReceiptAccount.business_subject_id == subject.id,
             SystemReceiptAccount.is_deleted.is_(False),
             SystemReceiptAccount.status == "ACTIVE",
         )
-        .order_by(SystemReceiptAccount.is_default.desc(), SystemReceiptAccount.created_at.desc(), SystemReceiptAccount.id.desc())
-        .first()
     )
+    if normalized_account_type == "BANK_TRANSFER":
+        query = query.filter(SystemReceiptAccount.account_type.in_(["BANK_TRANSFER", "BANK"]))
+    elif normalized_account_type is not None:
+        query = query.filter(SystemReceiptAccount.account_type == normalized_account_type)
+    account = query.order_by(SystemReceiptAccount.is_default.desc(), SystemReceiptAccount.created_at.desc(), SystemReceiptAccount.id.desc()).first()
     if account is None:
         raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-001", "该支付主体未配置启用中的到账账户", 400)
     return account
@@ -7693,7 +7711,8 @@ def confirm_c_deal(
         )
         if channel is None:
             raise AppError("CRM-C-DEAL-CHANNEL-001", "请选择已审核通过且启用的成交渠道", 400)
-    if deal_pay_method == "BANK_TRANSFER":
+    if deal_pay_method in LEDGER_DEAL_PAY_METHODS:
+        expected_receipt_account_type = "SCAN_PAY" if deal_pay_method == "SCAN_PAY" else "BANK_TRANSFER"
         if payload.receipt_account_id is not None:
             receipt_account = (
                 db.query(SystemReceiptAccount)
@@ -7706,8 +7725,14 @@ def confirm_c_deal(
             )
             if receipt_account is None:
                 raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-002", "请选择启用中的到账账户", 400)
+            if _normalize_receipt_account_type(receipt_account.account_type) != expected_receipt_account_type:
+                raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-003", "请选择与支付方式匹配的到账账户", 400)
         else:
-            receipt_account = _active_receipt_account_for_subject_or_404(db, payload.business_subject_id)
+            receipt_account = _active_receipt_account_for_subject_or_404(
+                db,
+                payload.business_subject_id,
+                account_type=expected_receipt_account_type,
+            )
     if payload.supplier_product_price_id:
         supplier_price = (
             db.query(SystemSupplierProductPrice)
@@ -7742,16 +7767,21 @@ def confirm_c_deal(
             raise AppError("CRM-C-DEAL-SERVICE-FIRST-001", "免费服务不能同时申请先服务后收费", 400)
         if not service_first_reason:
             raise AppError("CRM-C-DEAL-SERVICE-FIRST-002", "先服务后收费必须填写申请原因", 400)
-    if deal_pay_method == "BANK_TRANSFER" and not service_first and payload.fund_ledger_id is None and not payload.skip_fund_ledger_link:
-        raise AppError("CRM-C-DEAL-FUND-LEDGER-007", "对公转账成交必须选择关联收款流水", 400)
+    if deal_pay_method in LEDGER_DEAL_PAY_METHODS and not service_first and payload.fund_ledger_id is None and not payload.skip_fund_ledger_link:
+        raise AppError("CRM-C-DEAL-FUND-LEDGER-007", "当前支付方式必须选择关联收款流水", 400)
     if payload.fund_ledger_id is not None:
-        if deal_pay_method != "BANK_TRANSFER":
-            raise AppError("CRM-C-DEAL-FUND-LEDGER-001", "只有对公转账可以选择收款流水", 400)
+        if deal_pay_method not in LEDGER_DEAL_PAY_METHODS:
+            raise AppError("CRM-C-DEAL-FUND-LEDGER-001", "只有扫码支付和对公转账可以选择收款流水", 400)
         if service_first:
             raise AppError("CRM-C-DEAL-FUND-LEDGER-003", "已关联实际到账流水的订单不能同时选择先服务后收费", 400)
         ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == payload.fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
         if ledger is None:
             raise AppError("CRM-C-DEAL-FUND-LEDGER-004", "选择的收款流水不存在", 404)
+        if receipt_account is not None:
+            from app.services.finance import _ledger_account_matches_receipt_subject
+
+            if not _ledger_account_matches_receipt_subject(db, ledger, receipt_account):
+                raise AppError("CRM-C-DEAL-FUND-LEDGER-006", "请选择当前支付主体和支付方式对应的收款流水", 400)
         expected_amount = deposit_amount if deposit_enabled and deposit_amount is not None else (calculated_order_amount if calculated_order_amount is not None else payload.amount)
         if _money(ledger.unsettled_amount) < _money(expected_amount):
             raise AppError("CRM-C-DEAL-FUND-LEDGER-005", "流水剩余可匹配金额不足以覆盖本次匹配金额", 400)
@@ -7761,7 +7791,7 @@ def confirm_c_deal(
         _active_business_subject_or_404(db, receipt_account.business_subject_id)
     payment_business_subject = None
     payment_business_subject_id = payload.business_subject_id
-    if deal_pay_method == "BANK_TRANSFER" and receipt_account is not None:
+    if deal_pay_method in LEDGER_DEAL_PAY_METHODS and receipt_account is not None:
         if payment_business_subject_id is not None and payment_business_subject_id != receipt_account.business_subject_id:
             raise AppError("CRM-C-DEAL-BUSINESS-SUBJECT-002", "支付主体与到账账户所属主体不一致", 400)
     if payment_business_subject_id is not None and deal_pay_method in {"ONLINE", "SCAN_PAY", "BANK_TRANSFER"}:

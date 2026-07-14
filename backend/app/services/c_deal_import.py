@@ -170,8 +170,8 @@ def _resolve_c_deal_import_row(db: Session, row: CDealImportRowPayload) -> tuple
         errors.append("培训费和鉴定费合计必须大于0")
     if deal_pay_method in {"ONLINE", "SCAN_PAY", "BANK_TRANSFER"} and not business_subject_name:
         errors.append("支付主体不能为空")
-    if deal_pay_method == "BANK_TRANSFER" and not row.service_first and not fund_ledger_no:
-        errors.append("对公转账且非先服务后收费时，到账流水号不能为空")
+    if deal_pay_method in {"SCAN_PAY", "BANK_TRANSFER"} and not row.service_first and not fund_ledger_no:
+        errors.append("扫码支付或对公转账且非先服务后收费时，到账流水号不能为空")
 
     site = None
     if site_name:

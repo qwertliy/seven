@@ -26,6 +26,10 @@ function orderReceiptSubjectId(order: COrderItem) {
   return order.paymentBusinessSubjectId;
 }
 
+function normalizeReceiptAccountType(value?: string) {
+  return value === "BANK" || !value ? "BANK_TRANSFER" : value;
+}
+
 function COrderFundLedgerApprovalModal({ open, orders, onClose, onSubmitted }: Props) {
   const [messageApi, contextHolder] = message.useMessage();
   const [submitting, setSubmitting] = useState(false);
@@ -42,13 +46,27 @@ function COrderFundLedgerApprovalModal({ open, orders, onClose, onSubmitted }: P
     () => Array.from(new Set(selectedOrders.map((item) => orderReceiptSubjectId(item)).filter(Boolean))),
     [selectedOrders],
   );
-  const canUseReceiptSubject = receiptSubjectIds.length === 1 || (receiptSubjectIds.length === 0 && receiptAccountIds.length <= 1);
+  const receiptAccountTypes = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          selectedOrders
+            .map((item) => normalizeReceiptAccountType(item.receiptAccountSnapshot?.accountType))
+            .filter(Boolean),
+        ),
+      ),
+    [selectedOrders],
+  );
+  const canUseReceiptSubject =
+    receiptAccountTypes.length <= 1 &&
+    (receiptSubjectIds.length === 1 || (receiptSubjectIds.length === 0 && receiptAccountIds.length <= 1));
   const receiptAccountAnchorId = receiptAccountIds[0];
   const title = selectedOrders.length > 1 ? `批量关联流水（${selectedOrders.length} 单）` : "关联流水";
   const receiptAccountSummary = useMemo(() => {
     const selectedReceiptAccounts = selectedOrders.map((item) => item.receiptAccountSnapshot).filter(Boolean);
     const subjectNames = Array.from(new Set(selectedReceiptAccounts.map((item) => item?.businessSubjectName).filter(Boolean)));
     if (!selectedOrders.length) return "-";
+    if (receiptAccountTypes.length > 1) return "请选择支付方式账户类型一致的订单";
     if (subjectNames.length > 1) return "请选择收款主体一致的订单";
     if (subjectNames.length === 1) {
       const accountCount = new Set(selectedReceiptAccounts.map((item) => item?.id || item?.accountNoMasked || item?.accountName).filter(Boolean)).size;
@@ -57,7 +75,7 @@ function COrderFundLedgerApprovalModal({ open, orders, onClose, onSubmitted }: P
     return selectedReceiptAccounts.length === 1
       ? [selectedReceiptAccounts[0]?.accountName, selectedReceiptAccounts[0]?.bankName, selectedReceiptAccounts[0]?.accountNoMasked].filter(Boolean).join(" / ")
       : "请选择收款主体一致的订单";
-  }, [selectedOrders]);
+  }, [receiptAccountTypes.length, selectedOrders]);
   const channelSummary = useMemo(() => {
     const names = Array.from(new Set(selectedOrders.map((item) => item.channelName).filter(Boolean)));
     if (!selectedOrders.length) return "-";

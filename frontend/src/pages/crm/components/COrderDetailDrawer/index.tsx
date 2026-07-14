@@ -492,7 +492,7 @@ function COrderDetailDrawer({
               </Button>
             </PermissionControl>
           ) : null}
-          {detailOrder?.dealPayMethod === "BANK_TRANSFER" && detailOrder?.paymentStatus === "UNPAID" ? (
+          {["SCAN_PAY", "BANK_TRANSFER"].includes(detailOrder?.dealPayMethod || "") && detailOrder?.paymentStatus === "UNPAID" ? (
             <PermissionControl permission="crm:c-deal:fund-ledger-apply">
               <Button type="primary" onClick={() => setFundLedgerApprovalOpen(true)}>
                 关联流水
