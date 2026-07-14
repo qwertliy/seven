@@ -6,6 +6,7 @@ import DataTable from "@/components/DataTable";
 import MaskedCopyText from "@/components/MaskedCopyText";
 import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
+import useAuth from "@/components/auth/useAuth";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import {
@@ -68,6 +69,7 @@ type TabKey = "pending" | "pendingConfirm" | "assigned";
 type AssignedDateRangeValue = [Dayjs, Dayjs] | null;
 type AssignedDateRangeShortcutKey = (typeof ASSIGNED_DATE_RANGE_OPTIONS)[number]["key"];
 type AssignedDateRangeKey = "all" | AssignedDateRangeShortcutKey | undefined;
+type PendingConfirmDateRangeKey = AssignedDateRangeKey;
 
 type ClassAssignmentStats = {
   pendingCount: number;
@@ -136,6 +138,7 @@ function assignedDateRangeFor(key: AssignedDateRangeShortcutKey): AssignedDateRa
 }
 
 function ClassAssignmentPage() {
+  const { user } = useAuth();
   const [messageApi, contextHolder] = message.useMessage();
   const [pendingFilterForm] = Form.useForm();
   const [pendingConfirmFilterForm] = Form.useForm();
@@ -158,13 +161,17 @@ function ClassAssignmentPage() {
   const [ruleOptions, setRuleOptions] = useState<EducationClassRuleItem[]>([]);
   const [classOptions, setClassOptions] = useState<EducationClassItem[]>([]);
   const [headTeacherOptions, setHeadTeacherOptions] = useState<SystemUserOption[]>([]);
+  const currentUserId = user?.id;
   const [assignedDateRangeKey, setAssignedDateRangeKey] = useState<AssignedDateRangeKey>("all");
   const [assignedDateRange, setAssignedDateRange] = useState<AssignedDateRangeValue>(null);
+  const [pendingConfirmDateRangeKey, setPendingConfirmDateRangeKey] = useState<PendingConfirmDateRangeKey>("all");
+  const [pendingConfirmDateRange, setPendingConfirmDateRange] = useState<AssignedDateRangeValue>(null);
   const [batchRetrying, setBatchRetrying] = useState(false);
   const [backfilling, setBackfilling] = useState(false);
   const [retryingRecordId, setRetryingRecordId] = useState<number | null>(null);
   const [batchAssigning, setBatchAssigning] = useState(false);
   const [batchConfirming, setBatchConfirming] = useState(false);
+  const [confirmingRecordId, setConfirmingRecordId] = useState<number | null>(null);
   const [assignModalOpen, setAssignModalOpen] = useState(false);
   const [assignMode, setAssignMode] = useState<AssignMode>("assign");
   const [assignRecordIds, setAssignRecordIds] = useState<number[]>([]);
@@ -207,7 +214,12 @@ function ClassAssignmentPage() {
       updateState((state) => ({ ...state, loading: true }));
       try {
         const values = form.getFieldsValue();
-        const activeAssignedDateRange = nextAssignedDateRange === undefined ? assignedDateRange : nextAssignedDateRange;
+        const activeAssignedDateRange =
+          nextAssignedDateRange === undefined
+            ? isPendingConfirm
+              ? pendingConfirmDateRange
+              : assignedDateRange
+            : nextAssignedDateRange;
         const data = await fetchEducationClassAssignments({
           keyword: values.keyword,
           productName: values.productName?.trim(),
@@ -234,7 +246,7 @@ function ClassAssignmentPage() {
         throw error;
       }
     },
-    [assignedDateRange, assignedFilterForm, pendingConfirmFilterForm, pendingFilterForm],
+    [assignedDateRange, assignedFilterForm, pendingConfirmDateRange, pendingConfirmFilterForm, pendingFilterForm],
   );
 
   const refreshTab = useCallback(
@@ -339,10 +351,20 @@ function ClassAssignmentPage() {
       messageApi.warning("请选择待确认记录");
       return;
     }
+    const selectedItems = pendingConfirmState.items.filter((item) => pendingConfirmState.selectedRowKeys.includes(item.id));
+    const ownItems = selectedItems.filter((item) => item.headTeacherId === currentUserId);
+    if (selectedItems.length !== ownItems.length) {
+      messageApi.warning("只能确认分配给本人的待确认记录");
+      return;
+    }
+    if (!ownItems.length) {
+      messageApi.warning("只能确认分配给本人的待确认记录");
+      return;
+    }
     setBatchConfirming(true);
     try {
       const result = await batchConfirmEducationClassStudents({
-        recordIds: pendingConfirmState.selectedRowKeys.map(Number),
+        recordIds: ownItems.map((item) => item.id),
       });
       messageApi.success(`批量确认完成，成功${result.successCount}条`);
       clearSelectedKeys("pendingConfirm");
@@ -355,6 +377,30 @@ function ClassAssignmentPage() {
       setBatchConfirming(false);
     }
   }
+
+  const confirmRecord = useCallback(
+    async (record: EducationClassAssignmentRecord) => {
+      if (record.headTeacherId !== currentUserId) {
+        messageApi.warning("只能确认分配给本人的待确认记录");
+        return;
+      }
+      setConfirmingRecordId(record.id);
+      try {
+        const result = await batchConfirmEducationClassStudents({ recordIds: [record.id] });
+        if (result.successCount > 0) {
+          messageApi.success("确认接收完成");
+          await Promise.all([
+            loadStats(),
+            loadRecords("pendingConfirm", pendingConfirmState.page, pendingConfirmState.pageSize),
+            loadRecords("assigned", assignedState.page, assignedState.pageSize),
+          ]);
+        }
+      } finally {
+        setConfirmingRecordId(null);
+      }
+    },
+    [assignedState.page, assignedState.pageSize, currentUserId, loadRecords, loadStats, messageApi, pendingConfirmState.page, pendingConfirmState.pageSize],
+  );
 
   useEffect(() => {
     void loadProducts();
@@ -387,6 +433,29 @@ function ClassAssignmentPage() {
     setAssignedDateRange(null);
     await refreshTab("assigned", 1, assignedState.pageSize, null);
   }, [assignedFilterForm, assignedState.pageSize, refreshTab]);
+
+  const applyPendingConfirmDateRangeShortcut = useCallback(
+    async (key: AssignedDateRangeShortcutKey) => {
+      const nextRange = assignedDateRangeFor(key);
+      setPendingConfirmDateRangeKey(key);
+      setPendingConfirmDateRange(nextRange);
+      await refreshTab("pendingConfirm", 1, pendingConfirmState.pageSize, nextRange);
+    },
+    [pendingConfirmState.pageSize, refreshTab],
+  );
+
+  const applyPendingConfirmDateRangeAll = useCallback(async () => {
+    setPendingConfirmDateRangeKey("all");
+    setPendingConfirmDateRange(null);
+    await refreshTab("pendingConfirm", 1, pendingConfirmState.pageSize, null);
+  }, [pendingConfirmState.pageSize, refreshTab]);
+
+  const resetPendingConfirmFilters = useCallback(async () => {
+    pendingConfirmFilterForm.resetFields();
+    setPendingConfirmDateRangeKey("all");
+    setPendingConfirmDateRange(null);
+    await refreshTab("pendingConfirm", 1, pendingConfirmState.pageSize, null);
+  }, [pendingConfirmFilterForm, pendingConfirmState.pageSize, refreshTab]);
 
   const sharedColumns: TableColumnsType<EducationClassAssignmentRecord> = useMemo(
     () => [
@@ -501,8 +570,26 @@ function ClassAssignmentPage() {
   );
 
   const pendingConfirmColumns: TableColumnsType<EducationClassAssignmentRecord> = useMemo(
-    () => sharedColumns,
-    [sharedColumns],
+    () => [
+      ...sharedColumns,
+      {
+        title: "操作",
+        key: "actions",
+        width: 140,
+        render: (_, record) => (
+          <div className="prototype-table-actions">
+            <PermissionControl permission="education:class-assignment:batch-confirm">
+              {record.headTeacherId === currentUserId ? (
+                <Button size="small" color="default" variant="filled" loading={confirmingRecordId === record.id} onClick={() => void confirmRecord(record)}>
+                  确认接收
+                </Button>
+              ) : null}
+            </PermissionControl>
+          </div>
+        ),
+      },
+    ],
+    [confirmRecord, confirmingRecordId, currentUserId, sharedColumns],
   );
 
   function filterFormNode(tab: TabKey) {
@@ -515,12 +602,12 @@ function ClassAssignmentPage() {
     return (
       <>
         <Form form={form} className="prototype-filter-card" onKeyDown={submitOnEnter(() => refreshTab(tab, 1, current.pageSize))}>
-          <div className={isAssigned ? "grid grid-cols-1 gap-4 md:grid-cols-5" : "grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,0.95fr)_minmax(0,0.95fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"}>
+          <div className={isAssigned || isPendingConfirm ? "grid grid-cols-1 gap-4 md:grid-cols-5" : "grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,0.95fr)_minmax(0,0.95fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"}>
             <Form.Item name="keyword" label="关键词" className="mb-0">
               <Input allowClear placeholder="订单号 / 学员 / 手机号" />
             </Form.Item>
             <Form.Item name="productName" label="产品名称" className="mb-0">
-              <Input allowClear placeholder="输入产品名称模糊匹配" />
+              <Input allowClear placeholder="输入中文名称模糊匹配" />
             </Form.Item>
             <Form.Item name="productId" label="产品" className="mb-0">
               <Select
@@ -580,18 +667,22 @@ function ClassAssignmentPage() {
             ) : null}
           </div>
         </Form>
-        {isAssigned ? (
+        {isAssigned || isPendingConfirm ? (
           <div className="crm-created-shortcut-bar" style={{ margin: "0 0 16px" }}>
             <div className="flex flex-wrap gap-2">
-              <Button size="small" type={assignedDateRangeKey === "all" ? "primary" : "default"} onClick={() => void applyAssignedDateRangeAll()}>
+              <Button
+                size="small"
+                type={(isAssigned ? assignedDateRangeKey : pendingConfirmDateRangeKey) === "all" ? "primary" : "default"}
+                onClick={() => void (isAssigned ? applyAssignedDateRangeAll() : applyPendingConfirmDateRangeAll())}
+              >
                 全部
               </Button>
               {ASSIGNED_DATE_RANGE_OPTIONS.map((option) => (
                 <Button
                   key={option.key}
                   size="small"
-                  type={assignedDateRangeKey === option.key ? "primary" : "default"}
-                  onClick={() => void applyAssignedDateRangeShortcut(option.key)}
+                  type={(isAssigned ? assignedDateRangeKey : pendingConfirmDateRangeKey) === option.key ? "primary" : "default"}
+                  onClick={() => void (isAssigned ? applyAssignedDateRangeShortcut(option.key) : applyPendingConfirmDateRangeShortcut(option.key))}
                 >
                   {option.label}
                 </Button>
@@ -599,17 +690,22 @@ function ClassAssignmentPage() {
             </div>
             <DatePicker.RangePicker
               className="crm-created-range-picker"
-              value={assignedDateRange}
+              value={isAssigned ? assignedDateRange : pendingConfirmDateRange}
               onChange={(value) => {
-                setAssignedDateRangeKey(value ? undefined : "all");
-                setAssignedDateRange(value as AssignedDateRangeValue);
+                if (isAssigned) {
+                  setAssignedDateRangeKey(value ? undefined : "all");
+                  setAssignedDateRange(value as AssignedDateRangeValue);
+                  return;
+                }
+                setPendingConfirmDateRangeKey(value ? undefined : "all");
+                setPendingConfirmDateRange(value as AssignedDateRangeValue);
               }}
             />
             <div className="crm-created-shortcut-actions">
-              <Button type="primary" onClick={() => refreshTab("assigned", 1, assignedState.pageSize)}>
+              <Button type="primary" onClick={() => refreshTab(tab, 1, current.pageSize)}>
                 查询
               </Button>
-              <Button onClick={() => void resetAssignedFilters()}>重置</Button>
+              <Button onClick={() => void (isAssigned ? resetAssignedFilters() : resetPendingConfirmFilters())}>重置</Button>
             </div>
           </div>
         ) : null}
@@ -631,7 +727,12 @@ function ClassAssignmentPage() {
             preserveSelectedRowKeys: true,
             onChange: (keys) => updateSelectedKeys(tab, keys),
             getCheckboxProps: (record) => ({
-              disabled: tab === "pending" ? record.status !== "FAILED" : tab === "pendingConfirm" ? record.status !== "PENDING_CONFIRM" : record.status === "FAILED",
+              disabled:
+                tab === "pending"
+                  ? record.status !== "FAILED"
+                  : tab === "pendingConfirm"
+                    ? record.status !== "PENDING_CONFIRM" || record.headTeacherId !== currentUserId
+                    : record.status === "FAILED",
             }),
           }}
           pagination={{ current: current.page, pageSize: current.pageSize, total: current.total, showSizeChanger: true }}

@@ -2793,17 +2793,25 @@ def list_class_assignment_records(
         query = query.filter(EducationClassAssignmentRecord.head_teacher_id == head_teacher_id)
     assigned_start = _parse_assignment_time_boundary(assigned_at_start)
     assigned_end = _parse_assignment_time_boundary(assigned_at_end)
-    if assigned_start is not None:
-        query = query.filter(EducationClassAssignmentRecord.handled_at >= assigned_start)
-    if assigned_end is not None:
-        query = query.filter(EducationClassAssignmentRecord.handled_at <= assigned_end)
     if status:
         query = query.filter(EducationClassAssignmentRecord.status == status)
     elif assignment_scope == "PENDING":
+        if assigned_start is not None:
+            query = query.filter(EducationClassAssignmentRecord.created_at >= assigned_start)
+        if assigned_end is not None:
+            query = query.filter(EducationClassAssignmentRecord.created_at <= assigned_end)
         query = query.filter(EducationClassAssignmentRecord.status == "FAILED")
     elif assignment_scope == "PENDING_CONFIRM":
+        if assigned_start is not None:
+            query = query.filter(EducationClassAssignmentRecord.created_at >= assigned_start)
+        if assigned_end is not None:
+            query = query.filter(EducationClassAssignmentRecord.created_at <= assigned_end)
         query = query.filter(EducationClassAssignmentRecord.status == "PENDING_CONFIRM")
     elif assignment_scope == "ASSIGNED":
+        if assigned_start is not None:
+            query = query.filter(EducationClassAssignmentRecord.handled_at >= assigned_start)
+        if assigned_end is not None:
+            query = query.filter(EducationClassAssignmentRecord.handled_at <= assigned_end)
         query = query.filter(EducationClassAssignmentRecord.status.in_(["SUCCESS", "IGNORED"]))
     total = query.count()
     rows = (
@@ -2929,10 +2937,11 @@ def batch_confirm_class_assignment_records(
         .order_by(EducationClassAssignmentRecord.id.asc())
         .all()
     )
+    rows = [row for row in rows if row.head_teacher_id == operator.id]
     found_ids = {item.id for item in rows}
     missing_ids = [record_id for record_id in record_ids if record_id not in found_ids]
     if missing_ids:
-        raise AppError("EDU-CLASS-ASSIGNMENT-BATCH-CONFIRM-NOT-FOUND-001", f"待确认记录不存在：{missing_ids[:10]}", 404)
+        raise AppError("EDU-CLASS-ASSIGNMENT-CONFIRM-FORBIDDEN-001", "只能确认分配给本人的待确认记录", 403)
 
     results: list[dict[str, Any]] = []
     success_count = 0
@@ -2941,7 +2950,7 @@ def batch_confirm_class_assignment_records(
     for record in rows:
         try:
             class_item = _get_class_or_404(db, record.class_id)
-            if record.head_teacher_id and record.head_teacher_id != operator.id:
+            if record.head_teacher_id != operator.id:
                 raise AppError("EDU-CLASS-ASSIGNMENT-CONFIRM-FORBIDDEN-001", "只能确认分配给本人的待确认记录", 403)
             order = db.query(COrder).filter(COrder.id == record.order_id, COrder.is_deleted.is_(False)).first()
             student = db.query(Student).filter(Student.id == record.student_id, Student.is_deleted.is_(False)).first() if record.student_id else None

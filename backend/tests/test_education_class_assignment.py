@@ -285,6 +285,53 @@ def test_list_class_assignments_can_filter_pending_confirm_records() -> None:
         db.close()
 
 
+def test_list_class_assignments_filters_pending_confirm_by_created_time() -> None:
+    """Verify pending-confirm records are filtered by created time instead of handled time."""
+    db = _db_session()
+    try:
+        db.add_all(
+            [
+                EducationClassAssignmentRecord(
+                    order_id=1,
+                    order_no="QDPEL000041",
+                    product_name_snapshot="中级消防设施操作员监控方向",
+                    status="PENDING_CONFIRM",
+                    retry_count=0,
+                    created_at=datetime(2026, 7, 13, 10, 0, 0),
+                    handled_at=datetime(2026, 7, 14, 10, 0, 0),
+                    source="MANUAL_ASSIGN",
+                    is_deleted=False,
+                ),
+                EducationClassAssignmentRecord(
+                    order_id=2,
+                    order_no="QDPEL000042",
+                    product_name_snapshot="中级消防设施操作员维保方向",
+                    status="PENDING_CONFIRM",
+                    retry_count=0,
+                    created_at=datetime(2026, 7, 1, 10, 0, 0),
+                    handled_at=datetime(2026, 7, 14, 10, 0, 0),
+                    source="MANUAL_ASSIGN",
+                    is_deleted=False,
+                ),
+            ]
+        )
+        db.commit()
+
+        rows, total = booking.list_class_assignment_records(
+            db,
+            assignment_scope="PENDING_CONFIRM",
+            assigned_at_start="2026-07-13T00:00:00",
+            assigned_at_end="2026-07-13T23:59:59",
+            page=1,
+            page_size=10,
+        )
+
+        assert total == 1
+        assert [row.order_no for row in rows] == ["QDPEL000041"]
+    finally:
+        db.close()
+
+
 def test_batch_confirm_class_assignments_moves_records_to_assigned_state() -> None:
     """Verify waiting-confirm records can be batch confirmed into the assigned state."""
     db = _db_session()
@@ -351,6 +398,46 @@ def test_batch_confirm_class_assignments_moves_records_to_assigned_state() -> No
         assert [row.status for row in confirmed_rows] == ["IGNORED", "IGNORED"]
         assert all(row.handled_by == 11 for row in confirmed_rows)
         assert [order.teaching_class_id for order in db.query(COrder).order_by(COrder.id).all()] == [88, 88]
+    finally:
+        db.close()
+
+
+def test_batch_confirm_class_assignments_rejects_other_teachers_records() -> None:
+    """Verify batch confirm refuses records owned by another head teacher."""
+    db = _db_session()
+    try:
+        student = Student(id=1, student_no="STU000001", student_name="学员A", phone="13800000001", student_status="ACTIVE", is_deleted=False)
+        order = COrder(id=1, order_no="QDPEL000051", student_id=1, customer_name="学员A", product_name="监控产品", amount=0, payment_status="PAID", status="COMPLETED", order_effect_status="VALID", is_deleted=False)
+        record = EducationClassAssignmentRecord(
+            order_id=1,
+            order_no="QDPEL000051",
+            student_id=1,
+            student_name_snapshot="学员A",
+            phone_snapshot="13800000001",
+            product_name_snapshot="中级消防设施操作员监控方向",
+            status="PENDING_CONFIRM",
+            class_id=88,
+            class_name_snapshot="一班",
+            head_teacher_id=11,
+            head_teacher_name_snapshot="教务A",
+            retry_count=0,
+            source="MANUAL_ASSIGN",
+            is_deleted=False,
+        )
+        clazz = EducationClass(id=88, class_name="一班", class_no="CLS0001", head_teacher_id=11, head_teacher_name="教务A", generation_method="MANUAL", status="ACTIVE", student_count=0, capacity=50, auto_assign_enabled=False, is_deleted=False)
+        db.add_all([student, order, record, clazz])
+        db.commit()
+
+        operator = SimpleNamespace(id=99, real_name="班主任B", username="teacherB")
+        with pytest.raises(AppError) as exc_info:
+            booking.batch_confirm_class_assignment_records(
+                db,
+                SimpleNamespace(record_ids=[record.id]),
+                operator,
+            )
+
+        assert exc_info.value.status_code == 403
+        assert "只能确认分配给本人的待确认记录" in str(exc_info.value)
     finally:
         db.close()
 
