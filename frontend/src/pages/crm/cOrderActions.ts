@@ -45,7 +45,36 @@ export function canShowCOrderOnlinePay(order?: COrderItem | null) {
   if (order.status === "FREE_SERVICE") return false;
   if (order.paymentStatus === "PAID" || order.paymentStatus === "FREE_SERVICE") return false;
   if (!PAYABLE_ORDER_STATUSES.has(order.status)) return false;
+  if (order.status === "EFFECTIVE_PENDING_PAYMENT" && !order.dealPayMethod) return false;
   return (order.dealPayMethod || "ONLINE") === "ONLINE";
+}
+
+/**
+ * Return the outstanding amount that can be matched by receivable ledger confirmation.
+ */
+export function cOrderReceivableAmount(order?: COrderItem | null) {
+  if (!order) return 0;
+  return Math.max(
+    0,
+    Number(
+      order.unpaidAmount ??
+        Number(order.amount || 0) - Number(order.paidAmount || 0),
+    ),
+  );
+}
+
+/**
+ * Return whether a C-end order can confirm its receivable by matching a fund ledger.
+ */
+export function canLinkCOrderReceivable(order?: COrderItem | null) {
+  if (!order) return false;
+  const outstandingAmount = cOrderReceivableAmount(order);
+  if (outstandingAmount <= 0) return false;
+  if (order.status === "PARTIAL_PAID" && Number(order.paidAmount || 0) > 0) return true;
+  return (
+    order.status === "EFFECTIVE_PENDING_PAYMENT" &&
+    ["UNPAID", "PARTIAL"].includes(order.paymentStatus || "")
+  );
 }
 
 /**

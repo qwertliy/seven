@@ -20,7 +20,7 @@ from app.models.approval import (
     ApprovalTrigger,
 )
 from app.models.auth import UnifiedDepartment, UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import CContract, COrder, COrderFeeItem, COrderProductChangeApplication, COrderRefundApplication, CPaymentOrder, Contract, ContractEntity, ContractProduct, Customer, EnterpriseCustomer, FinanceAppraisalFeeApplicationItem, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
+from app.models.business import CContract, COrder, COrderFeeItem, COrderProductChangeApplication, COrderRefundApplication, COrderSkuItem, CPaymentOrder, Contract, ContractEntity, ContractProduct, Customer, EnterpriseCustomer, FinanceAppraisalFeeApplicationItem, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
 from app.services.feishu_approval import (
     find_feishu_user_id,
     find_local_user_by_feishu_identity,
@@ -2167,6 +2167,12 @@ def _order_ids_from_snapshot(instance: ApprovalInstance) -> list[int]:
     return result
 
 
+def _is_import_batch_instance(instance: ApprovalInstance) -> bool:
+    """Return whether one approval instance was created for imported batch orders."""
+    snapshot = instance.snapshot_json if isinstance(instance.snapshot_json, dict) else {}
+    return snapshot.get("sourceType") == "IMPORT_BATCH" or snapshot.get("source_type") == "IMPORT_BATCH"
+
+
 def _c_order_snapshot_item(
     db: Session,
     item: COrder,
@@ -2392,6 +2398,7 @@ def _build_c_service_first_snapshot(db: Session, item: COrder, applicant: Unifie
         "dealPayMethod": item.deal_pay_method,
         "channelName": db.query(SystemOrderChannel.channel_name).filter(SystemOrderChannel.id == item.channel_id).scalar() if item.channel_id else None,
         "serviceFirstReason": item.service_first_reason,
+        "serviceFirstAttachmentFiles": item.service_first_attachment_files or [],
         "ownerName": owner_name,
         "applicantName": applicant.real_name,
     }
@@ -2543,11 +2550,11 @@ def submit_c_order_import_batch_for_approval(
         elif biz_type == "crm_c_service_first":
             order.service_first_approval_instance_id = instance.id
         db.add(order)
-    service_first_notify_ids: list[int] = []
+    service_first_notify_instance: ApprovalInstance | None = None
     if runtime["finished"]:
         _finish_contract_instance(db, instance, "APPROVED", operator)
         if biz_type == "crm_c_service_first":
-            service_first_notify_ids = [item.id for item in orders]
+            service_first_notify_instance = instance
     else:
         for order in orders:
             if biz_type == "crm_c_free_service":
@@ -2558,8 +2565,8 @@ def submit_c_order_import_batch_for_approval(
     db.add(instance)
     db.commit()
     db.refresh(instance)
-    for order_id in service_first_notify_ids:
-        _notify_service_first_deal_success_after_commit(db, order_id, operator)
+    if service_first_notify_instance is not None:
+        _notify_service_first_approval_deal_success_after_commit(db, service_first_notify_instance, operator)
     if is_feishu_approval_enabled():
         sync_log = _create_sync_log(
             db,
@@ -2696,18 +2703,18 @@ def _sync_c_free_service_approval_state(
         ensure_c_order_effective_side_effects(db, order, operator, source="FREE_SERVICE_APPROVED")
     elif approval_status == "REJECTED":
         order.free_service_approval_status = "APPROVAL_REJECTED"
-        _cancel_c_order_after_creation_approval_finished(
+        _delete_c_order_after_creation_approval_finished(
             db,
             order,
-            reason="免费服务审批被驳回，系统自动取消订单",
+            reason="免费服务审批被驳回，系统自动删除订单",
             operator_id=operator_id,
         )
     elif approval_status == "CANCELED":
         order.free_service_approval_status = "CANCELED"
-        _cancel_c_order_after_creation_approval_finished(
+        _delete_c_order_after_creation_approval_finished(
             db,
             order,
-            reason="免费服务审批被撤回，系统自动取消订单",
+            reason="免费服务审批被撤回，系统自动删除订单",
             operator_id=operator_id,
         )
     db.add(order)
@@ -2733,18 +2740,18 @@ def _sync_c_service_first_approval_state(
         activate_service_first_order(db, order, operator)
     elif approval_status == "REJECTED":
         order.service_first_approval_status = "APPROVAL_REJECTED"
-        _cancel_c_order_after_creation_approval_finished(
+        _delete_c_order_after_creation_approval_finished(
             db,
             order,
-            reason="先服务后收费审批被驳回，系统自动取消订单",
+            reason="先服务后收费审批被驳回，系统自动删除订单",
             operator_id=operator_id,
         )
     elif approval_status == "CANCELED":
         order.service_first_approval_status = "CANCELED"
-        _cancel_c_order_after_creation_approval_finished(
+        _delete_c_order_after_creation_approval_finished(
             db,
             order,
-            reason="先服务后收费审批被撤回，系统自动取消订单",
+            reason="先服务后收费审批被撤回，系统自动删除订单",
             operator_id=operator_id,
         )
     db.add(order)
@@ -2786,50 +2793,68 @@ def _sync_c_order_low_price_approval_state(
 
         order.order_effect_status = "INVALID"
         order.order_effect_reason = LOW_PRICE_REJECTED_EFFECT_REASON
-        _cancel_c_order_after_creation_approval_finished(
-            db,
-            order,
-            reason="成交低价审批被驳回，系统自动取消订单",
-            operator_id=operator_id,
-        )
         if operator is not None:
             from app.services.c_order_refunds import create_low_price_rejected_auto_refund
 
             create_low_price_rejected_auto_refund(db, order, operator)
+        if order.payment_status in {"PAID", "PARTIAL", "REFUNDED"}:
+            _cancel_c_order_after_creation_approval_finished(
+                db,
+                order,
+                reason="成交低价审批被驳回，系统自动取消订单",
+                operator_id=operator_id,
+            )
+        else:
+            _delete_c_order_after_creation_approval_finished(
+                db,
+                order,
+                reason="成交低价审批被驳回，系统自动删除订单",
+                operator_id=operator_id,
+            )
     elif approval_status == "CANCELED":
         from app.services.crm_c import LOW_PRICE_CANCELED_EFFECT_REASON, LOW_PRICE_PENDING_EFFECT_REASON
 
         if order.order_effect_status == "PENDING_APPROVAL" and order.order_effect_reason == LOW_PRICE_PENDING_EFFECT_REASON:
             order.order_effect_status = "INVALID"
             order.order_effect_reason = LOW_PRICE_CANCELED_EFFECT_REASON
-        _cancel_c_order_after_creation_approval_finished(
-            db,
-            order,
-            reason="成交低价审批被撤回，系统自动取消订单",
-            operator_id=operator_id,
-        )
+        if order.payment_status in {"PAID", "PARTIAL", "REFUNDED"}:
+            _cancel_c_order_after_creation_approval_finished(
+                db,
+                order,
+                reason="成交低价审批被撤回，系统自动取消订单",
+                operator_id=operator_id,
+            )
+        else:
+            _delete_c_order_after_creation_approval_finished(
+                db,
+                order,
+                reason="成交低价审批被撤回，系统自动删除订单",
+                operator_id=operator_id,
+            )
     db.add(order)
 
 
-def _cancel_c_order_after_creation_approval_finished(
+def _delete_c_order_after_creation_approval_finished(
     db: Session,
     order: COrder,
     *,
     reason: str,
     operator_id: int | None,
 ) -> None:
-    """Cancel an order after its creation approval is rejected or canceled."""
-    if order.status in {"CANCELLED", "CANCELED"} or order.payment_status in {"CANCELLED", "CANCELED"}:
-        return
-    if order.payment_status in {"PAID", "PARTIAL", "REFUNDED"}:
+    """Soft delete an order after its creation approval is rejected or canceled."""
+    if order.is_deleted:
         return
     now = datetime.now(UTC)
+    actor_id = operator_id or order.updated_by
     order.status = "CANCELLED"
     order.payment_status = "CANCELLED"
     order.canceled_at = now
     order.cancel_reason = reason
     order.expire_at = order.expire_at or now
-    order.updated_by = operator_id or order.updated_by
+    order.order_effect_status = "INVALID"
+    order.order_effect_reason = order.order_effect_reason or "APPROVAL_REJECTED"
+    order.is_deleted = True
+    order.updated_by = actor_id
     db.add(order)
     (
         db.query(CPaymentOrder)
@@ -2840,11 +2865,53 @@ def _cancel_c_order_after_creation_approval_finished(
         .update(
             {
                 "status": "CANCELLED",
-                "updated_by": operator_id or order.updated_by,
+                "updated_by": actor_id,
             },
             synchronize_session=False,
         )
     )
+    (
+        db.query(COrderFeeItem)
+        .filter(COrderFeeItem.order_id == order.id, COrderFeeItem.is_deleted.is_(False))
+        .update({"is_deleted": True, "updated_by": actor_id}, synchronize_session=False)
+    )
+    (
+        db.query(COrderSkuItem)
+        .filter(COrderSkuItem.order_id == order.id, COrderSkuItem.is_deleted.is_(False))
+        .update({"is_deleted": True, "updated_by": actor_id}, synchronize_session=False)
+    )
+    (
+        db.query(CContract)
+        .filter(CContract.order_id == order.id, CContract.is_deleted.is_(False))
+        .update(
+            {
+                "status": "DRAFT",
+                "approved_at": None,
+                "is_deleted": True,
+                "updated_by": actor_id,
+            },
+            synchronize_session=False,
+        )
+    )
+
+
+def _cancel_c_order_after_creation_approval_finished(
+    db: Session,
+    order: COrder,
+    *,
+    reason: str,
+    operator_id: int | None,
+) -> None:
+    """Cancel a paid order after its creation approval is rejected or canceled."""
+    if order.status in {"CANCELLED", "CANCELED"} or order.payment_status in {"CANCELLED", "CANCELED"}:
+        return
+    now = datetime.now(UTC)
+    order.status = "CANCELLED"
+    order.canceled_at = now
+    order.cancel_reason = reason
+    order.expire_at = order.expire_at or now
+    order.updated_by = operator_id or order.updated_by
+    db.add(order)
 
 
 def _notify_service_first_deal_success_after_commit(db: Session, order_id: int, operator: UnifiedUser) -> None:
@@ -2859,6 +2926,34 @@ def _notify_service_first_deal_success_after_commit(db: Session, order_id: int, 
         db.commit()
     except Exception:
         db.rollback()
+
+
+def _notify_service_first_approval_deal_success_after_commit(db: Session, instance: ApprovalInstance, operator: UnifiedUser) -> None:
+    """Send Feishu deal success card after a service-first approval instance is approved."""
+    order_ids = _order_ids_from_snapshot(instance)
+    if _is_import_batch_instance(instance):
+        from app.services.feishu_deal_success import TRIGGER_IMPORT_BATCH_SERVICE_FIRST_APPROVED, notify_c_order_import_batch_deal_success
+
+        orders = (
+            db.query(COrder)
+            .filter(COrder.id.in_(order_ids or [-1]), COrder.is_deleted.is_(False))
+            .order_by(COrder.id.asc())
+            .all()
+        )
+        try:
+            notify_c_order_import_batch_deal_success(
+                db,
+                orders,
+                trigger_scene=TRIGGER_IMPORT_BATCH_SERVICE_FIRST_APPROVED,
+                operator=operator,
+                event_key=f"c_order_deal_success:service_first_batch:{instance.id}",
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+        return
+    for order_id in order_ids:
+        _notify_service_first_deal_success_after_commit(db, order_id, operator)
 
 
 def _sync_c_order_fund_ledger_approval_state(
@@ -4096,8 +4191,11 @@ def list_approval_instances(
     if applicant_id:
         query = query.filter(ApprovalInstance.applicant_id == applicant_id)
     if keyword:
+        keyword_like = f"%{keyword}%"
         query = query.filter(
-            (ApprovalInstance.title.ilike(f"%{keyword}%")) | (ApprovalInstance.biz_code.ilike(f"%{keyword}%"))
+            (ApprovalInstance.instance_no.ilike(keyword_like))
+            | (ApprovalInstance.title.ilike(keyword_like))
+            | (ApprovalInstance.biz_code.ilike(keyword_like))
         )
     total = query.count()
     rows = (
@@ -4566,7 +4664,7 @@ def approve_task(
     """Approve one pending approval task."""
     replacement_application_to_sync: int | None = None
     product_change_application_to_sync: int | None = None
-    service_first_order_ids_to_notify: list[int] = []
+    service_first_instance_to_notify: ApprovalInstance | None = None
     task = _get_task_or_404(db, task_id)
     if task.assignee_id != operator.id:
         raise AppError("APPROVAL-TASK-001", "当前任务不属于你", 403)
@@ -4625,7 +4723,7 @@ def approve_task(
     if runtime["finished"]:
         _finish_contract_instance(db, instance, "APPROVED", operator)
         if instance.biz_type == "crm_c_service_first":
-            service_first_order_ids_to_notify = _order_ids_from_snapshot(instance)
+            service_first_instance_to_notify = instance
         if instance.biz_type == "crm_c_order_student_replacement":
             replacement_application_to_sync = instance.biz_id
         if instance.biz_type == "crm_c_order_product_change":
@@ -4640,8 +4738,8 @@ def approve_task(
     db.add(instance)
     db.commit()
     db.refresh(task)
-    for service_first_order_id in service_first_order_ids_to_notify:
-        _notify_service_first_deal_success_after_commit(db, service_first_order_id, operator)
+    if service_first_instance_to_notify is not None:
+        _notify_service_first_approval_deal_success_after_commit(db, service_first_instance_to_notify, operator)
     if replacement_application_to_sync is not None:
         from app.services.c_order_student_replacements import sync_student_replacement_application_to_hanlian_academy
 

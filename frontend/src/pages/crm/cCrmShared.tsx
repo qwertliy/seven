@@ -64,6 +64,7 @@ import {
 import { fetchStudentDetail, type StudentDetail } from "@/api/students";
 import Select from "@/components/Select";
 import FundLedgerExactSearch from "@/components/finance/FundLedgerExactSearch";
+import FileUploader from "@/components/FileUploader";
 import { formatCurrency } from "@/components/crm/crmShared";
 import { STUDENT_GENDER_LABELS } from "@/constants/student";
 import { ArrowLeft, ArrowRight, Check } from "lucide-react";
@@ -1476,6 +1477,9 @@ export function ConfirmDealModal({
       serviceFirstReason: values.serviceFirst
         ? values.serviceFirstReason
         : undefined,
+      serviceFirstAttachmentFiles: values.serviceFirst
+        ? values.serviceFirstAttachmentFiles || []
+        : [],
       depositEnabled: Boolean(values.depositEnabled),
       depositAmount: values.depositEnabled ? values.depositAmount : undefined,
       sourceType,
@@ -1854,6 +1858,8 @@ export function ConfirmDealModal({
       fundLedgerAllocatedAmount: undefined,
       serviceFirst: initialValues?.serviceFirst || false,
       serviceFirstReason: initialValues?.serviceFirstReason,
+      serviceFirstAttachmentFiles:
+        initialValues?.serviceFirstAttachmentFiles || [],
       depositEnabled: initialValues?.depositEnabled || false,
       depositAmount: initialValues?.depositAmount,
       selectedFeeComponentIds: initialValues?.selectedFeeComponentIds,
@@ -2002,6 +2008,7 @@ export function ConfirmDealModal({
       }
       if (selectedServiceFirst) {
         names.push("serviceFirstReason");
+        names.push("serviceFirstAttachmentFiles");
       }
       if (!selectedChannelId) {
         names.push("specialTerms");
@@ -2131,6 +2138,7 @@ export function ConfirmDealModal({
         fundLedgerId: undefined,
         serviceFirst: false,
         serviceFirstReason: undefined,
+        serviceFirstAttachmentFiles: [],
       });
       setSelectedFundLedger(null);
       return;
@@ -2179,6 +2187,7 @@ export function ConfirmDealModal({
       form.setFieldsValue({
         serviceFirst: false,
         serviceFirstReason: undefined,
+        serviceFirstAttachmentFiles: [],
       });
       form.setFieldsValue({ depositEnabled: false, depositAmount: undefined });
     }
@@ -2264,7 +2273,11 @@ export function ConfirmDealModal({
 
   useEffect(() => {
     if (!open || !selectedFundLedgerId || !selectedServiceFirst) return;
-    form.setFieldsValue({ serviceFirst: false, serviceFirstReason: undefined });
+    form.setFieldsValue({
+      serviceFirst: false,
+      serviceFirstReason: undefined,
+      serviceFirstAttachmentFiles: [],
+    });
   }, [form, open, selectedFundLedgerId, selectedServiceFirst]);
 
   return (
@@ -3055,6 +3068,7 @@ export function ConfirmDealModal({
                         form.setFieldsValue({
                           serviceFirst: false,
                           serviceFirstReason: undefined,
+                          serviceFirstAttachmentFiles: [],
                         });
                       }
                     }}
@@ -3148,6 +3162,19 @@ export function ConfirmDealModal({
                       <Input.TextArea
                         rows={3}
                         placeholder="请输入先服务后收费申请原因"
+                      />
+                    </Form.Item>
+                    <Form.Item
+                      className="md:col-span-2"
+                      label="申请附件"
+                      name="serviceFirstAttachmentFiles"
+                    >
+                      <FileUploader
+                        bizType="crm/c-deal/service-first"
+                        maxCount={10}
+                        buttonText="上传申请附件"
+                        accept=".jpg,.jpeg,.png,.pdf,.doc,.docx,.xls,.xlsx"
+                        visibility="PRIVATE"
                       />
                     </Form.Item>
                   </>

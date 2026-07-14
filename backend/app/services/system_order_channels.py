@@ -23,6 +23,7 @@ from app.models.business import (
 from app.models.product import CourseProduct, CourseProductFeeComponent
 from app.services.crm import _get_user_profile_map
 from app.services.crm_c import _apply_c_order_scope, _generate_biz_no, _money, _normalize_text
+from app.services.feishu_approval import sync_feishu_approval_instance_after_commit
 from app.services.system_order_channel_approval import submit_channel_approval
 
 
@@ -708,6 +709,11 @@ def create_system_order_channel(db: Session, payload, current_user: UnifiedUser)
     item.approval_instance_id = instance.id
     db.add(item)
     db.commit()
+    sync_feishu_approval_instance_after_commit(
+        db,
+        instance_id=instance.id,
+        source="system_order_channel",
+    )
     db.refresh(item)
     set_audit_target("system_order_channel", item.id, item.channel_name)
     set_audit_content(f"提交渠道审核【{item.channel_name}】")
@@ -789,6 +795,11 @@ def save_system_order_channel_prices(
     db.flush()
     instance = submit_channel_approval(db, request, current_user)
     db.commit()
+    sync_feishu_approval_instance_after_commit(
+        db,
+        instance_id=instance.id,
+        source="system_order_channel",
+    )
     set_audit_target("system_order_channel", channel.id, channel.channel_name)
     set_audit_content(f"提交渠道底价审核【{channel.channel_name}】")
     set_audit_diff({"requestNo": request.request_no, "approvalInstanceId": instance.id, "priceCount": len(price_payloads)})
@@ -864,6 +875,11 @@ def resubmit_system_order_channel_price_request(
     db.flush()
     instance = submit_channel_approval(db, request, current_user)
     db.commit()
+    sync_feishu_approval_instance_after_commit(
+        db,
+        instance_id=instance.id,
+        source="system_order_channel",
+    )
     set_audit_target("system_order_channel", channel.id, channel.channel_name)
     set_audit_content(f"重新提交渠道底价审核【{channel.channel_name}】")
     set_audit_diff({"sourceRequestNo": source_request.request_no, "requestNo": request.request_no, "approvalInstanceId": instance.id, "priceCount": len(price_payloads)})
