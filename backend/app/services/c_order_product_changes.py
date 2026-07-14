@@ -64,6 +64,7 @@ from app.services.crm_c import (
     _now_iso,
 )
 from app.services.course_products import ensure_product_fee_snapshot
+from app.services.feishu_approval import sync_feishu_approval_instance_after_commit
 
 
 ACTIVE_CHANGE_STATUSES = {
@@ -1334,11 +1335,11 @@ def _confirm_product_change_bank_transfer_payment(
     order: COrder,
     ledger: FinanceFundLedger,
     operator: UnifiedUser,
-) -> None:
+) -> ApprovalInstance | None:
     """Confirm product-change extra payment with a selected bank-transfer ledger."""
     amount = _to_decimal(item.extra_payment_amount)
     if amount <= 0:
-        return
+        return None
     ledger_unsettled_before = _to_decimal(ledger.unsettled_amount)
     if ledger_unsettled_before < amount:
         raise AppError("C-ORDER-PRODUCT-CHANGE-FUND-LEDGER-006", "流水剩余可匹配金额不足以覆盖本次补款", 400)
@@ -1391,12 +1392,14 @@ def _confirm_product_change_bank_transfer_payment(
     item.change_status = "READY_TO_APPLY"
     item.updated_by = operator.id
     db.add(item)
+    approval_instance: ApprovalInstance | None = None
     if item.approval_status == "PENDING_APPROVAL":
-        _submit_change_approval(db, item, operator)
+        approval_instance = _submit_change_approval(db, item, operator)
     if item.approval_status == "APPROVED":
         _apply_product_change(db, item, operator)
     else:
         _restore_order_status_after_extra_payment_wait(db, item, operator.id)
+    return approval_instance
 
 
 def preview_c_order_product_change(
@@ -1659,20 +1662,26 @@ def create_c_order_product_change_application(
     db.add(item)
     db.flush()
     timings["applicationFlushMs"] = int((perf_counter() - started_at) * 1000)
+    approval_instance: ApprovalInstance | None = None
     if _to_decimal(item.extra_payment_amount) > 0:
         _active_change_approval_version(db)
         item.change_status = "PENDING_EXTRA_PAYMENT"
         _sync_order_status_for_extra_payment(db, item, current_user.id)
         if fund_ledger is not None:
-            _confirm_product_change_bank_transfer_payment(db, item, order, fund_ledger, current_user)
+            approval_instance = _confirm_product_change_bank_transfer_payment(db, item, order, fund_ledger, current_user)
         timings["approvalReadyMs"] = int((perf_counter() - started_at) * 1000)
     else:
-        _submit_change_approval(db, item, current_user)
+        approval_instance = _submit_change_approval(db, item, current_user)
         timings["approvalSubmitMs"] = int((perf_counter() - started_at) * 1000)
         if item.approval_status == "APPROVED":
             _route_after_approval(db, item, current_user)
             timings["autoApplyMs"] = int((perf_counter() - started_at) * 1000)
     db.commit()
+    sync_feishu_approval_instance_after_commit(
+        db,
+        instance_id=approval_instance.id if approval_instance else item.approval_instance_id,
+        source="crm_c_order_product_change",
+    )
     if item.change_status == "APPLIED":
         sync_applied_product_change_to_hanlian_academy(db, item.id, current_user)
     timings["commitMs"] = int((perf_counter() - started_at) * 1000)
@@ -2086,7 +2095,7 @@ def _finalize_product_change_extra_payment(
     bill_payment: dict[str, Any],
     operator: UnifiedUser | None,
     remark: str | None,
-) -> None:
+) -> ApprovalInstance | None:
     """Finalize extra payment and apply product change."""
     amount = _from_cent(payment_order.amount_cent)
     paid_at = _now_utc()
@@ -2162,16 +2171,23 @@ def _finalize_product_change_extra_payment(
     item.change_status = "READY_TO_APPLY"
     item.updated_by = operator_id
     db.add_all([payment_order, item])
+    approval_instance: ApprovalInstance | None = None
     if item.approval_status == "PENDING_APPROVAL":
         applicant = _product_change_approval_applicant(db, item, operator)
-        _submit_change_approval(db, item, applicant)
+        approval_instance = _submit_change_approval(db, item, applicant)
     if item.approval_status == "APPROVED":
         _apply_product_change(db, item, operator)
     else:
         _restore_order_status_after_extra_payment_wait(db, item, operator_id)
     db.commit()
+    sync_feishu_approval_instance_after_commit(
+        db,
+        instance_id=approval_instance.id if approval_instance else item.approval_instance_id,
+        source="crm_c_order_product_change",
+    )
     if item.change_status == "APPLIED":
         sync_applied_product_change_to_hanlian_academy(db, item.id, operator)
+    return approval_instance
 
 
 def simulate_product_change_extra_payment(db: Session, application_id: int, current_user: UnifiedUser) -> dict:
@@ -2252,11 +2268,16 @@ def confirm_product_change_bank_transfer_payment(db: Session, application_id: in
         raise AppError("C-ORDER-PRODUCT-CHANGE-FUND-LEDGER-004", "请选择当前到账账户下的收款流水", 400)
     if receipt_account.account_no_masked and ledger.account_no_masked != receipt_account.account_no_masked:
         raise AppError("C-ORDER-PRODUCT-CHANGE-FUND-LEDGER-005", "请选择当前到账账户下的收款流水", 400)
-    _confirm_product_change_bank_transfer_payment(db, item, order, ledger, current_user)
+    approval_instance = _confirm_product_change_bank_transfer_payment(db, item, order, ledger, current_user)
     if remark:
         item.remark = _normalize_text(remark)
         db.add(item)
     db.commit()
+    sync_feishu_approval_instance_after_commit(
+        db,
+        instance_id=approval_instance.id if approval_instance else item.approval_instance_id,
+        source="crm_c_order_product_change",
+    )
     db.refresh(item)
     if item.change_status == "APPLIED":
         sync_applied_product_change_to_hanlian_academy(db, item.id, current_user)
