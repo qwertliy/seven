@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.booking import EducationSite
-from app.models.business import FinanceFundLedger, SystemInvoiceSubject, SystemOrderChannel
+from app.models.business import FinanceFundLedger, Student, SystemInvoiceSubject, SystemOrderChannel
 from app.models.product import CourseProduct, CourseProductFeeComponent
 from app.models.auth import UnifiedUser
 from app.schemas.crm import CConfirmDealRequest, CDealImportRequest, CDealImportRowPayload
@@ -120,6 +120,32 @@ def _single_match(rows: list[Any], field_label: str, value: str) -> tuple[Any | 
     if len(rows) > 1:
         return None, [f"{field_label}【{value}】匹配到多个，请使用唯一名称"]
     return rows[0], []
+
+
+def _resolve_import_existing_student(db: Session, phone: str | None, id_card_no: str | None) -> tuple[Student | None, list[str]]:
+    """Resolve an existing student for import auto-binding by phone and identity hints."""
+    phone_student = None
+    id_card_student = None
+    if phone:
+        phone_student = db.query(Student).filter(Student.phone == phone, Student.is_deleted.is_(False)).first()
+    if id_card_no:
+        id_card_student = db.query(Student).filter(Student.id_card_no == id_card_no.upper(), Student.is_deleted.is_(False)).first()
+    if phone_student and id_card_student and phone_student.id != id_card_student.id:
+        return None, ["手机号和身份证号分别匹配到不同学员，请人工核对后再导入"]
+    if phone_student is None and id_card_student is None:
+        return None, []
+    student = phone_student or id_card_student
+    if phone_student is not None and id_card_no:
+        existing_id_card_no = (_normalize_text(phone_student.id_card_no) or "").upper()
+        if existing_id_card_no and existing_id_card_no != id_card_no.upper():
+            return None, ["导入身份证号码与手机号匹配的已有学员不一致，请人工核对后再导入"]
+    if phone_student is None and id_card_student is not None and phone:
+        existing_phone = _normalize_phone(id_card_student.phone)
+        if existing_phone and existing_phone != phone:
+            return None, ["导入手机号与身份证号匹配的已有学员不一致，请人工核对后再导入"]
+    if student is not None and not _normalize_text(student.id_card_no):
+        return None, ["手机号已匹配到已有学员，但该学员缺少身份证号，请先完善学员资料后再导入"]
+    return student, []
 
 
 def _resolve_c_deal_import_row(db: Session, row: CDealImportRowPayload) -> tuple[CConfirmDealRequest | None, list[str]]:
@@ -269,6 +295,8 @@ def _resolve_c_deal_import_row(db: Session, row: CDealImportRowPayload) -> tuple
             _check_student_certificate_conflict(db, phone, product.certificate_id, product.product_type)
         except AppError as exc:
             errors.append(exc.message)
+    existing_student, student_match_errors = _resolve_import_existing_student(db, phone, normalized_id_card)
+    errors.extend(student_match_errors)
 
     if errors:
         return None, errors
@@ -276,7 +304,8 @@ def _resolve_c_deal_import_row(db: Session, row: CDealImportRowPayload) -> tuple
         CConfirmDealRequest(
             sourceType="manual",
             sourceId=None,
-            studentDealMode="NEW",
+            studentDealMode="EXISTING" if existing_student is not None else "NEW",
+            studentId=existing_student.id if existing_student is not None else None,
             customerName=customer_name,
             phone=phone,
             idCardNo=normalized_id_card,

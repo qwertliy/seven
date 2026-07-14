@@ -20,7 +20,7 @@ from app.models.approval import (
     ApprovalTrigger,
 )
 from app.models.auth import UnifiedDepartment, UnifiedRole, UnifiedUser, UnifiedUserRole
-from app.models.business import CContract, COrder, COrderFeeItem, COrderProductChangeApplication, COrderRefundApplication, CPaymentOrder, Contract, ContractEntity, ContractProduct, Customer, EnterpriseCustomer, FinanceAppraisalFeeApplicationItem, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
+from app.models.business import CContract, COrder, COrderFeeItem, COrderProductChangeApplication, COrderRefundApplication, COrderSkuItem, CPaymentOrder, Contract, ContractEntity, ContractProduct, Customer, EnterpriseCustomer, FinanceAppraisalFeeApplicationItem, FinanceFundLedger, Notification, Project, Student, SystemOrderChannel
 from app.services.feishu_approval import (
     find_feishu_user_id,
     find_local_user_by_feishu_identity,
@@ -2696,18 +2696,18 @@ def _sync_c_free_service_approval_state(
         ensure_c_order_effective_side_effects(db, order, operator, source="FREE_SERVICE_APPROVED")
     elif approval_status == "REJECTED":
         order.free_service_approval_status = "APPROVAL_REJECTED"
-        _cancel_c_order_after_creation_approval_finished(
+        _delete_c_order_after_creation_approval_finished(
             db,
             order,
-            reason="免费服务审批被驳回，系统自动取消订单",
+            reason="免费服务审批被驳回，系统自动删除订单",
             operator_id=operator_id,
         )
     elif approval_status == "CANCELED":
         order.free_service_approval_status = "CANCELED"
-        _cancel_c_order_after_creation_approval_finished(
+        _delete_c_order_after_creation_approval_finished(
             db,
             order,
-            reason="免费服务审批被撤回，系统自动取消订单",
+            reason="免费服务审批被撤回，系统自动删除订单",
             operator_id=operator_id,
         )
     db.add(order)
@@ -2733,18 +2733,18 @@ def _sync_c_service_first_approval_state(
         activate_service_first_order(db, order, operator)
     elif approval_status == "REJECTED":
         order.service_first_approval_status = "APPROVAL_REJECTED"
-        _cancel_c_order_after_creation_approval_finished(
+        _delete_c_order_after_creation_approval_finished(
             db,
             order,
-            reason="先服务后收费审批被驳回，系统自动取消订单",
+            reason="先服务后收费审批被驳回，系统自动删除订单",
             operator_id=operator_id,
         )
     elif approval_status == "CANCELED":
         order.service_first_approval_status = "CANCELED"
-        _cancel_c_order_after_creation_approval_finished(
+        _delete_c_order_after_creation_approval_finished(
             db,
             order,
-            reason="先服务后收费审批被撤回，系统自动取消订单",
+            reason="先服务后收费审批被撤回，系统自动删除订单",
             operator_id=operator_id,
         )
     db.add(order)
@@ -2786,50 +2786,68 @@ def _sync_c_order_low_price_approval_state(
 
         order.order_effect_status = "INVALID"
         order.order_effect_reason = LOW_PRICE_REJECTED_EFFECT_REASON
-        _cancel_c_order_after_creation_approval_finished(
-            db,
-            order,
-            reason="成交低价审批被驳回，系统自动取消订单",
-            operator_id=operator_id,
-        )
         if operator is not None:
             from app.services.c_order_refunds import create_low_price_rejected_auto_refund
 
             create_low_price_rejected_auto_refund(db, order, operator)
+        if order.payment_status in {"PAID", "PARTIAL", "REFUNDED"}:
+            _cancel_c_order_after_creation_approval_finished(
+                db,
+                order,
+                reason="成交低价审批被驳回，系统自动取消订单",
+                operator_id=operator_id,
+            )
+        else:
+            _delete_c_order_after_creation_approval_finished(
+                db,
+                order,
+                reason="成交低价审批被驳回，系统自动删除订单",
+                operator_id=operator_id,
+            )
     elif approval_status == "CANCELED":
         from app.services.crm_c import LOW_PRICE_CANCELED_EFFECT_REASON, LOW_PRICE_PENDING_EFFECT_REASON
 
         if order.order_effect_status == "PENDING_APPROVAL" and order.order_effect_reason == LOW_PRICE_PENDING_EFFECT_REASON:
             order.order_effect_status = "INVALID"
             order.order_effect_reason = LOW_PRICE_CANCELED_EFFECT_REASON
-        _cancel_c_order_after_creation_approval_finished(
-            db,
-            order,
-            reason="成交低价审批被撤回，系统自动取消订单",
-            operator_id=operator_id,
-        )
+        if order.payment_status in {"PAID", "PARTIAL", "REFUNDED"}:
+            _cancel_c_order_after_creation_approval_finished(
+                db,
+                order,
+                reason="成交低价审批被撤回，系统自动取消订单",
+                operator_id=operator_id,
+            )
+        else:
+            _delete_c_order_after_creation_approval_finished(
+                db,
+                order,
+                reason="成交低价审批被撤回，系统自动删除订单",
+                operator_id=operator_id,
+            )
     db.add(order)
 
 
-def _cancel_c_order_after_creation_approval_finished(
+def _delete_c_order_after_creation_approval_finished(
     db: Session,
     order: COrder,
     *,
     reason: str,
     operator_id: int | None,
 ) -> None:
-    """Cancel an order after its creation approval is rejected or canceled."""
-    if order.status in {"CANCELLED", "CANCELED"} or order.payment_status in {"CANCELLED", "CANCELED"}:
-        return
-    if order.payment_status in {"PAID", "PARTIAL", "REFUNDED"}:
+    """Soft delete an order after its creation approval is rejected or canceled."""
+    if order.is_deleted:
         return
     now = datetime.now(UTC)
+    actor_id = operator_id or order.updated_by
     order.status = "CANCELLED"
     order.payment_status = "CANCELLED"
     order.canceled_at = now
     order.cancel_reason = reason
     order.expire_at = order.expire_at or now
-    order.updated_by = operator_id or order.updated_by
+    order.order_effect_status = "INVALID"
+    order.order_effect_reason = order.order_effect_reason or "APPROVAL_REJECTED"
+    order.is_deleted = True
+    order.updated_by = actor_id
     db.add(order)
     (
         db.query(CPaymentOrder)
@@ -2840,11 +2858,53 @@ def _cancel_c_order_after_creation_approval_finished(
         .update(
             {
                 "status": "CANCELLED",
-                "updated_by": operator_id or order.updated_by,
+                "updated_by": actor_id,
             },
             synchronize_session=False,
         )
     )
+    (
+        db.query(COrderFeeItem)
+        .filter(COrderFeeItem.order_id == order.id, COrderFeeItem.is_deleted.is_(False))
+        .update({"is_deleted": True, "updated_by": actor_id}, synchronize_session=False)
+    )
+    (
+        db.query(COrderSkuItem)
+        .filter(COrderSkuItem.order_id == order.id, COrderSkuItem.is_deleted.is_(False))
+        .update({"is_deleted": True, "updated_by": actor_id}, synchronize_session=False)
+    )
+    (
+        db.query(CContract)
+        .filter(CContract.order_id == order.id, CContract.is_deleted.is_(False))
+        .update(
+            {
+                "status": "DRAFT",
+                "approved_at": None,
+                "is_deleted": True,
+                "updated_by": actor_id,
+            },
+            synchronize_session=False,
+        )
+    )
+
+
+def _cancel_c_order_after_creation_approval_finished(
+    db: Session,
+    order: COrder,
+    *,
+    reason: str,
+    operator_id: int | None,
+) -> None:
+    """Cancel a paid order after its creation approval is rejected or canceled."""
+    if order.status in {"CANCELLED", "CANCELED"} or order.payment_status in {"CANCELLED", "CANCELED"}:
+        return
+    now = datetime.now(UTC)
+    order.status = "CANCELLED"
+    order.canceled_at = now
+    order.cancel_reason = reason
+    order.expire_at = order.expire_at or now
+    order.updated_by = operator_id or order.updated_by
+    db.add(order)
 
 
 def _notify_service_first_deal_success_after_commit(db: Session, order_id: int, operator: UnifiedUser) -> None:
