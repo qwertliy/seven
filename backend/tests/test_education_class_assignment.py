@@ -8,6 +8,7 @@ from sqlalchemy.orm import sessionmaker
 
 import app.models  # noqa: F401
 from app.core.exceptions import AppError
+from app.api import deps
 from app.db.base import Base
 from app.models.auth import DataPermissionRule, UnifiedRole, UnifiedUser, UnifiedUserRole
 from app.models.booking import EducationClass, EducationClassAssignmentRecord
@@ -21,6 +22,72 @@ def _db_session():
     Base.metadata.create_all(engine)
     SessionLocal = sessionmaker(bind=engine)
     return SessionLocal()
+
+
+@pytest.mark.parametrize(
+    ("assignment_scope", "permission_code"),
+    [
+        ("PENDING", "education:class-assignment:pending:view"),
+        ("PENDING_CONFIRM", "education:class-assignment:pending-confirm:view"),
+        ("ASSIGNED", "education:class-assignment:assigned:view"),
+    ],
+)
+def test_class_assignment_scope_maps_to_its_view_permission(assignment_scope: str, permission_code: str) -> None:
+    """Verify each class-assignment view has an independent backend permission."""
+    assert deps.class_assignment_view_permission(assignment_scope) == permission_code
+
+
+def test_class_assignment_scope_rejects_unscoped_list_access() -> None:
+    """Verify class-assignment records cannot be read without selecting an authorized view."""
+    with pytest.raises(AppError) as exc_info:
+        deps.class_assignment_view_permission(None)
+
+    assert exc_info.value.status_code == 400
+
+
+def test_class_assignment_stats_excludes_unauthorized_view_counters() -> None:
+    """Verify statistics do not disclose records from unavailable class-assignment views."""
+    base = MagicMock()
+    base.filter.return_value = base
+    base.count.return_value = 4
+    db = MagicMock()
+    db.query.return_value = base
+
+    stats = booking.get_class_assignment_stats(db, accessible_scopes={"PENDING_CONFIRM"})
+
+    assert stats == {
+        "pendingCount": 0,
+        "pendingConfirmCount": 4,
+        "autoAssignedCount": 0,
+        "manualAssignedCount": 0,
+        "todayHeadTeacherAssignedCount": 0,
+        "totalCount": 4,
+    }
+
+
+def test_class_assignment_records_apply_self_scope_to_related_user_fields() -> None:
+    """Verify SELF scope matches assignment responsibility or creator fields only."""
+    db = _db_session()
+    try:
+        role = UnifiedRole(id=1, code="EDU", name="教务", data_scope="SELF", status="ACTIVE", is_deleted=False)
+        user = UnifiedUser(id=10, username="teacher", password_hash="hashed", real_name="本人", status="ACTIVE", token_version=0, is_deleted=False)
+        db.add_all([role, user, UnifiedUserRole(user_id=10, role_id=1)])
+        db.add_all(
+            [
+                EducationClassAssignmentRecord(order_id=1, order_no="SELF_HEAD", status="PENDING_CONFIRM", head_teacher_id=10, created_by=99, source="MANUAL_ASSIGN", is_deleted=False),
+                EducationClassAssignmentRecord(order_id=2, order_no="SELF_CREATED", status="FAILED", head_teacher_id=None, created_by=10, source="ORDER_EFFECTIVE", is_deleted=False),
+                EducationClassAssignmentRecord(order_id=3, order_no="OTHER", status="PENDING_CONFIRM", head_teacher_id=99, created_by=99, source="MANUAL_ASSIGN", is_deleted=False),
+            ]
+        )
+        db.commit()
+
+        pending_confirm_rows, _ = booking.list_class_assignment_records(db, assignment_scope="PENDING_CONFIRM", current_user=user)
+        pending_rows, _ = booking.list_class_assignment_records(db, assignment_scope="PENDING", current_user=user)
+
+        assert [row.order_no for row in pending_confirm_rows] == ["SELF_HEAD"]
+        assert [row.order_no for row in pending_rows] == ["SELF_CREATED"]
+    finally:
+        db.close()
 
 
 def test_auto_class_lookup_is_limited_to_selected_head_teacher() -> None:

@@ -806,13 +806,37 @@ def serialize_class_assignment_record(
     }
 
 
-def get_class_assignment_stats(db: Session) -> dict[str, int]:
-    """Return automatic class assignment status counters."""
+def _apply_class_assignment_scope(query, visible_user_ids: set[int] | None):
+    """Apply related-user data scope to assignment records."""
+    if visible_user_ids is None:
+        return query
+    if not visible_user_ids:
+        return query.filter(EducationClassAssignmentRecord.id.in_([-1]))
+    sorted_ids = sorted(visible_user_ids)
+    return query.filter(
+        or_(
+            EducationClassAssignmentRecord.head_teacher_id.in_(sorted_ids),
+            EducationClassAssignmentRecord.created_by.in_(sorted_ids),
+        )
+    )
+
+
+def get_class_assignment_stats(
+    db: Session,
+    *,
+    accessible_scopes: set[str] | None = None,
+    current_user: UnifiedUser | None = None,
+) -> dict[str, int]:
+    """Return automatic class assignment counters limited to authorized views."""
     base = db.query(EducationClassAssignmentRecord).filter(EducationClassAssignmentRecord.is_deleted.is_(False))
-    failed_count = base.filter(EducationClassAssignmentRecord.status == "FAILED").count()
-    pending_confirm_count = base.filter(EducationClassAssignmentRecord.status == "PENDING_CONFIRM").count()
-    success_count = base.filter(EducationClassAssignmentRecord.status == "SUCCESS").count()
-    ignored_count = base.filter(EducationClassAssignmentRecord.status == "IGNORED").count()
+    if current_user is not None:
+        _, visible_user_ids = _get_scope_user_ids(db, current_user, EDUCATION_CLASS_SCOPE_MODULE)
+        base = _apply_class_assignment_scope(base, visible_user_ids)
+    can_access = lambda scope: accessible_scopes is None or scope in accessible_scopes
+    failed_count = base.filter(EducationClassAssignmentRecord.status == "FAILED").count() if can_access("PENDING") else 0
+    pending_confirm_count = base.filter(EducationClassAssignmentRecord.status == "PENDING_CONFIRM").count() if can_access("PENDING_CONFIRM") else 0
+    success_count = base.filter(EducationClassAssignmentRecord.status == "SUCCESS").count() if can_access("ASSIGNED") else 0
+    ignored_count = base.filter(EducationClassAssignmentRecord.status == "IGNORED").count() if can_access("ASSIGNED") else 0
     today_start = datetime.combine(date.today(), time.min)
     today_end = datetime.combine(date.today(), time.max)
     today_head_teacher_assigned_count = base.filter(
@@ -820,7 +844,7 @@ def get_class_assignment_stats(db: Session) -> dict[str, int]:
         EducationClassAssignmentRecord.head_teacher_id.is_not(None),
         EducationClassAssignmentRecord.handled_at >= today_start,
         EducationClassAssignmentRecord.handled_at <= today_end,
-    ).count()
+    ).count() if can_access("ASSIGNED") else 0
     return {
         "pendingCount": failed_count,
         "pendingConfirmCount": pending_confirm_count,
@@ -2764,11 +2788,15 @@ def list_class_assignment_records(
     assigned_at_end: str | None = None,
     status: str | None = None,
     assignment_scope: str | None = None,
+    current_user: UnifiedUser | None = None,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[EducationClassAssignmentRecord], int]:
     """List automatic class assignment records with backend pagination."""
     query = db.query(EducationClassAssignmentRecord).filter(EducationClassAssignmentRecord.is_deleted.is_(False))
+    if current_user is not None:
+        _, visible_user_ids = _get_scope_user_ids(db, current_user, EDUCATION_CLASS_SCOPE_MODULE)
+        query = _apply_class_assignment_scope(query, visible_user_ids)
     normalized_keyword = _normalize_text(keyword)
     if normalized_keyword:
         like = f"%{normalized_keyword}%"
@@ -2793,9 +2821,7 @@ def list_class_assignment_records(
         query = query.filter(EducationClassAssignmentRecord.head_teacher_id == head_teacher_id)
     assigned_start = _parse_assignment_time_boundary(assigned_at_start)
     assigned_end = _parse_assignment_time_boundary(assigned_at_end)
-    if status:
-        query = query.filter(EducationClassAssignmentRecord.status == status)
-    elif assignment_scope == "PENDING":
+    if assignment_scope == "PENDING":
         if assigned_start is not None:
             query = query.filter(EducationClassAssignmentRecord.created_at >= assigned_start)
         if assigned_end is not None:
@@ -2813,6 +2839,8 @@ def list_class_assignment_records(
         if assigned_end is not None:
             query = query.filter(EducationClassAssignmentRecord.handled_at <= assigned_end)
         query = query.filter(EducationClassAssignmentRecord.status.in_(["SUCCESS", "IGNORED"]))
+    if status:
+        query = query.filter(EducationClassAssignmentRecord.status == status)
     total = query.count()
     rows = (
         query.order_by(EducationClassAssignmentRecord.created_at.desc(), EducationClassAssignmentRecord.id.desc())

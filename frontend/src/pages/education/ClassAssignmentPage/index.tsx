@@ -7,6 +7,7 @@ import MaskedCopyText from "@/components/MaskedCopyText";
 import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
 import useAuth from "@/components/auth/useAuth";
+import { hasPermission } from "@/components/auth/permission";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import UserProfilePopover from "@/components/UserProfilePopover";
 import {
@@ -91,6 +92,12 @@ type ListState = {
 
 type AssignMode = "assign" | "reassign";
 
+const TAB_PERMISSIONS: Record<TabKey, string> = {
+  pending: "education:class-assignment:pending:view",
+  pendingConfirm: "education:class-assignment:pending-confirm:view",
+  assigned: "education:class-assignment:assigned:view",
+};
+
 function createListState(): ListState {
   return { items: [], loading: false, page: 1, pageSize: 10, total: 0, selectedRowKeys: [] };
 }
@@ -139,12 +146,13 @@ function assignedDateRangeFor(key: AssignedDateRangeShortcutKey): AssignedDateRa
 
 function ClassAssignmentPage() {
   const { user } = useAuth();
+  const visibleTabs = useMemo(() => (Object.keys(TAB_PERMISSIONS) as TabKey[]).filter((tab) => hasPermission(user, TAB_PERMISSIONS[tab])), [user]);
   const [messageApi, contextHolder] = message.useMessage();
   const [pendingFilterForm] = Form.useForm();
   const [pendingConfirmFilterForm] = Form.useForm();
   const [assignedFilterForm] = Form.useForm();
   const [batchAssignForm] = Form.useForm<{ classId?: number }>();
-  const [activeTab, setActiveTab] = useState<TabKey>("pending");
+  const [activeTab, setActiveTab] = useState<TabKey>(visibleTabs[0] || "pending");
   const [pendingState, setPendingState] = useState<ListState>(() => createListState());
   const [pendingConfirmState, setPendingConfirmState] = useState<ListState>(() => createListState());
   const [assignedState, setAssignedState] = useState<ListState>(() => createListState());
@@ -257,8 +265,8 @@ function ClassAssignmentPage() {
   );
 
   const refreshAll = useCallback(async () => {
-    await Promise.all([loadStats(), loadRecords("pending", 1, 10), loadRecords("pendingConfirm", 1, 10), loadRecords("assigned", 1, 10)]);
-  }, [loadRecords, loadStats]);
+    await Promise.all([loadStats(), ...visibleTabs.map((tab) => loadRecords(tab, 1, 10))]);
+  }, [loadRecords, loadStats, visibleTabs]);
 
   const updateSelectedKeys = useCallback((tab: TabKey, keys: Key[]) => {
     const updateState = tab === "pending" ? setPendingState : tab === "pendingConfirm" ? setPendingConfirmState : setAssignedState;
@@ -403,13 +411,17 @@ function ClassAssignmentPage() {
   );
 
   useEffect(() => {
+    if (!visibleTabs.includes(activeTab)) {
+      setActiveTab(visibleTabs[0] || "pending");
+      return;
+    }
     void loadProducts();
     void loadRules();
     void loadHeadTeachers();
     void refreshAll();
     // Initial option and list loading only; filter changes trigger explicit searches.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [activeTab, visibleTabs]);
 
   const applyAssignedDateRangeShortcut = useCallback(
     async (key: AssignedDateRangeShortcutKey) => {
@@ -801,7 +813,7 @@ function ClassAssignmentPage() {
       <PageHeader title="分班管理" actions={tabActions()} />
 
       <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-4">
-        {STATS_META.map((item) => (
+        {STATS_META.filter((item) => item.key === "pendingCount" ? visibleTabs.includes("pending") : item.key === "pendingConfirmCount" ? visibleTabs.includes("pendingConfirm") : visibleTabs.includes("assigned")).map((item) => (
           <Card key={item.key} size="small" loading={statsLoading}>
             <div className="text-sm text-slate-500">{item.label}</div>
             <div className="mt-2 text-2xl font-semibold text-slate-900">{stats[item.key]}</div>
@@ -843,7 +855,7 @@ function ClassAssignmentPage() {
               </>
             ),
           },
-        ]}
+        ].filter((item) => visibleTabs.includes(item.key as TabKey))}
       />
 
       <Modal
