@@ -184,7 +184,7 @@ function MinePage() {
           </View>
 
           <View className="mine-user">
-            <View className="mine-avatar">
+            <View className="mine-avatar" onClick={() => void replaceTo(ROUTES.profile)}>
               <Text className="iconfont icon-yonghu mine-avatar-icon" />
             </View>
             <View className="mine-user-info">

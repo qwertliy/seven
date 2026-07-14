@@ -9,6 +9,8 @@ export const ROUTES = {
   myBooking: "/pages/Booking/index",
   myInvoice: "/pages/Invoice/index",
   mine: "/pages/Mine/index",
+  profile: "/pages/Profile/index",
+  profileEdit: "/pages/ProfileEdit/index",
   materialProfile: "/pages/MaterialCollection/index",
   materialProfileLegacy: "/pages/MaterialProfile/index",
   materialSuccess: "/pages/MaterialSuccess/index",

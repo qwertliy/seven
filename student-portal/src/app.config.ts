@@ -8,6 +8,7 @@ export default defineAppConfig({
     "pages/Booking/index",
     "pages/Invoice/index",
     "pages/Mine/index",
+    "pages/Profile/index",
     "pages/MaterialCollection/index",
     "pages/MaterialProfile/index",
     "pages/MaterialSuccess/index",

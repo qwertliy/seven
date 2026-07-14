@@ -36,6 +36,23 @@ export async function fetchCurrentStudent() {
   return response.data;
 }
 
+/** Save the current logged-in student profile fields. */
+export async function updateCurrentStudent(payload: {
+  avatar?: string | null;
+  studentName?: string | null;
+  gender?: string | null;
+  email?: string | null;
+  nation?: string | null;
+  householdRegion?: Record<string, unknown> | null;
+}) {
+  const response = await apiRequest<ApiEnvelope<StudentUser>>({
+    url: "/api/student/profile/basic",
+    method: "PUT",
+    data: payload,
+  });
+  return response.data;
+}
+
 /** Logout the current student session on the server. */
 export async function logoutStudent() {
   await apiRequest<ApiEnvelope<unknown>>({ url: "/api/student/auth/logout", method: "POST" });
