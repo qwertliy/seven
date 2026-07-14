@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Button, Text, View } from "@tarojs/components";
 import MaterialFieldRenderer, { fieldLabel } from "@/components/MaterialFieldRenderer";
 import MaterialStepProgress from "@/components/MaterialStepProgress";
 import { saveMaterialContext } from "@/api/profile";
 import type { MaterialContext, MaterialField, MaterialSubmissionItem, MaterialValue, MaterialValues } from "@/types/material";
+import { MATERIAL_SUCCESS_STATE_KEY, ROUTES, replaceTo, setStorageText } from "@/utils/platform";
 
 type StepMaterialFormProps = {
   context: MaterialContext;
@@ -58,8 +59,8 @@ function buildSteps(fields: MaterialField[]) {
   }));
 }
 
+/** Render the legacy step-by-step material form in cross-end components. */
 function StepMaterialForm({ context, onToast }: StepMaterialFormProps) {
-  const navigate = useNavigate();
   const fields = context.template?.fields || [];
   const itemByFieldId = useMemo(() => new Map((context.items || []).map((item) => [item.fieldId, item])), [context.items]);
   const [values, setValues] = useState<MaterialValues>(() =>
@@ -102,7 +103,8 @@ function StepMaterialForm({ context, onToast }: StepMaterialFormProps) {
         .filter((field) => field.allowStudentFill !== false)
         .map((field) => normalizeSubmissionValue(field, values[String(field.fieldId)]));
       await saveMaterialContext(items);
-      navigate("/profile/success", { replace: true, state: { student: context.student, order: context.order } });
+      setStorageText(MATERIAL_SUCCESS_STATE_KEY, JSON.stringify({ student: context.student, order: context.order }));
+      void replaceTo(ROUTES.materialSuccess);
     } catch (error) {
       onToast(error instanceof Error ? error.message : "资料保存失败");
     } finally {
@@ -112,27 +114,27 @@ function StepMaterialForm({ context, onToast }: StepMaterialFormProps) {
 
   if (!context.template || !steps.length) {
     return (
-      <div className="material-card">
-        <p className="step-title">当前工种暂未配置资料模板</p>
-      </div>
+      <View className="material-card">
+        <Text className="step-title">当前工种暂未配置资料模板</Text>
+      </View>
     );
   }
 
   return (
     <>
       <MaterialStepProgress total={steps.length} current={current} />
-      <div className="assistant-bot" />
-      <section className="material-card">
-        <h1 className="step-title">{currentStep.title}</h1>
+      <View className="assistant-bot" />
+      <View className="material-card">
+        <Text className="step-title">{currentStep.title}</Text>
         {currentStep.fields.map((field) => (
-          <div key={field.fieldId} className="material-field-card">
-            <div className="material-field-head">
-              <span>{fieldLabel(field)}</span>
-              <div>
-                {field.isRequired ? <em>必填</em> : null}
-                {field.allowStudentFill === false ? <strong>老师填写</strong> : null}
-              </div>
-            </div>
+          <View key={field.fieldId} className="material-field-card">
+            <View className="material-field-head">
+              <Text className="material-field-label">{fieldLabel(field)}</Text>
+              <View className="field-badges">
+                {field.isRequired ? <Text className="field-badge required">必填</Text> : null}
+                {field.allowStudentFill === false ? <Text className="field-badge muted">老师填写</Text> : null}
+              </View>
+            </View>
             <MaterialFieldRenderer
               field={field}
               value={values[String(field.fieldId)]}
@@ -140,18 +142,17 @@ function StepMaterialForm({ context, onToast }: StepMaterialFormProps) {
               onChange={(value) => updateValue(field, value)}
               onBusyChange={setUploading}
             />
-            {field.customHelpText ? <div className="field-help">{field.customHelpText}</div> : null}
-          </div>
+            {field.customHelpText ? <Text className="field-help">{field.customHelpText}</Text> : null}
+          </View>
         ))}
-      </section>
-      <div className="material-footer">
-        <div className={current > 0 ? "step-actions" : ""}>
+      </View>
+      <View className="material-footer">
+        <View className={current > 0 ? "step-actions" : ""}>
           {current > 0 ? (
-            <button className="secondary-button" type="button" onClick={() => setCurrent((value) => Math.max(0, value - 1))}>上一步</button>
+            <Button className="secondary-button" onClick={() => setCurrent((value) => Math.max(0, value - 1))}>上一步</Button>
           ) : null}
-          <button
+          <Button
             className="primary-button"
-            type="button"
             disabled={saving || uploading}
             onClick={() => {
               if (!validateStep(current)) return;
@@ -163,9 +164,9 @@ function StepMaterialForm({ context, onToast }: StepMaterialFormProps) {
             }}
           >
             {current < steps.length - 1 ? "下一步" : saving ? "保存中" : "保存资料"}
-          </button>
-        </div>
-      </div>
+          </Button>
+        </View>
+      </View>
     </>
   );
 }

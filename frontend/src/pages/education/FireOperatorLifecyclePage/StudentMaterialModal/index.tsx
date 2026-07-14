@@ -110,6 +110,13 @@ function recordStudentName(record: LifecycleStudent | StudentListItem | COrderIt
   return undefined;
 }
 
+function recordOrderNo(record: LifecycleStudent | StudentListItem | COrderItem | null) {
+  if (!record) return "-";
+  if ("orderNo" in record && typeof record.orderNo === "string") return record.orderNo || "-";
+  if ("latestOrderNo" in record && typeof record.latestOrderNo === "string") return record.latestOrderNo || "-";
+  return "-";
+}
+
 function renderFieldEditor(field: WorkMaterialTemplate["fields"][number], disabled: boolean) {
   const placeholder = fieldPlaceholder(field);
   if (field.fieldType === "TEXTAREA") return <Input.TextArea rows={3} placeholder={placeholder} disabled={disabled} />;
@@ -167,6 +174,16 @@ function educationStatusText(status?: string | null) {
   if (status === "FAILED") return "学历识别失败";
   if (status === "NOT_CONFIGURED") return "OCR未配置";
   return "学历未识别";
+}
+
+function basicProfileStatus(profile: StudentBasicProfile | null, recognizing: boolean, educationRecognizing: boolean) {
+  if (recognizing || educationRecognizing) {
+    return { variant: "info" as const, label: "识别中" };
+  }
+  if (profile?.idCardOcrStatus === "SUCCESS" && profile?.educationCertificateOcrStatus === "SUCCESS") {
+    return { variant: "success" as const, label: "已识别" };
+  }
+  return { variant: "warning" as const, label: "未识别" };
 }
 
 function toImageItems(file?: FileAsset | null) {
@@ -246,6 +263,7 @@ function BasicProfileTab({
   open,
   studentId,
   initialProfile,
+  refreshToken,
   onProfileChange,
   saving,
   canSave,
@@ -255,6 +273,7 @@ function BasicProfileTab({
   open: boolean;
   studentId: number;
   initialProfile: StudentBasicProfile | null;
+  refreshToken: number;
   onProfileChange: (profile: StudentBasicProfile) => void;
   saving: boolean;
   canSave: boolean;
@@ -279,6 +298,7 @@ function BasicProfileTab({
   const frontFileRef = useRef<FileAsset | null>(frontFile);
   const backFileRef = useRef<FileAsset | null>(backFile);
   const educationCertificateFileRef = useRef<FileAsset | null>(educationCertificateFile);
+  const profileStatus = basicProfileStatus(profile, recognizing, educationRecognizing);
 
   function markDraftTouched() {
     draftTouchedRef.current = true;
@@ -322,7 +342,8 @@ function BasicProfileTab({
   }, [open]);
 
   useEffect(() => {
-    if (!initialProfile || draftTouchedRef.current) return;
+    if (!initialProfile) return;
+    if (draftTouchedRef.current && refreshToken === 0) return;
     const syncKey = [
       initialProfile.id,
       initialProfile.idCardOcrAt || "",
@@ -336,7 +357,8 @@ function BasicProfileTab({
     syncProfile(initialProfile);
     lastOcrPairRef.current = fileKey(initialProfile.idCardFrontFile || null);
     lastEducationOcrFileRef.current = fileKey(initialProfile.educationCertificateFile || null);
-  }, [initialProfile, syncProfile]);
+    draftTouchedRef.current = false;
+  }, [initialProfile, refreshToken, syncProfile]);
 
   useEffect(() => {
     if (!frontFile || recognizing) return;
@@ -417,8 +439,8 @@ function BasicProfileTab({
             </div>
           </div>
           <StatusTag
-            variant={recognizing || educationRecognizing ? "info" : profile?.idCardOcrStatus === "SUCCESS" ? "success" : profile?.idCardOcrStatus === "FAILED" ? "danger" : "warning"}
-            label={recognizing || educationRecognizing ? "识别中" : profileStatusText(profile?.idCardOcrStatus)}
+            variant={profileStatus.variant}
+            label={profileStatus.label}
           />
         </div>
         <Descriptions size="small" bordered column={2} className="mt-3">
@@ -688,19 +710,28 @@ function StudentMaterialModal({ open, mode, record, source = "lifecycle", flowTy
   const [template, setTemplate] = useState<WorkMaterialTemplate | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingMaterial, setSavingMaterial] = useState(false);
+  const [profileRefreshToken, setProfileRefreshToken] = useState(0);
   const allowSave = mode === "fill" && canSave !== false;
+
+  async function reloadBasicProfile(studentId: number) {
+    const refreshed = await fetchStudentBasicProfile(studentId);
+    setProfile(refreshed);
+    setProfileRefreshToken((value) => value + 1);
+    return refreshed;
+  }
 
   useEffect(() => {
     if (!open || !record) return;
     setActiveKey("basic");
     setProfile(profileFromRecord(record));
     setTemplate(null);
+    setProfileRefreshToken(0);
     const studentId = recordStudentId(record, source);
     if (!studentId) {
       message.error("未找到学员信息");
       return;
     }
-    void fetchStudentBasicProfile(studentId).then(setProfile).catch((error) => message.error(error instanceof Error ? error.message : "基础资料加载失败"));
+    void reloadBasicProfile(studentId).catch((error) => message.error(error instanceof Error ? error.message : "基础资料加载失败"));
   }, [open, record]);
 
   async function saveBasic(nextProfile: StudentBasicProfile) {
@@ -725,8 +756,8 @@ function StudentMaterialModal({ open, mode, record, source = "lifecycle", flowTy
         graduationDate: nextProfile.graduationDate || undefined,
         educationCertificateFile: nextProfile.educationCertificateFile || null,
       };
-      const saved = await saveStudentBasicProfile(studentId, payload);
-      setProfile(saved);
+      await saveStudentBasicProfile(studentId, payload);
+      await reloadBasicProfile(studentId);
       message.success("基础资料已保存");
     } catch (error) {
       message.error(error instanceof Error ? error.message : "基础资料保存失败");
@@ -786,13 +817,7 @@ function StudentMaterialModal({ open, mode, record, source = "lifecycle", flowTy
           <Descriptions.Item label="手机号">{baseRecordText(record, "phone") || "-"}</Descriptions.Item>
           <Descriptions.Item label="身份证号">{baseRecordText(record, "idCardNo") || "-"}</Descriptions.Item>
           <Descriptions.Item label="订单编号">
-            {record
-              ? ("orderNo" in record
-                ? (record as LifecycleStudent).orderNo
-                : "latestOrderNo" in record
-                  ? (record as StudentListItem).latestOrderNo || "-"
-                  : (record as COrderItem).orderNo || "-")
-              : "-"}
+            {recordOrderNo(record)}
           </Descriptions.Item>
           <Descriptions.Item label="当前节点">{record && "currentNodeName" in record ? (record as LifecycleStudent).currentNodeName : "-"}</Descriptions.Item>
           <Descriptions.Item label="工种">{record && "workTypeName" in record ? (record as LifecycleStudent).workTypeName : "-"}</Descriptions.Item>
@@ -810,6 +835,7 @@ function StudentMaterialModal({ open, mode, record, source = "lifecycle", flowTy
                   open={open}
                   studentId={record ? ("studentId" in record ? record.studentId : record.id) : 0}
                   initialProfile={profile}
+                  refreshToken={profileRefreshToken}
                   onProfileChange={setProfile}
                   saving={savingProfile}
                   canSave={allowSave}

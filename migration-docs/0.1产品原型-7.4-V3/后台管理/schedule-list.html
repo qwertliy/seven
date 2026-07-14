@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>排课管理</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        body { background: #f5f7fa; padding: 16px; }
+        .schedule-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+        .schedule-calendar { background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); overflow: hidden; }
+        .calendar-header { display: flex; justify-content: space-between; align-items: center; padding: 16px; border-bottom: 1px solid #f0f0f0; gap: 12px; }
+        .calendar-nav { display: flex; align-items: center; gap: 14px; }
+        .calendar-nav-btn { width: 32px; height: 32px; border: 1px solid #e5e7eb; background: #fff; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+        .calendar-nav-btn:hover { background: #f5f7fa; }
+        .calendar-title { font-size: 16px; font-weight: 600; color: var(--text-color); }
+        .view-switch { display: inline-flex; gap: 4px; background: #f3f4f6; border-radius: 8px; padding: 4px; }
+        .view-btn { border: none; background: transparent; border-radius: 6px; padding: 6px 10px; font-size: 12px; color: #667085; cursor: pointer; }
+        .view-btn.active { background: #fff; color: #4A90E2; box-shadow: 0 1px 2px rgba(15,23,42,0.08); font-weight: 600; }
+        .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(110px, 1fr)); overflow-x: auto; }
+        .calendar-weekday { padding: 12px; text-align: center; font-size: 13px; font-weight: 600; color: var(--text-secondary); background: #f8fafc; border-bottom: 1px solid #f0f0f0; }
+        .calendar-day { min-height: 118px; padding: 8px; border-right: 1px solid #f0f0f0; border-bottom: 1px solid #f0f0f0; background: #fff; }
+        .calendar-day:nth-child(7n) { border-right: none; }
+        .calendar-day.other-month { background: #f8fafc; }
+        .calendar-day.today { background: #eff6ff; }
+        .day-number { font-size: 13px; font-weight: 600; color: var(--text-color); margin-bottom: 6px; }
+        .calendar-day.other-month .day-number { color: #999; }
+        .schedule-item { border-radius: 5px; padding: 5px 7px; margin-bottom: 5px; font-size: 11px; line-height: 1.35; cursor: pointer; border-left: 3px solid #2563eb; background: #dbeafe; color: #1d4ed8; }
+        .schedule-item.offline { border-left-color: #16a34a; background: #dcfce7; color: #15803d; }
+        .schedule-item.live { border-left-color: #d97706; background: #fef3c7; color: #b45309; }
+        .schedule-item.warning { border-left-color: #dc2626; background: #fee2e2; color: #b91c1c; }
+        .side-card { background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); padding: 16px; margin-bottom: 16px; }
+        .side-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+        .todo-item { display: flex; gap: 10px; padding: 12px 0; border-bottom: 1px solid #f0f0f0; }
+        .todo-item:last-child { border-bottom: 0; padding-bottom: 0; }
+        .todo-dot { width: 10px; height: 10px; border-radius: 50%; background: #4A90E2; margin-top: 5px; flex-shrink: 0; }
+        .todo-main { flex: 1; min-width: 0; }
+        .todo-title { font-size: 13px; font-weight: 600; color: #1a1f36; }
+        .todo-meta { font-size: 12px; color: #667085; margin-top: 3px; }
+        .list-panel { margin-top: 16px; }
+        .teacher-conflict { color: #dc2626; font-size: 12px; margin-top: 3px; }
+        .modal-content { max-width: 760px; }
+        .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+        .toast-note { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #1a1f36; color: #fff; padding: 10px 14px; border-radius: 8px; font-size: 13px; display: none; z-index: 1200; box-shadow: 0 8px 24px rgba(15,23,42,0.25); }
+        @media (max-width: 1180px) {
+            .schedule-layout { grid-template-columns: 1fr; }
+            .calendar-header { flex-direction: column; align-items: flex-start; }
+        }
+        @media (max-width: 760px) {
+            .form-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="page-header">
+        <div class="page-title">排课管理</div>
+        <div class="page-actions">
+            <button class="btn btn-secondary" onclick="showToast('已切换列表视图')"><i class="bi bi-list"></i> 列表视图</button>
+            <button class="btn btn-primary" onclick="openScheduleModal('新增排课')"><i class="bi bi-plus-lg"></i> 新增排课</button>
+        </div>
+    </div>
+
+    <div class="stats-row">
+        <div class="stat-card">
+            <div class="stat-value">28</div>
+            <div class="stat-label">今日课节</div>
+            <div class="stat-change up">线下 16 节</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">156</div>
+            <div class="stat-label">本周课节</div>
+            <div class="stat-change up">较上周 +12</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">12</div>
+            <div class="stat-label">待确认课节</div>
+            <div class="stat-change down">2 节场地冲突</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">8</div>
+            <div class="stat-label">空闲讲师</div>
+            <div class="stat-change up">可支撑 18 节课</div>
+        </div>
+    </div>
+
+    <div class="filter-card">
+        <div class="filter-row">
+            <div class="filter-item">
+                <div class="filter-label">班级</div>
+                <select class="filter-select">
+                    <option>全部班级</option>
+                    <option>消操中级 6月周末班</option>
+                    <option>消操初级 6月晚间班</option>
+                    <option>应急救援员企业专班</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">讲师</div>
+                <select class="filter-select">
+                    <option>全部讲师</option>
+                    <option>张老师</option>
+                    <option>李老师</option>
+                    <option>周老师</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">上课场地</div>
+                <select class="filter-select">
+                    <option>全部场地</option>
+                    <option>九龙坡实操基地</option>
+                    <option>江北校区</option>
+                    <option>线上直播间</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">课节状态</div>
+                <select class="filter-select">
+                    <option>全部状态</option>
+                    <option>待确认</option>
+                    <option>已确认</option>
+                    <option>冲突待处理</option>
+                    <option>已完成</option>
+                </select>
+            </div>
+            <div class="filter-item" style="flex-direction: row; gap: 8px; align-items: flex-end;">
+                <button class="btn btn-primary" onclick="showToast('已按筛选条件刷新排课')"><i class="bi bi-search"></i> 查询</button>
+                <button class="btn btn-secondary">重置</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="schedule-layout">
+        <div>
+            <div class="schedule-calendar">
+                <div class="calendar-header">
+                    <div class="calendar-nav">
+                        <button class="calendar-nav-btn" onclick="showToast('已切换到上一月')"><i class="bi bi-chevron-left"></i></button>
+                        <div class="calendar-title">2026年6月</div>
+                        <button class="calendar-nav-btn" onclick="showToast('已切换到下一月')"><i class="bi bi-chevron-right"></i></button>
+                    </div>
+                    <div class="page-actions">
+                        <div class="view-switch">
+                            <button class="view-btn active">月</button>
+                            <button class="view-btn">周</button>
+                            <button class="view-btn">日</button>
+                        </div>
+                        <button class="btn btn-sm btn-secondary" onclick="showToast('已定位到今天')"><i class="bi bi-calendar-day"></i> 今天</button>
+                    </div>
+                </div>
+                <div class="calendar-grid">
+                    <div class="calendar-weekday">周一</div>
+                    <div class="calendar-weekday">周二</div>
+                    <div class="calendar-weekday">周三</div>
+                    <div class="calendar-weekday">周四</div>
+                    <div class="calendar-weekday">周五</div>
+                    <div class="calendar-weekday">周六</div>
+                    <div class="calendar-weekday">周日</div>
+
+                    <div class="calendar-day other-month"><div class="day-number">25</div></div>
+                    <div class="calendar-day other-month"><div class="day-number">26</div></div>
+                    <div class="calendar-day other-month"><div class="day-number">27</div></div>
+                    <div class="calendar-day other-month"><div class="day-number">28</div></div>
+                    <div class="calendar-day other-month"><div class="day-number">29</div></div>
+                    <div class="calendar-day other-month"><div class="day-number">30</div></div>
+                    <div class="calendar-day"><div class="day-number">1</div></div>
+
+                    <div class="calendar-day"><div class="day-number">2</div></div>
+                    <div class="calendar-day"><div class="day-number">3</div><div class="schedule-item live" onclick="openScheduleModal('直播课详情')">19:00 注安精讲 · 张老师</div></div>
+                    <div class="calendar-day"><div class="day-number">4</div></div>
+                    <div class="calendar-day"><div class="day-number">5</div><div class="schedule-item" onclick="openScheduleModal('课节详情')">14:00 消操初级 · 王老师</div></div>
+                    <div class="calendar-day"><div class="day-number">6</div><div class="schedule-item offline" onclick="openScheduleModal('实操课详情')">09:00 实操基地 · 李老师</div></div>
+                    <div class="calendar-day"><div class="day-number">7</div></div>
+                    <div class="calendar-day"><div class="day-number">8</div></div>
+
+                    <div class="calendar-day"><div class="day-number">9</div><div class="schedule-item warning" onclick="openScheduleModal('冲突课节')">10:00 场地冲突待处理</div></div>
+                    <div class="calendar-day"><div class="day-number">10</div></div>
+                    <div class="calendar-day"><div class="day-number">11</div><div class="schedule-item live" onclick="openScheduleModal('直播课详情')">19:00 消操直播 · 张老师</div></div>
+                    <div class="calendar-day"><div class="day-number">12</div></div>
+                    <div class="calendar-day today"><div class="day-number" style="color:#2563eb;">13</div><div class="schedule-item offline" onclick="openScheduleModal('今日实操课')">09:00 消操中级 · 李老师</div><div class="schedule-item live" onclick="openScheduleModal('今日直播课')">19:00 注安直播 · 周老师</div></div>
+                    <div class="calendar-day"><div class="day-number">14</div><div class="schedule-item offline" onclick="openScheduleModal('实操课详情')">09:00 应急救援实操</div></div>
+                    <div class="calendar-day"><div class="day-number">15</div></div>
+
+                    <div class="calendar-day"><div class="day-number">16</div></div>
+                    <div class="calendar-day"><div class="day-number">17</div><div class="schedule-item" onclick="openScheduleModal('课节详情')">14:00 消操初级 · 王老师</div></div>
+                    <div class="calendar-day"><div class="day-number">18</div></div>
+                    <div class="calendar-day"><div class="day-number">19</div><div class="schedule-item live" onclick="openScheduleModal('直播课详情')">19:00 考前串讲</div></div>
+                    <div class="calendar-day"><div class="day-number">20</div></div>
+                    <div class="calendar-day"><div class="day-number">21</div><div class="schedule-item offline" onclick="openScheduleModal('实操课详情')">09:00 消操中级 · 李老师</div></div>
+                    <div class="calendar-day"><div class="day-number">22</div></div>
+
+                    <div class="calendar-day"><div class="day-number">23</div></div>
+                    <div class="calendar-day"><div class="day-number">24</div><div class="schedule-item warning" onclick="openScheduleModal('待确认课节')">14:00 讲师待确认</div></div>
+                    <div class="calendar-day"><div class="day-number">25</div></div>
+                    <div class="calendar-day"><div class="day-number">26</div></div>
+                    <div class="calendar-day"><div class="day-number">27</div><div class="schedule-item offline" onclick="openScheduleModal('实操课详情')">09:00 消操中级 · 李老师</div></div>
+                    <div class="calendar-day"><div class="day-number">28</div></div>
+                    <div class="calendar-day"><div class="day-number">29</div></div>
+
+                    <div class="calendar-day"><div class="day-number">30</div></div>
+                    <div class="calendar-day other-month"><div class="day-number">1</div></div>
+                    <div class="calendar-day other-month"><div class="day-number">2</div></div>
+                    <div class="calendar-day other-month"><div class="day-number">3</div></div>
+                    <div class="calendar-day other-month"><div class="day-number">4</div></div>
+                    <div class="calendar-day other-month"><div class="day-number">5</div></div>
+                    <div class="calendar-day other-month"><div class="day-number">6</div></div>
+                </div>
+            </div>
+
+            <div class="data-card list-panel">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>课节</th>
+                            <th>班级</th>
+                            <th>老师/场地</th>
+                            <th>预约人数</th>
+                            <th>状态</th>
+                            <th>冲突/依据</th>
+                            <th style="width: 140px;">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>6月13日 09:00-12:00</td>
+                            <td>消操中级 6月周末班</td>
+                            <td>李老师 · 九龙坡实操基地</td>
+                            <td>32/40</td>
+                            <td><span class="status-tag status-success">已确认</span></td>
+                            <td>权益内课节，场地可用</td>
+                            <td><button class="action-btn action-btn-secondary" onclick="openScheduleModal('课节详情')">详情</button></td>
+                        </tr>
+                        <tr>
+                            <td>6月24日 14:00-17:00</td>
+                            <td>消操中级补考班</td>
+                            <td>待确认 · 江北校区</td>
+                            <td>11/25</td>
+                            <td><span class="status-tag status-warning">待确认</span></td>
+                            <td class="teacher-conflict">主讲老师未确认</td>
+                            <td><button class="action-btn action-btn-primary" onclick="openScheduleModal('确认排课')">确认</button></td>
+                        </tr>
+                        <tr>
+                            <td>6月9日 10:00-12:00</td>
+                            <td>应急救援员企业专班</td>
+                            <td>周老师 · 九龙坡实操基地</td>
+                            <td>28/30</td>
+                            <td><span class="status-tag status-danger">冲突待处理</span></td>
+                            <td class="teacher-conflict">同一场地已有消操实操课</td>
+                            <td><button class="action-btn action-btn-warning" onclick="openScheduleModal('处理冲突')">调整</button></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div>
+            <div class="side-card">
+                <div class="side-title">
+                    <span><i class="bi bi-exclamation-triangle"></i> 排课待办</span>
+                    <span class="status-tag status-warning">12</span>
+                </div>
+                <div class="todo-item">
+                    <div class="todo-dot" style="background:#dc2626;"></div>
+                    <div class="todo-main">
+                        <div class="todo-title">2 节场地冲突</div>
+                        <div class="todo-meta">6月9日、6月24日需调整</div>
+                    </div>
+                </div>
+                <div class="todo-item">
+                    <div class="todo-dot" style="background:#f59e0b;"></div>
+                    <div class="todo-main">
+                        <div class="todo-title">4 节老师待确认</div>
+                        <div class="todo-meta">已发确认提醒，等待老师回复</div>
+                    </div>
+                </div>
+                <div class="todo-item">
+                    <div class="todo-dot" style="background:#4A90E2;"></div>
+                    <div class="todo-main">
+                        <div class="todo-title">6 个班级待生成课节</div>
+                        <div class="todo-meta">来自新建班级和补考班</div>
+                    </div>
+                </div>
+            </div>
+            <div class="side-card">
+                <div class="side-title"><span><i class="bi bi-person-video3"></i> 讲师可用时段</span></div>
+                <div class="todo-item">
+                    <div class="todo-main">
+                        <div class="todo-title">李老师</div>
+                        <div class="todo-meta">周六上午、周日下午可排实操</div>
+                    </div>
+                    <span class="status-tag status-success">可用</span>
+                </div>
+                <div class="todo-item">
+                    <div class="todo-main">
+                        <div class="todo-title">张老师</div>
+                        <div class="todo-meta">晚间直播课已排满 3 天</div>
+                    </div>
+                    <span class="status-tag status-warning">紧张</span>
+                </div>
+                <div class="todo-item">
+                    <div class="todo-main">
+                        <div class="todo-title">周老师</div>
+                        <div class="todo-meta">企业专班优先，周三可补课</div>
+                    </div>
+                    <span class="status-tag status-info">部分可用</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="scheduleModal" class="modal-overlay" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title" id="scheduleModalTitle">课节详情</div>
+                <button class="modal-close" onclick="closeModal('scheduleModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label class="form-label">所属班级</label>
+                        <select class="form-control">
+                            <option>消操中级 6月周末班</option>
+                            <option>消操初级 6月晚间班</option>
+                            <option>应急救援员企业专班</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">课节类型</label>
+                        <select class="form-control">
+                            <option>线下实操</option>
+                            <option>直播课</option>
+                            <option>考前串讲</option>
+                            <option>补考辅导</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">上课日期</label>
+                        <input class="form-control" type="date" value="2026-06-13">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">上课时间</label>
+                        <input class="form-control" value="09:00-12:00">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">授课老师</label>
+                        <select class="form-control">
+                            <option>李老师</option>
+                            <option>张老师</option>
+                            <option>周老师</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">上课场地</label>
+                        <select class="form-control">
+                            <option>九龙坡实操基地 2 号教室</option>
+                            <option>江北校区 301 教室</option>
+                            <option>线上直播间 A</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">课节内容</label>
+                    <textarea class="form-control form-textarea">消防控制室设备识别、报警信息处置、联动控制操作。</textarea>
+                </div>
+                <div class="detail-card" style="box-shadow:none; border:1px solid #e5e7eb;">
+                    <div class="detail-header">
+                        <div class="detail-title">预约与冲突校验</div>
+                        <span class="status-tag status-success">可保存</span>
+                    </div>
+                    <div class="detail-body">
+                        <div class="detail-grid" style="grid-template-columns: repeat(3, 1fr);">
+                            <div class="detail-item">
+                                <div class="detail-item-label">预约人数</div>
+                                <div class="detail-item-value">32/40</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">讲师占用</div>
+                                <div class="detail-item-value">无冲突</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">场地占用</div>
+                                <div class="detail-item-value">可用</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('scheduleModal')">取消</button>
+                <button class="btn btn-warning" onclick="closeModal('scheduleModal'); showToast('已发送老师确认提醒')">发确认</button>
+                <button class="btn btn-primary" onclick="closeModal('scheduleModal'); showToast('课节已保存')">保存课节</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toastNote" class="toast-note"></div>
+
+    <script>
+        document.querySelectorAll('.view-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.view-btn').forEach(item => item.classList.remove('active'));
+                btn.classList.add('active');
+                showToast('已切换到' + btn.textContent + '视图');
+            });
+        });
+        function openScheduleModal(title) {
+            document.getElementById('scheduleModalTitle').textContent = title;
+            document.getElementById('scheduleModal').style.display = 'flex';
+        }
+        function closeModal(id) {
+            document.getElementById(id).style.display = 'none';
+        }
+        function showToast(text) {
+            const toast = document.getElementById('toastNote');
+            toast.textContent = text;
+            toast.style.display = 'block';
+            clearTimeout(window.toastTimer);
+            window.toastTimer = setTimeout(() => toast.style.display = 'none', 1800);
+        }
+    </script>
+</body>
+</html>

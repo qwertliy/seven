@@ -1,5 +1,6 @@
-import axios from "axios";
+import Taro from "@tarojs/taro";
 import { clearAuthSession, readAccessToken, readRefreshToken, saveAuthSession } from "@/stores/authStore";
+import { getApiBaseUrl, getRequestTimeout, joinApiUrl, redirectToLogin } from "@/utils/platform";
 
 type ApiEnvelope<T> = {
   code: string;
@@ -9,22 +10,26 @@ type ApiEnvelope<T> = {
   timestamp: string;
 };
 
-const rawBaseURL = import.meta.env.VITE_API_BASE_URL;
-const baseURL = typeof rawBaseURL === "string" ? rawBaseURL.trim() : "";
+type ApiMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
-export const apiClient = axios.create({
-  baseURL,
-  timeout: Number(import.meta.env.VITE_REQUEST_TIMEOUT ?? 30000),
-});
+type ApiRequestOptions = {
+  url: string;
+  method?: ApiMethod;
+  data?: unknown;
+  headers?: Record<string, string>;
+  skipAuthRefresh?: boolean;
+  retry?: boolean;
+};
 
 let refreshRequest: Promise<string> | null = null;
 
 function buildApiError(error: unknown) {
-  if (!axios.isAxiosError(error)) {
-    return error instanceof Error ? error : new Error("请求失败，请稍后重试");
+  if (error instanceof Error) return error;
+  if (typeof error === "object" && error) {
+    const response = error as { data?: { message?: string }; errMsg?: string };
+    return new Error(response.data?.message || response.errMsg || "请求失败，请稍后重试");
   }
-  const responseData = error.response?.data as { message?: string } | undefined;
-  return new Error(responseData?.message || error.message || "请求失败，请稍后重试");
+  return new Error("请求失败，请稍后重试");
 }
 
 async function refreshAccessToken() {
@@ -33,8 +38,7 @@ async function refreshAccessToken() {
     if (!refreshToken) {
       throw new Error("missing refresh token");
     }
-    refreshRequest = axios
-      .post<ApiEnvelope<{
+    refreshRequest = request<ApiEnvelope<{
         token: {
           accessToken: string;
           refreshToken: string;
@@ -48,10 +52,15 @@ async function refreshAccessToken() {
           studentName: string;
           phone: string;
         };
-      }>>(`${baseURL}/api/student/auth/refresh`, { refreshToken })
+      }>>({
+        url: "/api/student/auth/refresh",
+        method: "POST",
+        data: { refreshToken },
+        skipAuthRefresh: true,
+      })
       .then((response) => {
-        saveAuthSession(response.data.data.token, response.data.data.student);
-        return response.data.data.token.accessToken;
+        saveAuthSession(response.data.token, response.data.student);
+        return response.data.token.accessToken;
       })
       .finally(() => {
         refreshRequest = null;
@@ -60,36 +69,57 @@ async function refreshAccessToken() {
   return refreshRequest;
 }
 
-apiClient.interceptors.request.use((config) => {
+async function request<T>({ url, method = "GET", data, headers = {}, skipAuthRefresh = false, retry = false }: ApiRequestOptions): Promise<T> {
+  const baseURL = getApiBaseUrl();
   const token = readAccessToken();
+  const requestHeaders: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...headers,
+  };
   if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+    requestHeaders.Authorization = `Bearer ${token}`;
   }
-  return config;
-});
 
-apiClient.interceptors.response.use(
-  (response) => response,
-  async (error) => {
-    const requestUrl = String(error.config?.url ?? "");
-    const isAuthRequest = requestUrl.includes("/api/student/auth/login") || requestUrl.includes("/api/student/auth/refresh");
-    if (error.response?.status === 401 && !isAuthRequest && !error.config?._retry) {
-      try {
-        error.config._retry = true;
-        const token = await refreshAccessToken();
-        error.config.headers.Authorization = `Bearer ${token}`;
-        return apiClient.request(error.config);
-      } catch {
-        clearAuthSession();
-        window.location.href = "/login";
-      }
+  try {
+    const response = await Taro.request<T>({
+      url: joinApiUrl(baseURL, url),
+      method,
+      data,
+      header: requestHeaders,
+      timeout: getRequestTimeout(),
+    });
+    if (response.statusCode === 401 && !skipAuthRefresh && !retry) {
+      const nextToken = await refreshAccessToken();
+      return request<T>({
+        url,
+        method,
+        data,
+        headers: { ...headers, Authorization: `Bearer ${nextToken}` },
+        skipAuthRefresh,
+        retry: true,
+      });
     }
-    if (error.response?.status === 401 && !isAuthRequest) {
+    if (response.statusCode === 401 && !skipAuthRefresh) {
       clearAuthSession();
-      window.location.href = "/login";
+      redirectToLogin();
+      throw new Error("登录已过期，请重新登录");
     }
-    return Promise.reject(buildApiError(error));
-  },
-);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw response;
+    }
+    return response.data;
+  } catch (error) {
+    if (!skipAuthRefresh && retry) {
+      clearAuthSession();
+      redirectToLogin();
+    }
+    throw buildApiError(error);
+  }
+}
+
+/** Send an authenticated API request with token refresh recovery. */
+export async function apiRequest<T>(options: ApiRequestOptions) {
+  return request<T>(options);
+}
 
 export type { ApiEnvelope };

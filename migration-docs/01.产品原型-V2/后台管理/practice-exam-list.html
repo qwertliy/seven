@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>实操考试（已迁移）</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">实操考试（已迁移）</div>
+        </div>
+
+        <div class="data-card" style="padding:56px 32px; text-align:center;">
+            <div style="width:64px; height:64px; border-radius:50%; background:#eff6ff; color:#2563eb; display:flex; align-items:center; justify-content:center; font-size:28px; margin:0 auto 16px;">
+                <i class="bi bi-box-arrow-in-right"></i>
+            </div>
+            <div style="font-size:16px; font-weight:600; color:#1a1f36; margin-bottom:8px;">实操考试已并入「课程管理 → 模拟考试」统一管理</div>
+            <div style="font-size:13px; color:#64748b; max-width:560px; margin:0 auto 24px; line-height:1.7;">
+                原「实操考试管理」的考试计划、现场评分与成绩批阅，已统一由智能模考体系承载：
+                模考任务（含老师 / PAD 实操模考与学员端理论模考）在「模拟考试 → 考试列表」中创建与发布；
+                老师现场评分请使用「老师 / PAD 智能模考」评分工作台。本页仅作跳转指引，不再维护数据。
+            </div>
+            <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
+                <button class="btn btn-primary" onclick="parent.loadPage('mock-exam-list.html','智能模考任务')"><i class="bi bi-list-check"></i> 前往模考任务列表</button>
+                <button class="btn btn-secondary" onclick="parent.loadPage('practice-exam-pad.html','老师 PAD 现场评分')"><i class="bi bi-tablet-landscape"></i> 打开老师 PAD 评分工作台</button>
+            </div>
+        </div>
+
+        <p style="font-size:12px; color:#94a3b8; margin-top:12px;">
+            <i class="bi bi-info-circle"></i> 原型说明：按 NEW-03 拍板（Q8），老师 PAD 端与后台 Web 同域鉴权、复用同一套 REST 接口，不再单独部署内网考试系统；原实操考试计划数据已并入智能模考任务（老师 / PAD 模考）。
+        </p>
+    </div>
+</body>
+</html>

@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>题库首页</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; max-width: 414px; margin: 0 auto; min-height: 100vh; color: #1a1f36; }
+        .phone-frame { background: #fff; min-height: 100vh; position: relative; padding-bottom: 70px; }
+
+        /* 顶部 header */
+        .header { background: linear-gradient(135deg, #4A90E2, #357abd); color: #fff; padding: 40px 16px 18px; }
+        .header-title { font-size: 20px; font-weight: 700; }
+        .header-sub { font-size: 12px; opacity: 0.85; margin-top: 3px; }
+        .identity-line { margin-top: 12px; background: rgba(255,255,255,0.15); border-radius: 12px; padding: 10px 12px; display: flex; align-items: center; gap: 8px; }
+        .identity-line .id-tag { font-size: 11px; background: rgba(255,255,255,0.28); padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+        .identity-line .id-name { font-size: 13px; flex: 1; }
+
+        .content { padding: 16px; }
+
+        /* 区块标题 */
+        .section-title { font-size: 15px; font-weight: 600; margin: 4px 0 10px; display: flex; align-items: center; gap: 6px; }
+        .section-title .st-more { margin-left: auto; font-size: 12px; color: #94a3b8; font-weight: 400; cursor: pointer; }
+
+        /* 当前证书题库卡 */
+        .bank-card { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 14px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); border: 1px solid #eef2f7; }
+        .bank-head { display: flex; align-items: flex-start; gap: 10px; }
+        .bank-cover { width: 44px; height: 44px; border-radius: 10px; background: linear-gradient(135deg, #fee2e2, #fef3c7); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+        .bank-title { font-size: 15px; font-weight: 600; }
+        .bank-sub { font-size: 12px; color: #64748b; margin-top: 3px; }
+        .bank-badge { font-size: 11px; color: #4A90E2; background: #eff6ff; padding: 3px 8px; border-radius: 10px; white-space: nowrap; }
+        .bank-chips { display: flex; gap: 8px; margin-top: 12px; }
+        .bank-chip { flex: 1; border-radius: 10px; padding: 9px 10px; font-size: 12px; display: flex; align-items: center; gap: 6px; }
+        .bank-chip.base { background: #e8f7ee; color: #16a34a; }
+        .bank-chip.sprint { background: #fff7ed; color: #d97706; }
+        .bank-chip i { font-size: 14px; }
+        .bank-note { font-size: 11px; color: #94a3b8; margin-top: 10px; display: flex; align-items: center; gap: 5px; }
+
+        /* 今日练习建议 */
+        .practice-card { background: linear-gradient(135deg, #eff6ff, #f0f9ff); border-radius: 12px; padding: 14px; margin-bottom: 14px; display: flex; align-items: center; gap: 12px; border: 1px solid #dbeafe; cursor: pointer; }
+        .practice-ic { width: 42px; height: 42px; border-radius: 12px; background: #4A90E2; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 22px; flex-shrink: 0; }
+        .practice-body { flex: 1; }
+        .practice-title { font-size: 14px; font-weight: 600; }
+        .practice-desc { font-size: 12px; color: #64748b; margin-top: 3px; }
+        .practice-body .p-nums { font-size: 11px; color: #4A90E2; margin-top: 4px; }
+
+        /* 八宫格入口 */
+        .grid-card { background: #fff; border-radius: 12px; padding: 14px 6px 8px; margin-bottom: 14px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); border: 1px solid #eef2f7; display: grid; grid-template-columns: repeat(4, 1fr); }
+        .grid-item { text-align: center; padding: 8px 2px 12px; cursor: pointer; position: relative; }
+        .grid-ic { width: 42px; height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 20px; margin: 0 auto 6px; }
+        .grid-label { font-size: 11px; color: #475569; }
+        .grid-badge { position: absolute; top: 2px; right: 10px; min-width: 16px; height: 16px; line-height: 16px; padding: 0 4px; border-radius: 8px; background: #ff4d4f; color: #fff; font-size: 10px; }
+
+        /* 最近模考成绩条 */
+        .score-strip { background: #fff; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); border: 1px solid #eef2f7; display: flex; align-items: center; gap: 10px; cursor: pointer; }
+        .score-strip .ss-ic { width: 36px; height: 36px; border-radius: 10px; background: #e8f7ee; color: #16a34a; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+        .score-strip .ss-title { font-size: 13px; font-weight: 600; }
+        .score-strip .ss-desc { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+        .score-strip .ss-score { margin-left: auto; text-align: right; }
+        .score-strip .ss-num { font-size: 18px; font-weight: 700; color: #16a34a; }
+        .score-strip .ss-tag { font-size: 10px; color: #16a34a; background: #e8f7ee; padding: 1px 7px; border-radius: 9px; }
+
+        /* 底部学习统计条 */
+        .stats-strip { background: #fff; border-radius: 12px; padding: 14px 8px; margin-bottom: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); border: 1px solid #eef2f7; display: flex; }
+        .stats-strip .st-item { flex: 1; text-align: center; border-right: 1px solid #f1f5f9; }
+        .stats-strip .st-item:last-child { border-right: none; }
+        .stats-strip .st-value { font-size: 17px; font-weight: 700; color: #1a1f36; }
+        .stats-strip .st-label { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+
+        /* 演示切换空态 */
+        .demo-toggle { text-align: center; font-size: 11px; color: #b6bdc7; padding: 4px 0 8px; cursor: pointer; }
+        .demo-toggle i { margin-right: 3px; }
+
+        /* 无权益空态（默认隐藏，原型演示可切换） */
+        .empty-state { display: none; padding: 60px 30px; text-align: center; }
+        .empty-state.show { display: block; }
+        .empty-state .es-ic { width: 72px; height: 72px; border-radius: 50%; background: #f1f5f9; color: #94a3b8; display: flex; align-items: center; justify-content: center; font-size: 32px; margin: 0 auto 16px; }
+        .empty-state .es-title { font-size: 16px; font-weight: 600; color: #475569; }
+        .empty-state .es-desc { font-size: 12px; color: #94a3b8; margin-top: 8px; line-height: 1.6; }
+        .empty-state .es-btns { display: flex; gap: 10px; margin-top: 20px; }
+        .empty-state .es-btn { flex: 1; padding: 10px; border-radius: 10px; font-size: 13px; border: none; }
+        .empty-state .es-btn.primary { background: #4A90E2; color: #fff; }
+        .empty-state .es-btn.ghost { background: #f1f5f9; color: #475569; }
+        .empty-state .es-note { font-size: 10px; color: #cbd5e1; margin-top: 16px; }
+
+        /* 底部 tab */
+        .tab-bar { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 414px; background: #fff; display: flex; justify-content: space-around; padding: 8px 0; border-top: 1px solid #eee; z-index: 100; }
+        .tab-item { text-align: center; flex: 1; cursor: pointer; }
+        .tab-icon { font-size: 22px; color: #999; }
+        .tab-label { font-size: 10px; color: #999; margin-top: 2px; }
+        .tab-item.active .tab-icon, .tab-item.active .tab-label { color: #4A90E2; }
+
+        /* toast */
+        .toast-tip { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,0.78); color: #fff; padding: 10px 18px; border-radius: 10px; font-size: 13px; z-index: 300; display: none; }
+        .toast-tip.show { display: block; }
+    </style>
+</head>
+<body>
+    <div class="phone-frame">
+        <!-- 顶部 -->
+        <div class="header">
+            <div class="header-title">题库</div>
+            <div class="header-sub">张三 · 138****5678</div>
+            <div class="identity-line">
+                <span class="id-tag">当前身份</span>
+                <span class="id-name">消防设施操作员（中级·监控方向）· 冲刺班</span>
+            </div>
+        </div>
+
+        <!-- 正常态内容 -->
+        <div class="content" id="quizMain">
+            <!-- 当前证书题库卡 -->
+            <div class="section-title"><i class="bi bi-collection text-primary"></i> 当前证书题库</div>
+            <div class="bank-card">
+                <div class="bank-head">
+                    <div class="bank-cover"><i class="bi bi-fire" style="font-size:24px;color:#dc2626;"></i></div>
+                    <div style="flex:1;">
+                        <div class="bank-title">消防设施操作员（中级·监控方向）题库</div>
+                        <div class="bank-sub">冲刺班 · 有效期至 2026-12-31</div>
+                    </div>
+                    <span class="bank-badge">使用中</span>
+                </div>
+                <div class="bank-chips">
+                    <div class="bank-chip base"><i class="bi bi-check-circle-fill"></i> 基础题库 · 已开通</div>
+                    <div class="bank-chip sprint"><i class="bi bi-lightning-charge-fill"></i> 冲刺题库 · 已开通</div>
+                </div>
+                <div class="bank-note"><i class="bi bi-info-circle"></i> 题库随报名班型开通，切换身份后展示对应证书题库</div>
+            </div>
+
+            <!-- 今日练习建议 -->
+            <div class="section-title"><i class="bi bi-lightbulb text-primary"></i> 今日练习建议</div>
+            <div class="practice-card" onclick="location.href='question-practice.html'">
+                <div class="practice-ic"><i class="bi bi-pencil-square"></i></div>
+                <div class="practice-body">
+                    <div class="practice-title">消防控制室监控 · 每日一练</div>
+                    <div class="practice-desc">针对你的薄弱考点，为你精选 20 题</div>
+                    <div class="p-nums">已连续练习 6 天 · 昨日正确率 82%</div>
+                </div>
+                <i class="bi bi-chevron-right" style="color:#4A90E2;"></i>
+            </div>
+
+            <!-- 八宫格入口 -->
+            <div class="section-title"><i class="bi bi-grid text-primary"></i> 练习入口</div>
+            <div class="grid-card">
+                <div class="grid-item" onclick="location.href='question-practice.html'">
+                    <div class="grid-ic" style="background:#eff6ff;color:#4A90E2;"><i class="bi bi-list-check"></i></div>
+                    <div class="grid-label">章节练习</div>
+                </div>
+                <div class="grid-item" onclick="toast('专项练习（原型占位）')">
+                    <div class="grid-ic" style="background:#f3e8ff;color:#9333ea;"><i class="bi bi-bullseye"></i></div>
+                    <div class="grid-label">专项练习</div>
+                </div>
+                <div class="grid-item" onclick="location.href='error-book.html'">
+                    <div class="grid-ic" style="background:#fee2e2;color:#dc2626;"><i class="bi bi-journal-x"></i></div>
+                    <div class="grid-label">错题本</div>
+                    <span class="grid-badge">12</span>
+                </div>
+                <div class="grid-item" onclick="location.href='favorites.html'">
+                    <div class="grid-ic" style="background:#fef3c7;color:#d97706;"><i class="bi bi-star"></i></div>
+                    <div class="grid-label">收藏题</div>
+                    <span class="grid-badge" style="background:#d97706;">6</span>
+                </div>
+                <div class="grid-item" onclick="location.href='mock-exam.html'">
+                    <div class="grid-ic" style="background:#e0f2fe;color:#0284c7;"><i class="bi bi-file-earmark-text"></i></div>
+                    <div class="grid-label">理论模考</div>
+                </div>
+                <div class="grid-item" onclick="location.href='mock-exam-result.html'">
+                    <div class="grid-ic" style="background:#e8f7ee;color:#16a34a;"><i class="bi bi-graph-up"></i></div>
+                    <div class="grid-label">成绩报告</div>
+                </div>
+                <div class="grid-item" onclick="toast('学习统计（原型占位）')">
+                    <div class="grid-ic" style="background:#ecfeff;color:#0891b2;"><i class="bi bi-bar-chart"></i></div>
+                    <div class="grid-label">学习统计</div>
+                </div>
+                <div class="grid-item" onclick="toast('老师布置（原型占位）')">
+                    <div class="grid-ic" style="background:#fff7ed;color:#ea580c;"><i class="bi bi-person-video3"></i></div>
+                    <div class="grid-label">老师布置</div>
+                </div>
+            </div>
+
+            <!-- 最近模考成绩 -->
+            <div class="score-strip" onclick="location.href='mock-exam-result.html'">
+                <div class="ss-ic"><i class="bi bi-award"></i></div>
+                <div>
+                    <div class="ss-title">最近理论模考</div>
+                    <div class="ss-desc">消防设施操作员（中级·监控）· 及格线 70 分</div>
+                </div>
+                <div class="ss-score">
+                    <div class="ss-num">82 分</div>
+                    <span class="ss-tag">已通过</span>
+                </div>
+            </div>
+
+            <!-- 底部学习统计条 -->
+            <div class="section-title"><i class="bi bi-activity text-primary"></i> 我的练习数据</div>
+            <div class="stats-strip">
+                <div class="st-item"><div class="st-value">1,286</div><div class="st-label">累计刷题</div></div>
+                <div class="st-item"><div class="st-value">6 天</div><div class="st-label">连续练习</div></div>
+                <div class="st-item"><div class="st-value">82%</div><div class="st-label">平均正确率</div></div>
+                <div class="st-item"><div class="st-value">12</div><div class="st-label">待重练错题</div></div>
+            </div>
+
+            <div class="demo-toggle" onclick="toggleEmpty(true)"><i class="bi bi-eye"></i>原型演示：查看无题库权益空态</div>
+        </div>
+
+        <!-- 无权益空态（E_NO_QUIZ_RIGHT 示意，默认隐藏） -->
+        <div class="empty-state" id="emptyState">
+            <div class="es-ic"><i class="bi bi-lock"></i></div>
+            <div class="es-title">暂未开通题库权益</div>
+            <div class="es-desc">当前身份的报名班型未包含题库服务。<br>开通含题库的班型后即可使用章节练习、模考等功能；<br>冲刺题库将在考试时间确认后、考前 7 天自动开放。</div>
+            <div class="es-btns">
+                <button class="es-btn ghost" onclick="toast('切换身份（原型占位）')">切换身份</button>
+                <button class="es-btn primary" onclick="toast('已通知教务与你联系（原型占位）')">联系教务开通</button>
+            </div>
+            <div class="es-note" onclick="toggleEmpty(false)" style="cursor:pointer;"><i class="bi bi-arrow-counterclockwise"></i> 原型演示：返回正常态（此空态仅为无权益场景示意）</div>
+        </div>
+
+        <!-- 底部 5-tab -->
+        <div class="tab-bar">
+            <div class="tab-item" onclick="location.href='student-home.html'"><i class="bi bi-house tab-icon"></i><div class="tab-label">首页</div></div>
+            <div class="tab-item" onclick="location.href='course-learn.html'"><i class="bi bi-book tab-icon"></i><div class="tab-label">课程</div></div>
+            <div class="tab-item active" onclick="location.href='student-quiz-home.html'"><i class="bi bi-journal-check tab-icon"></i><div class="tab-label">题库</div></div>
+            <div class="tab-item" onclick="location.href='student-service.html'"><i class="bi bi-clipboard-check tab-icon"></i><div class="tab-label">服务</div></div>
+            <div class="tab-item" onclick="location.href='student-profile.html'"><i class="bi bi-person tab-icon"></i><div class="tab-label">我的</div></div>
+        </div>
+    </div>
+
+    <div class="toast-tip" id="toast"></div>
+
+    <script>
+        function toggleEmpty(showEmpty) {
+            document.getElementById('quizMain').style.display = showEmpty ? 'none' : '';
+            document.getElementById('emptyState').classList.toggle('show', showEmpty);
+        }
+        function toast(msg) {
+            var t = document.getElementById('toast');
+            t.textContent = msg;
+            t.classList.add('show');
+            setTimeout(function () { t.classList.remove('show'); }, 1600);
+        }
+    </script>
+</body>
+</html>

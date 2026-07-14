@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>内部员工小程序 · 工作台</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background:#eef1f6; max-width:414px; margin:0 auto; min-height:100vh; color:#1a1f36; }
+        .phone-frame { background:#eef1f6; min-height:100vh; position:relative; padding-bottom:74px; }
+        .header { background:linear-gradient(135deg,#4A90E2,#357abd); color:#fff; padding:40px 16px 16px; position:sticky; top:0; z-index:20; }
+        .head-top { display:flex; align-items:center; gap:12px; }
+        .avatar { width:44px; height:44px; border-radius:50%; background:rgba(255,255,255,.22); display:flex; align-items:center; justify-content:center; font-size:22px; flex-shrink:0; }
+        .head-main { flex:1; min-width:0; }
+        .head-title { font-size:18px; font-weight:700; }
+        .head-sub { font-size:12px; opacity:.86; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        .head-bell { position:relative; font-size:20px; }
+        .head-bell .dot { position:absolute; top:-2px; right:-4px; width:8px; height:8px; border-radius:50%; background:#ff4d4f; border:1px solid #4A90E2; }
+        .role-switch { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:14px; }
+        .role-btn { border:1px solid rgba(255,255,255,.25); background:rgba(255,255,255,.14); color:#fff; border-radius:20px; height:34px; font-size:13px; cursor:pointer; }
+        .role-btn.active { background:#fff; color:#357abd; border-color:#fff; font-weight:700; }
+        .content { padding:16px; }
+        .section-title { font-size:15px; font-weight:700; margin:2px 0 10px; display:flex; align-items:center; gap:6px; }
+        .section-title .more { margin-left:auto; font-size:12px; color:#94a3b8; font-weight:400; }
+        .card { background:#fff; border:1px solid #eef2f7; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,.06); margin-bottom:14px; overflow:hidden; }
+        .card-pad { padding:14px; }
+        .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+        .stat { background:#f8fafc; border-radius:10px; padding:12px 8px; }
+        .stat-value { font-size:22px; line-height:1; font-weight:800; color:#1a1f36; }
+        .stat-label { font-size:11px; color:#64748b; margin-top:6px; }
+        .quick-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+        .quick { border:1px solid #eef2f7; background:#fff; border-radius:12px; min-height:74px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:7px; font-size:12px; color:#475569; cursor:pointer; }
+        .quick i { font-size:22px; color:#4A90E2; }
+        .quick:active, .btn:active, .app-item:active, .task-item:active { transform:translateY(1px); }
+        .task-list { display:grid; gap:10px; }
+        .task-item { border:1px solid #eef2f7; border-radius:12px; padding:12px; cursor:pointer; background:#fff; }
+        .task-top { display:flex; align-items:flex-start; gap:10px; }
+        .task-ic { width:38px; height:38px; border-radius:10px; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:18px; }
+        .task-main { flex:1; min-width:0; }
+        .task-name { font-size:14px; font-weight:700; line-height:1.35; }
+        .task-desc { font-size:12px; color:#64748b; line-height:1.45; margin-top:4px; }
+        .task-meta { display:flex; flex-wrap:wrap; gap:6px; margin-top:9px; }
+        .tag { display:inline-flex; align-items:center; height:20px; border-radius:10px; padding:0 8px; font-size:10px; white-space:nowrap; }
+        .tag.blue { color:#2563eb; background:#eff6ff; }
+        .tag.green { color:#16a34a; background:#dcfce7; }
+        .tag.orange { color:#d97706; background:#fef3c7; }
+        .tag.red { color:#dc2626; background:#fee2e2; }
+        .tag.gray { color:#64748b; background:#f1f5f9; }
+        .btn-row { display:flex; gap:8px; margin-top:10px; }
+        .btn { border:none; border-radius:9px; height:34px; padding:0 12px; font-size:13px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:5px; }
+        .btn.primary { background:#4A90E2; color:#fff; }
+        .btn.ghost { background:#f1f5f9; color:#475569; }
+        .btn.warn { background:#f59e0b; color:#fff; }
+        .btn.ok { background:#16a34a; color:#fff; }
+        .app-group { margin-bottom:14px; }
+        .app-title { font-size:12px; color:#64748b; margin-bottom:8px; display:flex; align-items:center; gap:6px; }
+        .app-list { display:grid; gap:10px; }
+        .app-item { background:#fff; border:1px solid #eef2f7; border-radius:12px; padding:12px; display:flex; align-items:center; gap:10px; cursor:pointer; }
+        .app-item.disabled { background:#f8fafc; color:#94a3b8; }
+        .app-ic { width:36px; height:36px; border-radius:10px; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:18px; background:#eff6ff; color:#4A90E2; }
+        .app-info { flex:1; min-width:0; }
+        .app-name { font-size:14px; font-weight:700; color:#1a1f36; }
+        .app-desc { font-size:12px; color:#64748b; margin-top:3px; line-height:1.4; }
+        .app-item.disabled .app-name, .app-item.disabled .app-desc { color:#94a3b8; }
+        .form { display:grid; gap:11px; }
+        .label { font-size:12px; color:#64748b; margin-bottom:5px; }
+        .input, .select, .textarea { width:100%; border:1px solid #e5e7eb; border-radius:10px; background:#fff; padding:10px 12px; font-size:14px; outline:none; color:#1a1f36; }
+        .textarea { height:78px; resize:none; line-height:1.5; }
+        .two-col { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+        .voice { border:1px dashed #93c5fd; background:#eff6ff; color:#2563eb; border-radius:12px; padding:12px; display:flex; align-items:center; gap:10px; font-size:13px; cursor:pointer; }
+        .kv { display:grid; grid-template-columns:78px 1fr; gap:8px 10px; font-size:12px; color:#475569; }
+        .kv span:nth-child(odd) { color:#94a3b8; }
+        .steps { display:flex; align-items:flex-start; margin-top:10px; }
+        .step { flex:1; text-align:center; font-size:10px; color:#94a3b8; position:relative; }
+        .step .dot { width:15px; height:15px; border-radius:50%; background:#e5e7eb; margin:0 auto 5px; position:relative; z-index:2; }
+        .step.done .dot { background:#16a34a; }
+        .step.cur .dot { background:#4A90E2; box-shadow:0 0 0 3px rgba(74,144,226,.22); }
+        .step.done { color:#16a34a; }
+        .step.cur { color:#4A90E2; font-weight:700; }
+        .step::after { content:''; position:absolute; top:7px; left:50%; width:100%; height:2px; background:#e5e7eb; z-index:1; }
+        .step.done::after { background:#16a34a; }
+        .step:last-child::after { display:none; }
+        .chat { display:grid; gap:12px; }
+        .msg { display:flex; gap:8px; }
+        .msg.user { justify-content:flex-end; }
+        .msg .av { width:30px; height:30px; border-radius:50%; background:#4A90E2; color:#fff; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+        .bubble { max-width:82%; padding:10px 12px; border-radius:12px; font-size:14px; line-height:1.5; }
+        .msg.ai .bubble { background:#fff; color:#1a1f36; border-top-left-radius:2px; box-shadow:0 1px 3px rgba(0,0,0,.05); }
+        .msg.user .bubble { background:#4A90E2; color:#fff; border-top-right-radius:2px; }
+        .assistant-card { background:#fff; border:1px solid #eef2f7; border-radius:12px; padding:12px; box-shadow:0 1px 3px rgba(0,0,0,.05); max-width:88%; margin-left:38px; }
+        .assistant-card-title { font-size:13px; font-weight:700; display:flex; align-items:center; gap:6px; }
+        .assistant-card-sub { font-size:12px; color:#64748b; margin-top:5px; line-height:1.45; }
+        .assistant-qr { width:150px; height:150px; margin:12px auto; border:8px solid #fff; background:linear-gradient(90deg,#111827 10px,transparent 10px) 0 0/25px 25px,linear-gradient(#111827 10px,transparent 10px) 0 0/25px 25px,#e5e7eb; box-shadow:inset 0 0 0 1px #d1d5db; }
+        .pay-status { border-radius:10px; padding:10px; font-size:12px; line-height:1.45; margin-top:10px; }
+        .pay-status.ok { background:#dcfce7; color:#166534; }
+        .pay-status.warn { background:#fef3c7; color:#92400e; }
+        .chips { display:flex; gap:8px; overflow-x:auto; padding:2px 0 10px; }
+        .chip { border:1px solid #dbeafe; background:#eff6ff; color:#2563eb; border-radius:16px; padding:7px 12px; font-size:12px; white-space:nowrap; cursor:pointer; }
+        .tab-bar { position:fixed; bottom:0; left:50%; transform:translateX(-50%); width:100%; max-width:414px; background:#fff; display:flex; justify-content:space-around; padding:8px 0; border-top:1px solid #eee; z-index:30; }
+        .tab-item { flex:1; text-align:center; cursor:pointer; }
+        .tab-icon { font-size:22px; color:#999; }
+        .tab-label { font-size:10px; color:#999; margin-top:2px; }
+        .tab-item.active .tab-icon, .tab-item.active .tab-label { color:#4A90E2; font-weight:700; }
+        .mask { position:fixed; inset:0; background:rgba(0,0,0,.42); display:none; align-items:flex-end; z-index:100; }
+        .mask.show { display:flex; }
+        .sheet { background:#fff; width:100%; max-width:414px; margin:0 auto; border-radius:16px 16px 0 0; padding:16px; max-height:82vh; overflow:auto; }
+        .sheet-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
+        .sheet-title { font-size:16px; font-weight:700; }
+        .sheet-close { width:32px; height:32px; border-radius:50%; border:none; background:#f1f5f9; color:#64748b; }
+        .fake-qr { width:160px; height:160px; margin:14px auto; border:8px solid #fff; background:linear-gradient(90deg,#111827 10px,transparent 10px) 0 0/26px 26px,linear-gradient(#111827 10px,transparent 10px) 0 0/26px 26px,#e5e7eb; box-shadow:inset 0 0 0 1px #d1d5db; }
+        .toast { position:fixed; left:50%; bottom:110px; transform:translateX(-50%); background:rgba(0,0,0,.78); color:#fff; padding:10px 18px; border-radius:20px; font-size:13px; z-index:200; opacity:0; transition:opacity .25s; pointer-events:none; }
+        .toast.show { opacity:1; }
+    </style>
+</head>
+<body>
+    <div class="phone-frame">
+        <div class="header">
+            <div class="head-top">
+                <div class="avatar"><i class="bi bi-person-badge"></i></div>
+                <div class="head-main">
+                    <div class="head-title">瀚联内部端</div>
+                    <div class="head-sub" id="userLine">王老师 · 销售顾问 · 渝北校区</div>
+                </div>
+                <div class="head-bell" onclick="toast('暂无新消息')"><i class="bi bi-bell"></i><span class="dot"></span></div>
+            </div>
+            <div class="role-switch">
+                <button class="role-btn active" data-role="sales" onclick="setRole('sales')">销售</button>
+                <button class="role-btn" data-role="edu" onclick="setRole('edu')">教务</button>
+                <button class="role-btn" data-role="exam" onclick="setRole('exam')">考试</button>
+            </div>
+        </div>
+
+        <main class="content" id="view"></main>
+
+        <div class="tab-bar">
+            <div class="tab-item active" data-tab="home" onclick="go('home')"><i class="bi bi-house tab-icon"></i><div class="tab-label">工作台</div></div>
+            <div class="tab-item" data-tab="apps" onclick="go('apps')"><i class="bi bi-grid tab-icon"></i><div class="tab-label">应用</div></div>
+            <div class="tab-item" data-tab="assistant" onclick="go('assistant')"><i class="bi bi-robot tab-icon"></i><div class="tab-label">助手</div></div>
+            <div class="tab-item" data-tab="mine" onclick="go('mine')"><i class="bi bi-person tab-icon"></i><div class="tab-label">我的</div></div>
+        </div>
+
+        <div class="mask" id="mask" onclick="closeSheet()">
+            <div class="sheet" onclick="event.stopPropagation()">
+                <div class="sheet-head"><div class="sheet-title" id="sheetTitle">处理</div><button class="sheet-close" onclick="closeSheet()"><i class="bi bi-x-lg"></i></button></div>
+                <div id="sheetBody"></div>
+            </div>
+        </div>
+        <div class="toast" id="toast"></div>
+    </div>
+
+    <script>
+        const state = { role:'sales', page:'home', orderFilled:false, paid:false, eduSaved:false, reviewed:false, ai:'welcome', aiPayResult:'waiting' };
+        const roles = {
+            sales: {
+                user:'王老师 · 销售顾问 · 渝北校区',
+                stats:[['6','今日待跟进'],['3','待支付订单'],['2','资料待补']],
+                quick:[['bi-cash-coin','收款','salesOrder'],['bi-person-plus','报名','salesOrder'],['bi-bar-chart','成交','placeholder'],['bi-robot','助手','assistant']],
+                tasks:[
+                    ['陈浩 · 消防设施操作员中级','已确认课程套餐，需生成付款码给学员确认。','待付款','orange','salesOrder'],
+                    ['刘敏 · 注册安全工程师','付款完成，报名资料缺身份证反面，可查看学习与资料进度。','待补资料','blue','eduProgress']
+                ]
+            },
+            edu: {
+                user:'李老师 · 教务老师 · 渝北校区',
+                stats:[['14','资料待处理'],['8','今日约课'],['5','考试报名']],
+                quick:[['bi-file-earmark-check','资料','eduProgress'],['bi-calendar2-check','约课','placeholder'],['bi-card-checklist','考试','eduProgress'],['bi-robot','助手','assistant']],
+                tasks:[
+                    ['张三 · 消操中级','缺学历证明，鉴定费截图待确认。当前停留资料收集 3 天。','资料缺项','orange','eduProgress'],
+                    ['7月6日消操中级班','19:00 开课，12人预约，2人请假，待签到确认。','待签到','blue','placeholder']
+                ]
+            },
+            exam: {
+                user:'周老师 · 考试老师 · 实训基地',
+                stats:[['2','今日考试'],['18','进行中'],['6','待复核']],
+                quick:[['bi-clipboard2-check','任务','examTask'],['bi-person-video3','监考','examTask'],['bi-graph-up','成绩','examTask'],['bi-robot','助手','assistant']],
+                tasks:[
+                    ['消操中级实操模考 · 第12场','18名学员已入场，AI 评分待复核 6 项。','进行中','blue','examTask'],
+                    ['末端试水系统单元练习','单元化考点练习，适合当天课程后的即时模考。','未开始','gray','examTask']
+                ]
+            }
+        };
+
+        function setRole(role) {
+            state.role = role;
+            document.getElementById('userLine').textContent = roles[role].user;
+            document.querySelectorAll('.role-btn').forEach(b => b.classList.toggle('active', b.dataset.role === role));
+            if ((state.page === 'salesOrder' && role !== 'sales') || (state.page === 'examTask' && role !== 'exam')) state.page = 'home';
+            render();
+        }
+        function go(page) { state.page = page; render(); }
+        function openPage(page) { if (page === 'placeholder') return toast('该模块已在架构中占位'); state.page = page; render(); }
+        function setTab() {
+            document.querySelectorAll('.tab-item').forEach(t => {
+                const key = t.dataset.tab;
+                const active = (key === state.page) || (key === 'apps' && ['salesOrder','eduProgress','examTask'].includes(state.page));
+                t.classList.toggle('active', active);
+            });
+        }
+        function render() {
+            setTab();
+            const map = { home, apps, assistant, mine, salesOrder, eduProgress, examTask };
+            document.getElementById('view').innerHTML = (map[state.page] || home)();
+        }
+        function tag(text, type) { return `<span class="tag ${type || 'gray'}">${text}</span>`; }
+        function home() {
+            const r = roles[state.role];
+            return `
+                <div class="section-title"><i class="bi bi-speedometer2 text-primary"></i>${roleName()}工作台<span class="more">今日</span></div>
+                <div class="card card-pad"><div class="stats">${r.stats.map(s=>`<div class="stat"><div class="stat-value">${s[0]}</div><div class="stat-label">${s[1]}</div></div>`).join('')}</div></div>
+                <div class="section-title"><i class="bi bi-lightning-charge text-primary"></i>快捷操作</div>
+                <div class="card card-pad"><div class="quick-grid">${r.quick.map(q=>`<div class="quick" onclick="openPage('${q[2]}')"><i class="bi ${q[0]}"></i><span>${q[1]}</span></div>`).join('')}</div></div>
+                <div class="section-title"><i class="bi bi-list-check text-primary"></i>待办清单<span class="more">${r.tasks.length}项</span></div>
+                <div class="task-list">${r.tasks.map(t=>task(t)).join('')}</div>
+                <div class="section-title"><i class="bi bi-diagram-3 text-primary"></i>当前流程</div>
+                <div class="card card-pad">${roleSteps()}</div>`;
+        }
+        function task(t) {
+            return `<div class="task-item" onclick="openPage('${t[4]}')">
+                <div class="task-top"><div class="task-ic" style="background:#eff6ff;color:#4A90E2;"><i class="bi bi-clipboard-check"></i></div>
+                <div class="task-main"><div class="task-name">${t[0]}</div><div class="task-desc">${t[1]}</div><div class="task-meta">${tag(t[2],t[3])}${tag('查看处理','gray')}</div></div></div>
+            </div>`;
+        }
+        function roleName(){ return state.role === 'sales' ? '销售' : state.role === 'edu' ? '教务' : '考试'; }
+        function roleSteps() {
+            if (state.role === 'sales') return `<div class="steps"><div class="step done"><div class="dot"></div>线索确认</div><div class="step cur"><div class="dot"></div>报名收款</div><div class="step"><div class="dot"></div>移交教务</div></div>`;
+            if (state.role === 'edu') return `<div class="steps"><div class="step done"><div class="dot"></div>资料收集</div><div class="step cur"><div class="dot"></div>报名约课</div><div class="step"><div class="dot"></div>成绩取证</div></div>`;
+            return `<div class="steps"><div class="step done"><div class="dot"></div>考试准备</div><div class="step cur"><div class="dot"></div>现场监考</div><div class="step"><div class="dot"></div>成绩复核</div></div>`;
+        }
+
+        function apps() {
+            return `
+                <div class="section-title"><i class="bi bi-grid text-primary"></i>小程序应用架构</div>
+                ${appGroup('入口与身份', 'bi-door-open', [
+                    ['身份识别与工作台','按销售、教务、考试老师切换首页待办与快捷操作。','home','blue','bi-person-badge'],
+                    ['账号绑定','微信账号、员工账号、校区权限绑定。','placeholder','gray','bi-shield-lock']
+                ])}
+                ${appGroup('销售业务', 'bi-currency-yen', [
+                    ['快捷报名收款','语音或手填学员信息，确认产品、金额，生成付款码。','salesOrder','blue','bi-cash-coin'],
+                    ['成交记录','查看本人订单、支付状态、待补资料。','placeholder','gray','bi-receipt'],
+                    ['客户学习情况','销售与教务共用的学员学习进度查看入口。','eduProgress','blue','bi-graph-up']
+                ])}
+                ${appGroup('教务业务', 'bi-person-check', [
+                    ['学员进度处理','报名资料、课程约课、考试报名、人工确认节点。','eduProgress','blue','bi-file-earmark-check'],
+                    ['约课与签到','班级日程、预约记录、到课签到。','placeholder','gray','bi-calendar-check'],
+                    ['发票与订单查询','快速查看订单、发票状态、待处理事项。','placeholder','gray','bi-receipt-cutoff']
+                ])}
+                ${appGroup('考试业务', 'bi-clipboard2-check', [
+                    ['考试任务与监考','查看今日考试、学生状态、缺考记录、成绩复核。','examTask','blue','bi-tablet-landscape'],
+                    ['模考成绩','按考试计划查看成绩、错点、AI 评分复核。','examTask','blue','bi-trophy']
+                ])}
+                ${appGroup('通用能力', 'bi-stars', [
+                    ['内部 AI 助手','按角色限定意图，支持查缺、查询进度、引导操作。','assistant','blue','bi-robot'],
+                    ['消息待办','催办回执、支付通知、考试提醒、系统消息。','placeholder','gray','bi-bell'],
+                    ['我的','个人信息、校区权限、常用话术、退出登录。','mine','blue','bi-person']
+                ])}`;
+        }
+        function appGroup(title, icon, items) {
+            return `<div class="app-group"><div class="app-title"><i class="bi ${icon}"></i>${title}</div><div class="app-list">${items.map(i=>`
+                <div class="app-item ${i[3]==='gray'?'disabled':''}" onclick="openPage('${i[2]}')">
+                    <div class="app-ic"><i class="bi ${i[4]}"></i></div><div class="app-info"><div class="app-name">${i[0]}</div><div class="app-desc">${i[1]}</div></div>${tag(i[3]==='gray'?'占位':'核心',i[3])}
+                </div>`).join('')}</div></div>`;
+        }
+
+        function salesOrder() {
+            return `<div class="section-title"><i class="bi bi-cash-coin text-primary"></i>快捷报名收款</div>
+                <div class="card card-pad"><div class="voice" onclick="fillOrder()"><i class="bi bi-mic-fill"></i><span>${state.orderFilled ? '已识别：陈浩，消操中级取证班，3580元，138****0917' : '点击模拟语音录入学员与订单信息'}</span></div></div>
+                <div class="card card-pad"><div class="form">
+                    <div><div class="label">学员姓名</div><input class="input" value="${state.orderFilled?'陈浩':''}" placeholder="请输入学员姓名"></div>
+                    <div><div class="label">手机号</div><input class="input" value="${state.orderFilled?'13809170917':''}" placeholder="请输入手机号"></div>
+                    <div class="two-col"><div><div class="label">报名产品</div><select class="select"><option>${state.orderFilled?'消操中级取证班':'请选择产品'}</option></select></div><div><div class="label">成交金额</div><input class="input" value="${state.orderFilled?'3580':''}" placeholder="金额"></div></div>
+                    <div><div class="label">备注</div><textarea class="textarea" placeholder="可记录优惠、转介绍、销售承诺">${state.orderFilled?'朋友圈活动报名，今晚发付款码确认。':''}</textarea></div>
+                </div></div>
+                <div class="card card-pad"><div class="kv"><span>销售归属</span><span>王老师 · 渝北校区</span><span>订单状态</span><span>${state.paid?'已支付，待移交教务':'待生成付款码'}</span><span>后续动作</span><span>支付后进入资料收集待办</span></div><div class="btn-row"><button class="btn primary" onclick="paySheet()"><i class="bi bi-qr-code"></i>生成付款码</button><button class="btn ghost" onclick="askAi('pay')"><i class="bi bi-robot"></i>问助手</button></div></div>`;
+        }
+        function fillOrder(){ state.orderFilled = true; render(); toast('语音内容已填入报名信息'); }
+        function paySheet(){
+            state.orderFilled = true;
+            openSheet('付款码', `<div style="text-align:center;"><div style="font-size:13px;color:#64748b;">陈浩 · 消操中级取证班</div><div style="font-size:28px;font-weight:800;margin-top:4px;">¥3580</div><div class="fake-qr"></div><div style="font-size:12px;color:#64748b;">付款后订单进入教务资料待办</div><div class="btn-row" style="justify-content:center;"><button class="btn primary" onclick="toast('付款码已发送给学员')"><i class="bi bi-send"></i>发给学员</button><button class="btn ok" onclick="paid()"><i class="bi bi-check2-circle"></i>模拟已支付</button></div></div>`);
+        }
+        function paid(){ state.paid = true; closeSheet(); render(); toast('已支付，生成教务待办'); }
+
+        function eduProgress() {
+            return `<div class="section-title"><i class="bi bi-file-earmark-check text-primary"></i>学员进度处理</div>
+                <div class="card card-pad"><div class="stats"><div class="stat"><div class="stat-value">14</div><div class="stat-label">资料待处理</div></div><div class="stat"><div class="stat-value">9</div><div class="stat-label">待人工确认</div></div><div class="stat"><div class="stat-value">5</div><div class="stat-label">超时预警</div></div></div></div>
+                <div class="task-list">
+                    <div class="task-item"><div class="task-top"><div class="task-ic" style="background:#fef3c7;color:#d97706;"><i class="bi bi-exclamation-circle"></i></div><div class="task-main"><div class="task-name">张三 · 消操中级</div><div class="task-desc">缺学历证明，鉴定费截图待确认。当前停留资料收集 3 天。</div><div class="task-meta">${tag(state.eduSaved?'已催办':'资料缺项',state.eduSaved?'green':'orange')}${tag('下一步：补学历证明','gray')}</div></div></div><div class="btn-row"><button class="btn warn" onclick="eduSheet()">处理资料</button><button class="btn ghost" onclick="askAi('missing')">查缺项</button></div></div>
+                    <div class="task-item"><div class="task-top"><div class="task-ic" style="background:#eff6ff;color:#2563eb;"><i class="bi bi-check2-square"></i></div><div class="task-main"><div class="task-name">刘敏 · 注册安全工程师</div><div class="task-desc">资料已提交，等待老师记录预报名排号。</div><div class="task-meta">${tag('待人工确认','blue')}${tag('来源：学员截图','gray')}</div></div></div><div class="btn-row"><button class="btn primary" onclick="manualSheet()">记录确认</button><button class="btn ghost" onclick="toast('已打开学习情况')">学习情况</button></div></div>
+                </div>
+                <div class="card card-pad"><div class="steps"><div class="step done"><div class="dot"></div>报名资料</div><div class="step cur"><div class="dot"></div>预报名排号</div><div class="step"><div class="dot"></div>考试成绩</div><div class="step"><div class="dot"></div>取证</div></div></div>`;
+        }
+        function eduSheet(){
+            openSheet('处理资料缺项', `<div class="task-item"><div class="task-name">张三 · 待补资料</div><div class="task-desc">缺学历证明；鉴定费截图待老师确认；可发送催办给学员。</div><div class="task-meta">${tag('学历证明','orange')}${tag('鉴定费截图','orange')}</div></div><div class="form" style="margin-top:12px;"><div><div class="label">处理备注</div><textarea class="textarea">已电话提醒，学员承诺今天 18:00 前补传学历证明。</textarea></div><div class="btn-row"><button class="btn warn" onclick="toast('已发送资料催办')">发送催办</button><button class="btn primary" onclick="saveEdu()">保存处理</button></div></div>`);
+        }
+        function manualSheet(){
+            openSheet('人工确认节点', `<div class="form"><div><div class="label">确认事项</div><select class="select"><option>预报名排号已确认</option><option>考试成绩已确认</option><option>证书已领取</option></select></div><div><div class="label">来源说明</div><textarea class="textarea">学员提供鉴定站页面截图，老师核对后记录。</textarea></div><button class="btn primary" onclick="saveEdu()">保存节点</button></div>`);
+        }
+        function saveEdu(){ state.eduSaved = true; closeSheet(); render(); toast('进度已更新'); }
+
+        function examTask() {
+            return `<div class="section-title"><i class="bi bi-tablet-landscape text-primary"></i>考试任务与监考</div>
+                <div class="card card-pad"><div class="task-name">消操中级实操模考 · 第12场</div><div class="task-desc">渝北实训基地 · 14:00-16:30 · 18人参考</div><div class="steps"><div class="step done"><div class="dot"></div>已入场</div><div class="step cur"><div class="dot"></div>考试中</div><div class="step"><div class="dot"></div>复核</div><div class="step"><div class="dot"></div>发布</div></div></div>
+                <div class="task-list">
+                    ${examStudent('张三','已完成','green')}${examStudent('李四','考试中','blue')}${examStudent('王五','待开始','gray')}
+                    <div class="task-item"><div class="task-top"><div class="task-ic" style="background:#fef3c7;color:#d97706;"><i class="bi bi-clipboard-check"></i></div><div class="task-main"><div class="task-name">赵六 · 末端试水系统</div><div class="task-desc">${state.reviewed?'老师已确认 AI 评分结果，成绩进入待发布。':'AI 判定置信度 72%，需确认“遗漏压力表读数”是否扣分。'}</div><div class="task-meta">${tag(state.reviewed?'已复核':'待复核',state.reviewed?'green':'orange')}${tag('AI建议扣2分','gray')}</div></div></div><div class="btn-row"><button class="btn primary" onclick="reviewSheet()">评分复核</button><button class="btn ghost" onclick="toast('已标记现场异常')">标记异常</button></div></div>
+                </div>`;
+        }
+        function examStudent(name,status,type){ return `<div class="task-item"><div class="task-top"><div class="task-ic" style="background:#eff6ff;color:#4A90E2;"><i class="bi bi-person"></i></div><div class="task-main"><div class="task-name">${name}</div><div class="task-desc">考点进度：${status==='已完成'?'8/8':status==='考试中'?'5/8':'0/8'}</div><div class="task-meta">${tag(status,type)}</div></div></div></div>`; }
+        function reviewSheet(){ openSheet('AI 评分复核', `<div class="task-item"><div class="task-name">赵六 · 末端试水系统</div><div class="task-desc">学生描述命中“打开末端试水阀”，未明确“检查压力表读数”。</div><div class="task-meta">${tag('AI 建议：扣 2 分','blue')}${tag('置信度 72%','orange')}</div></div><div class="form" style="margin-top:12px;"><div><div class="label">老师复核意见</div><textarea class="textarea">按评分规则确认扣 2 分，备注：漏答压力表读数。</textarea></div><button class="btn primary" onclick="saveReview()">确认复核</button></div>`); }
+        function saveReview(){ state.reviewed = true; closeSheet(); render(); toast('评分复核已保存'); }
+
+        function assistant() {
+            return `<div class="section-title"><i class="bi bi-robot text-primary"></i>${roleName()} AI 助手</div>
+                <div class="chips"><div class="chip" onclick="askAi('missing')">昨天报名未齐资料</div><div class="chip" onclick="askAi('progress')">张三到哪一步</div><div class="chip" onclick="askAi('pay')">生成付款码</div><div class="chip" onclick="askAi('payQr')">直接收款码</div><div class="chip" onclick="askAi('score')">成绩复核</div></div>
+                <div class="chat">${aiMessages()}</div>
+                <div class="card card-pad"><div class="form"><textarea class="textarea" placeholder="输入问题，例如：张三的报名资料还差哪些？"></textarea><button class="btn primary" onclick="askAi('progress')"><i class="bi bi-send"></i>发送</button></div></div>`;
+        }
+        function askAi(type){ state.ai = type; if(type === 'payQr') state.aiPayResult = 'waiting'; state.page = 'assistant'; render(); }
+        function aiMessages(){
+            let html = `<div class="msg ai"><div class="av"><i class="bi bi-robot"></i></div><div class="bubble">我会按你当前的员工身份处理问题，只返回你有权限查看的学员、订单和考试任务。</div></div>`;
+            if(state.ai==='missing') return html + `<div class="msg user"><div class="bubble">昨天报名的学员里，哪些资料还没齐？</div></div><div class="msg ai"><div class="av"><i class="bi bi-robot"></i></div><div class="bubble">昨天新增 30 人，资料未齐 7 人。高优先级 3 人：张三缺学历证明和鉴定费截图；李四缺身份证反面；周八缺报名承诺书。</div></div>`;
+            if(state.ai==='progress') return html + `<div class="msg user"><div class="bubble">张三现在到哪一步？</div></div><div class="msg ai"><div class="av"><i class="bi bi-robot"></i></div><div class="bubble">张三当前在“资料收集”节点，资料完整度 42%。下一步是补学历证明并确认鉴定费截图，处理后可进入预报名排号。</div></div>`;
+            if(state.ai==='pay') return html + `<div class="msg user"><div class="bubble">给陈浩生成付款码。</div></div><div class="msg ai"><div class="av"><i class="bi bi-robot"></i></div><div class="bubble">已找到陈浩的待确认订单：消操中级取证班，金额 3580 元，销售归属王老师。请确认后生成付款码。</div></div><div class="btn-row"><button class="btn primary" onclick="openPage('salesOrder')">去生成付款码</button><button class="btn ghost" onclick="askAi('payQr')">对话内给二维码</button></div>`;
+            if(state.ai==='payQr') return html + payQrMessage();
+            if(state.ai==='score') return html + `<div class="msg user"><div class="bubble">今天哪些成绩要复核？</div></div><div class="msg ai"><div class="av"><i class="bi bi-robot"></i></div><div class="bubble">今日有 6 条 AI 评分需要复核，集中在消操中级实操模考第 12 场。赵六的末端试水系统置信度最低，建议先处理。</div></div>`;
+            return html + `<div class="msg ai"><div class="av"><i class="bi bi-robot"></i></div><div class="bubble">可以查询报名资料缺项、订单支付状态、学员学习进度、考试任务和成绩复核。资料不足时，我会先追问必要条件。</div></div>`;
+        }
+        function payQrMessage(){
+            const status = state.aiPayResult === 'paid'
+                ? `<div class="pay-status ok"><b>支付成功</b><br>已收到微信支付回调，陈浩的订单已支付 ¥3580，订单进入“待移交教务”。</div>`
+                : state.aiPayResult === 'expired'
+                    ? `<div class="pay-status warn"><b>二维码已过期</b><br>学员未在有效期内扫码支付，订单仍为待支付，可重新生成收款二维码。</div>`
+                    : `<div class="pay-status warn"><b>等待扫码</b><br>二维码 15 分钟内有效，扫码结果会在对话中自动反馈。</div>`;
+            const actions = state.aiPayResult === 'waiting'
+                ? `<div class="btn-row"><button class="btn ghost" onclick="qrExpired()">模拟过期未扫</button><button class="btn ok" onclick="qrPaid()">模拟扫码支付</button></div>`
+                : `<div class="btn-row"><button class="btn primary" onclick="askAi('payQr')">重新生成二维码</button><button class="btn ghost" onclick="openPage('salesOrder')">查看订单</button></div>`;
+            return `<div class="msg user"><div class="bubble">直接把陈浩的收款二维码发出来。</div></div>
+                <div class="msg ai"><div class="av"><i class="bi bi-robot"></i></div><div class="bubble">已生成陈浩的收款二维码，可直接发给学员扫码支付。</div></div>
+                <div class="assistant-card">
+                    <div class="assistant-card-title"><i class="bi bi-qr-code" style="color:#4A90E2;"></i> 陈浩 · 消操中级取证班</div>
+                    <div class="assistant-card-sub">订单金额 <b style="font-size:18px;color:#1a1f36;">¥3580</b> · 销售归属：王老师</div>
+                    <div class="assistant-qr"></div>
+                    ${status}
+                    ${actions}
+                </div>`;
+        }
+        function qrExpired(){ state.aiPayResult = 'expired'; render(); }
+        function qrPaid(){ state.aiPayResult = 'paid'; state.paid = true; render(); }
+
+        function mine() {
+            return `<div class="section-title"><i class="bi bi-person text-primary"></i>我的</div>
+                <div class="card card-pad"><div class="task-name">${roles[state.role].user}</div><div class="task-desc">员工账号已绑定微信，当前使用 ${roleName()} 权限。</div><div class="task-meta">${tag('已绑定','green')}${tag(state.role==='exam'?'考试任务与成绩':state.role==='edu'?'教务学员与课程':'本人线索与订单','blue')}</div></div>
+                <div class="task-list"><div class="task-item"><div class="task-name">消息通知</div><div class="task-desc">付款成功、资料催办回执、考试安排提醒。</div></div><div class="task-item"><div class="task-name">常用话术</div><div class="task-desc">报名资料提醒、付款说明、约课通知。</div></div><div class="task-item"><div class="task-name">账号设置</div><div class="task-desc">切换身份、退出登录、更新手机号。</div></div></div>`;
+        }
+
+        function openSheet(title, body){ document.getElementById('sheetTitle').textContent = title; document.getElementById('sheetBody').innerHTML = body; document.getElementById('mask').classList.add('show'); }
+        function closeSheet(){ document.getElementById('mask').classList.remove('show'); }
+        function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toast.timer); toast.timer=setTimeout(()=>t.classList.remove('show'),1600); }
+        render();
+    </script>
+</body>
+</html>

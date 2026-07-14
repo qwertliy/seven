@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>知识点目录</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        /* 左右两栏：左树 + 右详情 */
+        .kn-layout { display:grid; grid-template-columns: 1.55fr 1fr; gap:16px; align-items:start; }
+        @media (max-width: 1100px){ .kn-layout { grid-template-columns:1fr; } }
+
+        /* 树卡片 */
+        .tree-card { background:#fff; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,0.05); }
+        .tree-toolbar { display:flex; align-items:center; justify-content:space-between; padding:12px 16px; border-bottom:1px solid var(--border-color); }
+        .tree-toolbar .t-left { font-size:13px; color:var(--text-secondary); }
+        .tree-toolbar .t-left b { color:var(--text-color); }
+        .tree-search { position:relative; }
+        .tree-search input { padding:6px 10px 6px 30px; border:1px solid var(--border-color); border-radius:6px; font-size:12px; min-width:180px; }
+        .tree-search i { position:absolute; left:9px; top:7px; color:#94a3b8; font-size:13px; }
+
+        .tree-head, .tree-row { display:grid; grid-template-columns: 1fr 90px 90px 90px 150px; align-items:center; }
+        .tree-head { padding:8px 16px; background:#f8fafc; border-bottom:1px solid var(--border-color); font-size:12px; font-weight:600; color:var(--text-secondary); }
+        .tree-head .col-r, .tree-row .col-r { text-align:center; }
+        .tree-body { max-height:640px; overflow-y:auto; }
+        .tree-row { padding:9px 16px; border-bottom:1px solid #f2f4f7; font-size:13px; cursor:pointer; }
+        .tree-row:hover { background:#f8fafc; }
+        .tree-row.active { background:#eef4fd; box-shadow: inset 3px 0 0 var(--primary-color); }
+        .tree-node { display:flex; align-items:center; gap:6px; min-width:0; }
+        .drag-handle { color:#cbd5e1; cursor:grab; font-size:14px; flex-shrink:0; }
+        .drag-handle:hover { color:#94a3b8; }
+        .toggle { width:16px; text-align:center; color:#94a3b8; cursor:pointer; flex-shrink:0; }
+        .toggle.leaf { visibility:hidden; }
+        .node-icon { flex-shrink:0; }
+        .node-name { font-weight:500; color:var(--text-color); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        .node-name.lv2 { font-weight:400; }
+        .lv1 .node-name { font-weight:600; }
+        .indent-1 { padding-left:22px; }
+        .indent-2 { padding-left:48px; }
+        .rate-pill { display:inline-block; min-width:48px; padding:2px 8px; border-radius:10px; font-size:12px; font-weight:600; }
+        .rate-good { background:#dcfce7; color:#16a34a; }
+        .rate-mid { background:#fef3c7; color:#d97706; }
+        .rate-bad { background:#fee2e2; color:#dc2626; }
+        .rate-na { color:#cbd5e1; }
+        .qcount { font-weight:600; color:var(--text-color); }
+        .qcount.zero { color:#cbd5e1; font-weight:400; }
+        .row-ops { display:flex; gap:2px; justify-content:flex-end; }
+        .op-ico { width:26px; height:26px; display:inline-flex; align-items:center; justify-content:center; border-radius:5px; color:#64748b; font-size:13px; }
+        .op-ico:hover { background:#eef2f7; color:var(--primary-color); }
+        .op-ico.danger:hover { color:#dc2626; background:#fef2f2; }
+
+        /* 右侧详情 */
+        .detail-panel { position:sticky; top:16px; }
+        .dp-card { background:#fff; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,0.05); }
+        .dp-head { padding:16px; border-bottom:1px solid var(--border-color); }
+        .dp-title { font-size:16px; font-weight:600; color:var(--text-color); display:flex; align-items:center; gap:8px; }
+        .dp-sub { font-size:12px; color:var(--text-secondary); margin-top:4px; }
+        .dp-body { padding:16px; }
+        .dp-metric { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:16px; }
+        .metric-box { background:#f8fafc; border:1px solid #eef2f7; border-radius:8px; padding:12px 14px; text-align:center; }
+        .metric-box .m-val { font-size:22px; font-weight:700; color:var(--text-color); }
+        .metric-box .m-lab { font-size:12px; color:var(--text-secondary); margin-top:2px; }
+        .dp-row { display:flex; padding:9px 0; border-bottom:1px solid #f2f4f7; font-size:13px; }
+        .dp-row .k { width:96px; color:var(--text-secondary); flex-shrink:0; }
+        .dp-row .v { flex:1; color:var(--text-color); }
+        .chapter-link { color:var(--primary-color); cursor:pointer; }
+        .chapter-link:hover { text-decoration:underline; }
+        .dp-actions { padding:14px 16px; border-top:1px solid var(--border-color); display:flex; flex-wrap:wrap; gap:8px; }
+
+        .switch { position:relative; display:inline-block; width:40px; height:22px; }
+        .switch input { display:none; }
+        .slider { position:absolute; inset:0; background:#cbd5e1; border-radius:22px; transition:.2s; }
+        .slider:before { content:''; position:absolute; width:16px; height:16px; left:3px; top:3px; background:#fff; border-radius:50%; transition:.2s; }
+        .switch input:checked + .slider { background:#16a34a; }
+        .switch input:checked + .slider:before { transform:translateX(18px); }
+
+        .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--text-secondary); padding:10px 16px; }
+        .legend span i { margin-right:3px; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <!-- 页头 -->
+        <div class="page-header">
+            <div class="page-title">知识点目录</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary" onclick="openImport()"><i class="bi bi-diagram-3"></i> 导入结构</button>
+                <button class="btn btn-primary" onclick="openNode('add-root')"><i class="bi bi-plus-lg"></i> 新建知识点</button>
+            </div>
+        </div>
+
+        <!-- 统计 -->
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">3</div>
+                <div class="stat-label">一级系统大类</div>
+                <div class="stat-change">消操中级 · 监控方向</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">28</div>
+                <div class="stat-label">知识点节点总数</div>
+                <div class="stat-change up"><i class="bi bi-arrow-up"></i> 本周 +3</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">412</div>
+                <div class="stat-label">关联题目总数</div>
+                <div class="stat-change">已发布 386</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" style="color:#d97706;">2</div>
+                <div class="stat-label">未挂题的空节点</div>
+                <div class="stat-change">建议补题或合并</div>
+            </div>
+        </div>
+
+        <!-- 证书 / 等级 / 方向 筛选 -->
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item">
+                    <div class="filter-label">证书</div>
+                    <select class="filter-select" id="fCert" onchange="onFilter()">
+                        <option>消防设施操作员</option>
+                        <option>注册安全工程师（预留）</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">等级</div>
+                    <select class="filter-select" id="fLevel" onchange="onFilter()">
+                        <option>中级</option>
+                        <option>初级（预留）</option>
+                        <option>高级（预留）</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">方向 / 工种</div>
+                    <select class="filter-select" id="fWork" onchange="onFilter()">
+                        <option>监控（monitor）</option>
+                        <option>维保（maintenance）</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">节点状态</div>
+                    <select class="filter-select">
+                        <option>全部状态</option>
+                        <option>启用</option>
+                        <option>停用</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-primary" onclick="toast('已按证书×等级×方向筛选知识点树')"><i class="bi bi-search"></i> 搜索</button>
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-secondary" onclick="toast('已重置筛选条件')"><i class="bi bi-arrow-counterclockwise"></i> 重置</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 左树 + 右详情 -->
+        <div class="kn-layout">
+            <!-- 左：章节知识点树 -->
+            <div class="tree-card">
+                <div class="tree-toolbar">
+                    <div class="t-left">根节点：<b>消防设施操作员 · 中级 · 监控</b>　共 <b>28</b> 个节点</div>
+                    <div class="tree-search">
+                        <i class="bi bi-search"></i>
+                        <input type="text" placeholder="搜索知识点名称">
+                    </div>
+                </div>
+                <div class="tree-head">
+                    <div>知识点 / 章节</div>
+                    <div class="col-r">题目数</div>
+                    <div class="col-r">正确率</div>
+                    <div class="col-r">状态</div>
+                    <div class="col-r">操作</div>
+                </div>
+                <div class="tree-body" id="treeBody">
+                    <!-- 一级：自动喷水灭火系统 -->
+                    <div class="tree-row lv1 active" data-id="n1" onclick="selectNode(this,'n1')">
+                        <div class="tree-node">
+                            <i class="bi bi-grip-vertical drag-handle" title="拖拽排序（占位）"></i>
+                            <span class="toggle" onclick="toggleGroup(event,'g1')"><i class="bi bi-chevron-down"></i></span>
+                            <i class="bi bi-droplet-half node-icon" style="color:#2563eb;"></i>
+                            <span class="node-name">自动喷水灭火系统</span>
+                        </div>
+                        <div class="col-r"><span class="qcount">96</span></div>
+                        <div class="col-r"><span class="rate-pill rate-mid">72%</span></div>
+                        <div class="col-r"><span class="status-tag status-success">启用</span></div>
+                        <div class="col-r"><div class="row-ops" onclick="event.stopPropagation()">
+                            <span class="op-ico" title="新增子节点" onclick="openNode('add-child')"><i class="bi bi-plus"></i></span>
+                            <span class="op-ico" title="编辑" onclick="openNode('edit')"><i class="bi bi-pencil"></i></span>
+                            <span class="op-ico" title="绑定课程章节" onclick="openBind()"><i class="bi bi-link-45deg"></i></span>
+                            <span class="op-ico danger" title="停用" onclick="openDisable('自动喷水灭火系统',96)"><i class="bi bi-slash-circle"></i></span>
+                        </div></div>
+                    </div>
+                    <div class="grp-g1">
+                        <div class="tree-row lv2" data-id="n1-1" onclick="selectNode(this,'n1-1')">
+                            <div class="tree-node indent-1">
+                                <span class="toggle leaf"></span>
+                                <i class="bi bi-record-circle node-icon" style="color:#64748b;font-size:11px;"></i>
+                                <span class="node-name lv2">湿式报警阀组的检查与操作</span>
+                            </div>
+                            <div class="col-r"><span class="qcount">24</span></div>
+                            <div class="col-r"><span class="rate-pill rate-good">85%</span></div>
+                            <div class="col-r"><span class="status-tag status-success">启用</span></div>
+                            <div class="col-r"><div class="row-ops" onclick="event.stopPropagation()">
+                                <span class="op-ico" title="新增子节点" onclick="openNode('add-child')"><i class="bi bi-plus"></i></span>
+                                <span class="op-ico" title="编辑" onclick="openNode('edit')"><i class="bi bi-pencil"></i></span>
+                                <span class="op-ico" title="绑定课程章节" onclick="openBind()"><i class="bi bi-link-45deg"></i></span>
+                                <span class="op-ico danger" title="停用" onclick="openDisable('湿式报警阀组的检查与操作',24)"><i class="bi bi-slash-circle"></i></span>
+                            </div></div>
+                        </div>
+                        <div class="tree-row lv2" data-id="n1-2" onclick="selectNode(this,'n1-2')">
+                            <div class="tree-node indent-1">
+                                <span class="toggle leaf"></span>
+                                <i class="bi bi-record-circle node-icon" style="color:#64748b;font-size:11px;"></i>
+                                <span class="node-name lv2">末端试水装置的检查与试验</span>
+                            </div>
+                            <div class="col-r"><span class="qcount">21</span></div>
+                            <div class="col-r"><span class="rate-pill rate-mid">68%</span></div>
+                            <div class="col-r"><span class="status-tag status-success">启用</span></div>
+                            <div class="col-r"><div class="row-ops" onclick="event.stopPropagation()">
+                                <span class="op-ico" title="新增子节点" onclick="openNode('add-child')"><i class="bi bi-plus"></i></span>
+                                <span class="op-ico" title="编辑" onclick="openNode('edit')"><i class="bi bi-pencil"></i></span>
+                                <span class="op-ico" title="绑定课程章节" onclick="openBind()"><i class="bi bi-link-45deg"></i></span>
+                                <span class="op-ico danger" title="停用" onclick="openDisable('末端试水装置的检查与试验',21)"><i class="bi bi-slash-circle"></i></span>
+                            </div></div>
+                        </div>
+                        <div class="tree-row lv2" data-id="n1-3" onclick="selectNode(this,'n1-3')">
+                            <div class="tree-node indent-1">
+                                <span class="toggle leaf"></span>
+                                <i class="bi bi-record-circle node-icon" style="color:#64748b;font-size:11px;"></i>
+                                <span class="node-name lv2">消防水泵的手动/自动启停</span>
+                            </div>
+                            <div class="col-r"><span class="qcount">31</span></div>
+                            <div class="col-r"><span class="rate-pill rate-bad">54%</span></div>
+                            <div class="col-r"><span class="status-tag status-success">启用</span></div>
+                            <div class="col-r"><div class="row-ops" onclick="event.stopPropagation()">
+                                <span class="op-ico" title="新增子节点" onclick="openNode('add-child')"><i class="bi bi-plus"></i></span>
+                                <span class="op-ico" title="编辑" onclick="openNode('edit')"><i class="bi bi-pencil"></i></span>
+                                <span class="op-ico" title="绑定课程章节" onclick="openBind()"><i class="bi bi-link-45deg"></i></span>
+                                <span class="op-ico danger" title="停用" onclick="openDisable('消防水泵的手动/自动启停',31)"><i class="bi bi-slash-circle"></i></span>
+                            </div></div>
+                        </div>
+                        <div class="tree-row lv2" data-id="n1-4" onclick="selectNode(this,'n1-4')">
+                            <div class="tree-node indent-1">
+                                <span class="toggle leaf"></span>
+                                <i class="bi bi-record-circle node-icon" style="color:#cbd5e1;font-size:11px;"></i>
+                                <span class="node-name lv2" style="color:#94a3b8;">稳压泵与气压罐维护（空节点）</span>
+                            </div>
+                            <div class="col-r"><span class="qcount zero">0</span></div>
+                            <div class="col-r"><span class="rate-na">—</span></div>
+                            <div class="col-r"><span class="status-tag status-default">停用</span></div>
+                            <div class="col-r"><div class="row-ops" onclick="event.stopPropagation()">
+                                <span class="op-ico" title="新增子节点" onclick="openNode('add-child')"><i class="bi bi-plus"></i></span>
+                                <span class="op-ico" title="编辑" onclick="openNode('edit')"><i class="bi bi-pencil"></i></span>
+                                <span class="op-ico" title="绑定课程章节" onclick="openBind()"><i class="bi bi-link-45deg"></i></span>
+                                <span class="op-ico" title="启用" onclick="toast('已启用该知识点节点')"><i class="bi bi-check-circle"></i></span>
+                            </div></div>
+                        </div>
+                    </div>
+
+                    <!-- 一级：防排烟及防火分隔 -->
+                    <div class="tree-row lv1" data-id="n2" onclick="selectNode(this,'n2')">
+                        <div class="tree-node">
+                            <i class="bi bi-grip-vertical drag-handle" title="拖拽排序（占位）"></i>
+                            <span class="toggle" onclick="toggleGroup(event,'g2')"><i class="bi bi-chevron-down"></i></span>
+                            <i class="bi bi-wind node-icon" style="color:#0891b2;"></i>
+                            <span class="node-name">防排烟及防火分隔设施</span>
+                        </div>
+                        <div class="col-r"><span class="qcount">88</span></div>
+                        <div class="col-r"><span class="rate-pill rate-mid">69%</span></div>
+                        <div class="col-r"><span class="status-tag status-success">启用</span></div>
+                        <div class="col-r"><div class="row-ops" onclick="event.stopPropagation()">
+                            <span class="op-ico" title="新增子节点" onclick="openNode('add-child')"><i class="bi bi-plus"></i></span>
+                            <span class="op-ico" title="编辑" onclick="openNode('edit')"><i class="bi bi-pencil"></i></span>
+                            <span class="op-ico" title="绑定课程章节" onclick="openBind()"><i class="bi bi-link-45deg"></i></span>
+                            <span class="op-ico danger" title="停用" onclick="openDisable('防排烟及防火分隔设施',88)"><i class="bi bi-slash-circle"></i></span>
+                        </div></div>
+                    </div>
+                    <div class="grp-g2">
+                        <div class="tree-row lv2" data-id="n2-1" onclick="selectNode(this,'n2-1')">
+                            <div class="tree-node indent-1">
+                                <span class="toggle leaf"></span>
+                                <i class="bi bi-record-circle node-icon" style="color:#64748b;font-size:11px;"></i>
+                                <span class="node-name lv2">送风口 / 排烟阀的手动开启与复位</span>
+                            </div>
+                            <div class="col-r"><span class="qcount">27</span></div>
+                            <div class="col-r"><span class="rate-pill rate-mid">71%</span></div>
+                            <div class="col-r"><span class="status-tag status-success">启用</span></div>
+                            <div class="col-r"><div class="row-ops" onclick="event.stopPropagation()">
+                                <span class="op-ico" title="新增子节点" onclick="openNode('add-child')"><i class="bi bi-plus"></i></span>
+                                <span class="op-ico" title="编辑" onclick="openNode('edit')"><i class="bi bi-pencil"></i></span>
+                                <span class="op-ico" title="绑定课程章节" onclick="openBind()"><i class="bi bi-link-45deg"></i></span>
+                                <span class="op-ico danger" title="停用" onclick="openDisable('送风口/排烟阀的手动开启与复位',27)"><i class="bi bi-slash-circle"></i></span>
+                            </div></div>
+                        </div>
+                        <div class="tree-row lv2" data-id="n2-2" onclick="selectNode(this,'n2-2')">
+                            <div class="tree-node indent-1">
+                                <span class="toggle leaf"></span>
+                                <i class="bi bi-record-circle node-icon" style="color:#64748b;font-size:11px;"></i>
+                                <span class="node-name lv2">防火卷帘的控制与联动逻辑</span>
+                            </div>
+                            <div class="col-r"><span class="qcount">33</span></div>
+                            <div class="col-r"><span class="rate-pill rate-bad">58%</span></div>
+                            <div class="col-r"><span class="status-tag status-success">启用</span></div>
+                            <div class="col-r"><div class="row-ops" onclick="event.stopPropagation()">
+                                <span class="op-ico" title="新增子节点" onclick="openNode('add-child')"><i class="bi bi-plus"></i></span>
+                                <span class="op-ico" title="编辑" onclick="openNode('edit')"><i class="bi bi-pencil"></i></span>
+                                <span class="op-ico" title="绑定课程章节" onclick="openBind()"><i class="bi bi-link-45deg"></i></span>
+                                <span class="op-ico danger" title="停用" onclick="openDisable('防火卷帘的控制与联动逻辑',33)"><i class="bi bi-slash-circle"></i></span>
+                            </div></div>
+                        </div>
+                        <div class="tree-row lv2" data-id="n2-3" onclick="selectNode(this,'n2-3')">
+                            <div class="tree-node indent-1">
+                                <span class="toggle leaf"></span>
+                                <i class="bi bi-record-circle node-icon" style="color:#64748b;font-size:11px;"></i>
+                                <span class="node-name lv2">防火门监控系统状态判断</span>
+                            </div>
+                            <div class="col-r"><span class="qcount">28</span></div>
+                            <div class="col-r"><span class="rate-pill rate-mid">76%</span></div>
+                            <div class="col-r"><span class="status-tag status-success">启用</span></div>
+                            <div class="col-r"><div class="row-ops" onclick="event.stopPropagation()">
+                                <span class="op-ico" title="新增子节点" onclick="openNode('add-child')"><i class="bi bi-plus"></i></span>
+                                <span class="op-ico" title="编辑" onclick="openNode('edit')"><i class="bi bi-pencil"></i></span>
+                                <span class="op-ico" title="绑定课程章节" onclick="openBind()"><i class="bi bi-link-45deg"></i></span>
+                                <span class="op-ico danger" title="停用" onclick="openDisable('防火门监控系统状态判断',28)"><i class="bi bi-slash-circle"></i></span>
+                            </div></div>
+                        </div>
+                    </div>
+
+                    <!-- 一级：火灾自动报警系统 -->
+                    <div class="tree-row lv1" data-id="n3" onclick="selectNode(this,'n3')">
+                        <div class="tree-node">
+                            <i class="bi bi-grip-vertical drag-handle" title="拖拽排序（占位）"></i>
+                            <span class="toggle" onclick="toggleGroup(event,'g3')"><i class="bi bi-chevron-down"></i></span>
+                            <i class="bi bi-bell node-icon" style="color:#dc2626;"></i>
+                            <span class="node-name">火灾自动报警系统</span>
+                        </div>
+                        <div class="col-r"><span class="qcount">128</span></div>
+                        <div class="col-r"><span class="rate-pill rate-mid">74%</span></div>
+                        <div class="col-r"><span class="status-tag status-success">启用</span></div>
+                        <div class="col-r"><div class="row-ops" onclick="event.stopPropagation()">
+                            <span class="op-ico" title="新增子节点" onclick="openNode('add-child')"><i class="bi bi-plus"></i></span>
+                            <span class="op-ico" title="编辑" onclick="openNode('edit')"><i class="bi bi-pencil"></i></span>
+                            <span class="op-ico" title="绑定课程章节" onclick="openBind()"><i class="bi bi-link-45deg"></i></span>
+                            <span class="op-ico danger" title="停用" onclick="openDisable('火灾自动报警系统',128)"><i class="bi bi-slash-circle"></i></span>
+                        </div></div>
+                    </div>
+                    <div class="grp-g3">
+                        <div class="tree-row lv2" data-id="n3-1" onclick="selectNode(this,'n3-1')">
+                            <div class="tree-node indent-1">
+                                <span class="toggle leaf"></span>
+                                <i class="bi bi-record-circle node-icon" style="color:#64748b;font-size:11px;"></i>
+                                <span class="node-name lv2">火灾报警控制器的操作与复位</span>
+                            </div>
+                            <div class="col-r"><span class="qcount">42</span></div>
+                            <div class="col-r"><span class="rate-pill rate-mid">78%</span></div>
+                            <div class="col-r"><span class="status-tag status-success">启用</span></div>
+                            <div class="col-r"><div class="row-ops" onclick="event.stopPropagation()">
+                                <span class="op-ico" title="新增子节点" onclick="openNode('add-child')"><i class="bi bi-plus"></i></span>
+                                <span class="op-ico" title="编辑" onclick="openNode('edit')"><i class="bi bi-pencil"></i></span>
+                                <span class="op-ico" title="绑定课程章节" onclick="openBind()"><i class="bi bi-link-45deg"></i></span>
+                                <span class="op-ico danger" title="停用" onclick="openDisable('火灾报警控制器的操作与复位',42)"><i class="bi bi-slash-circle"></i></span>
+                            </div></div>
+                        </div>
+                        <div class="tree-row lv2" data-id="n3-2" onclick="selectNode(this,'n3-2')">
+                            <div class="tree-node indent-1">
+                                <span class="toggle leaf"></span>
+                                <i class="bi bi-record-circle node-icon" style="color:#64748b;font-size:11px;"></i>
+                                <span class="node-name lv2">手动 / 自动状态切换与联动控制</span>
+                            </div>
+                            <div class="col-r"><span class="qcount">38</span></div>
+                            <div class="col-r"><span class="rate-pill rate-mid">70%</span></div>
+                            <div class="col-r"><span class="status-tag status-success">启用</span></div>
+                            <div class="col-r"><div class="row-ops" onclick="event.stopPropagation()">
+                                <span class="op-ico" title="新增子节点" onclick="openNode('add-child')"><i class="bi bi-plus"></i></span>
+                                <span class="op-ico" title="编辑" onclick="openNode('edit')"><i class="bi bi-pencil"></i></span>
+                                <span class="op-ico" title="绑定课程章节" onclick="openBind()"><i class="bi bi-link-45deg"></i></span>
+                                <span class="op-ico danger" title="停用" onclick="openDisable('手动/自动状态切换与联动控制',38)"><i class="bi bi-slash-circle"></i></span>
+                            </div></div>
+                        </div>
+                        <div class="tree-row lv2" data-id="n3-3" onclick="selectNode(this,'n3-3')">
+                            <div class="tree-node indent-1">
+                                <span class="toggle leaf"></span>
+                                <i class="bi bi-record-circle node-icon" style="color:#64748b;font-size:11px;"></i>
+                                <span class="node-name lv2">消防设备末端配电装置工作状态判断</span>
+                            </div>
+                            <div class="col-r"><span class="qcount">48</span></div>
+                            <div class="col-r"><span class="rate-pill rate-good">81%</span></div>
+                            <div class="col-r"><span class="status-tag status-success">启用</span></div>
+                            <div class="col-r"><div class="row-ops" onclick="event.stopPropagation()">
+                                <span class="op-ico" title="新增子节点" onclick="openNode('add-child')"><i class="bi bi-plus"></i></span>
+                                <span class="op-ico" title="编辑" onclick="openNode('edit')"><i class="bi bi-pencil"></i></span>
+                                <span class="op-ico" title="绑定课程章节" onclick="openBind()"><i class="bi bi-link-45deg"></i></span>
+                                <span class="op-ico danger" title="停用" onclick="openDisable('消防设备末端配电装置工作状态判断',48)"><i class="bi bi-slash-circle"></i></span>
+                            </div></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="legend">
+                    <span><i class="bi bi-grip-vertical" style="color:#cbd5e1;"></i>拖拽排序（原型占位）</span>
+                    <span><i class="bi bi-circle-fill" style="color:#16a34a;"></i>正确率≥80</span>
+                    <span><i class="bi bi-circle-fill" style="color:#d97706;"></i>60-80</span>
+                    <span><i class="bi bi-circle-fill" style="color:#dc2626;"></i>&lt;60（薄弱）</span>
+                </div>
+            </div>
+
+            <!-- 右：节点详情 -->
+            <div class="detail-panel">
+                <div class="dp-card">
+                    <div class="dp-head">
+                        <div class="dp-title"><i class="bi bi-droplet-half" style="color:#2563eb;"></i> <span id="dName">自动喷水灭火系统</span></div>
+                        <div class="dp-sub" id="dSub">一级系统大类 · 消防设施操作员 / 中级 / 监控</div>
+                    </div>
+                    <div class="dp-body">
+                        <div class="dp-metric">
+                            <div class="metric-box">
+                                <div class="m-val" id="dQ">96</div>
+                                <div class="m-lab">关联题目数</div>
+                            </div>
+                            <div class="metric-box">
+                                <div class="m-val" id="dRate" style="color:#d97706;">72%</div>
+                                <div class="m-lab">学员练习正确率</div>
+                            </div>
+                        </div>
+                        <div class="dp-row"><div class="k">节点名称</div><div class="v" id="dName2">自动喷水灭火系统</div></div>
+                        <div class="dp-row"><div class="k">上级节点</div><div class="v" id="dParent">— （一级根类）</div></div>
+                        <div class="dp-row"><div class="k">同级排序</div><div class="v" id="dSort">1</div></div>
+                        <div class="dp-row"><div class="k">关联课程章节</div><div class="v"><span class="chapter-link" id="dChapter" onclick="parent.loadPage('course-cert-tree.html','课程-证书目录')">《消操中级实操精讲》第 3 章 · 水灭火系统</span></div></div>
+                        <div class="dp-row"><div class="k">题目来源分布</div><div class="v" id="dDist">客观 62 · 实操/口述 34</div></div>
+                        <div class="dp-row" style="border-bottom:none;">
+                            <div class="k">节点状态</div>
+                            <div class="v" style="display:flex;align-items:center;gap:10px;">
+                                <label class="switch"><input type="checkbox" id="dStatus" checked onchange="onToggleStatus(this)"><span class="slider"></span></label>
+                                <span id="dStatusText" style="font-size:13px;color:#16a34a;font-weight:500;">启用</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="dp-actions">
+                        <button class="btn btn-primary btn-sm" onclick="openNode('add-child')"><i class="bi bi-plus"></i> 新增子节点</button>
+                        <button class="btn btn-secondary btn-sm" onclick="openNode('edit')"><i class="bi bi-pencil"></i> 编辑</button>
+                        <button class="btn btn-secondary btn-sm" onclick="openBind()"><i class="bi bi-link-45deg"></i> 绑定课程章节</button>
+                        <button class="btn btn-secondary btn-sm" onclick="parent.loadPage('question-list.html','题目列表')"><i class="bi bi-list-check"></i> 查看关联题目</button>
+                    </div>
+                </div>
+                <p style="font-size:12px;color:#94a3b8;margin-top:12px;line-height:1.6;">
+                    <i class="bi bi-info-circle"></i> 知识点树按"证书 × 等级 × 方向"建根，题目经 <code>question.knowledge_node_id</code> 挂到主知识点；正确率由学员练习记录定时刷新（冗余字段）。含引用题目的节点停用前会提示。
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 新建 / 编辑 节点弹窗 -->
+    <div class="modal-overlay" id="nodeModal" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title" id="nodeModalTitle">新建知识点</div>
+                <button class="modal-close" onclick="closeModal('nodeModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label class="form-label">知识点名称 <span style="color:#dc2626;">*</span></label>
+                    <input type="text" class="form-control" id="mName" placeholder="如：湿式报警阀组的检查与操作">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">上级节点</label>
+                    <select class="form-control">
+                        <option>—（作为一级系统大类）</option>
+                        <option selected>自动喷水灭火系统</option>
+                        <option>防排烟及防火分隔设施</option>
+                        <option>火灾自动报警系统</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">关联课程章节（选填）</label>
+                    <select class="form-control">
+                        <option>不关联</option>
+                        <option>《消操中级实操精讲》第 3 章 · 水灭火系统</option>
+                        <option>《消操中级理论串讲》第 5 章 · 报警联动</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">同级排序</label>
+                    <input type="number" class="form-control" value="1" style="max-width:120px;">
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label">状态</label>
+                    <select class="form-control" style="max-width:160px;">
+                        <option>启用</option>
+                        <option>停用</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('nodeModal')">取消</button>
+                <button class="btn btn-primary" onclick="toast('知识点节点已保存');closeModal('nodeModal')">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 绑定课程章节弹窗 -->
+    <div class="modal-overlay" id="bindModal" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title">绑定课程章节</div>
+                <button class="modal-close" onclick="closeModal('bindModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div style="font-size:13px;color:#475569;margin-bottom:12px;">为知识点 <b id="bindNode">自动喷水灭火系统</b> 绑定对应课程章节，绑定后学员练习错题可反查对应课节复习。</div>
+                <div class="form-group">
+                    <label class="form-label">选择课程</label>
+                    <select class="form-control">
+                        <option>《消操中级实操精讲》</option>
+                        <option>《消操中级理论串讲》</option>
+                        <option>《消操中级冲刺押题》</option>
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label">选择章节</label>
+                    <select class="form-control">
+                        <option>第 3 章 · 水灭火系统</option>
+                        <option>第 4 章 · 防排烟系统</option>
+                        <option>第 5 章 · 火灾自动报警系统</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('bindModal')">取消</button>
+                <button class="btn btn-primary" onclick="toast('已绑定课程章节');closeModal('bindModal')">确认绑定</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 停用确认弹窗 -->
+    <div class="modal-overlay" id="disableModal" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title">停用知识点</div>
+                <button class="modal-close" onclick="closeModal('disableModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:12px 14px;font-size:13px;color:#9a3412;">
+                    <i class="bi bi-exclamation-triangle"></i> 知识点 <b id="disNode">自动喷水灭火系统</b> 当前关联 <b id="disCount">96</b> 道题目。停用后：该节点不再对学员端练习/组卷开放，历史作答与已挂题目不受影响；如需转移题目请先在题目列表调整主知识点。
+                </div>
+                <div class="form-group" style="margin:14px 0 0;">
+                    <label class="form-label">停用原因（选填）</label>
+                    <textarea class="form-control form-textarea" placeholder="如：与其它知识点合并 / 大纲调整"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('disableModal')">取消</button>
+                <button class="btn btn-danger" onclick="toast('该知识点已停用');closeModal('disableModal')">确认停用</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 导入结构弹窗 -->
+    <div class="modal-overlay" id="importModal" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title">导入知识点结构</div>
+                <button class="modal-close" onclick="closeModal('importModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div style="font-size:13px;color:#475569;margin-bottom:12px;">支持从 Excel/Word 大纲导入"系统大类 → 知识点"层级结构，或从实操题卡（exam_1 监控 / exam_2 维保）自动生成大类树。</div>
+                <div class="form-group">
+                    <label class="form-label">导入来源</label>
+                    <select class="form-control">
+                        <option>Excel 知识点结构模板</option>
+                        <option>实操题卡 exam_1（中级监控）</option>
+                        <option>实操题卡 exam_2（中级维保）</option>
+                    </select>
+                </div>
+                <div style="border:1.5px dashed var(--border-color);border-radius:8px;padding:24px;text-align:center;color:#94a3b8;">
+                    <i class="bi bi-cloud-arrow-up" style="font-size:32px;"></i>
+                    <div style="margin-top:8px;font-size:13px;">点击或拖拽文件到此处上传（原型占位）</div>
+                </div>
+                <div style="font-size:12px;color:#94a3b8;margin-top:10px;"><i class="bi bi-info-circle"></i> 导入后进入预览：层级歧义行标"需人工确认层级"，确认后写入为启用节点。</div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('importModal')">取消</button>
+                <button class="btn btn-primary" onclick="toast('已解析并预览结构，请人工确认');closeModal('importModal')">解析并预览</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" style="display:none;position:fixed;bottom:32px;left:50%;transform:translateX(-50%);background:#1a1f36;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;z-index:2000;box-shadow:0 8px 24px rgba(0,0,0,0.2);"></div>
+
+    <script>
+        // 节点示例数据（用于右侧详情联动）
+        var NODES = {
+            'n1':   {name:'自动喷水灭火系统', sub:'一级系统大类 · 消防设施操作员 / 中级 / 监控', icon:'bi-droplet-half', color:'#2563eb', q:96, rate:72, parent:'— （一级根类）', sort:1, chapter:'《消操中级实操精讲》第 3 章 · 水灭火系统', dist:'客观 62 · 实操/口述 34', on:true},
+            'n1-1': {name:'湿式报警阀组的检查与操作', sub:'知识点 · 上级：自动喷水灭火系统', icon:'bi-record-circle', color:'#64748b', q:24, rate:85, parent:'自动喷水灭火系统', sort:1, chapter:'《消操中级实操精讲》第 3 章 · 3.2 报警阀组', dist:'客观 15 · 实操/口述 9', on:true},
+            'n1-2': {name:'末端试水装置的检查与试验', sub:'知识点 · 上级：自动喷水灭火系统', icon:'bi-record-circle', color:'#64748b', q:21, rate:68, parent:'自动喷水灭火系统', sort:2, chapter:'《消操中级实操精讲》第 3 章 · 3.3 末端试水', dist:'客观 12 · 实操/口述 9', on:true},
+            'n1-3': {name:'消防水泵的手动/自动启停', sub:'知识点 · 上级：自动喷水灭火系统', icon:'bi-record-circle', color:'#64748b', q:31, rate:54, parent:'自动喷水灭火系统', sort:3, chapter:'《消操中级实操精讲》第 3 章 · 3.4 消防水泵', dist:'客观 18 · 实操/口述 13', on:true},
+            'n1-4': {name:'稳压泵与气压罐维护', sub:'知识点 · 上级：自动喷水灭火系统', icon:'bi-record-circle', color:'#cbd5e1', q:0, rate:null, parent:'自动喷水灭火系统', sort:4, chapter:'未关联', dist:'暂无题目', on:false},
+            'n2':   {name:'防排烟及防火分隔设施', sub:'一级系统大类 · 消防设施操作员 / 中级 / 监控', icon:'bi-wind', color:'#0891b2', q:88, rate:69, parent:'— （一级根类）', sort:2, chapter:'《消操中级实操精讲》第 4 章 · 防排烟系统', dist:'客观 55 · 实操/口述 33', on:true},
+            'n2-1': {name:'送风口/排烟阀的手动开启与复位', sub:'知识点 · 上级：防排烟及防火分隔设施', icon:'bi-record-circle', color:'#64748b', q:27, rate:71, parent:'防排烟及防火分隔设施', sort:1, chapter:'《消操中级实操精讲》第 4 章 · 4.1 排烟阀', dist:'客观 16 · 实操/口述 11', on:true},
+            'n2-2': {name:'防火卷帘的控制与联动逻辑', sub:'知识点 · 上级：防排烟及防火分隔设施', icon:'bi-record-circle', color:'#64748b', q:33, rate:58, parent:'防排烟及防火分隔设施', sort:2, chapter:'《消操中级实操精讲》第 4 章 · 4.2 防火卷帘', dist:'客观 20 · 实操/口述 13', on:true},
+            'n2-3': {name:'防火门监控系统状态判断', sub:'知识点 · 上级：防排烟及防火分隔设施', icon:'bi-record-circle', color:'#64748b', q:28, rate:76, parent:'防排烟及防火分隔设施', sort:3, chapter:'《消操中级理论串讲》第 5 章 · 防火门监控', dist:'客观 21 · 实操/口述 7', on:true},
+            'n3':   {name:'火灾自动报警系统', sub:'一级系统大类 · 消防设施操作员 / 中级 / 监控', icon:'bi-bell', color:'#dc2626', q:128, rate:74, parent:'— （一级根类）', sort:3, chapter:'《消操中级实操精讲》第 5 章 · 火灾自动报警系统', dist:'客观 82 · 实操/口述 46', on:true},
+            'n3-1': {name:'火灾报警控制器的操作与复位', sub:'知识点 · 上级：火灾自动报警系统', icon:'bi-record-circle', color:'#64748b', q:42, rate:78, parent:'火灾自动报警系统', sort:1, chapter:'《消操中级实操精讲》第 5 章 · 5.1 报警控制器', dist:'客观 26 · 实操/口述 16', on:true},
+            'n3-2': {name:'手动/自动状态切换与联动控制', sub:'知识点 · 上级：火灾自动报警系统', icon:'bi-record-circle', color:'#64748b', q:38, rate:70, parent:'火灾自动报警系统', sort:2, chapter:'《消操中级实操精讲》第 5 章 · 5.2 联动控制', dist:'客观 24 · 实操/口述 14', on:true},
+            'n3-3': {name:'消防设备末端配电装置工作状态判断', sub:'知识点 · 上级：火灾自动报警系统', icon:'bi-record-circle', color:'#64748b', q:48, rate:81, parent:'火灾自动报警系统', sort:3, chapter:'《消操中级理论串讲》第 6 章 · 末端配电', dist:'客观 34 · 实操/口述 14', on:true}
+        };
+
+        function rateColor(r){ if(r===null) return '#cbd5e1'; if(r>=80) return '#16a34a'; if(r>=60) return '#d97706'; return '#dc2626'; }
+
+        function selectNode(el, id){
+            document.querySelectorAll('.tree-row').forEach(r=>r.classList.remove('active'));
+            el.classList.add('active');
+            var d = NODES[id]; if(!d) return;
+            document.querySelector('.dp-title i').className = 'bi ' + d.icon;
+            document.querySelector('.dp-title i').style.color = d.color;
+            document.getElementById('dName').textContent = d.name;
+            document.getElementById('dName2').textContent = d.name;
+            document.getElementById('dSub').textContent = d.sub;
+            document.getElementById('dQ').textContent = d.q;
+            var rateEl = document.getElementById('dRate');
+            rateEl.textContent = (d.rate===null) ? '—' : (d.rate + '%');
+            rateEl.style.color = rateColor(d.rate);
+            document.getElementById('dParent').textContent = d.parent;
+            document.getElementById('dSort').textContent = d.sort;
+            document.getElementById('dChapter').textContent = d.chapter;
+            document.getElementById('dDist').textContent = d.dist;
+            var chk = document.getElementById('dStatus'); chk.checked = d.on;
+            document.getElementById('dStatusText').textContent = d.on ? '启用' : '停用';
+            document.getElementById('dStatusText').style.color = d.on ? '#16a34a' : '#94a3b8';
+        }
+
+        function toggleGroup(ev, gid){
+            ev.stopPropagation();
+            var rows = document.querySelectorAll('.grp-' + gid + ' .tree-row');
+            var icon = ev.currentTarget.querySelector('i');
+            var hidden = rows.length && rows[0].style.display === 'none';
+            rows.forEach(function(r){ r.style.display = hidden ? '' : 'none'; });
+            icon.className = hidden ? 'bi bi-chevron-down' : 'bi bi-chevron-right';
+        }
+
+        function onToggleStatus(chk){
+            document.getElementById('dStatusText').textContent = chk.checked ? '启用' : '停用';
+            document.getElementById('dStatusText').style.color = chk.checked ? '#16a34a' : '#94a3b8';
+            toast(chk.checked ? '已启用该知识点' : '已停用该知识点');
+        }
+
+        function openNode(mode){
+            var t = {'add-root':'新建知识点（一级系统大类）','add-child':'新增子知识点','edit':'编辑知识点'};
+            document.getElementById('nodeModalTitle').textContent = t[mode] || '新建知识点';
+            document.getElementById('nodeModal').style.display = 'flex';
+        }
+        function openBind(){ document.getElementById('bindModal').style.display = 'flex'; }
+        function openDisable(name, count){
+            document.getElementById('disNode').textContent = name;
+            document.getElementById('disCount').textContent = count;
+            document.getElementById('disableModal').style.display = 'flex';
+        }
+        function openImport(){ document.getElementById('importModal').style.display = 'flex'; }
+        function closeModal(id){ document.getElementById(id).style.display = 'none'; }
+        function onFilter(){ toast('切换筛选后将重载对应知识点树（原型占位）'); }
+
+        var toastTimer;
+        function toast(msg){ var t=document.getElementById('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(toastTimer); toastTimer=setTimeout(function(){t.style.display='none';},1800); }
+    </script>
+</body>
+</html>

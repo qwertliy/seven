@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>普通模考</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background:#f5f7fa; max-width:414px; margin:0 auto; min-height:100vh; color:#1f2937; }
+        .header { background:#fff; padding:16px; border-bottom:1px solid #e5e7eb; display:flex; align-items:center; gap:12px; position:sticky; top:0; z-index:10; }
+        .back-btn { font-size:20px; color:#333; cursor:pointer; }
+        .header-title { flex:1; font-size:16px; font-weight:700; }
+        .content { padding:16px 16px 86px; }
+        .summary { background:linear-gradient(135deg,#2563eb,#0ea5e9); color:#fff; border-radius:12px; padding:16px; margin-bottom:14px; }
+        .summary-top { font-size:13px; opacity:.9; }
+        .summary-main { display:flex; justify-content:space-between; align-items:flex-end; margin-top:10px; }
+        .summary-score { font-size:34px; font-weight:800; }
+        .summary-label { font-size:12px; opacity:.82; margin-top:4px; }
+        .card { background:#fff; border-radius:12px; padding:14px; margin-bottom:12px; box-shadow:0 1px 4px rgba(0,0,0,.05); }
+        .section-title { font-size:15px; font-weight:700; margin:4px 0 10px; display:flex; align-items:center; gap:7px; }
+        .exam-card { border:1px solid #eef2f7; border-radius:10px; padding:12px; margin-bottom:10px; }
+        .exam-head { display:flex; justify-content:space-between; gap:10px; }
+        .exam-name { font-size:14px; font-weight:700; }
+        .exam-meta { font-size:12px; color:#64748b; margin-top:4px; line-height:1.5; }
+        .tag { font-size:11px; padding:3px 8px; border-radius:10px; font-weight:600; white-space:nowrap; }
+        .tag-blue { background:#dbeafe; color:#2563eb; }
+        .tag-green { background:#dcfce7; color:#16a34a; }
+        .tag-yellow { background:#fef3c7; color:#d97706; }
+        .tag-gray { background:#f1f5f9; color:#64748b; }
+        .exam-data { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:12px 0; }
+        .data-item { background:#f8fafc; border-radius:8px; padding:8px; text-align:center; }
+        .data-item strong { font-size:15px; }
+        .data-item span { display:block; font-size:11px; color:#94a3b8; margin-top:2px; }
+        .btn { border:0; border-radius:8px; padding:10px 12px; width:100%; font-size:14px; font-weight:700; }
+        .btn-primary { background:#2563eb; color:#fff; }
+        .btn-light { background:#eff6ff; color:#2563eb; }
+        .todo-row { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid #f1f5f9; }
+        .todo-row:last-child { border-bottom:0; }
+        .todo-title { font-size:13px; font-weight:600; }
+        .todo-sub { font-size:12px; color:#94a3b8; margin-top:2px; }
+        .bar { height:7px; background:#e5e7eb; border-radius:4px; overflow:hidden; margin-top:8px; }
+        .fill { height:100%; background:#16a34a; border-radius:4px; }
+        /* 全站统一 5-tab 底部导航 */
+        .tab-bar { position:fixed; bottom:0; left:50%; transform:translateX(-50%); width:100%; max-width:414px; background:#fff; display:flex; justify-content:space-around; padding:8px 0; border-top:1px solid #eee; z-index:100; }
+        .tab-item { text-align:center; flex:1; cursor:pointer; }
+        .tab-icon { font-size:22px; color:#999; }
+        .tab-label { font-size:10px; color:#999; margin-top:2px; }
+        .tab-item.active .tab-icon, .tab-item.active .tab-label { color:#4A90E2; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <i class="bi bi-arrow-left back-btn" onclick="location.href='student-quiz-home.html'"></i>
+        <div class="header-title">普通模考</div>
+        <i class="bi bi-bell" style="font-size:20px;color:#64748b;"></i>
+    </div>
+
+    <div class="content">
+        <div class="summary">
+            <div class="summary-top">消操中级监控 · 当前备考状态</div>
+            <div class="summary-main">
+                <div>
+                    <div class="summary-score">1,240</div>
+                    <div class="summary-label">累计已刷题量（道）</div>
+                </div>
+                <div style="text-align:right;font-size:12px;line-height:1.7;opacity:.9;">
+                    近 7 天刷题 186 道<br>
+                    薄弱知识点 3 个：主备泵切换等
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="section-title"><i class="bi bi-journal-check" style="color:#2563eb;"></i> 可参加模考</div>
+            <div class="exam-card">
+                <div class="exam-head">
+                    <div>
+                        <div class="exam-name">消操中级监控理论全真模拟卷一</div>
+                        <div class="exam-meta">100 题 · 90 分钟 · 客观题自动评分</div>
+                    </div>
+                    <span class="tag tag-blue">理论</span>
+                </div>
+                <div class="exam-data">
+                    <div class="data-item"><strong>2</strong><span>剩余次数</span></div>
+                    <div class="data-item"><strong>07-15</strong><span>截止时间（剩 13 天）</span></div>
+                    <div class="data-item"><strong>82</strong><span>历史最高</span></div>
+                </div>
+                <button class="btn btn-primary" onclick="location.href='mock-exam-practice.html'">开始理论模考</button>
+            </div>
+            <div class="exam-card">
+                <div class="exam-head">
+                    <div>
+                        <div class="exam-name">考前冲刺专项 · 自动喷水系统</div>
+                        <div class="exam-meta">30 题 · 章节专项 · 冲刺题库已开通</div>
+                    </div>
+                    <span class="tag tag-yellow">冲刺</span>
+                </div>
+                <div class="bar"><div class="fill" style="width:62%;"></div></div>
+                <div class="exam-meta" style="margin:8px 0 10px;">已完成 62%，错题集中在末端试水流程</div>
+                <button class="btn btn-light" onclick="location.href='question-practice.html'">继续专项练习</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="section-title"><i class="bi bi-tablet-landscape" style="color:#d97706;"></i> 老师现场模考</div>
+            <div class="todo-row">
+                <div>
+                    <div class="todo-title">消操中级监控实操模拟</div>
+                    <div class="todo-sub">老师/PAD 现场完成 · 等待王老师安排</div>
+                </div>
+                <span class="tag tag-gray">待安排</span>
+            </div>
+            <div class="todo-row">
+                <div>
+                    <div class="todo-title">报警阀组口述模拟</div>
+                    <div class="todo-sub">06-23 已完成 · 老师复核后出最终分</div>
+                </div>
+                <span class="tag tag-yellow">待复核</span>
+            </div>
+            <button class="btn btn-light" style="margin-top:10px;" onclick="location.href='mock-exam-result.html'">查看现场模考结果</button>
+        </div>
+
+        <div class="card">
+            <div class="section-title"><i class="bi bi-clock-history" style="color:#16a34a;"></i> 最近成绩</div>
+            <div class="todo-row">
+                <div><div class="todo-title">消操中级监控理论全真模拟卷一</div><div class="todo-sub">07-01 19:40 · 客观题自动评分 · 通过（及格线 70 分）</div></div>
+                <strong style="color:#16a34a;">82分</strong>
+            </div>
+            <div class="todo-row">
+                <div><div class="todo-title">报警阀组口述模拟</div><div class="todo-sub">老师/PAD · 06-23 已完成 · 老师确认后出最终分</div></div>
+                <strong style="color:#d97706;">待复核</strong>
+            </div>
+            <div class="todo-row">
+                <div><div class="todo-title">主备泵切换专项</div><div class="todo-sub">错题复练 · 需继续练习</div></div>
+                <strong style="color:#dc2626;">58%</strong>
+            </div>
+        </div>
+    </div>
+
+    <!-- 全站统一 5-tab 底部导航（当前高亮：题库） -->
+    <div class="tab-bar">
+        <div class="tab-item" onclick="location.href='student-home.html'"><i class="bi bi-house tab-icon"></i><div class="tab-label">首页</div></div>
+        <div class="tab-item" onclick="location.href='course-learn.html'"><i class="bi bi-book tab-icon"></i><div class="tab-label">课程</div></div>
+        <div class="tab-item active" onclick="location.href='student-quiz-home.html'"><i class="bi bi-journal-check tab-icon"></i><div class="tab-label">题库</div></div>
+        <div class="tab-item" onclick="location.href='student-service.html'"><i class="bi bi-clipboard-check tab-icon"></i><div class="tab-label">服务</div></div>
+        <div class="tab-item" onclick="location.href='student-profile.html'"><i class="bi bi-person tab-icon"></i><div class="tab-label">我的</div></div>
+    </div>
+</body>
+</html>

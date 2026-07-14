@@ -99,6 +99,7 @@ VIEW_PERMISSION_COMPAT_CODES = {
     "education:auto-schedule:menu": "education:auto-schedule:view",
     "education:teaching-plan:menu": "education:teaching-plan:view",
     "education:checkin:menu": "education:checkin:view",
+    "education:booking-record:menu": "education:booking-record:view",
     "education:teaching-service-plan:menu": "education:teaching-service-plan:view",
     "education:teaching-service-checkin:menu": "education:teaching-service-checkin:view",
     "education:class:menu": "education:class:view",
@@ -1535,7 +1536,6 @@ def seed_initial_data(db: Session) -> None:
             "education:student:group",
             3,
         ),
-        ("education:booking:group", "约课管理", "MENU", None, None, "education:menu", 15),
         (
             "education:schedule:menu",
             "排课管理",
@@ -1568,9 +1568,9 @@ def seed_initial_data(db: Session) -> None:
             "预约记录",
             "MENU",
             "/education/bookings",
-            "EducationBookingList",
-            "education:booking:group",
-            2,
+            "EducationBookingRecordList",
+            "education:teaching:group",
+            5,
         ),
         (
             "education:checkin:menu",
@@ -1898,6 +1898,7 @@ def seed_initial_data(db: Session) -> None:
         ("crm:contract:withdraw-approval", "撤回审批", "BUTTON", None, None, "crm:contract", 6),
         ("crm:contract:invoice-apply", "渠道合同统一开票", "BUTTON", None, None, "crm:contract", 20),
         ("crm:follow:create", "新增跟进", "BUTTON", None, None, "crm:b-enterprise", 10),
+        ("storage:upload", "文件上传", "BUTTON", None, None, "crm:b-enterprise", 11),
         ("approval:definition:create", "新增审批定义", "BUTTON", None, None, "approval:definition", 1),
         ("approval:definition:update", "编辑审批定义", "BUTTON", None, None, "approval:definition", 2),
         ("approval:definition:publish", "发布审批定义", "BUTTON", None, None, "approval:definition", 3),
@@ -2014,13 +2015,15 @@ def seed_initial_data(db: Session) -> None:
         ("education:teaching-plan:attendance", "登记出勤", "BUTTON", None, None, "education:teaching-plan:menu", 3),
         ("education:teaching-plan:upload-sheet", "上传纸质签到表", "BUTTON", None, None, "education:teaching-plan:menu", 4),
         ("education:teaching-plan:print", "打印签到表", "BUTTON", None, None, "education:teaching-plan:menu", 5),
-        ("education:teaching-plan:delete-student", "移除上课学员", "BUTTON", None, None, "education:teaching-plan:menu", 6),
+        ("education:booking-record:create", "学员预约", "BUTTON", None, None, "education:booking-record:menu", 1),
+        ("education:booking-record:confirm", "确认预约", "BUTTON", None, None, "education:booking-record:menu", 2),
+        ("education:booking-record:cancel", "取消预约", "BUTTON", None, None, "education:booking-record:menu", 3),
+        ("education:booking-record:reschedule-notice", "发送改约通知", "BUTTON", None, None, "education:booking-record:menu", 4),
         ("education:teaching-service-plan:pull-students", "拉取上课学员", "BUTTON", None, None, "education:teaching-service-plan:menu", 1),
         ("education:teaching-service-plan:import-students", "导入上课学员", "BUTTON", None, None, "education:teaching-service-plan:menu", 2),
         ("education:teaching-service-plan:attendance", "登记出勤", "BUTTON", None, None, "education:teaching-service-plan:menu", 3),
         ("education:teaching-service-plan:upload-sheet", "上传纸质签到表", "BUTTON", None, None, "education:teaching-service-plan:menu", 4),
         ("education:teaching-service-plan:print", "打印签到表", "BUTTON", None, None, "education:teaching-service-plan:menu", 5),
-        ("education:teaching-service-plan:delete-student", "移除上课学员", "BUTTON", None, None, "education:teaching-service-plan:menu", 6),
         ("education:auto-schedule:create", "新增自动排课规则", "BUTTON", None, None, "education:auto-schedule:menu", 1),
         ("education:auto-schedule:update", "编辑自动排课规则", "BUTTON", None, None, "education:auto-schedule:menu", 2),
         ("education:auto-schedule:delete", "删除自动排课规则", "BUTTON", None, None, "education:auto-schedule:menu", 3),
@@ -2192,6 +2195,7 @@ def seed_initial_data(db: Session) -> None:
     _grant_permission_compat(db, MATERIAL_PERMISSION_COMPAT_CODES)
 
     obsolete_teacher_group = permission_by_code.get("education:teacher:group")
+    obsolete_booking_group = permission_by_code.get("education:booking:group")
     teacher_menu = permission_by_code.get("education:teacher:menu")
     teaching_group = permission_by_code.get("education:teaching:group")
     if obsolete_teacher_group is not None:
@@ -2210,6 +2214,16 @@ def seed_initial_data(db: Session) -> None:
         obsolete_teacher_group.is_deleted = True
         obsolete_teacher_group.updated_by = 1
         db.add(obsolete_teacher_group)
+
+    if obsolete_booking_group is not None:
+        db.query(UnifiedRolePermission).filter(
+            UnifiedRolePermission.permission_id == obsolete_booking_group.id
+        ).delete(synchronize_session=False)
+        obsolete_booking_group.parent_id = None
+        obsolete_booking_group.status = "DISABLED"
+        obsolete_booking_group.is_deleted = True
+        obsolete_booking_group.updated_by = 1
+        db.add(obsolete_booking_group)
 
     db.flush()
 

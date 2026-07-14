@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>企业详情</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .enterprise-header { background: linear-gradient(135deg, #1e3a5f 0%, #2d5a87 100%); border-radius: 8px; padding: 24px; margin-bottom: 16px; color: #fff; }
+        .enterprise-name { font-size: 24px; font-weight: 600; margin-bottom: 8px; }
+        .enterprise-tags { display: flex; gap: 8px; margin-bottom: 16px; }
+        .enterprise-meta { display: flex; gap: 32px; }
+        .meta-item { font-size: 14px; opacity: 0.9; }
+        .meta-item i { margin-right: 6px; }
+        .key-person { display: flex; align-items: center; gap: 12px; padding: 12px; background: #f8fafc; border-radius: 8px; margin-bottom: 8px; }
+        .key-person.decision { border-left: 3px solid #dc2626; }
+        .key-person.influencer { border-left: 3px solid #f59e0b; }
+        .key-person.user { border-left: 3px solid #2563eb; }
+        .key-person.insider { border-left: 3px solid #16a34a; background: #f0fdf4; }
+        .person-avatar { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 600; color: #fff; }
+        .person-info { flex: 1; }
+        .person-name { font-weight: 500; }
+        .person-role { font-size: 12px; color: #666; }
+        .person-tag { font-size: 11px; padding: 2px 8px; border-radius: 4px; }
+        .tag-decision { background: #fee2e2; color: #dc2626; }
+        .tag-influencer { background: #fef3c7; color: #d97706; }
+        .tag-user { background: #dbeafe; color: #2563eb; }
+        .tag-insider { background: #dcfce7; color: #16a34a; }
+        .opportunity-card { background: #fff; border-radius: 8px; padding: 16px; margin-bottom: 12px; border: 1px solid #e5e7eb; }
+        .opportunity-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+        .opportunity-name { font-weight: 600; font-size: 15px; }
+        .opportunity-amount { font-size: 18px; font-weight: 700; color: #16a34a; }
+        .stage-bar { display: flex; margin-top: 12px; }
+        .stage-item { flex: 1; text-align: center; position: relative; }
+        .stage-item::before { content: ''; position: absolute; top: 10px; left: 50%; right: -50%; height: 2px; background: #e5e7eb; }
+        .stage-item:last-child::before { display: none; }
+        .stage-item.done::before { background: #16a34a; }
+        .stage-dot { width: 20px; height: 20px; border-radius: 50%; background: #e5e7eb; display: inline-flex; align-items: center; justify-content: center; position: relative; z-index: 1; }
+        .stage-item.done .stage-dot { background: #16a34a; color: #fff; font-size: 10px; }
+        .stage-item.current .stage-dot { background: #4A90E2; color: #fff; }
+        .stage-label { font-size: 11px; color: #666; margin-top: 4px; }
+        .stage-item.done .stage-label { color: #16a34a; }
+        .stage-item.current .stage-label { color: #4A90E2; font-weight: 500; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div style="margin-bottom: 16px;">
+            <a href="crm-enterprise-list.html" class="link"><i class="bi bi-arrow-left"></i> 返回企业列表</a>
+        </div>
+
+        <div class="enterprise-header">
+            <div class="enterprise-name">重庆XX物业有限公司</div>
+            <div class="enterprise-tags">
+                <span class="status-tag status-success">合作中</span>
+                <span class="status-tag" style="background: rgba(255,255,255,0.2); color: #fff;">物业公司</span>
+                <span class="status-tag" style="background: rgba(255,255,255,0.2); color: #fff;">VIP客户</span>
+            </div>
+            <div class="enterprise-meta">
+                <div class="meta-item"><i class="bi bi-geo-alt"></i> 重庆市渝北区</div>
+                <div class="meta-item"><i class="bi bi-telephone"></i> 023-68****88</div>
+                <div class="meta-item"><i class="bi bi-person"></i> 刘经理</div>
+                <div class="meta-item"><i class="bi bi-clock"></i> 首次合作：2024-06-15</div>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-lg-8">
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">商机项目推进</div>
+                        <button class="btn btn-sm btn-primary"><i class="bi bi-plus"></i> 新增商机</button>
+                    </div>
+                    <div class="detail-body" style="padding: 16px;">
+                        <div class="opportunity-card">
+                            <div class="opportunity-header">
+                                <div>
+                                    <div class="opportunity-name"><a href="crm-opportunity-detail.html" class="link">2026年度消防培训框架合作</a></div>
+                                    <div style="font-size: 12px; color: #666; margin-top: 4px;">负责人：张伟 · 预计成交：2026-04-15</div>
+                                </div>
+                                <div class="opportunity-amount">¥580,000</div>
+                            </div>
+                            <div style="font-size: 13px; color: #666; margin-bottom: 8px;">当前阶段：<span style="color: #4A90E2; font-weight: 500;">商务谈判</span></div>
+                            <div class="stage-bar">
+                                <div class="stage-item done">
+                                    <div class="stage-dot"><i class="bi bi-check"></i></div>
+                                    <div class="stage-label">初步接触</div>
+                                </div>
+                                <div class="stage-item done">
+                                    <div class="stage-dot"><i class="bi bi-check"></i></div>
+                                    <div class="stage-label">需求确认</div>
+                                </div>
+                                <div class="stage-item done">
+                                    <div class="stage-dot"><i class="bi bi-check"></i></div>
+                                    <div class="stage-label">方案报价</div>
+                                </div>
+                                <div class="stage-item current">
+                                    <div class="stage-dot">4</div>
+                                    <div class="stage-label">商务谈判</div>
+                                </div>
+                                <div class="stage-item">
+                                    <div class="stage-dot">5</div>
+                                    <div class="stage-label">合同签署</div>
+                                </div>
+                                <div class="stage-item">
+                                    <div class="stage-dot">6</div>
+                                    <div class="stage-label">赢单</div>
+                                </div>
+                            </div>
+                            <div style="text-align: right; margin-top: 12px;">
+                                <a href="crm-opportunity-detail.html" class="btn btn-sm btn-secondary">查看详情 <i class="bi bi-chevron-right"></i></a>
+                            </div>
+                        </div>
+
+                        <div class="opportunity-card">
+                            <div class="opportunity-header">
+                                <div>
+                                    <div class="opportunity-name"><a href="crm-opportunity-detail.html" class="link">消操中级培训项目</a></div>
+                                    <div style="font-size: 12px; color: #666; margin-top: 4px;">负责人：张伟 · 预计成交：2026-05-20</div>
+                                </div>
+                                <div class="opportunity-amount">¥120,000</div>
+                            </div>
+                            <div style="font-size: 13px; color: #666; margin-bottom: 8px;">当前阶段：<span style="color: #4A90E2; font-weight: 500;">需求确认</span></div>
+                            <div class="stage-bar">
+                                <div class="stage-item done">
+                                    <div class="stage-dot"><i class="bi bi-check"></i></div>
+                                    <div class="stage-label">初步接触</div>
+                                </div>
+                                <div class="stage-item current">
+                                    <div class="stage-dot">2</div>
+                                    <div class="stage-label">需求确认</div>
+                                </div>
+                                <div class="stage-item">
+                                    <div class="stage-dot">3</div>
+                                    <div class="stage-label">方案报价</div>
+                                </div>
+                                <div class="stage-item">
+                                    <div class="stage-dot">4</div>
+                                    <div class="stage-label">商务谈判</div>
+                                </div>
+                                <div class="stage-item">
+                                    <div class="stage-dot">5</div>
+                                    <div class="stage-label">合同签署</div>
+                                </div>
+                                <div class="stage-item">
+                                    <div class="stage-dot">6</div>
+                                    <div class="stage-label">赢单</div>
+                                </div>
+                            </div>
+                            <div style="text-align: right; margin-top: 12px;">
+                                <a href="crm-opportunity-detail.html" class="btn btn-sm btn-secondary">查看详情 <i class="bi bi-chevron-right"></i></a>
+                            </div>
+                        </div>
+
+                        <div class="opportunity-card" style="opacity: 0.7;">
+                            <div class="opportunity-header">
+                                <div>
+                                    <div class="opportunity-name"><a href="crm-opportunity-detail.html" class="link">注安工程师培训项目</a></div>
+                                    <div style="font-size: 12px; color: #666; margin-top: 4px;">负责人：李丽 · 已输单</div>
+                                </div>
+                                <div class="opportunity-amount" style="color: #ef4444;">¥85,000</div>
+                            </div>
+                            <div style="font-size: 13px; color: #666;">输单原因：客户选择了价格更低的竞争对手</div>
+                            <div style="text-align: right; margin-top: 12px;">
+                                <a href="crm-opportunity-detail.html" class="btn btn-sm btn-secondary">查看详情 <i class="bi bi-chevron-right"></i></a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">合作记录</div>
+                    </div>
+                    <div class="detail-body" style="padding: 0;">
+                        <table class="data-table" style="margin: 0;">
+                            <thead>
+                                <tr>
+                                    <th>合作时间</th>
+                                    <th>培训项目</th>
+                                    <th>培训人数</th>
+                                    <th>合作金额</th>
+                                    <th>状态</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>2026-03-01</td>
+                                    <td>消防设施操作员培训</td>
+                                    <td>35人</td>
+                                    <td style="color: #16a34a; font-weight: 600;">¥98,000</td>
+                                    <td><span class="status-tag status-success">已完成</span></td>
+                                </tr>
+                                <tr>
+                                    <td>2025-09-15</td>
+                                    <td>消防安全培训</td>
+                                    <td>52人</td>
+                                    <td style="color: #16a34a; font-weight: 600;">¥156,000</td>
+                                    <td><span class="status-tag status-success">已完成</span></td>
+                                </tr>
+                                <tr>
+                                    <td>2025-03-20</td>
+                                    <td>消操中级培训</td>
+                                    <td>28人</td>
+                                    <td style="color: #16a34a; font-weight: 600;">¥86,000</td>
+                                    <td><span class="status-tag status-success">已完成</span></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">跟进记录</div>
+                        <button class="btn btn-sm btn-primary"><i class="bi bi-plus"></i> 添加跟进</button>
+                    </div>
+                    <div class="detail-body" style="padding: 16px;">
+                        <div style="padding: 12px 0; border-bottom: 1px solid #f0f0f0;">
+                            <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+                                <span style="font-weight: 500;">张伟</span>
+                                <span style="font-size: 12px; color: #888;">2026-03-28 14:30</span>
+                            </div>
+                            <div style="font-size: 13px; color: #666;">与刘经理沟通了下一批培训计划，预计4月份有35人需要消操培训，已发送报价方案。</div>
+                        </div>
+                        <div style="padding: 12px 0; border-bottom: 1px solid #f0f0f0;">
+                            <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+                                <span style="font-weight: 500;">张伟</span>
+                                <span style="font-size: 12px; color: #888;">2026-03-15 10:00</span>
+                            </div>
+                            <div style="font-size: 13px; color: #666;">上门拜访，确认了本批次培训的考试安排，学员反馈良好。</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-4">
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">关键人信息</div>
+                        <button class="btn btn-sm btn-secondary"><i class="bi bi-plus"></i> 添加</button>
+                    </div>
+                    <div class="detail-body" style="padding: 12px;">
+                        <div class="key-person decision">
+                            <div class="person-avatar" style="background: #dc2626;">刘</div>
+                            <div class="person-info">
+                                <div class="person-name">刘经理 <span class="person-tag tag-decision">决策者</span></div>
+                                <div class="person-role">人力资源部经理 · 138****5678</div>
+                            </div>
+                        </div>
+                        <div class="key-person influencer">
+                            <div class="person-avatar" style="background: #f59e0b;">王</div>
+                            <div class="person-info">
+                                <div class="person-name">王总监 <span class="person-tag tag-influencer">影响者</span></div>
+                                <div class="person-role">运营总监 · 139****1234</div>
+                            </div>
+                        </div>
+                        <div class="key-person user">
+                            <div class="person-avatar" style="background: #2563eb;">张</div>
+                            <div class="person-info">
+                                <div class="person-name">张主管 <span class="person-tag tag-user">使用者</span></div>
+                                <div class="person-role">安全主管 · 137****9876</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">内线信息</div>
+                        <button class="btn btn-sm btn-secondary"><i class="bi bi-plus"></i> 添加</button>
+                    </div>
+                    <div class="detail-body" style="padding: 12px;">
+                        <div class="key-person insider">
+                            <div class="person-avatar" style="background: #16a34a;">陈</div>
+                            <div class="person-info">
+                                <div class="person-name">陈助理 <span class="person-tag tag-insider">内线</span></div>
+                                <div class="person-role">行政助理 · 136****5432</div>
+                                <div style="font-size: 12px; color: #16a34a; margin-top: 4px;"><i class="bi bi-lightbulb"></i> 提供内部决策信息</div>
+                            </div>
+                        </div>
+                        <div style="font-size: 12px; color: #888; padding: 8px; background: #f0fdf4; border-radius: 6px; margin-top: 8px;">
+                            <strong>内线情报：</strong>刘经理对价格比较敏感，建议报价时突出性价比；王总监更关注培训效果和通过率。
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">企业信息</div>
+                    </div>
+                    <div class="detail-body">
+                        <div class="detail-grid" style="grid-template-columns: 1fr;">
+                            <div class="detail-item">
+                                <div class="detail-item-label">企业名称</div>
+                                <div class="detail-item-value">重庆XX物业有限公司</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">统一社会信用代码</div>
+                                <div class="detail-item-value">91500112MA5****88XX</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">企业类型</div>
+                                <div class="detail-item-value">物业公司</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">所属区域</div>
+                                <div class="detail-item-value">重庆市渝北区</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">员工规模</div>
+                                <div class="detail-item-value">500-1000人</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">合作统计</div>
+                    </div>
+                    <div class="detail-body">
+                        <div class="detail-grid" style="grid-template-columns: 1fr;">
+                            <div class="detail-item">
+                                <div class="detail-item-label">累计合作金额</div>
+                                <div class="detail-item-value" style="color: #16a34a; font-weight: 600;">¥580,000</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">累计培训人数</div>
+                                <div class="detail-item-value">156人</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">合作次数</div>
+                                <div class="detail-item-value">4次</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">归属销售</div>
+                                <div class="detail-item-value">张伟</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

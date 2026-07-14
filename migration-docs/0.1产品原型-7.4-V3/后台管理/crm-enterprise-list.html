@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>企业档案</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">企业档案</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary"><i class="bi bi-download"></i> 导出</button>
+                <button class="btn btn-primary"><i class="bi bi-plus-lg"></i> 新增企业</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">156</div>
+                <div class="stat-label">企业总数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">45</div>
+                <div class="stat-label">合作中</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">28</div>
+                <div class="stat-label">意向客户</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">¥2,580,000</div>
+                <div class="stat-label">累计合作金额</div>
+            </div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item">
+                    <div class="filter-label">关键词</div>
+                    <input type="text" class="filter-input" placeholder="企业名称/联系人">
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">企业类型</div>
+                    <select class="filter-select">
+                        <option>全部类型</option>
+                        <option>物业公司</option>
+                        <option>消防工程</option>
+                        <option>安保公司</option>
+                        <option>建筑企业</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">合作状态</div>
+                    <select class="filter-select">
+                        <option>全部状态</option>
+                        <option>合作中</option>
+                        <option>意向客户</option>
+                        <option>已流失</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">所属区域</div>
+                    <select class="filter-select">
+                        <option>全部区域</option>
+                        <option>重庆市</option>
+                        <option>四川省</option>
+                        <option>贵州省</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="data-card">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" class="checkbox"></th>
+                        <th>企业名称</th>
+                        <th>企业类型</th>
+                        <th>联系人</th>
+                        <th>联系电话</th>
+                        <th>所属区域</th>
+                        <th>合作状态</th>
+                        <th>累计金额</th>
+                        <th>培训人数</th>
+                        <th>归属销售</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><a href="crm-enterprise-detail.html" class="link">重庆XX物业有限公司</a></td>
+                        <td>物业公司</td>
+                        <td>刘经理</td>
+                        <td>138****5678</td>
+                        <td>重庆市</td>
+                        <td><span class="status-tag status-success">合作中</span></td>
+                        <td style="font-weight: 600; color: #16a34a;">¥580,000</td>
+                        <td>156人</td>
+                        <td>张伟</td>
+                        <td>
+                            <button class="btn btn-sm btn-primary">跟进</button>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><a href="crm-enterprise-detail.html" class="link">四川XX消防工程有限公司</a></td>
+                        <td>消防工程</td>
+                        <td>王总</td>
+                        <td>139****1234</td>
+                        <td>四川省</td>
+                        <td><span class="status-tag status-success">合作中</span></td>
+                        <td style="font-weight: 600; color: #16a34a;">¥320,000</td>
+                        <td>89人</td>
+                        <td>李丽</td>
+                        <td>
+                            <button class="btn btn-sm btn-primary">跟进</button>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><a href="crm-enterprise-detail.html" class="link">贵州XX安保服务有限公司</a></td>
+                        <td>安保公司</td>
+                        <td>张经理</td>
+                        <td>137****9876</td>
+                        <td>贵州省</td>
+                        <td><span class="status-tag status-warning">意向客户</span></td>
+                        <td>-</td>
+                        <td>-</td>
+                        <td>王小明</td>
+                        <td>
+                            <button class="btn btn-sm btn-primary">跟进</button>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><a href="crm-enterprise-detail.html" class="link">重庆XX建筑工程有限公司</a></td>
+                        <td>建筑企业</td>
+                        <td>李总</td>
+                        <td>136****5432</td>
+                        <td>重庆市</td>
+                        <td><span class="status-tag status-success">合作中</span></td>
+                        <td style="font-weight: 600; color: #16a34a;">¥450,000</td>
+                        <td>120人</td>
+                        <td>张伟</td>
+                        <td>
+                            <button class="btn btn-sm btn-primary">跟进</button>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="pagination-area">
+                <div class="pagination-info">
+                    <span>共 156 条记录</span>
+                    <select class="page-size-select">
+                        <option>每页20条</option>
+                        <option>每页50条</option>
+                    </select>
+                </div>
+                <div class="pagination-btns">
+                    <button class="page-btn" disabled>上一页</button>
+                    <button class="page-btn active">1</button>
+                    <button class="page-btn">2</button>
+                    <button class="page-btn">3</button>
+                    <button class="page-btn">...</button>
+                    <button class="page-btn">8</button>
+                    <button class="page-btn">下一页</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

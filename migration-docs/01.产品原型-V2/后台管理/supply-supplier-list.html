@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>供应商档案</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <link href="css/finance.css" rel="stylesheet">
+</head>
+<body style="padding:16px;">
+    <div class="page-header">
+        <div>
+            <div class="page-title">供应商档案</div>
+            <div class="page-subtitle">统一管理外培机构、实操场地、鉴定站和服务商，供应链维护档案、合同、价格与结算，财务读取已确认结算形成成本口径</div>
+        </div>
+        <div class="page-actions">
+            <button class="btn btn-secondary" onclick="go('supply-settlement-list.html')"><i class="bi bi-receipt-cutoff"></i> 供应商结算</button>
+            <button class="btn btn-primary" onclick="prototypeAction('supplier-create')"><i class="bi bi-plus-lg"></i> 新增供应商</button>
+        </div>
+    </div>
+
+    <div class="stats-row">
+        <div class="stat-card"><div class="stat-value">28</div><div class="stat-label">合作中供应商</div></div>
+        <div class="stat-card"><div class="stat-value">64</div><div class="stat-label">有效商品/服务</div></div>
+        <div class="stat-card"><div class="stat-value">7</div><div class="stat-label">30天内合同到期</div></div>
+        <div class="stat-card"><div class="stat-value">5</div><div class="stat-label">待补齐资质</div></div>
+    </div>
+
+    <div class="tab-panel-card" style="padding:16px; margin-bottom:16px;">
+        <div class="filter-row">
+            <div class="filter-item">
+                <div class="filter-label">关键词</div>
+                <input class="filter-input" placeholder="供应商名称/联系人/统一社会信用代码">
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">供应商类型</div>
+                <select class="filter-select">
+                    <option>全部类型</option>
+                    <option>外培课程</option>
+                    <option>实操场地</option>
+                    <option>鉴定站</option>
+                    <option>服务商</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">合作状态</div>
+                <select class="filter-select">
+                    <option>全部状态</option>
+                    <option>合作中</option>
+                    <option>待审核</option>
+                    <option>即将到期</option>
+                    <option>已停用</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">适用业务</div>
+                <select class="filter-select">
+                    <option>全部业务</option>
+                    <option>消防设施操作员</option>
+                    <option>B端企业培训</option>
+                    <option>应急救援</option>
+                    <option>继续教育</option>
+                </select>
+            </div>
+            <div class="filter-item" style="flex-direction:row; gap:8px; align-items:flex-end;">
+                <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                <button class="btn btn-secondary">重置</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="finance-layout">
+        <div>
+            <div class="data-card">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>供应商</th>
+                            <th>类型</th>
+                            <th>联系人</th>
+                            <th>可供商品/服务</th>
+                            <th>合同</th>
+                            <th>本月结算</th>
+                            <th>风险/待办</th>
+                            <th>状态</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><a class="object-link" onclick="go('supply-supplier-detail.html')"><strong>重庆实操训练基地</strong></a><div class="table-note">SUP-TRAIN-001 · 重庆渝北</div></td>
+                            <td><span class="status-tag status-success">实操场地</span></td>
+                            <td>刘老师 139****8820</td>
+                            <td>线下实操场地、考前集训场地</td>
+                            <td>2 份有效 / 1 份待续签</td>
+                            <td class="money-cell">¥48,960</td>
+                            <td><span class="status-tag status-warning">合同30天到期</span></td>
+                            <td><span class="status-tag status-success">合作中</span></td>
+                            <td>
+                                <button class="btn btn-sm btn-primary" onclick="go('supply-supplier-detail.html')">详情</button>
+                                <button class="btn btn-sm btn-secondary" onclick="prototypeAction('settlement-create')">结算</button>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td><a class="object-link" onclick="go('supply-supplier-detail.html')"><strong>西南安全培训中心</strong></a><div class="table-note">SUP-OUT-006 · 成都高新区</div></td>
+                            <td><span class="status-tag status-info">外培课程</span></td>
+                            <td>陈经理 136****7710</td>
+                            <td>企业定制培训、应急救援课程</td>
+                            <td>1 份有效 / 0 份待签</td>
+                            <td class="money-cell">¥31,200</td>
+                            <td><span class="status-tag status-default">无风险</span></td>
+                            <td><span class="status-tag status-success">合作中</span></td>
+                            <td>
+                                <button class="btn btn-sm btn-primary" onclick="go('supply-supplier-detail.html')">详情</button>
+                                <button class="btn btn-sm btn-secondary" onclick="prototypeAction('supplier-price')">价格</button>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td><a class="object-link" onclick="go('supply-supplier-detail.html')"><strong>重庆鉴定站A</strong></a><div class="table-note">SUP-EXAM-002 · 官方鉴定机构</div></td>
+                            <td><span class="status-tag status-warning">鉴定站</span></td>
+                            <td>报名科 023-88889999</td>
+                            <td>消防设施操作员鉴定服务</td>
+                            <td>长期合作备案</td>
+                            <td class="money-cell">¥55,800</td>
+                            <td><span class="status-tag status-default">官方价格</span></td>
+                            <td><span class="status-tag status-success">合作中</span></td>
+                            <td>
+                                <button class="btn btn-sm btn-primary" onclick="go('supply-supplier-detail.html')">详情</button>
+                                <button class="btn btn-sm btn-secondary" onclick="go('fin-appraisal-payment.html')">代付</button>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td><a class="object-link" onclick="go('supply-supplier-detail.html')"><strong>重庆教材印务服务部</strong></a><div class="table-note">SUP-SRV-011 · 资料制作</div></td>
+                            <td><span class="status-tag status-default">服务商</span></td>
+                            <td>王主管 158****0931</td>
+                            <td>教材印刷、资料包配送</td>
+                            <td>待签框架合同</td>
+                            <td class="money-cell">¥8,640</td>
+                            <td><span class="status-tag status-danger">合同未归档</span></td>
+                            <td><span class="status-tag status-warning">待完善</span></td>
+                            <td>
+                                <button class="btn btn-sm btn-primary" onclick="go('supply-supplier-detail.html')">详情</button>
+                                <button class="btn btn-sm btn-secondary" onclick="prototypeAction('supplier-contract-create')">补合同</button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="side-summary">
+            <div class="workbench-card" style="margin-bottom:16px;">
+                <div class="workbench-title">供应链流程</div>
+                <div class="rule-source">
+                    <div>1. 先建供应商档案和资质。</div>
+                    <div>2. 维护可供商品/服务和供应价格。</div>
+                    <div>3. 归档供应商合同，确定结算周期和价格生效时间。</div>
+                    <div>4. 按交付批次、订单、项目生成结算单。</div>
+                    <div>5. 结算确认后，财务读取成本进入利润报表。</div>
+                </div>
+            </div>
+            <div class="workbench-card" style="margin-bottom:16px;">
+                <div class="workbench-title">供应商待办</div>
+                <div class="todo-item"><div class="todo-icon" style="background:#fef3c7;color:#d97706;"><i class="bi bi-file-earmark-text"></i></div><div class="todo-main"><div class="todo-title">7 份合同即将到期</div><div class="todo-desc">需要确认续签或停用</div></div></div>
+                <div class="todo-item"><div class="todo-icon" style="background:#fee2e2;color:#dc2626;"><i class="bi bi-shield-exclamation"></i></div><div class="todo-main"><div class="todo-title">5 家资质待补</div><div class="todo-desc">缺营业执照、授权或账户资料</div></div></div>
+                <div class="todo-item"><div class="todo-icon" style="background:#dcfce7;color:#16a34a;"><i class="bi bi-currency-yen"></i></div><div class="todo-main"><div class="todo-title">3 条价格待审批</div><div class="todo-desc">价格上调需确认生效时间</div></div></div>
+            </div>
+            <div class="workbench-card">
+                <div class="workbench-title">关联入口</div>
+                <div class="d-grid gap-2">
+                    <button class="btn btn-secondary" onclick="go('supply-settlement-list.html')"><i class="bi bi-receipt-cutoff"></i> 供应商结算</button>
+                    <button class="btn btn-secondary" onclick="go('course-sku-list.html')"><i class="bi bi-grid-3x3-gap"></i> SKU 服务项</button>
+                    <button class="btn btn-secondary" onclick="go('fin-project-profit-report.html')"><i class="bi bi-bar-chart-line"></i> 项目利润</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function go(page) { location.href = page; }
+        function prototypeAction(key) { financeAction(key); }
+    </script>
+    <script src="js/finance-prototype.js"></script>
+</body>
+</html>

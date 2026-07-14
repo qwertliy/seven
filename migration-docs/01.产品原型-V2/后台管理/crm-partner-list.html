@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>合伙人列表</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">合伙人列表</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary"><i class="bi bi-download"></i> 导出</button>
+                <button class="btn btn-primary"><i class="bi bi-plus-lg"></i> 新增合伙人</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">56</div>
+                <div class="stat-label">合伙人总数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">42</div>
+                <div class="stat-label">活跃合伙人</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">328</div>
+                <div class="stat-label">本月推荐客户</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">12,680</div>
+                <div class="stat-label">本月新增积分</div>
+            </div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item">
+                    <div class="filter-label">关键词</div>
+                    <input type="text" class="filter-input" placeholder="姓名/电话/推荐码">
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">合伙人等级</div>
+                    <select class="filter-select">
+                        <option>全部等级</option>
+                        <option>钻石合伙人</option>
+                        <option>金牌合伙人</option>
+                        <option>银牌合伙人</option>
+                        <option>普通合伙人</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">状态</div>
+                    <select class="filter-select">
+                        <option>全部状态</option>
+                        <option>活跃</option>
+                        <option>休眠</option>
+                        <option>已禁用</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">加入时间</div>
+                    <input type="date" class="filter-input">
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="data-card">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" class="checkbox"></th>
+                        <th>合伙人ID</th>
+                        <th>姓名</th>
+                        <th>联系电话</th>
+                        <th>推荐码</th>
+                        <th>等级</th>
+                        <th>推荐客户数</th>
+                        <th>成交客户数</th>
+                        <th>累计积分</th>
+                        <th>当月积分</th>
+                        <th>状态</th>
+                        <th>加入时间</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>P20260329001</td>
+                        <td><a href="crm-partner-detail.html" class="link">刘经理</a></td>
+                        <td>138****5678</td>
+                        <td><span style="background: #f0f9ff; color: #0284c7; padding: 2px 8px; border-radius: 4px; font-family: monospace;">HL001</span></td>
+                        <td><span class="status-tag status-warning" style="background: #fef3c7; color: #d97706;">钻石</span></td>
+                        <td>86</td>
+                        <td>52</td>
+                        <td style="font-weight: 600;">125,800</td>
+                        <td style="font-weight: 600;">18,500</td>
+                        <td><span class="status-tag status-success">活跃</span></td>
+                        <td>2025-06-15</td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>P20260329002</td>
+                        <td><a href="crm-partner-detail.html" class="link">王总</a></td>
+                        <td>139****1234</td>
+                        <td><span style="background: #f0f9ff; color: #0284c7; padding: 2px 8px; border-radius: 4px; font-family: monospace;">HL002</span></td>
+                        <td><span class="status-tag status-info" style="background: #e0e7ff; color: #4f46e5;">金牌</span></td>
+                        <td>45</td>
+                        <td>28</td>
+                        <td style="font-weight: 600;">68,500</td>
+                        <td style="font-weight: 600;">12,000</td>
+                        <td><span class="status-tag status-success">活跃</span></td>
+                        <td>2025-08-20</td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>P20260329003</td>
+                        <td><a href="crm-partner-detail.html" class="link">张老师</a></td>
+                        <td>137****9876</td>
+                        <td><span style="background: #f0f9ff; color: #0284c7; padding: 2px 8px; border-radius: 4px; font-family: monospace;">HL003</span></td>
+                        <td><span class="status-tag status-default" style="background: #f3f4f6; color: #6b7280;">银牌</span></td>
+                        <td>18</td>
+                        <td>12</td>
+                        <td style="font-weight: 600;">28,200</td>
+                        <td style="font-weight: 600;">5,600</td>
+                        <td><span class="status-tag status-warning">休眠</span></td>
+                        <td>2025-10-10</td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>P20260329004</td>
+                        <td><a href="crm-partner-detail.html" class="link">李主管</a></td>
+                        <td>136****5432</td>
+                        <td><span style="background: #f0f9ff; color: #0284c7; padding: 2px 8px; border-radius: 4px; font-family: monospace;">HL004</span></td>
+                        <td><span class="status-tag status-warning" style="background: #fef3c7; color: #d97706;">钻石</span></td>
+                        <td>120</td>
+                        <td>78</td>
+                        <td style="font-weight: 600;">186,500</td>
+                        <td style="font-weight: 600;">32,400</td>
+                        <td><span class="status-tag status-success">活跃</span></td>
+                        <td>2025-03-01</td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="pagination-area">
+                <div class="pagination-info">
+                    <span>共 56 条记录</span>
+                    <select class="page-size-select">
+                        <option>每页20条</option>
+                        <option>每页50条</option>
+                    </select>
+                </div>
+                <div class="pagination-btns">
+                    <button class="page-btn" disabled>上一页</button>
+                    <button class="page-btn active">1</button>
+                    <button class="page-btn">2</button>
+                    <button class="page-btn">3</button>
+                    <button class="page-btn">下一页</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

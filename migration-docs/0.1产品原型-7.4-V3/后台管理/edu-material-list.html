@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>资料审核</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        body { background: #f5f7fa; padding: 16px; }
+        .material-tabs { display: flex; gap: 0; background: #fff; border-radius: 8px; padding: 4px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); overflow-x: auto; }
+        .material-tab { padding: 8px 16px; border-radius: 6px; font-size: 13px; color: #667085; cursor: pointer; white-space: nowrap; }
+        .material-tab.active { background: #4A90E2; color: #fff; font-weight: 600; }
+        .student-cell { font-weight: 600; color: #1a1f36; cursor: pointer; text-decoration: none; }
+        .student-cell:hover { color: #4A90E2; text-decoration: underline; }
+        .sub-text { font-size: 12px; color: #667085; margin-top: 3px; line-height: 1.4; }
+        .material-stack { display: flex; flex-wrap: wrap; gap: 5px; }
+        .evidence-box { display: grid; gap: 6px; font-size: 12px; color: #475569; }
+        .modal-content { max-width: 860px; }
+        .review-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; }
+        .preview-box { border: 1px solid #e5e7eb; border-radius: 8px; background: #f8fafc; min-height: 280px; display: flex; align-items: center; justify-content: center; color: #94a3b8; text-align: center; }
+        .review-list { border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; }
+        .review-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #f0f0f0; font-size: 13px; }
+        .review-item:last-child { border-bottom: 0; }
+        .toast-note { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #1a1f36; color: #fff; padding: 10px 14px; border-radius: 8px; font-size: 13px; display: none; z-index: 1200; box-shadow: 0 8px 24px rgba(15,23,42,0.25); }
+        @media (max-width: 980px) {
+            .review-layout { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="page-header">
+        <div class="page-title">资料审核</div>
+        <div class="page-actions">
+            <button class="btn btn-secondary" onclick="showToast('已导出资料审核台账')"><i class="bi bi-download"></i> 导出</button>
+            <button class="btn btn-primary" onclick="openReviewModal('批量审核')"><i class="bi bi-check2-square"></i> 批量审核</button>
+        </div>
+    </div>
+
+    <div class="stats-row">
+        <div class="stat-card">
+            <div class="stat-value">218</div>
+            <div class="stat-label">资料记录</div>
+            <div class="stat-change up">本周新增 43 条</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">38</div>
+            <div class="stat-label">待审核</div>
+            <div class="stat-change down">12 条超过 24 小时</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">12</div>
+            <div class="stat-label">待学员补充</div>
+            <div class="stat-change down">5 条超时</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">92.6%</div>
+            <div class="stat-label">资料一次通过率</div>
+            <div class="stat-change up">较上批 +2.4%</div>
+        </div>
+    </div>
+
+    <div class="material-tabs">
+        <div class="material-tab active">全部 218</div>
+        <div class="material-tab">待审核 38</div>
+        <div class="material-tab">待补充 12</div>
+        <div class="material-tab">已通过 162</div>
+        <div class="material-tab">已退回 6</div>
+        <div class="material-tab">超时预警 5</div>
+    </div>
+
+    <div class="filter-card">
+        <div class="filter-row">
+            <div class="filter-item">
+                <div class="filter-label">关键词</div>
+                <input class="filter-input" placeholder="学员/手机号/身份证">
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">工种</div>
+                <select class="filter-select">
+                    <option>全部工种</option>
+                    <option>消防设施操作员</option>
+                    <option>注册安全工程师</option>
+                    <option>应急救援员</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">资料类型</div>
+                <select class="filter-select">
+                    <option>全部资料</option>
+                    <option>身份证</option>
+                    <option>学历证明</option>
+                    <option>工作证明</option>
+                    <option>照片</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">状态</div>
+                <select class="filter-select">
+                    <option>全部状态</option>
+                    <option>待审核</option>
+                    <option>待补充</option>
+                    <option>已通过</option>
+                    <option>已退回</option>
+                </select>
+            </div>
+            <div class="filter-item" style="flex-direction: row; gap: 8px; align-items: flex-end;">
+                <button class="btn btn-primary" onclick="showToast('已按筛选条件刷新')"><i class="bi bi-search"></i> 查询</button>
+                <button class="btn btn-secondary">重置</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="data-card">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th style="width: 38px;"><input type="checkbox" class="checkbox"></th>
+                    <th>学员信息</th>
+                    <th>工种/批次</th>
+                    <th>资料项</th>
+                    <th>当前状态</th>
+                    <th>依据/问题</th>
+                    <th>停留时长</th>
+                    <th>负责人</th>
+                    <th style="width: 160px;">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>
+                        <a class="student-cell" onclick="go('edu-student-progress.html','学员教务详情')">李四</a>
+                        <div class="sub-text">139****1234 · O20260429008</div>
+                    </td>
+                    <td>
+                        消防设施操作员初级
+                        <div class="sub-text">7月第4批</div>
+                    </td>
+                    <td>
+                        <div class="material-stack">
+                            <span class="status-tag status-danger">身份证反面</span>
+                            <span class="status-tag status-success">学历证明</span>
+                            <span class="status-tag status-warning">照片</span>
+                        </div>
+                    </td>
+                    <td><span class="status-tag status-danger">待补充</span></td>
+                    <td>
+                        <div class="evidence-box">
+                            <span>身份证反面缺失</span>
+                            <span>照片底色不符合报名要求</span>
+                        </div>
+                    </td>
+                    <td>5 天</td>
+                    <td>王老师</td>
+                    <td>
+                        <button class="action-btn action-btn-warning" onclick="openReviewModal('资料催办')">催办</button>
+                        <button class="action-btn action-btn-secondary" onclick="openReviewModal('资料详情')">详情</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>
+                        <a class="student-cell" onclick="go('edu-student-progress.html','学员教务详情')">周八</a>
+                        <div class="sub-text">134****4321 · O20260425016</div>
+                    </td>
+                    <td>
+                        消防设施操作员中级
+                        <div class="sub-text">8月第2批</div>
+                    </td>
+                    <td>
+                        <div class="material-stack">
+                            <span class="status-tag status-warning">工作证明</span>
+                            <span class="status-tag status-success">身份证</span>
+                            <span class="status-tag status-success">照片</span>
+                        </div>
+                    </td>
+                    <td><span class="status-tag status-warning">待审核</span></td>
+                    <td>工作证明待核对单位章</td>
+                    <td>18 小时</td>
+                    <td>李老师</td>
+                    <td>
+                        <button class="action-btn action-btn-primary" onclick="openReviewModal('资料审核')">审核</button>
+                        <button class="action-btn action-btn-secondary" onclick="openReviewModal('资料详情')">详情</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>
+                        <a class="student-cell" onclick="go('edu-student-progress.html','学员教务详情')">赵六</a>
+                        <div class="sub-text">136****5432 · O20260427011</div>
+                    </td>
+                    <td>
+                        消防设施操作员初级
+                        <div class="sub-text">7月第4批</div>
+                    </td>
+                    <td>
+                        <div class="material-stack">
+                            <span class="status-tag status-success">身份证</span>
+                            <span class="status-tag status-success">学历证明</span>
+                            <span class="status-tag status-success">照片</span>
+                        </div>
+                    </td>
+                    <td><span class="status-tag status-success">已通过</span></td>
+                    <td>资料齐全，已进入报名提交</td>
+                    <td>-</td>
+                    <td>李老师</td>
+                    <td>
+                        <button class="action-btn action-btn-secondary" onclick="go('exam-register-list.html','报名管理')">报名</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>
+                        <a class="student-cell" onclick="go('edu-student-progress.html','学员教务详情')">陈十</a>
+                        <div class="sub-text">133****2356 · O20260423009</div>
+                    </td>
+                    <td>
+                        应急救援员初级
+                        <div class="sub-text">企业专班</div>
+                    </td>
+                    <td>
+                        <div class="material-stack">
+                            <span class="status-tag status-danger">企业名单</span>
+                            <span class="status-tag status-success">身份证</span>
+                        </div>
+                    </td>
+                    <td><span class="status-tag status-danger">已退回</span></td>
+                    <td>企业名单身份证号与学员资料不一致</td>
+                    <td>2 天</td>
+                    <td>陈老师</td>
+                    <td>
+                        <button class="action-btn action-btn-warning" onclick="openReviewModal('退回处理')">处理</button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+        <div class="pagination-area">
+            <div class="pagination-info">共 218 条记录，第 1/11 页</div>
+            <div class="pagination-btns">
+                <button class="page-btn" disabled>&lt;</button>
+                <button class="page-btn active">1</button>
+                <button class="page-btn">2</button>
+                <button class="page-btn">3</button>
+                <button class="page-btn">...</button>
+                <button class="page-btn">11</button>
+                <button class="page-btn">&gt;</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="reviewModal" class="modal-overlay" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title" id="reviewModalTitle">资料审核</div>
+                <button class="modal-close" onclick="closeModal('reviewModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="review-layout">
+                    <div>
+                        <div class="detail-grid" style="grid-template-columns: repeat(3, 1fr); margin-bottom: 16px;">
+                            <div class="detail-item">
+                                <div class="detail-item-label">学员</div>
+                                <div class="detail-item-value">李四</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">工种/批次</div>
+                                <div class="detail-item-value">消操初级 · 7月第4批</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">当前状态</div>
+                                <div class="detail-item-value">待补充</div>
+                            </div>
+                        </div>
+                        <div class="preview-box">
+                            <div>
+                                <i class="bi bi-file-earmark-image" style="font-size:42px;"></i>
+                                <div style="margin-top:8px;">资料预览区域</div>
+                                <div class="sub-text">身份证/学历证明/照片</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="form-label">资料项状态</div>
+                        <div class="review-list">
+                            <div class="review-item"><span>身份证正面</span><span class="status-tag status-success">通过</span></div>
+                            <div class="review-item"><span>身份证反面</span><span class="status-tag status-danger">缺失</span></div>
+                            <div class="review-item"><span>学历证明</span><span class="status-tag status-success">通过</span></div>
+                            <div class="review-item"><span>证件照片</span><span class="status-tag status-warning">需重传</span></div>
+                        </div>
+                        <div class="form-group" style="margin-top: 16px;">
+                            <label class="form-label">处理结果</label>
+                            <select class="form-control">
+                                <option>要求补充资料</option>
+                                <option>审核通过</option>
+                                <option>退回重传</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">处理备注</label>
+                            <textarea class="form-control form-textarea" placeholder="填写缺失项、退回原因或审核说明">身份证反面缺失，证件照片需更换为白底。</textarea>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('reviewModal')">关闭</button>
+                <button class="btn btn-warning" onclick="closeModal('reviewModal'); showToast('已发送资料补充提醒')">发送提醒</button>
+                <button class="btn btn-primary" onclick="closeModal('reviewModal'); showToast('资料审核结果已保存')">保存结果</button>
+            </div>
+        </div>
+    </div>
+    <div id="toastNote" class="toast-note"></div>
+
+    <script>
+        document.querySelectorAll('.material-tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                document.querySelectorAll('.material-tab').forEach(item => item.classList.remove('active'));
+                tab.classList.add('active');
+                showToast('已切换到：' + tab.textContent.trim());
+            });
+        });
+        function openReviewModal(title) {
+            document.getElementById('reviewModalTitle').textContent = title;
+            document.getElementById('reviewModal').style.display = 'flex';
+        }
+        function closeModal(id) {
+            document.getElementById(id).style.display = 'none';
+        }
+        function go(page, title) {
+            if (window.parent && window.parent !== window && typeof window.parent.loadPage === 'function') {
+                window.parent.loadPage(page, title);
+            } else {
+                location.href = page;
+            }
+        }
+        function showToast(text) {
+            const toast = document.getElementById('toastNote');
+            toast.textContent = text;
+            toast.style.display = 'block';
+            clearTimeout(window.toastTimer);
+            window.toastTimer = setTimeout(() => toast.style.display = 'none', 1800);
+        }
+    </script>
+</body>
+</html>

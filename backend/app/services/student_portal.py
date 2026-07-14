@@ -26,7 +26,9 @@ from app.schemas.student_portal import (
 )
 from app.services.education_lifecycle import get_material_submissions, save_material_submissions
 from app.services.storage import create_private_access_url, create_upload_credential
+from app.services.students import EFFECTIVE_ORDER_STATUSES, serialize_student_order_preview
 from app.services.students import _file_asset_payload, _normalize_json, _normalize_text
+from app.services.students import _student_learning_payload
 from app.services.vision_recognition import recognize_education_certificate, recognize_id_card
 
 
@@ -62,6 +64,22 @@ def normalize_phone(value: str) -> str:
     return digits or value.strip()
 
 
+def _file_asset_view_payload(file_item: dict | None, *, expires_seconds: int = 600) -> dict | None:
+    """Return one stored file asset with a short-lived accessible URL."""
+    file_data = _file_asset_payload(file_item)
+    if not file_data:
+        return None
+    if not file_data.get("url"):
+        file_data["url"] = create_private_access_url(
+            key=str(file_data["key"]),
+            visibility=file_data.get("visibility") or "PRIVATE",
+            expires_seconds=expires_seconds,
+        )["url"]
+    if not file_data.get("previewUrl"):
+        file_data["previewUrl"] = file_data["url"]
+    return file_data
+
+
 def serialize_student(student: Student) -> dict[str, Any]:
     """Serialize the current student for the student portal."""
     return {
@@ -75,13 +93,14 @@ def serialize_student(student: Student) -> dict[str, Any]:
         "nation": student.nation,
         "householdRegion": student.household_region,
         "idCardAddress": student.id_card_address,
-        "idCardFrontFile": student.id_card_front_file,
-        "idCardBackFile": student.id_card_back_file,
+        "idCardValidPeriod": student.id_card_valid_period,
+        "idCardFrontFile": _file_asset_view_payload(student.id_card_front_file),
+        "idCardBackFile": _file_asset_view_payload(student.id_card_back_file),
         "idCardOcrStatus": student.id_card_ocr_status,
         "idCardOcrAt": student.id_card_ocr_at.isoformat() if student.id_card_ocr_at else None,
         "schoolName": student.school_name,
         "graduationDate": student.graduation_date,
-        "educationCertificateFile": student.education_certificate_file,
+        "educationCertificateFile": _file_asset_view_payload(student.education_certificate_file),
         "educationCertificateOcrStatus": student.education_certificate_ocr_status,
         "educationCertificateOcrAt": student.education_certificate_ocr_at.isoformat() if student.education_certificate_ocr_at else None,
     }
@@ -109,14 +128,13 @@ def _debug_sms_enabled() -> bool:
 
 
 def _find_student_by_phone(db: Session, phone: str) -> Student:
-    """Find an active student by normalized phone."""
+    """Find a non-deleted student by normalized phone."""
     normalized_phone = normalize_phone(phone)
     student = (
         db.query(Student)
         .filter(
             Student.phone == normalized_phone,
             Student.is_deleted.is_(False),
-            Student.student_status == "ACTIVE",
         )
         .first()
     )
@@ -161,6 +179,68 @@ def _build_student_token_payload(student: Student) -> dict[str, Any]:
     }
 
 
+def _student_login_order_previews(db: Session, student: Student) -> list[dict[str, Any]]:
+    """Return effective student order previews used by the login selection flow."""
+    rows = (
+        db.query(COrder)
+        .filter(
+            COrder.student_id == student.id,
+            COrder.is_deleted.is_(False),
+            COrder.product_id.isnot(None),
+            or_(COrder.order_effect_status == "VALID", COrder.status.in_(sorted(EFFECTIVE_ORDER_STATUSES))),
+        )
+        .order_by(COrder.created_at.desc().nullslast(), COrder.id.desc())
+        .all()
+    )
+    latest_order_id = student.latest_order_id
+    previews: list[dict[str, Any]] = []
+    for row in rows:
+        preview = serialize_student_order_preview(row)
+        preview["isCurrent"] = row.id == latest_order_id
+        preview["selectionTitle"] = row.certificate_name or row.product_name
+        preview["selectionSubtitle"] = (
+            row.expire_at.date().isoformat() if getattr(row, "expire_at", None) else (row.created_at.date().isoformat() if getattr(row, "created_at", None) else "")
+        )
+        previews.append(preview)
+    return previews
+
+
+def _student_display_name(student: Student) -> str:
+    """Return a short display name for the current student."""
+    name = _normalize_text(student.student_name) or ""
+    if not name:
+        return "学员"
+    if len(name) <= 2:
+        return name
+    return f"{name[0]}*{name[-1]}"
+
+
+def get_student_login_choices(db: Session, student: Student) -> dict[str, Any]:
+    """Return the login decision payload shown after a successful student login."""
+    order_previews = _student_login_order_previews(db, student)
+    matched_count = len(order_previews)
+    return {
+        "choices": [
+            {
+                "code": "MATCHED_ARCHIVE",
+                "title": "命中报名档案",
+                "description": f"手机号匹配到 {matched_count} 个身份档案，请选择本次进入的产品",
+                "count": matched_count,
+                "available": matched_count > 0,
+            },
+            {
+                "code": "UNMATCHED_ARCHIVE",
+                "title": "未命中报名档案",
+                "description": "未查询到报名记录，进入访客态（公开课程 + 留言联系教务）",
+                "count": 0,
+                "available": True,
+            },
+        ],
+        "orders": order_previews,
+        "matchedCount": matched_count,
+    }
+
+
 def login_student(db: Session, phone: str, code: str) -> dict[str, Any]:
     """Login one existing student with phone and code."""
     student = _find_student_by_phone(db, phone)
@@ -182,6 +262,7 @@ def login_student(db: Session, phone: str, code: str) -> dict[str, Any]:
     return {
         "token": _build_student_token_payload(student),
         "student": serialize_student(student),
+        "loginChoices": get_student_login_choices(db, student),
     }
 
 
@@ -201,7 +282,7 @@ def refresh_student_login(db: Session, refresh_token: str) -> dict[str, Any]:
     if decoded.get("type") != "student_refresh" or int(decoded.get("tokenVersion", -1)) != STUDENT_TOKEN_VERSION:
         raise AppError("STUDENT-PORTAL-UNAUTHORIZED", "登录已失效，请重新登录", 401)
     student = db.query(Student).filter(Student.id == int(decoded["sub"]), Student.is_deleted.is_(False)).first()
-    if student is None or student.student_status != "ACTIVE":
+    if student is None:
         raise AppError("STUDENT-PORTAL-UNAUTHORIZED", "登录已失效，请重新登录", 401)
     return {
         "token": _build_student_token_payload(student),
@@ -217,9 +298,145 @@ def current_student_payload(db: Session, student: Student) -> dict[str, Any]:
     return payload
 
 
+def _home_progress_step(value: str | None) -> int:
+    """Map one material status into a coarse home progress step."""
+    status = _normalize_text(value) or ""
+    mapping = {
+        "NOT_STARTED": 1,
+        "FILLING": 2,
+        "COMPLETED": 3,
+    }
+    return mapping.get(status, 1)
+
+
+def _home_todo_items(db: Session, student: Student, order: COrder | None, learning_data: dict[str, Any], unread_count: int) -> list[dict[str, Any]]:
+    """Build the home todo snippets from existing student data."""
+    items: list[dict[str, Any]] = []
+    material_status = _student_material_status(db, student, order.id) if order else "NOT_STARTED"
+    if material_status != "COMPLETED":
+        items.append(
+            {
+                "title": "报名资料待完善",
+                "desc": "请先补齐报名资料，避免影响后续审核。",
+                "tag": "需处理",
+                "color": "danger",
+                "icon": "icon-bianji",
+            }
+        )
+    if learning_data.get("learningStats", {}).get("progressPercent", 0) < 100 and learning_data.get("learningRecords"):
+        items.append(
+            {
+                "title": "待完成学习记录",
+                "desc": "最近的学习记录仍有未完成内容。",
+                "tag": "学习中",
+                "color": "info",
+                "icon": "icon-tiku",
+            }
+        )
+    if unread_count > 0:
+        items.append(
+            {
+                "title": "站内消息未读",
+                "desc": f"当前有 {unread_count} 条未读通知，请及时查看。",
+                "tag": "未读",
+                "color": "warn",
+                "icon": "icon-laba",
+            }
+        )
+    if not items:
+        items.append(
+            {
+                "title": "暂无待办事项",
+                "desc": "当前没有需要立即处理的事项。",
+                "tag": "正常",
+                "color": "success",
+                "icon": "icon-daiban",
+            }
+        )
+    return items[:5]
+
+
+def _home_next_lesson(db: Session, student: Student, learning_data: dict[str, Any], order: COrder | None) -> dict[str, Any] | None:
+    """Build a next-lesson card from existing learning records or order data."""
+    records = learning_data.get("learningRecords") if isinstance(learning_data.get("learningRecords"), list) else []
+    latest_record = records[0] if records else None
+    if isinstance(latest_record, dict) and latest_record.get("courseName") and latest_record.get("lessonTitle"):
+        studied_at = latest_record.get("lastStudiedAt")
+        return {
+            "tag": "最近学习",
+            "title": str(latest_record.get("lessonTitle") or ""),
+            "startAt": studied_at,
+            "endAt": studied_at,
+            "address": str(latest_record.get("courseName") or ""),
+            "teacher": "教务老师",
+        }
+    if order is None:
+        return None
+    created_at = order.created_at.isoformat() if getattr(order, "created_at", None) else None
+    return {
+        "tag": "当前报名",
+        "title": order.product_name,
+        "startAt": created_at,
+        "endAt": created_at,
+        "address": order.certificate_name or order.order_no,
+        "teacher": "教务老师",
+    }
+
+
+def get_student_home_payload(db: Session, student: Student) -> dict[str, Any]:
+    """Return the student home dashboard payload."""
+    orders = _student_login_order_previews(db, student)
+    active_order = None
+    if student.latest_order_id:
+        active_order = db.query(COrder).filter(COrder.id == student.latest_order_id, COrder.is_deleted.is_(False)).first()
+    if active_order is None and orders:
+        active_order = (
+            db.query(COrder)
+            .filter(COrder.id == int(orders[0]["id"]), COrder.is_deleted.is_(False))
+            .first()
+        )
+    learning_data = _student_learning_payload(db, student.id)
+    material_status = current_student_payload(db, student).get("materialStatus", "NOT_STARTED")
+    unread_count = 0
+    next_lesson = _home_next_lesson(db, student, learning_data, active_order)
+    stats = learning_data.get("learningStats") or {}
+    return {
+        "student": serialize_student(student),
+        "displayName": _student_display_name(student),
+        "selectedArchive": orders[0] if orders else None,
+        "archives": orders,
+        "stats": {
+            "studyCount": str(len(orders)),
+            "studyHours": str(int(stats.get("learningDurationHours") or 0)),
+            "certificateCount": str(len(learning_data.get("learningCertificates") or [])),
+        },
+        "service": {
+            "title": active_order.product_name if active_order else (orders[0].get("productName") if orders else student.student_name),
+            "sub": orders[0].get("selectionSubtitle") if orders else material_status,
+            "progressStep": _home_progress_step(material_status),
+            "currentProgress": material_status,
+        },
+        "todoItems": _home_todo_items(db, student, active_order, learning_data, unread_count),
+        "todoCount": len(_home_todo_items(db, student, active_order, learning_data, unread_count)),
+        "nextLesson": next_lesson,
+        "practice": {
+            "title": f"{active_order.product_name if active_order else '学员'} · 今日练习建议",
+            "summary": f"已学习 {int(stats.get('studiedLessons') or 0)} 课时 · 学习时长 {int(stats.get('learningDurationHours') or 0)} 小时",
+        },
+        "notices": {"count": unread_count, "items": []},
+        "noticeItems": [],
+        "materialStatus": material_status,
+    }
+
+
 def _student_file_has_key(file_item: Any, key: str) -> bool:
     """Return whether one file payload owns a key."""
     return isinstance(file_item, dict) and file_item.get("key") == key
+
+
+def _student_file_asset_has_key(file_item: Any) -> bool:
+    """Return whether one saved file payload points to an uploaded asset."""
+    return isinstance(file_item, dict) and bool(_normalize_text(file_item.get("key")))
 
 
 def _assert_student_id_card_file_access(student: Student, key: str) -> bool:
@@ -230,14 +447,37 @@ def _assert_student_id_card_file_access(student: Student, key: str) -> bool:
 def save_student_basic_profile(db: Session, student: Student, payload: StudentBasicProfileRequest) -> dict[str, Any]:
     """Save current student's basic identity profile."""
     before = serialize_student_basic_profile(student)
-    student.nation = _normalize_text(payload.nation)
-    student.household_region = _normalize_json(payload.household_region)
-    student.id_card_address = _normalize_text(payload.id_card_address)
-    student.id_card_front_file = _file_asset_payload(payload.id_card_front_file)
-    student.id_card_back_file = _file_asset_payload(payload.id_card_back_file)
-    student.school_name = _normalize_text(payload.school_name)
-    student.graduation_date = _normalize_text(payload.graduation_date)
-    student.education_certificate_file = _file_asset_payload(payload.education_certificate_file)
+    update_fields = payload.model_fields_set
+    if "nation" in update_fields:
+        student.nation = _normalize_text(payload.nation)
+    if "household_region" in update_fields:
+        student.household_region = _normalize_json(payload.household_region)
+    if "id_card_address" in update_fields:
+        student.id_card_address = _normalize_text(payload.id_card_address)
+    if "id_card_valid_period" in update_fields:
+        student.id_card_valid_period = _normalize_text(payload.id_card_valid_period)
+    if "id_card_front_file" in update_fields:
+        student.id_card_front_file = _file_asset_payload(payload.id_card_front_file)
+        if not _student_file_asset_has_key(student.id_card_front_file):
+            student.id_card_ocr_status = None
+            student.id_card_ocr_raw = None
+            student.id_card_ocr_at = None
+        elif payload.id_card_ocr_status == "SUCCESS":
+            student.id_card_ocr_status = "SUCCESS"
+    if "id_card_back_file" in update_fields:
+        student.id_card_back_file = _file_asset_payload(payload.id_card_back_file)
+    if "school_name" in update_fields:
+        student.school_name = _normalize_text(payload.school_name)
+    if "graduation_date" in update_fields:
+        student.graduation_date = _normalize_text(payload.graduation_date)
+    if "education_certificate_file" in update_fields:
+        student.education_certificate_file = _file_asset_payload(payload.education_certificate_file)
+        if not _student_file_asset_has_key(student.education_certificate_file):
+            student.education_certificate_ocr_status = None
+            student.education_certificate_ocr_raw = None
+            student.education_certificate_ocr_at = None
+        elif payload.education_certificate_ocr_status == "SUCCESS":
+            student.education_certificate_ocr_status = "SUCCESS"
     student.updated_by = student.id
     db.add(student)
     db.commit()
@@ -251,15 +491,21 @@ def save_student_basic_profile(db: Session, student: Student, payload: StudentBa
                 "nation": before.get("nation"),
                 "householdRegion": before.get("householdRegion"),
                 "idCardAddress": before.get("idCardAddress"),
+                "idCardValidPeriod": before.get("idCardValidPeriod"),
                 "schoolName": before.get("schoolName"),
                 "graduationDate": before.get("graduationDate"),
+                "idCardOcrStatus": before.get("idCardOcrStatus"),
+                "educationCertificateOcrStatus": before.get("educationCertificateOcrStatus"),
             },
             "after": {
                 "nation": after.get("nation"),
                 "householdRegion": after.get("householdRegion"),
                 "idCardAddress": after.get("idCardAddress"),
+                "idCardValidPeriod": after.get("idCardValidPeriod"),
                 "schoolName": after.get("schoolName"),
                 "graduationDate": after.get("graduationDate"),
+                "idCardOcrStatus": after.get("idCardOcrStatus"),
+                "educationCertificateOcrStatus": after.get("educationCertificateOcrStatus"),
             },
         }
     )
@@ -341,6 +587,15 @@ def _temporary_url_for_file(file_item: dict | None) -> str | None:
     return create_private_access_url(key=str(file_item["key"]), visibility=file_item.get("visibility") or "PRIVATE", expires_seconds=600)["url"]
 
 
+def _id_card_valid_period_text(recognized: dict[str, Any]) -> str | None:
+    """Build display text for ID-card validity recognized from OCR."""
+    valid_from = _normalize_text(recognized.get("validFrom"))
+    valid_to = _normalize_text(recognized.get("validTo"))
+    if valid_from and valid_to:
+        return f"{valid_from} 至 {valid_to}"
+    return valid_to or valid_from
+
+
 def run_student_id_card_ocr(db: Session, student: Student, payload: StudentIdCardOcrRequest) -> dict[str, Any]:
     """Run current student's ID-card OCR and persist recognized fields."""
     front_file = _file_asset_payload(payload.front_file) or student.id_card_front_file
@@ -375,6 +630,7 @@ def run_student_id_card_ocr(db: Session, student: Student, payload: StudentIdCar
     student.age = student.age or _birth_age(_normalize_text(recognized.get("birthDate")))
     student.nation = _normalize_text(recognized.get("nation")) or student.nation
     student.id_card_address = _normalize_text(recognized.get("idCardAddress")) or student.id_card_address
+    student.id_card_valid_period = _id_card_valid_period_text(recognized) or student.id_card_valid_period
     if not student.household_region:
         student.household_region = _normalize_json(recognized.get("householdRegion")) or _household_region_from_address(student.id_card_address)
     student.id_card_ocr_status = "SUCCESS"
@@ -387,6 +643,45 @@ def run_student_id_card_ocr(db: Session, student: Student, payload: StudentIdCar
     set_audit_content(f"学员【{student.student_name}】完成身份证 OCR 并回填基础信息")
     set_audit_diff({"status": "SUCCESS", "recognized": recognized})
     return {"status": "SUCCESS", "message": "识别成功", "recognized": recognized, "profile": serialize_student_basic_profile(student)}
+
+
+def validate_student_id_card_ocr(student: Student, payload: StudentIdCardOcrRequest) -> dict[str, Any]:
+    """Run current student's ID-card OCR without persisting profile changes."""
+    front_file = _file_asset_payload(payload.front_file)
+    back_file = _file_asset_payload(payload.back_file)
+    if not front_file and not back_file:
+        raise AppError("STUDENT-PORTAL-ID-CARD-FILE-MISSING", "请先上传身份证正反面", 400)
+    try:
+        recognized = recognize_id_card(_temporary_url_for_file(front_file), _temporary_url_for_file(back_file))
+    except AppError as exc:
+        status = "NOT_CONFIGURED" if exc.code in {"ID-CARD-OCR-NOT-CONFIGURED"} else "FAILED"
+        set_audit_target("student", student.id, student.student_name)
+        set_audit_content(f"学员【{student.student_name}】校验身份证 OCR，结果：{exc.message}")
+        set_audit_diff({"status": status, "message": exc.message})
+        return {"status": status, "message": exc.message, "recognized": None}
+
+    id_card_no = _normalize_text(recognized.get("idCardNo"))
+    if id_card_no and student.id_card_no and id_card_no.upper() != student.id_card_no.upper():
+        raise AppError("STUDENT-PORTAL-ID-CARD-CONFLICT", "OCR识别身份证号与当前学员身份证号不一致，请联系老师处理", 400)
+
+    set_audit_target("student", student.id, student.student_name)
+    set_audit_content(f"学员【{student.student_name}】完成身份证 OCR 校验")
+    set_audit_diff({"status": "SUCCESS", "recognized": recognized})
+    return {
+        "status": "SUCCESS",
+        "message": "识别成功",
+        "recognized": recognized,
+        "profilePatch": {
+            "studentName": _normalize_text(recognized.get("name")) or student.student_name,
+            "idCardNo": id_card_no or student.id_card_no,
+            "gender": _gender_code_from_text(_normalize_text(recognized.get("gender"))) or student.gender,
+            "age": student.age or _birth_age(_normalize_text(recognized.get("birthDate"))),
+            "nation": _normalize_text(recognized.get("nation")) or student.nation,
+            "idCardAddress": _normalize_text(recognized.get("idCardAddress")) or student.id_card_address,
+            "idCardValidPeriod": _id_card_valid_period_text(recognized) or student.id_card_valid_period,
+            "householdRegion": _normalize_json(recognized.get("householdRegion")) or _household_region_from_address(_normalize_text(recognized.get("idCardAddress"))) or student.household_region,
+        },
+    }
 
 
 def run_student_education_certificate_ocr(
@@ -428,13 +723,45 @@ def run_student_education_certificate_ocr(
     return {"status": "SUCCESS", "message": "识别成功", "recognized": recognized, "profile": serialize_student_basic_profile(student)}
 
 
-def _student_order_for_materials(db: Session, student: Student) -> COrder | None:
+def validate_student_education_certificate_ocr(student: Student, payload: StudentEducationCertificateOcrRequest) -> dict[str, Any]:
+    """Run current student's education-certificate OCR without persisting profile changes."""
+    certificate_file = _file_asset_payload(payload.file)
+    if not certificate_file:
+        raise AppError("STUDENT-PORTAL-EDUCATION-CERTIFICATE-FILE-MISSING", "请先上传学历证明附件", 400)
+    try:
+        recognized = recognize_education_certificate(_temporary_url_for_file(certificate_file))
+    except AppError as exc:
+        status = "NOT_CONFIGURED" if exc.code in {"EDUCATION-CERTIFICATE-OCR-NOT-CONFIGURED"} else "FAILED"
+        set_audit_target("student", student.id, student.student_name)
+        set_audit_content(f"学员【{student.student_name}】校验学历证明 OCR，结果：{exc.message}")
+        set_audit_diff({"status": status, "message": exc.message})
+        return {"status": status, "message": exc.message, "recognized": None}
+
+    set_audit_target("student", student.id, student.student_name)
+    set_audit_content(f"学员【{student.student_name}】完成学历证明 OCR 校验")
+    set_audit_diff({"status": "SUCCESS", "recognized": recognized})
+    return {
+        "status": "SUCCESS",
+        "message": "识别成功",
+        "recognized": recognized,
+        "profilePatch": {
+            "schoolName": _normalize_text(recognized.get("schoolName")) or student.school_name,
+            "graduationDate": _normalize_text(recognized.get("graduationDate")) or student.graduation_date,
+        },
+    }
+
+
+def _student_order_for_materials(db: Session, student: Student, order_id: int | None = None) -> COrder | None:
     """Return the latest material order for one student."""
     query = db.query(COrder).filter(
         COrder.student_id == student.id,
         COrder.is_deleted.is_(False),
         or_(COrder.order_effect_status.is_(None), COrder.order_effect_status == "VALID"),
     )
+    if order_id is not None:
+        selected = query.filter(COrder.id == order_id).first()
+        if selected is not None:
+            return selected
     if student.latest_order_id:
         latest = query.filter(COrder.id == student.latest_order_id).first()
         if latest is not None:
@@ -562,9 +889,9 @@ def _student_material_status(db: Session, student: Student, order_id: int) -> st
     return "COMPLETED" if not completion["missingFieldCodes"] else "FILLING"
 
 
-def get_student_materials(db: Session, student: Student) -> dict[str, Any]:
+def get_student_materials(db: Session, student: Student, order_id: int | None = None) -> dict[str, Any]:
     """Return the configured material form and current submissions for one student."""
-    order = _student_order_for_materials(db, student)
+    order = _student_order_for_materials(db, student, order_id)
     if order is None:
         raise AppError("STUDENT-PORTAL-ORDER-NOT-FOUND", "未找到需要填写资料的报名订单，请联系老师处理", 404)
     data = _filter_migrated_material_fields(get_material_submissions(db, _student_actor(student), order.id))  # type: ignore[arg-type]
@@ -615,9 +942,9 @@ def _validate_student_material_business_rules(field_map: dict[int, dict[str, Any
                 raise AppError("STUDENT-PORTAL-MATERIAL-WORK-INFO-REQUIRED", f"报考身份非应届毕业生时，请填写{field_name}", 400)
 
 
-def save_student_materials(db: Session, student: Student, payload: StudentMaterialSaveRequest) -> dict[str, Any]:
+def save_student_materials(db: Session, student: Student, payload: StudentMaterialSaveRequest, order_id: int | None = None) -> dict[str, Any]:
     """Save material submissions for the current student."""
-    order = _student_order_for_materials(db, student)
+    order = _student_order_for_materials(db, student, order_id)
     if order is None:
         raise AppError("STUDENT-PORTAL-ORDER-NOT-FOUND", "未找到需要填写资料的报名订单，请联系老师处理", 404)
     material_context = get_material_submissions(db, _student_actor(student), order.id)  # type: ignore[arg-type]

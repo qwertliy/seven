@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>跟进提醒</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        body { background: #f5f7fa; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        .page-title { font-size: 20px; font-weight: 600; color: #1a1f36; }
+        .btn-primary-custom { background: #4A90E2; color: #fff; border: none; padding: 8px 20px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+        .stats-row { display: flex; gap: 16px; margin-bottom: 20px; }
+        .stat-card { background: #fff; border-radius: 8px; padding: 16px 24px; flex: 1; box-shadow: 0 2px 8px rgba(0,0,0,0.04); display: flex; align-items: center; gap: 16px; }
+        .stat-icon { width: 48px; height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 24px; }
+        .stat-value { font-size: 24px; font-weight: 700; color: #1a1f36; }
+        .stat-label { font-size: 13px; color: #666; }
+        .reminder-tabs { display: flex; gap: 0; background: #fff; border-radius: 12px 12px 0 0; overflow: hidden; }
+        .tab-item { padding: 14px 24px; font-size: 14px; color: #666; cursor: pointer; border-bottom: 2px solid transparent; background: #fff; }
+        .tab-item.active { color: #4A90E2; border-bottom-color: #4A90E2; font-weight: 600; }
+        .reminder-list { background: #fff; border-radius: 0 0 12px 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.04); }
+        .reminder-item { display: flex; align-items: center; padding: 16px 20px; border-bottom: 1px solid #f0f0f0; }
+        .reminder-item:last-child { border-bottom: none; }
+        .reminder-item:hover { background: #f8fafc; }
+        .reminder-priority { width: 4px; height: 48px; border-radius: 2px; margin-right: 16px; }
+        .priority-urgent { background: #ef4444; }
+        .priority-high { background: #f59e0b; }
+        .priority-normal { background: #4A90E2; }
+        .customer-info { flex: 1; }
+        .customer-name { font-weight: 600; color: #1a1f36; }
+        .customer-phone { font-size: 12px; color: #666; margin-top: 2px; }
+        .reminder-content { flex: 2; }
+        .reminder-type { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 4px; font-size: 11px; margin-right: 8px; }
+        .type-first { background: #fee2e2; color: #dc2626; }
+        .type-scheduled { background: #dbeafe; color: #2563eb; }
+        .type-timeout { background: #fef3c7; color: #d97706; }
+        .type-deal { background: #dcfce7; color: #16a34a; }
+        .reminder-text { font-size: 13px; color: #666; margin-top: 4px; }
+        .reminder-time { text-align: right; }
+        .time-value { font-size: 14px; font-weight: 600; color: #1a1f36; }
+        .time-label { font-size: 12px; color: #666; }
+        .reminder-actions { display: flex; gap: 8px; margin-left: 16px; }
+        .action-btn { padding: 6px 12px; border: none; border-radius: 4px; font-size: 12px; cursor: pointer; }
+        .action-btn-primary { background: #4A90E2; color: #fff; }
+        .action-btn-secondary { background: #f3f4f6; color: #666; }
+        .overdue-badge { background: #ef4444; color: #fff; padding: 2px 8px; border-radius: 4px; font-size: 11px; margin-left: 8px; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">跟进提醒</div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-icon" style="background: #fee2e2; color: #dc2626;">
+                    <i class="bi bi-exclamation-triangle"></i>
+                </div>
+                <div>
+                    <div class="stat-value">12</div>
+                    <div class="stat-label">超时未跟进</div>
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon" style="background: #fef3c7; color: #d97706;">
+                    <i class="bi bi-clock"></i>
+                </div>
+                <div>
+                    <div class="stat-value">28</div>
+                    <div class="stat-label">今日待跟进</div>
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon" style="background: #dbeafe; color: #2563eb;">
+                    <i class="bi bi-calendar-check"></i>
+                </div>
+                <div>
+                    <div class="stat-value">45</div>
+                    <div class="stat-label">明日待跟进</div>
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon" style="background: #dcfce7; color: #16a34a;">
+                    <i class="bi bi-check-circle"></i>
+                </div>
+                <div>
+                    <div class="stat-value">156</div>
+                    <div class="stat-label">本周已完成</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="reminder-tabs">
+            <div class="tab-item active">全部提醒 <span style="color: #ef4444; margin-left: 4px;">12</span></div>
+            <div class="tab-item">超时未跟进</div>
+            <div class="tab-item">首次联系</div>
+            <div class="tab-item">定期跟进</div>
+            <div class="tab-item">成交跟进</div>
+        </div>
+
+        <div class="reminder-list">
+            <div class="reminder-item">
+                <div class="reminder-priority priority-urgent"></div>
+                <div class="customer-info">
+                    <div class="customer-name">张三</div>
+                    <div class="customer-phone">138****5678 | 高意向 | 消操VIP班</div>
+                </div>
+                <div class="reminder-content">
+                    <span class="reminder-type type-timeout"><i class="bi bi-exclamation-circle"></i> 超时预警</span>
+                    <span class="reminder-type type-scheduled">定期跟进</span>
+                    <div class="reminder-text">计划跟进确认周末决定，推进成交</div>
+                </div>
+                <div class="reminder-time">
+                    <div class="time-value" style="color: #ef4444;">已超时 2小时</div>
+                    <div class="time-label">计划时间: 10:00</div>
+                </div>
+                <div class="reminder-actions">
+                    <button class="action-btn action-btn-primary">立即跟进</button>
+                    <button class="action-btn action-btn-secondary">推迟</button>
+                </div>
+            </div>
+
+            <div class="reminder-item">
+                <div class="reminder-priority priority-urgent"></div>
+                <div class="customer-info">
+                    <div class="customer-name">李四</div>
+                    <div class="customer-phone">139****1234 | 中意向 | 一消强化班</div>
+                </div>
+                <div class="reminder-content">
+                    <span class="reminder-type type-first"><i class="bi bi-telephone"></i> 首次联系</span>
+                    <div class="reminder-text">新分配线索，需在4小时内完成首次联系</div>
+                </div>
+                <div class="reminder-time">
+                    <div class="time-value" style="color: #f59e0b;">剩余 1.5小时</div>
+                    <div class="time-label">截止时间: 16:00</div>
+                </div>
+                <div class="reminder-actions">
+                    <button class="action-btn action-btn-primary">立即联系</button>
+                    <button class="action-btn action-btn-secondary">转交</button>
+                </div>
+            </div>
+
+            <div class="reminder-item">
+                <div class="reminder-priority priority-high"></div>
+                <div class="customer-info">
+                    <div class="customer-name">王五</div>
+                    <div class="customer-phone">137****9876 | 低意向 | 应急救援员</div>
+                </div>
+                <div class="reminder-content">
+                    <span class="reminder-type type-scheduled">定期跟进</span>
+                    <div class="reminder-text">跟进基础班报名意向</div>
+                </div>
+                <div class="reminder-time">
+                    <div class="time-value">今天 15:00</div>
+                    <div class="time-label">计划跟进时间</div>
+                </div>
+                <div class="reminder-actions">
+                    <button class="action-btn action-btn-primary">跟进</button>
+                    <button class="action-btn action-btn-secondary">改期</button>
+                </div>
+            </div>
+
+            <div class="reminder-item">
+                <div class="reminder-priority priority-normal"></div>
+                <div class="customer-info">
+                    <div class="customer-name">赵六</div>
+                    <div class="customer-phone">136****5432 | 已成交 | 消操</div>
+                </div>
+                <div class="reminder-content">
+                    <span class="reminder-type type-deal"><i class="bi bi-check-circle"></i> 成交跟进</span>
+                    <div class="reminder-text">成交后服务回访，了解学习情况</div>
+                </div>
+                <div class="reminder-time">
+                    <div class="time-value">明天 10:00</div>
+                    <div class="time-label">计划跟进时间</div>
+                </div>
+                <div class="reminder-actions">
+                    <button class="action-btn action-btn-primary">跟进</button>
+                    <button class="action-btn action-btn-secondary">完成</button>
+                </div>
+            </div>
+
+            <div class="reminder-item">
+                <div class="reminder-priority priority-normal"></div>
+                <div class="customer-info">
+                    <div class="customer-name">孙七</div>
+                    <div class="customer-phone">135****8765 | 中意向 | 注安</div>
+                </div>
+                <div class="reminder-content">
+                    <span class="reminder-type type-scheduled">定期跟进</span>
+                    <div class="reminder-text">发送最新考试政策解读</div>
+                </div>
+                <div class="reminder-time">
+                    <div class="time-value">明天 14:00</div>
+                    <div class="time-label">计划跟进时间</div>
+                </div>
+                <div class="reminder-actions">
+                    <button class="action-btn action-btn-primary">跟进</button>
+                    <button class="action-btn action-btn-secondary">改期</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, get_current_student
@@ -19,6 +19,8 @@ from app.services.student_portal import (
     serialize_student_basic_profile,
     get_student_materials,
     save_student_materials,
+    validate_student_id_card_ocr,
+    validate_student_education_certificate_ocr,
 )
 
 router = APIRouter(prefix="/profile")
@@ -70,6 +72,24 @@ def run_id_card_ocr_route(
     return success_response(run_student_id_card_ocr(db, current_student, payload), get_request_id())
 
 
+@router.post("/id-card-ocr/validate")
+@audit_log(
+    module="student",
+    module_name="学员端",
+    operation_type="OCR",
+    action="student:profile:id-card-ocr:validate",
+    default_content="学员校验身份证 OCR",
+    is_sensitive=True,
+    source="WEB_STUDENT",
+)
+def validate_id_card_ocr_route(
+    payload: StudentIdCardOcrRequest,
+    current_student: Student = Depends(get_current_student),
+):
+    """Run current student's ID-card OCR validation without saving profile fields."""
+    return success_response(validate_student_id_card_ocr(current_student, payload), get_request_id())
+
+
 @router.post("/education-certificate-ocr")
 @audit_log(
     module="student",
@@ -89,13 +109,32 @@ def run_education_certificate_ocr_route(
     return success_response(run_student_education_certificate_ocr(db, current_student, payload), get_request_id())
 
 
+@router.post("/education-certificate-ocr/validate")
+@audit_log(
+    module="student",
+    module_name="学员端",
+    operation_type="OCR",
+    action="student:profile:education-certificate-ocr:validate",
+    default_content="学员校验学历证明 OCR",
+    is_sensitive=True,
+    source="WEB_STUDENT",
+)
+def validate_education_certificate_ocr_route(
+    payload: StudentEducationCertificateOcrRequest,
+    current_student: Student = Depends(get_current_student),
+):
+    """Run current student's education-certificate OCR validation without saving profile fields."""
+    return success_response(validate_student_education_certificate_ocr(current_student, payload), get_request_id())
+
+
 @router.get("/materials")
 def get_materials_route(
+    order_id: int | None = Query(default=None, alias="orderId"),
     db: Session = Depends(db_dependency),
     current_student: Student = Depends(get_current_student),
 ):
     """Return current student's material template and submissions."""
-    return success_response(get_student_materials(db, current_student), get_request_id())
+    return success_response(get_student_materials(db, current_student, order_id), get_request_id())
 
 
 @router.put("/materials")
@@ -110,8 +149,9 @@ def get_materials_route(
 )
 def save_materials_route(
     payload: StudentMaterialSaveRequest,
+    order_id: int | None = Query(default=None, alias="orderId"),
     db: Session = Depends(db_dependency),
     current_student: Student = Depends(get_current_student),
 ):
     """Save current student's material submissions."""
-    return success_response(save_student_materials(db, current_student, payload), get_request_id())
+    return success_response(save_student_materials(db, current_student, payload, order_id), get_request_id())

@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>试卷管理</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">试卷管理</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary"><i class="bi bi-download"></i> 导出</button>
+                <button class="btn btn-primary" onclick="parent.loadPage('exam-paper-detail.html','试卷详情/组卷')"><i class="bi bi-plus-lg"></i> 新增试卷</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">86</div>
+                <div class="stat-label">试卷总数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">45</div>
+                <div class="stat-label">已发布</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">12,580</div>
+                <div class="stat-label">累计考试人次</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">76.5%</div>
+                <div class="stat-label">平均通过率</div>
+            </div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item">
+                    <div class="filter-label">关键词</div>
+                    <input type="text" class="filter-input" placeholder="试卷名称">
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">适用证书方向</div>
+                    <select class="filter-select">
+                        <option>全部方向</option>
+                        <option>消防设施操作员（中级·监控方向）</option>
+                        <option>消防设施操作员（中级·维保方向）</option>
+                        <option>注册安全工程师</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">试卷类型</div>
+                    <select class="filter-select">
+                        <option>全部类型</option>
+                        <option>章节测验</option>
+                        <option>专项练习</option>
+                        <option>真题模拟</option>
+                        <option>综合模考</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">组卷方式</div>
+                    <select class="filter-select">
+                        <option>全部方式</option>
+                        <option>手动选题</option>
+                        <option>规则组卷</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">状态</div>
+                    <select class="filter-select">
+                        <option>全部状态</option>
+                        <option>草稿</option>
+                        <option>待发布</option>
+                        <option>已发布</option>
+                        <option>已下架</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-primary"><i class="bi bi-search"></i> 搜索</button>
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-secondary"><i class="bi bi-arrow-counterclockwise"></i> 重置</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="data-card">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" class="checkbox"></th>
+                        <th>试卷ID</th>
+                        <th>试卷名称</th>
+                        <th>适用证书方向</th>
+                        <th>试卷类型</th>
+                        <th>组卷方式</th>
+                        <th>题目数量</th>
+                        <th>总分</th>
+                        <th>及格分</th>
+                        <th>考试时长</th>
+                        <th>版本</th>
+                        <th>考试人次</th>
+                        <th>通过率</th>
+                        <th>状态</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>P20260329001</td>
+                        <td><a href="javascript:void(0)" class="link" onclick="parent.loadPage('exam-paper-detail.html','试卷详情/组卷')">消操中级监控·综合模考卷一</a></td>
+                        <td>消防设施操作员（中级·监控方向）</td>
+                        <td><span class="status-tag status-info">综合模考</span></td>
+                        <td>手动选题</td>
+                        <td>100题</td>
+                        <td>100分</td>
+                        <td>70分</td>
+                        <td>120分钟</td>
+                        <td>v3</td>
+                        <td>2,580</td>
+                        <td>78.5%</td>
+                        <td><span class="status-tag status-success">已发布</span></td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary" onclick="parent.loadPage('exam-paper-detail.html','试卷详情/组卷')">编辑</button>
+                            <button class="btn btn-sm btn-secondary" onclick="parent.loadPage('exam-paper-detail.html','试卷详情/组卷')">预览</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>P20260329002</td>
+                        <td><a href="javascript:void(0)" class="link" onclick="parent.loadPage('exam-paper-detail.html','试卷详情/组卷')">消操中级维保·综合模考卷一</a></td>
+                        <td>消防设施操作员（中级·维保方向）</td>
+                        <td><span class="status-tag status-info">综合模考</span></td>
+                        <td>规则组卷</td>
+                        <td>100题</td>
+                        <td>100分</td>
+                        <td>70分</td>
+                        <td>120分钟</td>
+                        <td>v2</td>
+                        <td>1,860</td>
+                        <td>72.3%</td>
+                        <td><span class="status-tag status-success">已发布</span></td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary" onclick="parent.loadPage('exam-paper-detail.html','试卷详情/组卷')">编辑</button>
+                            <button class="btn btn-sm btn-secondary" onclick="parent.loadPage('exam-paper-detail.html','试卷详情/组卷')">预览</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>P20260329003</td>
+                        <td><a href="javascript:void(0)" class="link" onclick="parent.loadPage('exam-paper-detail.html','试卷详情/组卷')">消操中级监控·历年真题模拟卷（2025）</a></td>
+                        <td>消防设施操作员（中级·监控方向）</td>
+                        <td><span class="status-tag status-warning">真题模拟</span></td>
+                        <td>手动选题</td>
+                        <td>100题</td>
+                        <td>100分</td>
+                        <td>70分</td>
+                        <td>90分钟</td>
+                        <td>v1</td>
+                        <td>856</td>
+                        <td>65.8%</td>
+                        <td><span class="status-tag status-success">已发布</span></td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary" onclick="parent.loadPage('exam-paper-detail.html','试卷详情/组卷')">编辑</button>
+                            <button class="btn btn-sm btn-secondary" onclick="parent.loadPage('exam-paper-detail.html','试卷详情/组卷')">预览</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>P20260329004</td>
+                        <td><a href="javascript:void(0)" class="link" onclick="parent.loadPage('exam-paper-detail.html','试卷详情/组卷')">消操中级维保·专项练习·水灭火系统</a></td>
+                        <td>消防设施操作员（中级·维保方向）</td>
+                        <td><span class="status-tag status-success">专项练习</span></td>
+                        <td>规则组卷</td>
+                        <td>50题</td>
+                        <td>50分</td>
+                        <td>30分</td>
+                        <td>不限时</td>
+                        <td>v1</td>
+                        <td>5,280</td>
+                        <td>-</td>
+                        <td><span class="status-tag status-success">已发布</span></td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary" onclick="parent.loadPage('exam-paper-detail.html','试卷详情/组卷')">编辑</button>
+                            <button class="btn btn-sm btn-secondary" onclick="parent.loadPage('exam-paper-detail.html','试卷详情/组卷')">预览</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>P20260329005</td>
+                        <td><a href="javascript:void(0)" class="link" onclick="parent.loadPage('exam-paper-detail.html','试卷详情/组卷')">消操中级监控·章节测验·第三章火灾自动报警系统</a></td>
+                        <td>消防设施操作员（中级·监控方向）</td>
+                        <td><span class="status-tag status-default">章节测验</span></td>
+                        <td>规则组卷</td>
+                        <td>30题</td>
+                        <td>30分</td>
+                        <td>18分</td>
+                        <td>30分钟</td>
+                        <td>—</td>
+                        <td>0</td>
+                        <td>-</td>
+                        <td><span class="status-tag status-warning">待发布</span></td>
+                        <td>
+                            <button class="btn btn-sm btn-primary" onclick="parent.loadPage('exam-paper-detail.html','试卷详情/组卷')">发布</button>
+                            <button class="btn btn-sm btn-secondary" onclick="parent.loadPage('exam-paper-detail.html','试卷详情/组卷')">编辑</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>P20260329006</td>
+                        <td><a href="javascript:void(0)" class="link" onclick="parent.loadPage('exam-paper-detail.html','试卷详情/组卷')">消操中级监控·综合模考卷二</a></td>
+                        <td>消防设施操作员（中级·监控方向）</td>
+                        <td><span class="status-tag status-info">综合模考</span></td>
+                        <td>手动选题</td>
+                        <td>48题</td>
+                        <td>100分</td>
+                        <td>70分</td>
+                        <td>120分钟</td>
+                        <td>—</td>
+                        <td>0</td>
+                        <td>-</td>
+                        <td><span class="status-tag status-default">草稿</span></td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary" onclick="parent.loadPage('exam-paper-detail.html','试卷详情/组卷')">编辑</button>
+                            <button class="btn btn-sm btn-secondary" onclick="parent.loadPage('exam-paper-detail.html','试卷详情/组卷')">预览</button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="pagination-area">
+                <div class="pagination-info">
+                    <span>共 86 条记录</span>
+                    <select class="page-size-select">
+                        <option>每页20条</option>
+                        <option>每页50条</option>
+                    </select>
+                </div>
+                <div class="pagination-btns">
+                    <button class="page-btn" disabled>上一页</button>
+                    <button class="page-btn active">1</button>
+                    <button class="page-btn">2</button>
+                    <button class="page-btn">3</button>
+                    <button class="page-btn">4</button>
+                    <button class="page-btn">5</button>
+                    <button class="page-btn">下一页</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

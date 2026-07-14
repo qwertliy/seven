@@ -48,6 +48,7 @@ from app.models.booking import (
     EducationAutoScheduleRule,
     EducationAutoScheduleRuleSite,
     EducationAutoScheduleRuleTeacher,
+    EducationBookingRecord,
     EducationClass,
     EducationClassAssignmentRecord,
     EducationClassRule,
@@ -59,6 +60,8 @@ from app.models.booking import (
     EducationSite,
     EducationTeacher,
     EducationTeacherSite,
+    StudentBookingEntitlement,
+    StudentBookingEntitlementLog,
 )
 from app.models.business import (
     BiddingLibrary,
@@ -227,6 +230,7 @@ __all__ = [
     "FinanceSupplierExpenseApplicationItem",
     "FinanceSupplierExpense",
     "HanlianAcademyStudentSyncRecord",
+    "EducationBookingRecord",
     "EducationCourse",
     "EducationCourseCategory",
     "EducationCourseChapter",
@@ -263,6 +267,8 @@ __all__ = [
     "EducationAutoScheduleRuleTeacher",
     "EducationTeacher",
     "EducationTeacherSite",
+    "StudentBookingEntitlement",
+    "StudentBookingEntitlementLog",
     "EducationSyncTask",
     "EnterpriseContact",
     "DataPermissionRule",

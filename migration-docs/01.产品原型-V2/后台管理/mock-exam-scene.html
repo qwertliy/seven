@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>实操场景素材</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        /* 场景类型标签 */
+        .type-pill { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:500; }
+        .type-image { background:#dbeafe; color:#2563eb; }
+        .type-video { background:#ede9fe; color:#7c3aed; }
+        .type-panel { background:#dcfce7; color:#16a34a; }
+        .type-3d    { background:#f1f5f9; color:#64748b; }
+        .scene-name-cell { font-weight:600; color:#1a1f36; }
+        .scene-code { font-size:11px; color:#94a3b8; margin-top:2px; }
+
+        /* 详情弹窗（大） */
+        .modal-content.xl { max-width:960px; }
+        .detail-tabs { display:flex; gap:4px; border-bottom:1px solid #eef2f7; margin-bottom:16px; }
+        .detail-tab { padding:8px 14px; font-size:13px; color:#64748b; cursor:pointer; border-bottom:2px solid transparent; }
+        .detail-tab.active { color:var(--primary-color); border-bottom-color:var(--primary-color); font-weight:600; }
+        .detail-pane { display:none; }
+        .detail-pane.active { display:block; }
+
+        /* 2D 面板 / 图片素材预览 */
+        .stage-grid { display:grid; grid-template-columns:1.15fr 1fr; gap:16px; align-items:start; }
+        @media (max-width:820px){ .stage-grid{ grid-template-columns:1fr; } }
+        .canvas { position:relative; height:380px; background:linear-gradient(180deg,#e2e8f0,#f8fafc); border:1px solid #cbd5e1; border-radius:8px; overflow:hidden; }
+        .grid { position:absolute; inset:0; background:linear-gradient(90deg,rgba(15,23,42,.05) 1px,transparent 1px) 0 0/34px 34px,linear-gradient(rgba(15,23,42,.05) 1px,transparent 1px) 0 0/34px 34px; }
+        .cabinet { position:absolute; left:8%; top:10%; width:40%; height:72%; background:#1f2937; border:6px solid #475569; border-radius:10px; }
+        .screen { position:absolute; left:12%; right:12%; top:9%; height:22%; background:#111827; border-radius:5px; color:#67e8f9; padding:10px 12px; font-family:monospace; font-size:11px; line-height:1.4; }
+        .btns { position:absolute; left:12%; right:12%; bottom:10%; display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+        .btn-cell { height:34px; border-radius:6px; background:#e5e7eb; color:#334155; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; }
+        .pipe { position:absolute; right:11%; top:16%; width:30%; height:60%; border:8px solid #64748b; border-radius:16px; }
+        .wheel { position:absolute; right:20%; top:38%; width:74px; height:74px; border:9px solid #ef4444; background:#fff; border-radius:50%; }
+        .hotspot { position:absolute; width:30px; height:30px; border-radius:50%; background:#2563eb; color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:800; box-shadow:0 0 0 5px rgba(37,99,235,.16); cursor:pointer; transition:transform .12s; }
+        .hotspot:hover { transform:scale(1.12); }
+        .hotspot.forbidden { background:#dc2626; box-shadow:0 0 0 5px rgba(220,38,38,.16); }
+        .canvas-tip { position:absolute; left:10px; bottom:10px; font-size:11px; color:#475569; background:rgba(255,255,255,.85); padding:3px 8px; border-radius:6px; }
+        .preview-toolbar { display:flex; gap:8px; margin-bottom:8px; }
+
+        /* 热点点位列表 */
+        .hotspot-list { border:1px solid #eef2f7; border-radius:8px; overflow:hidden; }
+        .hotspot-item { display:flex; align-items:center; gap:10px; padding:9px 12px; border-bottom:1px solid #f3f5f9; font-size:13px; }
+        .hotspot-item:last-child { border-bottom:none; }
+        .hs-badge { width:24px; height:24px; border-radius:50%; background:#2563eb; color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; flex-shrink:0; }
+        .hs-badge.forbidden { background:#dc2626; }
+        .hs-main { flex:1; }
+        .hs-name { font-weight:600; color:#1a1f36; }
+        .hs-coord { font-size:11px; color:#94a3b8; font-family:monospace; margin-top:1px; }
+
+        /* 通用小节标题 */
+        .sec-title { font-size:13px; font-weight:600; color:#1a1f36; margin:4px 0 10px; display:flex; align-items:center; gap:6px; }
+        .sec-title .count { font-size:11px; color:#94a3b8; font-weight:400; }
+
+        /* 标准步骤 */
+        .step-list { position:relative; padding-left:26px; }
+        .step-list::before { content:''; position:absolute; left:9px; top:4px; bottom:4px; width:2px; background:#e5e7eb; }
+        .step-item { position:relative; margin-bottom:12px; }
+        .step-item::before { content:attr(data-no); position:absolute; left:-26px; top:0; width:20px; height:20px; border-radius:50%; background:var(--primary-color); color:#fff; font-size:11px; font-weight:700; display:flex; align-items:center; justify-content:center; }
+        .step-item .st-name { font-size:13px; font-weight:600; color:#1a1f36; }
+        .step-item .st-desc { font-size:12px; color:#64748b; margin-top:2px; }
+
+        /* 禁止性/阻断性错误 */
+        .forbid-card { border-radius:8px; padding:10px 12px; margin-bottom:10px; font-size:13px; }
+        .forbid-card.zero { background:#fef2f2; border:1px solid #fecaca; }
+        .forbid-card.block { background:#fff7ed; border:1px solid #fed7aa; }
+        .forbid-head { display:flex; align-items:center; justify-content:space-between; }
+        .forbid-name { font-weight:600; color:#1a1f36; }
+        .effect-tag { font-size:11px; padding:1px 7px; border-radius:8px; font-weight:600; }
+        .effect-zero  { background:#dc2626; color:#fff; }
+        .effect-block { background:#ea580c; color:#fff; }
+        .forbid-desc { font-size:12px; color:#64748b; margin-top:4px; }
+
+        /* 关联题目行 */
+        .link-q { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px dashed #eef2f7; font-size:13px; }
+        .link-q:last-child { border-bottom:none; }
+        .q-no { font-family:monospace; font-size:12px; color:#2563eb; font-weight:600; }
+
+        /* 编辑弹窗坐标行 */
+        .coord-row { display:grid; grid-template-columns:56px 1fr 70px 70px 60px 90px; gap:8px; align-items:center; margin-bottom:8px; }
+        .coord-row input, .coord-row select { padding:6px 8px; border:1px solid #d9dee8; border-radius:6px; font-size:12px; }
+        .mini-label { font-size:11px; color:#94a3b8; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <!-- ======================= 列表视图 ======================= -->
+        <div id="listView">
+            <div class="page-header">
+                <div class="page-title">实操场景素材</div>
+                <div class="page-actions">
+                    <button class="btn btn-secondary" onclick="openImport()"><i class="bi bi-upload"></i> 导入素材</button>
+                    <button class="btn btn-secondary" onclick="parent.loadPage('practice-exam-pad.html','老师 PAD 现场评分')"><i class="bi bi-tablet-landscape"></i> PAD 预览</button>
+                    <button class="btn btn-primary" onclick="openEdit('新建')"><i class="bi bi-plus-lg"></i> 新建场景</button>
+                </div>
+            </div>
+
+            <div class="stats-row">
+                <div class="stat-card"><div class="stat-value">56</div><div class="stat-label">场景素材</div><div class="stat-change">图片 38 · 视频 12 · 面板 6</div></div>
+                <div class="stat-card"><div class="stat-value">214</div><div class="stat-label">热点点位</div><div class="stat-change">平均每场景 3.8 个</div></div>
+                <div class="stat-card"><div class="stat-value">128</div><div class="stat-label">关联题目</div><div class="stat-change">指认/口述/步骤题</div></div>
+                <div class="stat-card"><div class="stat-value">24</div><div class="stat-label">PAD 任务引用</div><div class="stat-change up"><i class="bi bi-arrow-up"></i> 本周新增 6 个</div></div>
+            </div>
+
+            <div class="tab-nav">
+                <div class="tab-item active" onclick="switchTab(this)">全部 <span class="status-tag status-default" style="margin-left:4px;">56</span></div>
+                <div class="tab-item" onclick="switchTab(this)">图片热点 <span class="status-tag status-info" style="margin-left:4px;">38</span></div>
+                <div class="tab-item" onclick="switchTab(this)">2D 面板 <span class="status-tag status-success" style="margin-left:4px;">6</span></div>
+                <div class="tab-item" onclick="switchTab(this)">视频 <span class="status-tag status-info" style="margin-left:4px;">12</span></div>
+                <div class="tab-item" onclick="switchTab(this)">草稿 <span class="status-tag status-warning" style="margin-left:4px;">4</span></div>
+            </div>
+
+            <div class="filter-card" style="border-radius:0 0 8px 8px;">
+                <div class="filter-row">
+                    <div class="filter-item">
+                        <div class="filter-label">关键词</div>
+                        <input type="text" class="filter-input" placeholder="场景名称 / 设备 / 编号">
+                    </div>
+                    <div class="filter-item">
+                        <div class="filter-label">场景类型</div>
+                        <select class="filter-select">
+                            <option>全部类型</option>
+                            <option>图片热点</option>
+                            <option>2D 控制柜面板</option>
+                            <option>视频</option>
+                            <option>3D 虚拟灭火（预留）</option>
+                        </select>
+                    </div>
+                    <div class="filter-item">
+                        <div class="filter-label">系统大类</div>
+                        <select class="filter-select">
+                            <option>全部大类</option>
+                            <option>火灾自动报警系统</option>
+                            <option>自动喷水灭火系统</option>
+                            <option>防排烟及防火分隔设施</option>
+                            <option>灭火器实操</option>
+                        </select>
+                    </div>
+                    <div class="filter-item">
+                        <div class="filter-label">适用方向</div>
+                        <select class="filter-select">
+                            <option>全部方向</option>
+                            <option>消操中级 · 监控</option>
+                            <option>消操中级 · 维保</option>
+                        </select>
+                    </div>
+                    <div class="filter-item">
+                        <div class="filter-label">状态</div>
+                        <select class="filter-select">
+                            <option>全部状态</option>
+                            <option>已发布</option>
+                            <option>草稿</option>
+                            <option>已停用</option>
+                        </select>
+                    </div>
+                    <div class="filter-item" style="flex-direction:row;gap:8px;align-items:flex-end;">
+                        <button class="btn btn-primary"><i class="bi bi-search"></i> 搜索</button>
+                        <button class="btn btn-secondary">重置</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="data-card">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>场景名称</th>
+                            <th>场景类型</th>
+                            <th>系统大类</th>
+                            <th>适用方向</th>
+                            <th>关联题目</th>
+                            <th>热点数</th>
+                            <th>版本</th>
+                            <th>状态</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><div class="scene-name-cell">火灾报警控制器 + 末端试水阀组</div><div class="scene-code">SCENE-2D-031</div></td>
+                            <td><span class="type-pill type-panel"><i class="bi bi-grid-3x3-gap"></i> 2D 面板</span></td>
+                            <td>火灾自动报警系统</td>
+                            <td>消操中级 · 监控</td>
+                            <td>8 题</td>
+                            <td>5</td>
+                            <td>v3</td>
+                            <td><span class="status-tag status-success">已发布</span></td>
+                            <td><div class="action-btns">
+                                <button class="btn btn-sm btn-primary" onclick="openDetail(0)">查看</button>
+                                <button class="btn btn-sm btn-secondary" onclick="openEdit('编辑')">编辑</button>
+                            </div></td>
+                        </tr>
+                        <tr>
+                            <td><div class="scene-name-cell">湿式报警阀组识别</div><div class="scene-code">SCENE-IMG-018</div></td>
+                            <td><span class="type-pill type-image"><i class="bi bi-image"></i> 图片热点</span></td>
+                            <td>自动喷水灭火系统</td>
+                            <td>消操中级 · 维保</td>
+                            <td>12 题</td>
+                            <td>6</td>
+                            <td>v2</td>
+                            <td><span class="status-tag status-success">已发布</span></td>
+                            <td><div class="action-btns">
+                                <button class="btn btn-sm btn-primary" onclick="openDetail(1)">查看</button>
+                                <button class="btn btn-sm btn-secondary" onclick="openEdit('编辑')">编辑</button>
+                            </div></td>
+                        </tr>
+                        <tr>
+                            <td><div class="scene-name-cell">消防水泵控制柜面板</div><div class="scene-code">SCENE-2D-024</div></td>
+                            <td><span class="type-pill type-panel"><i class="bi bi-grid-3x3-gap"></i> 2D 面板</span></td>
+                            <td>自动喷水灭火系统</td>
+                            <td>消操中级 · 维保</td>
+                            <td>5 题</td>
+                            <td>9</td>
+                            <td>v1</td>
+                            <td><span class="status-tag status-success">已发布</span></td>
+                            <td><div class="action-btns">
+                                <button class="btn btn-sm btn-primary" onclick="openDetail(0)">查看</button>
+                                <button class="btn btn-sm btn-secondary" onclick="openEdit('编辑')">编辑</button>
+                            </div></td>
+                        </tr>
+                        <tr>
+                            <td><div class="scene-name-cell">主备泵切换流程视频</div><div class="scene-code">SCENE-VID-007</div></td>
+                            <td><span class="type-pill type-video"><i class="bi bi-play-circle"></i> 视频</span></td>
+                            <td>自动喷水灭火系统</td>
+                            <td>消操中级 · 维保</td>
+                            <td>4 题</td>
+                            <td>—</td>
+                            <td>v1</td>
+                            <td><span class="status-tag status-success">已发布</span></td>
+                            <td><div class="action-btns">
+                                <button class="btn btn-sm btn-primary" onclick="openDetail(0)">查看</button>
+                                <button class="btn btn-sm btn-secondary" onclick="openEdit('编辑')">编辑</button>
+                            </div></td>
+                        </tr>
+                        <tr>
+                            <td><div class="scene-name-cell">防火卷帘联动检查</div><div class="scene-code">SCENE-IMG-042</div></td>
+                            <td><span class="type-pill type-image"><i class="bi bi-image"></i> 图片热点</span></td>
+                            <td>防排烟及防火分隔设施</td>
+                            <td>消操中级 · 监控</td>
+                            <td>0 题</td>
+                            <td>4</td>
+                            <td>v1</td>
+                            <td><span class="status-tag status-warning">草稿</span></td>
+                            <td><div class="action-btns">
+                                <button class="btn btn-sm btn-primary" onclick="openDetail(0)">查看</button>
+                                <button class="btn btn-sm btn-secondary" onclick="openEdit('编辑')">编辑</button>
+                            </div></td>
+                        </tr>
+                        <tr>
+                            <td><div class="scene-name-cell">厨房油锅灭火（虚拟灭火）</div><div class="scene-code">SCENE-3D-101</div></td>
+                            <td><span class="type-pill type-3d"><i class="bi bi-box"></i> 3D 预留</span></td>
+                            <td>灭火器实操</td>
+                            <td>消操中级 · 通用</td>
+                            <td>1 题</td>
+                            <td>—</td>
+                            <td>v1</td>
+                            <td><span class="status-tag status-default">仅回传</span></td>
+                            <td><div class="action-btns">
+                                <button class="btn btn-sm btn-primary" onclick="openDetail(0)">查看</button>
+                                <button class="btn btn-sm btn-secondary" disabled>预留</button>
+                            </div></td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div class="pagination-area">
+                    <div class="pagination-info"><span>共 56 条记录</span><select class="page-size-select"><option>每页20条</option><option>每页50条</option></select></div>
+                    <div class="pagination-btns">
+                        <button class="page-btn" disabled>上一页</button>
+                        <button class="page-btn active">1</button>
+                        <button class="page-btn">2</button>
+                        <button class="page-btn">3</button>
+                        <button class="page-btn">下一页</button>
+                    </div>
+                </div>
+            </div>
+
+            <p style="font-size:12px;color:#94a3b8;margin-top:12px;">
+                <i class="bi bi-info-circle"></i> 原型说明：实操场景素材是老师 PAD 现场评分与 AI 初评的共用底座——每个场景挂"系统大类 → 大项/设问 → 评分点"四层结构；详情含素材预览、热点坐标标注、标准操作步骤、禁止性/阻断性错误（zero_question 清本题 / block_until_corrected 阻断至纠正）、关联题目与版本。3D 虚拟灭火首期只存素材并预留成绩回传接口，不做作答页。
+            </p>
+        </div>
+
+        <!-- ======================= 详情弹窗 ======================= -->
+        <div class="modal-overlay" id="detailModal" style="display:none;">
+            <div class="modal-content xl">
+                <div class="modal-header">
+                    <div>
+                        <div class="modal-title" id="detailTitle">火灾报警控制器 + 末端试水阀组</div>
+                        <div style="font-size:12px;color:#64748b;margin-top:4px;">
+                            <span id="detailCode">SCENE-2D-031</span> ·
+                            <span id="detailCat">火灾自动报警系统</span> · 适用：消操中级 · 监控 ·
+                            <span class="status-tag status-success" style="margin-left:4px;">已发布</span>
+                            <span class="status-tag status-info" style="margin-left:4px;">PAD 可用</span>
+                        </div>
+                    </div>
+                    <button class="modal-close" onclick="closeDetail()">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="detail-tabs">
+                        <div class="detail-tab active" onclick="switchDetailTab(this,'pane-preview')">素材 + 热点标注</div>
+                        <div class="detail-tab" onclick="switchDetailTab(this,'pane-steps')">标准步骤 / 禁止性错误</div>
+                        <div class="detail-tab" onclick="switchDetailTab(this,'pane-links')">关联题目</div>
+                        <div class="detail-tab" onclick="switchDetailTab(this,'pane-version')">版本 / 变更</div>
+                    </div>
+
+                    <!-- Pane 1：素材预览 + 热点点位列表 -->
+                    <div class="detail-pane active" id="pane-preview">
+                        <div class="stage-grid">
+                            <div>
+                                <div class="preview-toolbar">
+                                    <span class="type-pill type-panel"><i class="bi bi-grid-3x3-gap"></i> 2D 控制柜面板</span>
+                                    <button class="btn btn-sm btn-secondary" onclick="toast('热点标注器为原型占位，真实版可拖拽打点')"><i class="bi bi-bullseye"></i> 标注热点</button>
+                                    <button class="btn btn-sm btn-secondary" onclick="toast('已切换到图片预览')"><i class="bi bi-arrows-fullscreen"></i> 全屏预览</button>
+                                </div>
+                                <div class="canvas">
+                                    <div class="grid"></div>
+                                    <div class="cabinet">
+                                        <div class="screen">FIRE ALARM<br>2区03号 探测器报警<br>压力 0.35MPa</div>
+                                        <div class="btns">
+                                            <div class="btn-cell">消音</div><div class="btn-cell">复位</div><div class="btn-cell">查询</div>
+                                            <div class="btn-cell">手动</div><div class="btn-cell">自动</div><div class="btn-cell">确认</div>
+                                        </div>
+                                    </div>
+                                    <div class="pipe"></div>
+                                    <div class="wheel"></div>
+                                    <div class="hotspot" style="left:16%;top:16%;" title="报警信息区">1</div>
+                                    <div class="hotspot" style="left:20%;bottom:18%;" title="消音键">2</div>
+                                    <div class="hotspot forbidden" style="left:35%;bottom:18%;" title="复位键（禁止直接复位）">3</div>
+                                    <div class="hotspot" style="right:26%;top:44%;" title="末端试水阀">4</div>
+                                    <div class="hotspot" style="right:16%;top:62%;" title="压力表">5</div>
+                                    <div class="canvas-tip"><i class="bi bi-info-circle"></i> 蓝点=普通热点 · 红点=禁止性热点，鼠标悬停看名称</div>
+                                </div>
+                            </div>
+                            <div>
+                                <div class="sec-title"><i class="bi bi-bullseye"></i> 热点点位 <span class="count">共 5 个 · 坐标为占位百分比</span></div>
+                                <div class="hotspot-list">
+                                    <div class="hotspot-item">
+                                        <div class="hs-badge">1</div>
+                                        <div class="hs-main"><div class="hs-name">火灾报警信息区</div><div class="hs-coord">code: h-screen · x 16% · y 16% · r 15</div></div>
+                                        <span class="status-tag status-success">启用</span>
+                                    </div>
+                                    <div class="hotspot-item">
+                                        <div class="hs-badge">2</div>
+                                        <div class="hs-main"><div class="hs-name">消音键</div><div class="hs-coord">code: h-mute · x 20% · y 82% · r 12</div></div>
+                                        <span class="status-tag status-success">启用</span>
+                                    </div>
+                                    <div class="hotspot-item">
+                                        <div class="hs-badge forbidden">3</div>
+                                        <div class="hs-main"><div class="hs-name">复位键 <span class="effect-tag effect-zero">禁止直接复位</span></div><div class="hs-coord">code: h-reset · x 35% · y 82% · r 12</div></div>
+                                        <span class="status-tag status-warning">需复核</span>
+                                    </div>
+                                    <div class="hotspot-item">
+                                        <div class="hs-badge">4</div>
+                                        <div class="hs-main"><div class="hs-name">末端试水阀</div><div class="hs-coord">code: h-valve · x 74% · y 44% · r 14</div></div>
+                                        <span class="status-tag status-success">启用</span>
+                                    </div>
+                                    <div class="hotspot-item">
+                                        <div class="hs-badge">5</div>
+                                        <div class="hs-main"><div class="hs-name">压力表读数</div><div class="hs-coord">code: h-gauge · x 84% · y 62% · r 12</div></div>
+                                        <span class="status-tag status-success">启用</span>
+                                    </div>
+                                </div>
+                                <div style="display:flex;gap:8px;margin-top:12px;">
+                                    <button class="btn btn-sm btn-primary" onclick="toast('已保存热点标注（scene_hotspot_save）')"><i class="bi bi-save"></i> 保存热点</button>
+                                    <button class="btn btn-sm btn-secondary" onclick="toast('已新增空白热点，请在画布拖拽定位')"><i class="bi bi-plus-lg"></i> 新增热点</button>
+                                </div>
+                                <p class="mini-label" style="margin-top:8px;"><i class="bi bi-exclamation-circle"></i> 校验：2D 面板 / 图片热点场景至少需 1 个热点方可发布。</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Pane 2：标准步骤 + 禁止性/阻断性错误 -->
+                    <div class="detail-pane" id="pane-steps">
+                        <div class="stage-grid">
+                            <div>
+                                <div class="sec-title"><i class="bi bi-list-ol"></i> 标准操作步骤 <span class="count">共 6 步</span></div>
+                                <div class="step-list">
+                                    <div class="step-item" data-no="1"><div class="st-name">指认报警信息</div><div class="st-desc">读取火灾报警控制器报警区号/探测器编号并复述</div></div>
+                                    <div class="step-item" data-no="2"><div class="st-name">按下消音键</div><div class="st-desc">消除声光报警，不得直接复位</div></div>
+                                    <div class="step-item" data-no="3"><div class="st-name">现场核查</div><div class="st-desc">前往报警点位核实是否真实火情</div></div>
+                                    <div class="step-item" data-no="4"><div class="st-name">开启末端试水阀</div><div class="st-desc">观察并记录出水压力值（≥0.05MPa）</div></div>
+                                    <div class="step-item" data-no="5"><div class="st-name">确认水泵启动</div><div class="st-desc">检查主泵联动启动、压力回升</div></div>
+                                    <div class="step-item" data-no="6"><div class="st-name">复位系统</div><div class="st-desc">确认无火情后按规程复位报警控制器</div></div>
+                                </div>
+                                <button class="btn btn-sm btn-secondary" onclick="toast('已进入步骤编辑（原型占位）')"><i class="bi bi-pencil"></i> 编辑步骤</button>
+                            </div>
+                            <div>
+                                <div class="sec-title"><i class="bi bi-shield-exclamation"></i> 禁止性 / 阻断性错误 <span class="count">共 2 条</span></div>
+                                <div class="forbid-card zero">
+                                    <div class="forbid-head">
+                                        <span class="forbid-name">未核查即直接复位</span>
+                                        <span class="effect-tag effect-zero">zero_question · 清本题</span>
+                                    </div>
+                                    <div class="forbid-desc">命中即本操作题得分为 0，结束该题作业流程（不影响同场其他大项）。关联评分点：复位键 h-reset。</div>
+                                </div>
+                                <div class="forbid-card block">
+                                    <div class="forbid-head">
+                                        <span class="forbid-name">未先消音即操作后续</span>
+                                        <span class="effect-tag effect-block">block_until_corrected · 阻断至纠正</span>
+                                    </div>
+                                    <div class="forbid-desc">阻断后续步骤直到纠正；prerequisite_point_no 指向本点的"核查/开阀"步骤在纠正前置灰不可判命中。</div>
+                                </div>
+                                <div class="sec-title" style="margin-top:14px;"><i class="bi bi-diagram-3"></i> 评分点映射 <span class="count">四层结构末层</span></div>
+                                <div class="data-card">
+                                    <table class="data-table">
+                                        <thead><tr><th>点位/步骤</th><th>标准答案</th><th>命中方式</th><th>分值 / 规则</th></tr></thead>
+                                        <tbody>
+                                            <tr><td>热点 1</td><td>报警区号 + 探测器编号</td><td>hotspot / keyword</td><td>2 分 · 未指认扣 1</td></tr>
+                                            <tr><td>步骤 4</td><td>记录压力值</td><td>keyword</td><td>2 分 · 遗漏扣 1</td></tr>
+                                            <tr><td>热点 3</td><td>禁止直接复位</td><td>hotspot</td><td><span class="effect-tag effect-zero">zero_question</span></td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <button class="btn btn-sm btn-primary" style="margin-top:10px;" onclick="toast('已保存禁止性错误配置（scene_forbidden_edit）')"><i class="bi bi-save"></i> 保存错误配置</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Pane 3：关联题目 -->
+                    <div class="detail-pane" id="pane-links">
+                        <div class="sec-title"><i class="bi bi-link-45deg"></i> 关联题目 <span class="count">共 8 题 · 引用本场景素材</span></div>
+                        <div class="link-q"><span class="q-no">Q-HOT-00128</span><span class="type-pill type-image">图片热点</span><span style="flex:1;">指认火灾报警控制器报警信息</span><span class="status-tag status-success">已发布</span></div>
+                        <div class="link-q"><span class="q-no">Q-ORAL-00205</span><span class="type-pill type-video">口述</span><span style="flex:1;">口述末端试水阀操作规程与压力判读</span><span class="status-tag status-success">已发布</span></div>
+                        <div class="link-q"><span class="q-no">Q-2D-031</span><span class="type-pill type-panel">2D 面板</span><span style="flex:1;">在控制柜面板上完成消音—核查—复位操作（老师 PAD 现场评分题卡 Q-2D-031 引用本场景）</span><span class="status-tag status-success">已发布</span></div>
+                        <div class="link-q"><span class="q-no">Q-STEP-00417</span><span class="type-pill type-panel">实操步骤</span><span style="flex:1;">末端试水完整流程步骤命中判定</span><span class="status-tag status-warning">待审核</span></div>
+                        <div style="margin-top:14px;display:flex;gap:8px;">
+                            <button class="btn btn-sm btn-secondary" onclick="parent.loadPage('question-list.html','题目列表')"><i class="bi bi-box-arrow-up-right"></i> 到题目列表管理</button>
+                            <button class="btn btn-sm btn-primary" onclick="toast('已进入关联题目选择（原型占位）')"><i class="bi bi-plus-lg"></i> 关联题目</button>
+                        </div>
+                    </div>
+
+                    <!-- Pane 4：版本 / 变更 -->
+                    <div class="detail-pane" id="pane-version">
+                        <div class="detail-card">
+                            <div class="detail-grid">
+                                <div class="detail-item"><div class="detail-label">当前版本</div><div class="detail-value">v3（已发布）</div></div>
+                                <div class="detail-item"><div class="detail-label">素材编号</div><div class="detail-value">SCENE-2D-031</div></div>
+                                <div class="detail-item"><div class="detail-label">素材来源</div><div class="detail-value">七牛云 OSS · scene/2d/031_v3.png</div></div>
+                                <div class="detail-item"><div class="detail-label">维护人</div><div class="detail-value">张老师（题库运营）</div></div>
+                            </div>
+                        </div>
+                        <div class="sec-title" style="margin-top:14px;"><i class="bi bi-clock-history"></i> 变更记录</div>
+                        <div class="timeline">
+                            <div class="timeline-item"><div class="timeline-content"><div class="timeline-title">v3 发布 · 新增"复位键禁止直接复位"红点</div><div class="timeline-time">2026-06-28 · 张老师</div></div></div>
+                            <div class="timeline-item"><div class="timeline-content"><div class="timeline-title">v2 发布 · 补齐末端试水阀热点与压力表读数</div><div class="timeline-time">2026-05-14 · 李老师</div></div></div>
+                            <div class="timeline-item"><div class="timeline-content"><div class="timeline-title">v1 创建 · 导入 exam_1 监控题卡种子数据</div><div class="timeline-time">2026-04-02 · 系统导入</div></div></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" onclick="closeDetail()">关闭</button>
+                    <button class="btn btn-secondary" onclick="parent.loadPage('practice-exam-pad.html','老师 PAD 现场评分')"><i class="bi bi-tablet-landscape"></i> 在 PAD 预览</button>
+                    <button class="btn btn-primary" onclick="closeDetail();openEdit('编辑')"><i class="bi bi-pencil"></i> 编辑场景</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ======================= 新建/编辑弹窗 ======================= -->
+        <div class="modal-overlay" id="editModal" style="display:none;">
+            <div class="modal-content lg" style="max-width:720px;">
+                <div class="modal-header">
+                    <div class="modal-title"><span id="editMode">新建</span>场景素材</div>
+                    <button class="modal-close" onclick="closeEdit()">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label class="form-label">场景名称 <span style="color:#dc2626;">*</span></label>
+                        <input class="form-control" placeholder="如：火灾报警控制器 + 末端试水阀组">
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+                        <div class="form-group">
+                            <label class="form-label">场景类型 <span style="color:#dc2626;">*</span></label>
+                            <select class="form-control">
+                                <option>图片热点（image）</option>
+                                <option>2D 控制柜面板（panel_2d）</option>
+                                <option>视频（video）</option>
+                                <option>3D 虚拟灭火（model_3d · 预留）</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">系统大类 <span style="color:#dc2626;">*</span></label>
+                            <select class="form-control">
+                                <option>火灾自动报警系统</option>
+                                <option>自动喷水灭火系统</option>
+                                <option>防排烟及防火分隔设施</option>
+                                <option>灭火器实操</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">适用方向</label>
+                            <select class="form-control">
+                                <option>消操中级 · 监控</option>
+                                <option>消操中级 · 维保</option>
+                                <option>消操中级 · 通用</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">状态</label>
+                            <select class="form-control">
+                                <option>草稿</option>
+                                <option>已发布</option>
+                                <option>已停用</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">素材文件（OSS）</label>
+                        <div style="border:1px dashed #cbd5e1;border-radius:8px;padding:20px;text-align:center;color:#94a3b8;cursor:pointer;" onclick="toast('已打开文件选择（原型占位）')">
+                            <i class="bi bi-cloud-upload" style="font-size:24px;"></i>
+                            <div style="font-size:13px;margin-top:6px;">点击上传图片 / 视频 / 面板素材，或拖拽到此处</div>
+                            <div style="font-size:11px;margin-top:2px;">支持 PNG/JPG/MP4，单文件 ≤ 50MB，存七牛云 OSS</div>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">热点标注（坐标为占位百分比，真实版可在画布拖拽打点）</label>
+                        <div class="coord-row" style="font-weight:600;color:#64748b;">
+                            <div class="mini-label">编号</div><div class="mini-label">名称</div><div class="mini-label">x%</div><div class="mini-label">y%</div><div class="mini-label">r</div><div class="mini-label">禁止性</div>
+                        </div>
+                        <div class="coord-row">
+                            <input value="1" readonly><input value="火灾报警信息区"><input value="16"><input value="16"><input value="15">
+                            <select><option>否</option><option>是-清本题</option><option>是-阻断</option></select>
+                        </div>
+                        <div class="coord-row">
+                            <input value="2" readonly><input value="复位键"><input value="35"><input value="82"><input value="12">
+                            <select><option>否</option><option selected>是-清本题</option><option>是-阻断</option></select>
+                        </div>
+                        <button class="btn btn-sm btn-secondary" onclick="toast('已新增热点行')"><i class="bi bi-plus-lg"></i> 新增热点行</button>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" onclick="closeEdit()">取消</button>
+                    <button class="btn btn-secondary" onclick="toast('已存为草稿')">存为草稿</button>
+                    <button class="btn btn-primary" onclick="toast('已保存并发布场景');closeEdit()">保存并发布</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ======================= 导入素材弹窗 ======================= -->
+        <div class="modal-overlay" id="importModal" style="display:none;">
+            <div class="modal-content" style="max-width:520px;">
+                <div class="modal-header">
+                    <div class="modal-title">批量导入场景素材</div>
+                    <button class="modal-close" onclick="closeImport()">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div style="border:1px dashed #cbd5e1;border-radius:8px;padding:24px;text-align:center;color:#94a3b8;cursor:pointer;" onclick="toast('已打开文件选择（原型占位）')">
+                        <i class="bi bi-folder2-open" style="font-size:28px;"></i>
+                        <div style="font-size:13px;margin-top:8px;">选择素材压缩包或 Word/PDF 实操题卡</div>
+                        <div style="font-size:11px;margin-top:2px;">Word/PDF 按"系统大类 → 大项/设问 → 评分点"四层结构解析预览后入库</div>
+                    </div>
+                    <p style="font-size:12px;color:#94a3b8;margin-top:10px;"><i class="bi bi-info-circle"></i> 可先导入 exam_1 监控 / exam_2 维保 / exam_3 虚拟灭火种子数据。</p>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" onclick="closeImport()">取消</button>
+                    <button class="btn btn-primary" onclick="parent.loadPage('question-import.html','题库导入')"><i class="bi bi-box-arrow-up-right"></i> 到导入解析页</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="toast" style="display:none;position:fixed;bottom:32px;left:50%;transform:translateX(-50%);background:#1a1f36;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;z-index:2000;box-shadow:0 8px 24px rgba(0,0,0,0.2);"></div>
+    </div>
+
+    <script>
+        // 列表数据（用于详情标题回填，静态示例）
+        var scenes = [
+            {name:'火灾报警控制器 + 末端试水阀组', code:'SCENE-2D-031', cat:'火灾自动报警系统'},
+            {name:'湿式报警阀组识别', code:'SCENE-IMG-018', cat:'自动喷水灭火系统'}
+        ];
+        function switchTab(el){ document.querySelectorAll('.tab-item').forEach(t=>t.classList.remove('active')); el.classList.add('active'); }
+        function switchDetailTab(el, pane){
+            document.querySelectorAll('.detail-tab').forEach(t=>t.classList.remove('active'));
+            el.classList.add('active');
+            document.querySelectorAll('.detail-pane').forEach(p=>p.classList.remove('active'));
+            document.getElementById(pane).classList.add('active');
+        }
+        function openDetail(idx){
+            var s = scenes[idx] || scenes[0];
+            document.getElementById('detailTitle').textContent = s.name;
+            document.getElementById('detailCode').textContent = s.code;
+            document.getElementById('detailCat').textContent = s.cat;
+            // 重置到第一个 tab
+            document.querySelectorAll('.detail-tab').forEach((t,i)=>t.classList.toggle('active', i===0));
+            document.querySelectorAll('.detail-pane').forEach((p,i)=>p.classList.toggle('active', i===0));
+            document.getElementById('detailModal').style.display='flex';
+        }
+        function closeDetail(){ document.getElementById('detailModal').style.display='none'; }
+        function openEdit(mode){ document.getElementById('editMode').textContent=mode; document.getElementById('editModal').style.display='flex'; }
+        function closeEdit(){ document.getElementById('editModal').style.display='none'; }
+        function openImport(){ document.getElementById('importModal').style.display='flex'; }
+        function closeImport(){ document.getElementById('importModal').style.display='none'; }
+        var toastTimer;
+        function toast(msg){ var t=document.getElementById('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(toastTimer); toastTimer=setTimeout(function(){t.style.display='none';},1800); }
+    </script>
+</body>
+</html>

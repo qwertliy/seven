@@ -134,6 +134,9 @@ const AutoScheduleManagementPage = lazy(
 const ScheduleManagementPage = lazy(
   () => import("@/pages/education/ScheduleManagementPage")
 );
+const BookingRecordPage = lazy(
+  () => import("@/pages/education/BookingRecordPage")
+);
 const TeachingPlanPage = lazy(
   () => import("@/pages/education/TeachingPlanPage")
 );
@@ -610,6 +613,10 @@ function AppRouter() {
             {
               path: "education/schedules",
               element: renderPage(<ScheduleManagementPage />),
+            },
+            {
+              path: "education/bookings",
+              element: renderPage(<BookingRecordPage />),
             },
             {
               path: "education/teaching-plans",

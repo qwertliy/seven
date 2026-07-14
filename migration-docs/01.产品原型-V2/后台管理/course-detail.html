@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>课程详情</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .course-cover { width: 100%; height: 200px; background: linear-gradient(135deg, #667eea, #764ba2); border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 48px; }
+        .chapter-list { }
+        .chapter-item { border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 12px; overflow: hidden; }
+        .chapter-header { background: #f8fafc; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+        .chapter-title { font-size: 14px; font-weight: 600; color: var(--text-color); }
+        .chapter-meta { font-size: 12px; color: var(--text-secondary); }
+        .lesson-list { padding: 0 16px 12px; }
+        .lesson-item { display: flex; align-items: center; padding: 10px 0; border-bottom: 1px solid #f0f0f0; }
+        .lesson-item:last-child { border-bottom: none; }
+        .lesson-icon { width: 32px; height: 32px; border-radius: 6px; background: #e5e7eb; display: flex; align-items: center; justify-content: center; margin-right: 12px; color: var(--text-secondary); }
+        .lesson-icon.video { background: #dbeafe; color: #2563eb; }
+        .lesson-icon.live { background: #fef3c7; color: #d97706; }
+        .lesson-info { flex: 1; }
+        .lesson-name { font-size: 13px; color: var(--text-color); }
+        .lesson-duration { font-size: 12px; color: var(--text-secondary); }
+        .lesson-actions { display: flex; gap: 8px; }
+    </style>
+</head>
+<body style="background: #f5f7fa; padding: 16px;">
+    <div class="page-header">
+        <div class="page-title">
+            <a href="course-list.html" style="color: var(--text-secondary); text-decoration: none;"><i class="bi bi-arrow-left"></i> 返回列表</a>
+            <span style="margin: 0 12px; color: #ccc;">|</span>
+            <span>课程详情</span>
+        </div>
+        <div class="page-actions">
+            <button class="btn btn-secondary"><i class="bi bi-eye"></i> 预览</button>
+            <button class="btn btn-primary"><i class="bi bi-pencil"></i> 编辑课程</button>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-md-8">
+            <div class="detail-card">
+                <div class="detail-header">
+                    <div class="detail-title">基本信息</div>
+                </div>
+                <div class="detail-body">
+                    <div class="row">
+                        <div class="col-md-4">
+                            <div class="course-cover"><i class="bi bi-play-circle"></i></div>
+                        </div>
+                        <div class="col-md-8">
+                            <div class="info-grid" style="grid-template-columns: repeat(2, 1fr);">
+                                <div class="info-item">
+                                    <div class="info-label">课程名称</div>
+                                    <div class="info-value">消防设施操作员（初级）VIP班</div>
+                                </div>
+                                <div class="info-item">
+                                    <div class="info-label">课程分类</div>
+                                    <div class="info-value">消防设施操作员</div>
+                                </div>
+                                <div class="info-item">
+                                    <div class="info-label">课程类型</div>
+                                    <div class="info-value"><span class="status-tag status-info">录播课</span></div>
+                                </div>
+                                <div class="info-item">
+                                    <div class="info-label">课程状态</div>
+                                    <div class="info-value"><span class="status-tag status-success">已上架</span></div>
+                                </div>
+                                <div class="info-item">
+                                    <div class="info-label">课程价格</div>
+                                    <div class="info-value" style="color: #16a34a; font-weight: 600;">¥2,800</div>
+                                </div>
+                                <div class="info-item">
+                                    <div class="info-label">原价</div>
+                                    <div class="info-value" style="text-decoration: line-through; color: #999;">¥3,500</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="info-grid" style="margin-top: 16px;">
+                        <div class="info-item">
+                            <div class="info-label">课程简介</div>
+                            <div class="info-value">本课程专为消防设施操作员初级考试设计，涵盖理论知识与实操技能，帮助学员快速掌握考试要点，顺利通过考试。</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="detail-card">
+                <div class="detail-header">
+                    <div class="detail-title">课程章节</div>
+                    <button class="btn btn-primary btn-sm"><i class="bi bi-plus"></i> 添加章节</button>
+                </div>
+                <div class="detail-body">
+                    <div class="chapter-list">
+                        <div class="chapter-item">
+                            <div class="chapter-header">
+                                <div>
+                                    <div class="chapter-title">第一章 消防基础知识</div>
+                                    <div class="chapter-meta">8节课 | 共2小时30分</div>
+                                </div>
+                                <i class="bi bi-chevron-down"></i>
+                            </div>
+                            <div class="lesson-list">
+                                <div class="lesson-item">
+                                    <div class="lesson-icon video"><i class="bi bi-play-fill"></i></div>
+                                    <div class="lesson-info">
+                                        <div class="lesson-name">1.1 燃烧基础知识</div>
+                                        <div class="lesson-duration">时长: 25:30</div>
+                                    </div>
+                                    <div class="lesson-actions">
+                                        <button class="action-btn action-btn-secondary">编辑</button>
+                                    </div>
+                                </div>
+                                <div class="lesson-item">
+                                    <div class="lesson-icon video"><i class="bi bi-play-fill"></i></div>
+                                    <div class="lesson-info">
+                                        <div class="lesson-name">1.2 火灾基础知识</div>
+                                        <div class="lesson-duration">时长: 22:15</div>
+                                    </div>
+                                    <div class="lesson-actions">
+                                        <button class="action-btn action-btn-secondary">编辑</button>
+                                    </div>
+                                </div>
+                                <div class="lesson-item">
+                                    <div class="lesson-icon video"><i class="bi bi-play-fill"></i></div>
+                                    <div class="lesson-info">
+                                        <div class="lesson-name">1.3 消防设施概述</div>
+                                        <div class="lesson-duration">时长: 18:45</div>
+                                    </div>
+                                    <div class="lesson-actions">
+                                        <button class="action-btn action-btn-secondary">编辑</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="chapter-item">
+                            <div class="chapter-header">
+                                <div>
+                                    <div class="chapter-title">第二章 消防设施操作</div>
+                                    <div class="chapter-meta">12节课 | 共4小时15分</div>
+                                </div>
+                                <i class="bi bi-chevron-down"></i>
+                            </div>
+                            <div class="lesson-list" style="display: none;">
+                            </div>
+                        </div>
+                        <div class="chapter-item">
+                            <div class="chapter-header">
+                                <div>
+                                    <div class="chapter-title">第三章 消防设施维护</div>
+                                    <div class="chapter-meta">10节课 | 共3小时40分</div>
+                                </div>
+                                <i class="bi bi-chevron-down"></i>
+                            </div>
+                            <div class="lesson-list" style="display: none;">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <div class="detail-card">
+                <div class="detail-header">
+                    <div class="detail-title">课程统计</div>
+                </div>
+                <div class="detail-body">
+                    <div class="info-grid" style="grid-template-columns: repeat(2, 1fr);">
+                        <div class="info-item" style="text-align: center; padding: 12px; background: #f8fafc; border-radius: 8px;">
+                            <div style="font-size: 24px; font-weight: 700; color: var(--primary-color);">1,256</div>
+                            <div style="font-size: 12px; color: var(--text-secondary);">学员数</div>
+                        </div>
+                        <div class="info-item" style="text-align: center; padding: 12px; background: #f8fafc; border-radius: 8px;">
+                            <div style="font-size: 24px; font-weight: 700; color: #16a34a;">68%</div>
+                            <div style="font-size: 12px; color: var(--text-secondary);">完课率</div>
+                        </div>
+                        <div class="info-item" style="text-align: center; padding: 12px; background: #f8fafc; border-radius: 8px;">
+                            <div style="font-size: 24px; font-weight: 700; color: #f59e0b;">86</div>
+                            <div style="font-size: 12px; color: var(--text-secondary);">课时数</div>
+                        </div>
+                        <div class="info-item" style="text-align: center; padding: 12px; background: #f8fafc; border-radius: 8px;">
+                            <div style="font-size: 24px; font-weight: 700; color: #8b5cf6;">4.8</div>
+                            <div style="font-size: 12px; color: var(--text-secondary);">评分</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="detail-card">
+                <div class="detail-header">
+                    <div class="detail-title">课程设置</div>
+                </div>
+                <div class="detail-body">
+                    <div class="info-grid" style="grid-template-columns: repeat(2, 1fr);">
+                        <div class="info-item">
+                            <div class="info-label">主讲讲师</div>
+                            <div class="info-value">张老师</div>
+                        </div>
+                        <div class="info-item">
+                            <div class="info-label">有效期</div>
+                            <div class="info-value">365天</div>
+                        </div>
+                        <div class="info-item">
+                            <div class="info-label">学习模式</div>
+                            <div class="info-value">顺序学习</div>
+                        </div>
+                        <div class="info-item">
+                            <div class="info-label">配套题库</div>
+                            <div class="info-value">已关联</div>
+                        </div>
+                        <div class="info-item">
+                            <div class="info-label">创建时间</div>
+                            <div class="info-value">2026-01-15</div>
+                        </div>
+                        <div class="info-item">
+                            <div class="info-label">更新时间</div>
+                            <div class="info-value">2026-03-20</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="detail-card">
+                <div class="detail-header">
+                    <div class="detail-title">关联证书</div>
+                </div>
+                <div class="detail-body">
+                    <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                        <span class="status-tag status-info">消防设施操作员（初级）</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

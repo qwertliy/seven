@@ -13,6 +13,9 @@ from app.schemas.booking import (
     EducationAutoScheduleGenerateRequest,
     EducationAutoScheduleRuleCreateRequest,
     EducationAutoScheduleRuleUpdateRequest,
+    EducationBookingBatchConfirmRequest,
+    EducationBookingCreateRequest,
+    EducationBookingHandleRequest,
     EducationClassAssignmentBatchAssignRequest,
     EducationClassAssignmentBatchRetryRequest,
     EducationClassAssignmentBackfillRequest,
@@ -38,11 +41,14 @@ from app.schemas.booking import (
     EducationTeachingPlanPullStudentsRequest,
 )
 from app.services.booking import (
+    batch_confirm_booking_records,
     confirm_schedules,
+    cancel_booking_record,
     backfill_unassigned_effective_orders,
     batch_assign_class_assignment_records,
     build_class_student_import_template_workbook,
     confirm_class_student_import,
+    create_booking_record,
     create_auto_schedule_rule,
     create_class,
     create_class_rule,
@@ -57,6 +63,8 @@ from app.services.booking import (
     export_class_students_workbook,
     generate_auto_schedule_plan,
     get_auto_schedule_rule_detail,
+    get_booking_record_detail,
+    get_booking_record_stats,
     get_class_detail,
     get_class_rule_detail,
     get_schedule_stats,
@@ -75,6 +83,9 @@ from app.services.booking import (
     list_classes,
     list_checkin_records,
     list_auto_schedule_rules,
+    list_booking_records,
+    list_booking_schedule_options,
+    list_booking_student_options,
     get_head_teacher_wechat_qr_code_map,
     list_class_head_teacher_options,
     list_schedules,
@@ -91,6 +102,7 @@ from app.services.booking import (
     transfer_class_student,
     reset_auto_generated_pending_schedules,
     retry_class_assignment_record,
+    reject_booking_record,
     serialize_auto_schedule_rule,
     serialize_class_assignment_record,
     serialize_class,
@@ -99,6 +111,8 @@ from app.services.booking import (
     serialize_site,
     serialize_teacher,
     save_teaching_plan_paper_sheet,
+    send_booking_reschedule_notice,
+    confirm_booking_record,
     update_teaching_plan_student_attendance,
     update_auto_schedule_rule,
     update_class,
@@ -362,6 +376,157 @@ def list_checkin_records_route(
         page_size=page_size,
     )
     return success_response({"items": rows, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.get("/education/bookings")
+def list_booking_records_route(
+    keyword: str | None = Query(default=None),
+    course_type: str | None = Query(default=None, alias="courseType"),
+    teacher_name: str | None = Query(default=None, alias="teacherName"),
+    site_id: int | None = Query(default=None, alias="siteId"),
+    status: str | None = Query(default=None),
+    start_date: str | None = Query(default=None, alias="startDate"),
+    end_date: str | None = Query(default=None, alias="endDate"),
+    submitted_start_date: str | None = Query(default=None, alias="submittedStartDate"),
+    submitted_end_date: str | None = Query(default=None, alias="submittedEndDate"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:booking-record:view")),
+):
+    """List education booking records with backend pagination."""
+    rows, total, stats = list_booking_records(
+        db,
+        keyword=keyword,
+        course_type=course_type,
+        teacher_name=teacher_name,
+        site_id=site_id,
+        status=status,
+        start_date=start_date,
+        end_date=end_date,
+        submitted_start_date=submitted_start_date,
+        submitted_end_date=submitted_end_date,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": rows, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.get("/education/bookings/stats")
+def get_booking_record_stats_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:booking-record:view")),
+):
+    """Return education booking record stats."""
+    return success_response(get_booking_record_stats(db), get_request_id())
+
+
+@router.get("/education/bookings/student-options")
+def list_booking_student_options_route(
+    keyword: str | None = Query(default=None),
+    page_size: int = Query(default=10, ge=1, le=50, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:booking-record:create")),
+):
+    """Return student options for manual booking."""
+    return success_response(list_booking_student_options(db, keyword=keyword, page_size=page_size), get_request_id())
+
+
+@router.get("/education/bookings/schedule-options")
+def list_booking_schedule_options_route(
+    keyword: str | None = Query(default=None),
+    course_name: str | None = Query(default=None, alias="courseName"),
+    course_type: str | None = Query(default=None, alias="courseType"),
+    site_id: int | None = Query(default=None, alias="siteId"),
+    page_size: int = Query(default=10, ge=1, le=50, alias="pageSize"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:booking-record:create")),
+):
+    """Return schedule options for manual booking."""
+    return success_response(
+        list_booking_schedule_options(db, keyword=keyword, course_name=course_name, course_type=course_type, site_id=site_id, page_size=page_size),
+        get_request_id(),
+    )
+
+
+@router.get("/education/bookings/{booking_id}")
+def get_booking_record_detail_route(
+    booking_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:booking-record:view")),
+):
+    """Return one education booking record detail."""
+    return success_response(get_booking_record_detail(db, booking_id), get_request_id())
+
+
+@router.post("/education/bookings")
+@audit_log(module="education", module_name="教务管理", operation_type="CREATE", action="education:booking-record:create", default_content="学员预约")
+def create_booking_record_route(
+    payload: EducationBookingCreateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:booking-record:create")),
+):
+    """Create one manual student booking record."""
+    return success_response(create_booking_record(db, payload, current_user.id), get_request_id(), status_code=201)
+
+
+@router.post("/education/bookings/batch-confirm")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:booking-record:confirm", default_content="批量确认预约")
+def batch_confirm_booking_records_route(
+    payload: EducationBookingBatchConfirmRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:booking-record:confirm")),
+):
+    """Confirm multiple education booking records."""
+    return success_response(batch_confirm_booking_records(db, payload, current_user.id), get_request_id())
+
+
+@router.post("/education/bookings/{booking_id}/confirm")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:booking-record:confirm", default_content="确认预约")
+def confirm_booking_record_route(
+    booking_id: int,
+    payload: EducationBookingHandleRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:booking-record:confirm")),
+):
+    """Confirm one education booking record."""
+    return success_response(confirm_booking_record(db, booking_id, payload, current_user.id), get_request_id())
+
+
+@router.post("/education/bookings/{booking_id}/cancel")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:booking-record:cancel", default_content="取消预约")
+def cancel_booking_record_route(
+    booking_id: int,
+    payload: EducationBookingHandleRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:booking-record:cancel")),
+):
+    """Cancel one education booking record."""
+    return success_response(cancel_booking_record(db, booking_id, payload, current_user.id), get_request_id())
+
+
+@router.post("/education/bookings/{booking_id}/reject")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:booking-record:confirm", default_content="拒绝预约")
+def reject_booking_record_route(
+    booking_id: int,
+    payload: EducationBookingHandleRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:booking-record:confirm")),
+):
+    """Reject one pending education booking record."""
+    return success_response(reject_booking_record(db, booking_id, payload, current_user.id), get_request_id())
+
+
+@router.post("/education/bookings/{booking_id}/reschedule-notice")
+@audit_log(module="education", module_name="教务管理", operation_type="NOTICE", action="education:booking-record:reschedule-notice", default_content="发送预约改约通知")
+def send_booking_reschedule_notice_route(
+    booking_id: int,
+    payload: EducationBookingHandleRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:booking-record:reschedule-notice")),
+):
+    """Record one education booking reschedule notice."""
+    return success_response(send_booking_reschedule_notice(db, booking_id, payload, current_user.id), get_request_id())
 
 
 @router.get("/education/teaching-plans/{schedule_id}/print-preview")

@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>题库资源</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .scope-line { display:flex; gap:6px; flex-wrap:wrap; }
+        .scope-pill { font-size:11px; padding:3px 8px; border-radius:10px; background:#f1f5f9; color:#64748b; }
+        .metric-mini { display:flex; flex-direction:column; gap:2px; }
+        .metric-mini strong { font-size:14px; color:#1a1f36; }
+        .metric-mini span { font-size:11px; color:#94a3b8; }
+        .rule-text { font-size:12px; color:#64748b; line-height:1.5; }
+        /* 行内辅助角标：评分规则未完善（非状态值，仅提醒） */
+        .rule-warn { display:inline-flex; align-items:center; gap:4px; font-size:11px; color:#d97706; background:#fef3c7; border-radius:10px; padding:2px 7px; margin-top:4px; white-space:nowrap; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">题库资源</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary" onclick="parent.loadPage('knowledge-node-list.html','知识点目录')"><i class="bi bi-diagram-3"></i> 知识点目录</button>
+                <button class="btn btn-secondary" onclick="parent.loadPage('question-import.html','题目导入')"><i class="bi bi-upload"></i> 批量导入</button>
+                <button class="btn btn-primary"><i class="bi bi-plus-lg"></i> 新增题库</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card"><div class="stat-value">18</div><div class="stat-label">题库总数</div><div class="stat-change">基础 8 · 冲刺 6 · 专项 4</div></div>
+            <div class="stat-card"><div class="stat-value">14,826</div><div class="stat-label">已发布题目</div><div class="stat-change up">本周新增 326 题</div></div>
+            <div class="stat-card"><div class="stat-value">2,184</div><div class="stat-label">冲刺题</div><div class="stat-change">按考前 N 天开放</div></div>
+            <div class="stat-card"><div class="stat-value">92%</div><div class="stat-label">题目有效率</div><div class="stat-change">近 30 天使用数据</div></div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item"><div class="filter-label">关键词</div><input class="filter-input" placeholder="题库名称/证书"></div>
+                <div class="filter-item"><div class="filter-label">题库类型</div><select class="filter-select"><option>全部类型</option><option>基础题库</option><option>冲刺题库</option><option>专项题库</option></select></div>
+                <div class="filter-item"><div class="filter-label">适用证书</div><select class="filter-select"><option>全部证书</option><option>消防设施操作员</option><option>注册安全工程师</option><option>应急救援员</option></select></div>
+                <div class="filter-item"><div class="filter-label">状态</div><select class="filter-select"><option>全部状态</option><option>已发布</option><option>草稿</option><option>已停用</option></select></div>
+                <div class="filter-item"><button class="btn btn-primary"><i class="bi bi-search"></i> 搜索</button></div>
+                <div class="filter-item"><button class="btn btn-secondary">重置</button></div>
+            </div>
+        </div>
+
+        <div class="data-card">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>题库名称</th>
+                        <th>类型</th>
+                        <th>适用范围</th>
+                        <th>题量</th>
+                        <th>权限规则</th>
+                        <th>正确率</th>
+                        <th>状态</th>
+                        <th>更新</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><a class="link" href="javascript:;" onclick="parent.loadPage('question-list.html','题目列表')">中级监控基础题库</a><div class="rule-text">关联课程：消防设施操作员中级（监控方向）精讲</div></td>
+                        <td><span class="status-tag status-info">基础题库</span></td>
+                        <td><div class="scope-line"><span class="scope-pill">消操中级</span><span class="scope-pill">监控</span><span class="scope-pill">理论</span><span class="scope-pill">全班型</span></div></td>
+                        <td><div class="metric-mini"><strong>3,268</strong><span>发布 3,120 · 草稿 148</span></div></td>
+                        <td><div class="rule-text">支付成功后开通；随产品 SKU 自动授权</div></td>
+                        <td><div class="metric-mini"><strong>76%</strong><span>近 30 天 18,642 次作答</span></div></td>
+                        <td><span class="status-tag status-success">已发布</span></td>
+                        <td>06-22 16:30</td>
+                        <td><button class="btn btn-sm btn-secondary" onclick="parent.loadPage('question-list.html','题目列表')">题目</button><button class="btn btn-sm btn-secondary">配置</button><button class="btn btn-sm btn-secondary" onclick="disableBank('中级监控基础题库')">停用</button><button class="btn btn-sm btn-secondary" onclick="toast('已生成题库导出文件（原型示意）')">导出</button></td>
+                    </tr>
+                    <tr>
+                        <td><a class="link" href="javascript:;" onclick="parent.loadPage('question-list.html','题目列表')">中级监控冲刺题库</a><div class="rule-text">关联考前冲刺 SKU</div></td>
+                        <td><span class="status-tag status-warning">冲刺题库</span></td>
+                        <td><div class="scope-line"><span class="scope-pill">消操中级</span><span class="scope-pill">监控</span><span class="scope-pill">冲刺/强化班</span></div></td>
+                        <td><div class="metric-mini"><strong>1,126</strong><span>发布 1,080 · 待审 46</span></div></td>
+                        <td><div class="rule-text">考前 10 天开放；基础班不可见</div></td>
+                        <td><div class="metric-mini"><strong>63%</strong><span>末端试水、主备泵错题集中</span></div></td>
+                        <td><span class="status-tag status-success">已发布</span></td>
+                        <td>06-21 18:05</td>
+                        <td><button class="btn btn-sm btn-secondary" onclick="parent.loadPage('question-list.html','题目列表')">题目</button><button class="btn btn-sm btn-secondary">配置</button><button class="btn btn-sm btn-secondary" onclick="disableBank('中级监控冲刺题库')">停用</button><button class="btn btn-sm btn-secondary" onclick="toast('已生成题库导出文件（原型示意）')">导出</button></td>
+                    </tr>
+                    <tr>
+                        <td><a class="link" href="javascript:;" onclick="parent.loadPage('question-list.html','题目列表')">中级维保实操专项</a><div class="rule-text">用于老师/PAD 智能模考题卡</div></td>
+                        <td><span class="status-tag status-danger">专项题库</span></td>
+                        <td><div class="scope-line"><span class="scope-pill">消操中级</span><span class="scope-pill">维保</span><span class="scope-pill">实操</span></div></td>
+                        <td><div class="metric-mini"><strong>486</strong><span>图片热点 92 · 口述 184</span></div></td>
+                        <td><div class="rule-text">老师端可用；学员端仅展示成绩和建议</div></td>
+                        <td><div class="metric-mini"><strong>58%</strong><span>老师复核样本 312 条</span></div></td>
+                        <td><span class="status-tag status-success">已发布</span><br><span class="rule-warn"><i class="bi bi-exclamation-triangle"></i> 评分规则未完善</span></td>
+                        <td>06-20 11:12</td>
+                        <td><button class="btn btn-sm btn-secondary" onclick="parent.loadPage('question-list.html','题目列表')">题目</button><button class="btn btn-sm btn-secondary">配置</button><button class="btn btn-sm btn-secondary" onclick="disableBank('中级维保实操专项')">停用</button><button class="btn btn-sm btn-secondary" onclick="toast('已生成题库导出文件（原型示意）')">导出</button></td>
+                    </tr>
+                    <tr>
+                        <td><a class="link" href="javascript:;" onclick="parent.loadPage('question-list.html','题目列表')">注安案例解答题库</a><div class="rule-text">复合题：一段材料下多个小问</div></td>
+                        <td><span class="status-tag status-default">草稿</span></td>
+                        <td><div class="scope-line"><span class="scope-pill">注册安全工程师</span><span class="scope-pill">案例</span></div></td>
+                        <td><div class="metric-mini"><strong>268</strong><span>AI 草稿 82 · 待审 186</span></div></td>
+                        <td><div class="rule-text">暂未绑定产品；发布后进入专项练习</div></td>
+                        <td><div class="metric-mini"><strong>-</strong><span>未发布</span></div></td>
+                        <td><span class="status-tag status-default">草稿</span></td>
+                        <td>06-19 09:40</td>
+                        <td><button class="btn btn-sm btn-primary" onclick="parent.loadPage('question-list.html','题目列表')">审核</button><button class="btn btn-sm btn-secondary">配置</button><button class="btn btn-sm btn-secondary" onclick="toast('题库内 186 题待审核，全部审核通过后方可发布')">发布</button><button class="btn btn-sm btn-secondary" onclick="toast('已生成题库导出文件（原型示意）')">导出</button></td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="pagination-area">
+                <div class="pagination-info">共 18 个题库资源</div>
+                <div class="pagination-btns"><button class="page-btn active">1</button><button class="page-btn">2</button><button class="page-btn">下一页</button></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" style="display:none;position:fixed;bottom:32px;left:50%;transform:translateX(-50%);background:#1a1f36;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;z-index:2000;box-shadow:0 8px 24px rgba(0,0,0,0.2);"></div>
+
+    <script>
+        function toast(msg){
+            var t = document.getElementById('toast');
+            t.textContent = msg;
+            t.style.display = 'block';
+            clearTimeout(t._timer);
+            t._timer = setTimeout(function(){ t.style.display = 'none'; }, 2200);
+        }
+        // 停用需二次确认
+        function disableBank(name){
+            if(confirm('确认停用「' + name + '」？停用后学员端不可再练习该题库，已发布模考仍使用锁定的试卷快照。')){
+                toast('已停用：' + name);
+            }
+        }
+    </script>
+</body>
+</html>

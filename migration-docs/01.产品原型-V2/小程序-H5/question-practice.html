@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>章节练习 - 学员端</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; max-width: 414px; margin: 0 auto; min-height: 100vh; color: #1a1f36; }
+        .phone-frame { background: #f5f7fa; min-height: 100vh; position: relative; padding-bottom: 130px; }
+
+        /* 顶部返回栏（确定性返回题库首页，不依赖历史栈） */
+        .nav-bar { background: linear-gradient(135deg, #4A90E2, #357abd); color: #fff; padding: 40px 16px 14px; display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 20; }
+        .nav-bar .back { font-size: 22px; cursor: pointer; }
+        .nav-bar .nav-title { font-size: 16px; font-weight: 600; flex: 1; }
+        .nav-bar .nav-btn { padding: 4px 10px; border-radius: 4px; font-size: 12px; background: rgba(255,255,255,0.2); color: #fff; cursor: pointer; }
+
+        .content { padding: 16px; }
+        .progress-info { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 16px; display: flex; align-items: center; gap: 16px; }
+        .progress-circle { width: 60px; height: 60px; border-radius: 50%; background: conic-gradient(#4A90E2 36%, #e5e7eb 36%); display: flex; align-items: center; justify-content: center; }
+        .progress-inner { width: 48px; height: 48px; border-radius: 50%; background: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; color: #4A90E2; }
+        .progress-text { flex: 1; }
+        .progress-title { font-size: 14px; font-weight: 500; margin-bottom: 4px; }
+        .progress-desc { font-size: 12px; color: #666; }
+        .question-card { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+        .question-type { display: inline-block; padding: 4px 12px; background: #dbeafe; color: #2563eb; border-radius: 4px; font-size: 12px; margin-bottom: 12px; }
+        .question-text { font-size: 16px; line-height: 1.6; margin-bottom: 20px; }
+        .option-item { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; background: #f8fafc; border-radius: 8px; margin-bottom: 10px; cursor: pointer; border: 2px solid transparent; }
+        .option-item.selected { background: #f0f9ff; border-color: #4A90E2; }
+        .option-item.correct { background: #dcfce7; border-color: #16a34a; }
+        .option-item.wrong { background: #fee2e2; border-color: #dc2626; }
+        .option-label { width: 24px; height: 24px; border-radius: 50%; background: #e5e7eb; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 500; flex-shrink: 0; }
+        .option-item.selected .option-label { background: #4A90E2; color: #fff; }
+        .option-item.correct .option-label { background: #16a34a; color: #fff; }
+        .option-item.wrong .option-label { background: #dc2626; color: #fff; }
+        .option-text { font-size: 14px; line-height: 1.5; }
+        .answer-card { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+        .answer-header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+        .answer-icon { width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+        .answer-icon.correct { background: #dcfce7; color: #16a34a; }
+        .answer-icon.wrong { background: #fee2e2; color: #dc2626; }
+        .answer-title { font-size: 14px; font-weight: 500; flex: 1; }
+        .answer-content { font-size: 14px; line-height: 1.6; color: #666; }
+        .answer-actions { display: flex; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid #f0f0f0; }
+        .act-btn { flex: 1; padding: 8px 0; border-radius: 8px; border: 1px solid #e5e7eb; background: #fff; font-size: 13px; color: #333; cursor: pointer; }
+        .act-btn i { color: #4A90E2; margin-right: 4px; }
+
+        /* 权益校验空态示意（默认收起，点开演示） */
+        .demo-section { margin-top: 20px; }
+        .demo-section-title { font-size: 12px; color: #999; margin-bottom: 10px; display: flex; align-items: center; gap: 6px; }
+        .demo-block { background: #fff; border: 1px dashed #d5dbe3; border-radius: 12px; margin-bottom: 10px; overflow: hidden; }
+        .demo-head { padding: 12px 14px; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; cursor: pointer; }
+        .demo-head .code-tag { font-size: 10px; color: #999; background: #f2f3f5; border-radius: 4px; padding: 1px 6px; font-weight: 400; }
+        .demo-head .chev { margin-left: auto; color: #bbb; font-size: 14px; transition: transform 0.2s; }
+        .demo-block.open .chev { transform: rotate(90deg); }
+        .demo-body { display: none; padding: 0 14px 14px; }
+        .demo-block.open .demo-body { display: block; }
+        .empty-box { background: #f8fafc; border-radius: 10px; padding: 18px 14px; text-align: center; }
+        .empty-box i { font-size: 32px; color: #c3ccd8; }
+        .empty-title { font-size: 14px; font-weight: 500; margin-top: 8px; }
+        .empty-desc { font-size: 12px; color: #888; margin-top: 4px; line-height: 1.6; }
+        .empty-btn { display: inline-block; margin-top: 10px; padding: 7px 20px; border-radius: 18px; background: #4A90E2; color: #fff; font-size: 13px; border: none; cursor: pointer; }
+        .empty-sub { font-size: 11px; color: #a86e12; background: #fef7e8; border-radius: 6px; padding: 6px 10px; margin-top: 10px; text-align: left; line-height: 1.6; }
+        .countdown-row { display: flex; justify-content: center; gap: 6px; margin-top: 10px; }
+        .cd-num { background: #1a1f36; color: #fff; border-radius: 6px; padding: 4px 8px; font-size: 16px; font-weight: 600; }
+        .cd-label { align-self: center; font-size: 12px; color: #666; }
+
+        /* 上一题/下一题 操作条（位于底部 tab 之上） */
+        .bottom-bar { position: fixed; bottom: 55px; left: 50%; transform: translateX(-50%); width: 100%; max-width: 414px; background: #fff; padding: 10px 16px; display: flex; align-items: center; gap: 12px; border-top: 1px solid #e5e7eb; z-index: 99; }
+        .bottom-btn { flex: 1; padding: 12px; border-radius: 8px; border: none; font-size: 14px; cursor: pointer; }
+        .btn-prev { background: #f3f4f6; color: #333; }
+        .btn-next { background: #10b981; color: #fff; }
+        .question-num { text-align: center; font-size: 13px; color: #666; }
+
+        /* 底部 5-tab（全站统一） */
+        .tab-bar { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 414px; background: #fff; display: flex; justify-content: space-around; padding: 8px 0; border-top: 1px solid #eee; z-index: 100; }
+        .tab-item { text-align: center; flex: 1; cursor: pointer; }
+        .tab-icon { font-size: 22px; color: #999; }
+        .tab-label { font-size: 10px; color: #999; margin-top: 2px; }
+        .tab-item.active .tab-icon, .tab-item.active .tab-label { color: #4A90E2; }
+
+        /* toast */
+        .toast-tip { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,0.78); color: #fff; padding: 10px 18px; border-radius: 10px; font-size: 13px; z-index: 300; display: none; }
+        .toast-tip.show { display: block; }
+    </style>
+</head>
+<body>
+    <div class="phone-frame">
+        <!-- 返回栏：确定性返回题库首页 -->
+        <div class="nav-bar">
+            <i class="bi bi-chevron-left back" onclick="location.href='student-quiz-home.html'"></i>
+            <div class="nav-title">消操中级监控 · 章节练习</div>
+            <span class="nav-btn" onclick="toast('答题卡（原型占位）')">答题卡</span>
+        </div>
+
+        <div class="content">
+            <div class="progress-info">
+                <div class="progress-circle">
+                    <div class="progress-inner">36%</div>
+                </div>
+                <div class="progress-text">
+                    <div class="progress-title">答题进度：36/100题</div>
+                    <div class="progress-desc">正确 29 题 · 错误 7 题</div>
+                </div>
+            </div>
+
+            <div class="question-card">
+                <span class="question-type">单选题</span>
+                <div class="question-text">
+                    36. 火灾自动报警系统由火灾报警控制器、火灾探测器、手动报警按钮等组成，其中火灾报警控制器的主要功能不包括（ ）。
+                </div>
+                <div class="options-list">
+                    <div class="option-item">
+                        <div class="option-label">A</div>
+                        <div class="option-text">火灾报警功能</div>
+                    </div>
+                    <div class="option-item">
+                        <div class="option-label">B</div>
+                        <div class="option-text">火灾报警控制功能</div>
+                    </div>
+                    <div class="option-item">
+                        <div class="option-label">C</div>
+                        <div class="option-text">消防联动控制功能</div>
+                    </div>
+                    <!-- 学员选中 D，判定正确，与正确答案 D 三者一致 -->
+                    <div class="option-item selected correct">
+                        <div class="option-label">D</div>
+                        <div class="option-text">自动灭火功能</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="answer-card">
+                <div class="answer-header">
+                    <div class="answer-icon correct"><i class="bi bi-check"></i></div>
+                    <div class="answer-title">回答正确</div>
+                </div>
+                <div style="margin-bottom: 12px;">
+                    <span style="font-size: 13px; color: #666;">你的答案：</span>
+                    <span style="font-size: 13px; color: #16a34a; font-weight: 500;">D</span>
+                    <span style="font-size: 13px; color: #666; margin-left: 12px;">正确答案：</span>
+                    <span style="font-size: 13px; color: #16a34a; font-weight: 500;">D</span>
+                </div>
+                <div class="answer-content">
+                    <strong>解析：</strong>火灾报警控制器的主要功能包括火灾报警功能、火灾报警控制功能、消防联动控制功能等。自动灭火功能属于消防设施的功能，不属于火灾报警控制器的功能。
+                </div>
+                <div class="answer-actions">
+                    <button class="act-btn" onclick="toast('已收藏本题，可在「收藏题」中查看')"><i class="bi bi-star"></i>收藏</button>
+                    <button class="act-btn" onclick="toast('已加入错题本，可在「错题本」中重练')"><i class="bi bi-journal-x"></i>加入错题本</button>
+                </div>
+            </div>
+
+            <!-- 权益校验空态示意（§7.14：E_NO_QUIZ_RIGHT / E_SPRINT_NOT_OPEN / E_NO_PROFILE_SELECTED），默认收起，点开演示 -->
+            <div class="demo-section">
+                <div class="demo-section-title"><i class="bi bi-info-circle"></i> 权益校验空态示意（原型演示用，点开查看）</div>
+
+                <div class="demo-block" id="demo1">
+                    <div class="demo-head" onclick="toggleDemo('demo1')">
+                        无题库权益 <span class="code-tag">E_NO_QUIZ_RIGHT</span>
+                        <i class="bi bi-chevron-right chev"></i>
+                    </div>
+                    <div class="demo-body">
+                        <div class="empty-box">
+                            <i class="bi bi-lock"></i>
+                            <div class="empty-title">当前身份未开通题库权益</div>
+                            <div class="empty-desc">你的服务包不含题库练习权益<br>可了解含题库的课程，或联系教务开通</div>
+                            <button class="empty-btn" onclick="toast('去了解课程（原型占位）')">去了解课程</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="demo-block" id="demo2">
+                    <div class="demo-head" onclick="toggleDemo('demo2')">
+                        冲刺题库未开放 <span class="code-tag">E_SPRINT_NOT_OPEN</span>
+                        <i class="bi bi-chevron-right chev"></i>
+                    </div>
+                    <div class="demo-body">
+                        <div class="empty-box">
+                            <i class="bi bi-hourglass-split"></i>
+                            <div class="empty-title">冲刺题库暂未开放</div>
+                            <div class="empty-desc">冲刺题库于考试时间前 7 天自动开通<br>示例：考试日 07-20 · 预计开放 07-13</div>
+                            <div class="countdown-row">
+                                <span class="cd-label">距开放还有</span>
+                                <span class="cd-num">T-7</span>
+                                <span class="cd-label">天</span>
+                            </div>
+                            <div class="empty-sub"><strong>兜底态：</strong>若考试时间待确认，则显示"考试时间待确认，冲刺题库开放时间待定，请联系教务"（教务可手动开通）。</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="demo-block" id="demo3">
+                    <div class="demo-head" onclick="toggleDemo('demo3')">
+                        未选身份引导 <span class="code-tag">E_NO_PROFILE_SELECTED</span>
+                        <i class="bi bi-chevron-right chev"></i>
+                    </div>
+                    <div class="demo-body">
+                        <div class="empty-box">
+                            <i class="bi bi-person-exclamation"></i>
+                            <div class="empty-title">请先选择备考身份</div>
+                            <div class="empty-desc">你有多个身份档案，选择后将按对应证书题库出题</div>
+                            <button class="empty-btn" onclick="location.href='student-profile.html'">去选择身份</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="bottom-bar">
+            <button class="bottom-btn btn-prev" onclick="toast('已切换到上一题（原型示意）')"><i class="bi bi-chevron-left"></i> 上一题</button>
+            <div class="question-num">36/100</div>
+            <button class="bottom-btn btn-next" onclick="toast('已切换到下一题（原型示意）')">下一题 <i class="bi bi-chevron-right"></i></button>
+        </div>
+
+        <!-- 底部 5-tab：当前页 = 题库 -->
+        <div class="tab-bar">
+            <div class="tab-item" onclick="location.href='student-home.html'"><i class="bi bi-house tab-icon"></i><div class="tab-label">首页</div></div>
+            <div class="tab-item" onclick="location.href='course-learn.html'"><i class="bi bi-book tab-icon"></i><div class="tab-label">课程</div></div>
+            <div class="tab-item active" onclick="location.href='student-quiz-home.html'"><i class="bi bi-journal-check tab-icon"></i><div class="tab-label">题库</div></div>
+            <div class="tab-item" onclick="location.href='student-service.html'"><i class="bi bi-clipboard-check tab-icon"></i><div class="tab-label">服务</div></div>
+            <div class="tab-item" onclick="location.href='student-profile.html'"><i class="bi bi-person tab-icon"></i><div class="tab-label">我的</div></div>
+        </div>
+    </div>
+
+    <div class="toast-tip" id="toast"></div>
+    <script>
+        function toggleDemo(id) {
+            document.getElementById(id).classList.toggle('open');
+        }
+        function toast(msg) {
+            var t = document.getElementById('toast');
+            t.textContent = msg;
+            t.classList.add('show');
+            setTimeout(function () { t.classList.remove('show'); }, 1600);
+        }
+    </script>
+</body>
+</html>

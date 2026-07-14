@@ -829,6 +829,7 @@ class Student(AuditMixin, Base):
     nation: Mapped[str | None] = mapped_column(String(32))
     household_region: Mapped[dict | None] = mapped_column(JSON)
     id_card_address: Mapped[str | None] = mapped_column(String(255))
+    id_card_valid_period: Mapped[str | None] = mapped_column(String(64))
     id_card_front_file: Mapped[dict | None] = mapped_column(JSON)
     id_card_back_file: Mapped[dict | None] = mapped_column(JSON)
     id_card_ocr_status: Mapped[str | None] = mapped_column(String(32))

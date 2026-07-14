@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>学员端首页 · 工作台</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; max-width: 414px; margin: 0 auto; min-height: 100vh; color: #1a1f36; }
+        .phone-frame { background: #fff; min-height: 100vh; position: relative; padding-bottom: 70px; }
+
+        /* 顶部 header：问候 + 身份切换 */
+        .header { background: linear-gradient(135deg, #4A90E2, #357abd); color: #fff; padding: 40px 16px 20px; }
+        .header-top { display: flex; align-items: center; gap: 12px; }
+        .user-avatar { width: 48px; height: 48px; border-radius: 50%; background: rgba(255,255,255,0.22); display: flex; align-items: center; justify-content: center; font-size: 22px; flex-shrink: 0; }
+        .greet-block { flex: 1; min-width: 0; }
+        .greet-hi { font-size: 13px; opacity: 0.9; }
+        .greet-name { font-size: 18px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+        .greet-phone { font-size: 11px; opacity: 0.8; margin-top: 2px; }
+        .header-bell { position: relative; font-size: 20px; }
+        .header-bell .dot { position: absolute; top: -2px; right: -4px; width: 8px; height: 8px; border-radius: 50%; background: #ff4d4f; border: 1px solid #4A90E2; }
+
+        /* 当前身份切换条 */
+        .identity-switch { margin-top: 14px; background: rgba(255,255,255,0.15); border-radius: 12px; padding: 10px 12px; display: flex; align-items: center; gap: 8px; cursor: pointer; }
+        .identity-switch .id-tag { font-size: 11px; background: rgba(255,255,255,0.28); padding: 2px 8px; border-radius: 10px; }
+        .identity-switch .id-name { font-size: 13px; flex: 1; }
+        .identity-switch .id-more { font-size: 12px; opacity: 0.9; }
+
+        /* 统计 */
+        .stats-row { display: flex; margin-top: 16px; }
+        .stat-item { text-align: center; flex: 1; }
+        .stat-value { font-size: 20px; font-weight: 700; }
+        .stat-label { font-size: 11px; opacity: 0.85; margin-top: 2px; }
+
+        .content { padding: 16px; }
+
+        /* 进行中服务卡 + 生命周期进度条 */
+        .service-card { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 14px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); border: 1px solid #eef2f7; }
+        .sc-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
+        .sc-cover { width: 44px; height: 44px; border-radius: 10px; background: linear-gradient(135deg, #fee2e2, #fef3c7); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+        .sc-title { font-size: 15px; font-weight: 600; }
+        .sc-sub { font-size: 12px; color: #64748b; margin-top: 3px; }
+        .sc-badge { font-size: 11px; color: #4A90E2; background: #eff6ff; padding: 3px 8px; border-radius: 10px; white-space: nowrap; }
+        .sc-cur { display: flex; align-items: center; gap: 8px; background: #fff7ed; border-radius: 8px; padding: 8px 10px; margin-bottom: 12px; }
+        .sc-cur i { color: #d97706; font-size: 16px; }
+        .sc-cur-text { flex: 1; font-size: 12px; color: #92400e; }
+        .sc-cur-text b { color: #b45309; }
+
+        /* 8 段生命周期进度条 */
+        .life-steps { display: flex; align-items: flex-start; }
+        .life-step { flex: 1; text-align: center; position: relative; }
+        .life-step .l-dot { width: 16px; height: 16px; border-radius: 50%; background: #e5e7eb; margin: 0 auto 5px; display: flex; align-items: center; justify-content: center; font-size: 9px; color: #fff; position: relative; z-index: 2; }
+        .life-step.done .l-dot { background: #16a34a; }
+        .life-step.cur .l-dot { background: #4A90E2; box-shadow: 0 0 0 3px rgba(74,144,226,.22); }
+        .life-step .l-label { font-size: 9px; color: #94a3b8; line-height: 1.2; }
+        .life-step.done .l-label { color: #16a34a; }
+        .life-step.cur .l-label { color: #4A90E2; font-weight: 600; }
+        .life-step::after { content: ''; position: absolute; top: 7px; left: 50%; width: 100%; height: 2px; background: #e5e7eb; z-index: 1; }
+        .life-step.done::after { background: #16a34a; }
+        .life-step:last-child::after { display: none; }
+
+        /* 区块标题 */
+        .section-title { font-size: 15px; font-weight: 600; margin: 4px 0 10px; display: flex; align-items: center; gap: 6px; }
+        .section-title .st-count { font-size: 11px; color: #fff; background: #ff4d4f; border-radius: 9px; padding: 1px 7px; font-weight: 500; }
+        .section-title .st-more { margin-left: auto; font-size: 12px; color: #94a3b8; font-weight: 400; }
+
+        /* 高优先级待办 */
+        .todo-card { background: #fff; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); border: 1px solid #eef2f7; overflow: hidden; margin-bottom: 14px; }
+        .todo-item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid #f1f5f9; cursor: pointer; }
+        .todo-item:last-child { border-bottom: none; }
+        .todo-ic { width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+        .todo-main { flex: 1; min-width: 0; }
+        .todo-name { font-size: 14px; font-weight: 500; }
+        .todo-desc { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+        .todo-right { display: flex; align-items: center; gap: 6px; }
+        .todo-num { font-size: 12px; color: #ff4d4f; font-weight: 600; }
+        .todo-tag { font-size: 10px; padding: 2px 7px; border-radius: 9px; }
+        .todo-tag.urgent { color: #dc2626; background: #fee2e2; }
+        .todo-tag.warn { color: #d97706; background: #fef3c7; }
+        .todo-item .bi-chevron-right { color: #cbd5e1; font-size: 13px; }
+        .todo-empty { text-align: center; padding: 22px 12px; color: #94a3b8; font-size: 13px; }
+        .todo-empty i { font-size: 26px; color: #cbd5e1; display: block; margin-bottom: 6px; }
+
+        /* 最近课程 / 约课卡 */
+        .lesson-card { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 14px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); border: 1px solid #eef2f7; }
+        .lesson-tagline { font-size: 11px; color: #4A90E2; background: #eff6ff; display: inline-block; padding: 2px 8px; border-radius: 9px; margin-bottom: 8px; }
+        .lesson-name { font-size: 15px; font-weight: 600; }
+        .lesson-meta { font-size: 12px; color: #64748b; margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+        .lesson-meta div { display: flex; align-items: center; gap: 6px; }
+        .lesson-meta i { color: #94a3b8; width: 14px; }
+        .lesson-actions { display: flex; gap: 8px; margin-top: 12px; }
+        .lesson-btn { flex: 1; text-align: center; padding: 9px; border-radius: 9px; font-size: 13px; border: none; }
+        .lesson-btn.primary { background: #4A90E2; color: #fff; }
+        .lesson-btn.ghost { background: #f1f5f9; color: #475569; }
+
+        /* 今日练习建议 */
+        .practice-card { background: linear-gradient(135deg, #eff6ff, #f0f9ff); border-radius: 12px; padding: 14px; margin-bottom: 14px; display: flex; align-items: center; gap: 12px; border: 1px solid #dbeafe; cursor: pointer; }
+        .practice-ic { width: 42px; height: 42px; border-radius: 12px; background: #4A90E2; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 22px; flex-shrink: 0; }
+        .practice-body { flex: 1; }
+        .practice-title { font-size: 14px; font-weight: 600; }
+        .practice-desc { font-size: 12px; color: #64748b; margin-top: 3px; }
+        .practice-body .p-nums { font-size: 11px; color: #4A90E2; margin-top: 4px; }
+
+        /* 重要通知 */
+        .notice-card { background: #fff; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); border: 1px solid #eef2f7; overflow: hidden; margin-bottom: 14px; }
+        .notice-item { display: flex; gap: 10px; padding: 12px 14px; border-bottom: 1px solid #f1f5f9; cursor: pointer; }
+        .notice-item:last-child { border-bottom: none; }
+        .notice-ic { color: #4A90E2; font-size: 16px; margin-top: 1px; }
+        .notice-body { flex: 1; }
+        .notice-text { font-size: 13px; line-height: 1.4; }
+        .notice-text .n-new { color: #ff4d4f; font-size: 10px; vertical-align: middle; margin-left: 4px; }
+        .notice-time { font-size: 11px; color: #b6bdc7; margin-top: 3px; }
+
+        /* 邀请 banner（受 D13 运营开关控制，默认关闭：置灰展示） */
+        .invite-banner { background: linear-gradient(135deg, #fef3c7, #fee2e2); border-radius: 12px; padding: 14px; display: flex; align-items: center; gap: 12px; cursor: pointer; }
+        .invite-banner.disabled { filter: grayscale(1); opacity: 0.55; }
+        .invite-banner .ib-icon { font-size: 28px; }
+        .invite-banner .ib-title { font-size: 14px; font-weight: 600; color: #d97706; }
+        .invite-banner .ib-desc { font-size: 11px; color: #92400e; margin-top: 2px; }
+        .invite-banner .ib-tag { font-size: 10px; color: #64748b; background: #f1f5f9; padding: 2px 8px; border-radius: 9px; white-space: nowrap; }
+
+        /* 底部 tab */
+        .tab-bar { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 414px; background: #fff; display: flex; justify-content: space-around; padding: 8px 0; border-top: 1px solid #eee; z-index: 100; }
+        .tab-item { text-align: center; flex: 1; cursor: pointer; }
+        .tab-icon { font-size: 22px; color: #999; }
+        .tab-label { font-size: 10px; color: #999; margin-top: 2px; }
+        .tab-item.active .tab-icon, .tab-item.active .tab-label { color: #4A90E2; }
+
+        /* AI 悬浮按钮 */
+        .float-btn { position: fixed; right: 16px; bottom: 90px; width: 54px; height: 54px; background: linear-gradient(135deg, #4A90E2, #357abd); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 24px; box-shadow: 0 4px 12px rgba(74, 144, 226, 0.4); text-decoration: none; z-index: 90; }
+
+        /* 身份切换弹层 */
+        .mask { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: none; align-items: flex-end; z-index: 200; }
+        .mask.show { display: flex; }
+        .sheet { background: #fff; width: 100%; max-width: 414px; margin: 0 auto; border-radius: 16px 16px 0 0; padding: 16px; }
+        .sheet-title { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+        .sheet-sub { font-size: 12px; color: #94a3b8; margin-bottom: 14px; }
+        .id-card { border: 1px solid #eef2f7; border-radius: 12px; padding: 12px; margin-bottom: 10px; display: flex; align-items: center; gap: 10px; cursor: pointer; }
+        .id-card.active { border-color: #4A90E2; background: #eff6ff; }
+        .id-card .ic-avatar { width: 38px; height: 38px; border-radius: 50%; background: #eff6ff; color: #4A90E2; display: flex; align-items: center; justify-content: center; font-size: 18px; }
+        .id-card .ic-main { flex: 1; }
+        .id-card .ic-name { font-size: 14px; font-weight: 600; }
+        .id-card .ic-meta { font-size: 11px; color: #64748b; margin-top: 2px; }
+        .id-card .ic-check { color: #4A90E2; font-size: 18px; }
+        .id-card .ic-check.hide { visibility: hidden; }
+        .sheet-close { text-align: center; padding: 11px; margin-top: 4px; background: #f1f5f9; border-radius: 10px; font-size: 14px; color: #475569; }
+
+        /* toast */
+        .toast-tip { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,0.78); color: #fff; padding: 10px 18px; border-radius: 10px; font-size: 13px; z-index: 300; display: none; }
+        .toast-tip.show { display: block; }
+    </style>
+</head>
+<body>
+    <div class="phone-frame">
+        <!-- 顶部：问候 + 身份 -->
+        <div class="header">
+            <div class="header-top">
+                <div class="user-avatar" onclick="openSwitch()"><i class="bi bi-person"></i></div>
+                <div class="greet-block" onclick="openSwitch()">
+                    <div class="greet-hi">下午好，欢迎回来</div>
+                    <div class="greet-name">张三 <i class="bi bi-caret-down-fill" style="font-size:11px;opacity:.85;"></i></div>
+                    <div class="greet-phone">138****5678</div>
+                </div>
+                <div class="header-bell" onclick="location.href='student-message.html'">
+                    <i class="bi bi-bell"></i>
+                    <span class="dot"></span>
+                </div>
+            </div>
+            <div class="identity-switch" onclick="openSwitch()">
+                <span class="id-tag">当前身份</span>
+                <span class="id-name" id="curIdName">消防设施操作员（中级·监控）· 冲刺班</span>
+                <span class="id-more">切换 <i class="bi bi-chevron-right"></i></span>
+            </div>
+            <div class="stats-row">
+                <div class="stat-item"><div class="stat-value">2</div><div class="stat-label">在学课程</div></div>
+                <div class="stat-item"><div class="stat-value">156</div><div class="stat-label">学习时长(h)</div></div>
+                <div class="stat-item"><div class="stat-value">1</div><div class="stat-label">获得证书</div></div>
+            </div>
+        </div>
+
+        <div class="content">
+            <!-- 进行中服务卡 + 生命周期 -->
+            <div class="section-title"><i class="bi bi-clipboard-check text-primary"></i> 进行中的服务</div>
+            <div class="service-card" onclick="location.href='student-service.html'">
+                <div class="sc-head">
+                    <div class="sc-cover"><i class="bi bi-fire" style="font-size:24px;color:#dc2626;"></i></div>
+                    <div style="flex:1;">
+                        <div class="sc-title" id="scTitle">消防设施操作员（中级·监控）</div>
+                        <div class="sc-sub" id="scSub">冲刺班 · 有效期至 2026-12-31</div>
+                    </div>
+                    <span class="sc-badge">进行中</span>
+                </div>
+                <div class="sc-cur">
+                    <i class="bi bi-hourglass-split"></i>
+                    <div class="sc-cur-text" id="scCurText">当前进度：<b>待安排考试 · 鉴定站已排期，请在 07-08 前确认考试时间</b></div>
+                </div>
+                <!-- 8 段生命周期进度条：常规只渲染段1-7 主线；段8「已放弃」为旁支异常态，不入常规进度条，触发时以灰态提示条单独展示。
+                     当前段=第4段 待安排考试（后台态：考试时间确认，段1-3 已完成） -->
+                <div class="life-steps" id="lifeSteps">
+                    <div class="life-step done"><div class="l-dot"><i class="bi bi-check"></i></div><div class="l-label">报名<br>资料</div></div>
+                    <div class="life-step done"><div class="l-dot"><i class="bi bi-check"></i></div><div class="l-label">资料<br>审核</div></div>
+                    <div class="life-step done"><div class="l-dot"><i class="bi bi-check"></i></div><div class="l-label">报名<br>审核</div></div>
+                    <div class="life-step cur"><div class="l-dot"></div><div class="l-label">待安排<br>考试</div></div>
+                    <div class="life-step"><div class="l-dot"></div><div class="l-label">准考证</div></div>
+                    <div class="life-step"><div class="l-dot"></div><div class="l-label">成绩</div></div>
+                    <div class="life-step"><div class="l-dot"></div><div class="l-label">取证</div></div>
+                </div>
+            </div>
+
+            <!-- 高优先级待办 -->
+            <div class="section-title">
+                <i class="bi bi-exclamation-circle" style="color:#ff4d4f;"></i> 待办事项
+                <span class="st-count">5</span>
+                <span class="st-more">全部 <i class="bi bi-chevron-right"></i></span>
+            </div>
+            <div class="todo-card" id="todoCard">
+                <!-- 主待办：与当前段4「待安排考试」（后台态：考试时间确认）对应 -->
+                <div class="todo-item" onclick="location.href='student-progress.html'">
+                    <div class="todo-ic" style="background:#fee2e2;color:#dc2626;"><i class="bi bi-calendar2-check"></i></div>
+                    <div class="todo-main">
+                        <div class="todo-name">待确认考试时间</div>
+                        <div class="todo-desc">鉴定站已排期，请在 07-08 前确认</div>
+                    </div>
+                    <div class="todo-right"><span class="todo-tag urgent">需处理</span><i class="bi bi-chevron-right"></i></div>
+                </div>
+                <div class="todo-item" onclick="location.href='student-doc.html'">
+                    <div class="todo-ic" style="background:#fef3c7;color:#d97706;"><i class="bi bi-file-earmark-arrow-up"></i></div>
+                    <div class="todo-main">
+                        <div class="todo-name">资料需更新 2 项</div>
+                        <div class="todo-desc">工作证明照片模糊已驳回 · 白底证件照已过期</div>
+                    </div>
+                    <div class="todo-right"><span class="todo-tag warn">2 项</span><i class="bi bi-chevron-right"></i></div>
+                </div>
+                <div class="todo-item" onclick="location.href='student-booking.html'">
+                    <div class="todo-ic" style="background:#e0f2fe;color:#0284c7;"><i class="bi bi-calendar-plus"></i></div>
+                    <div class="todo-main">
+                        <div class="todo-name">待约课</div>
+                        <div class="todo-desc">实操集训约课权益剩 4/10 次</div>
+                    </div>
+                    <div class="todo-right"><span class="todo-num">剩 4/10 次</span><i class="bi bi-chevron-right"></i></div>
+                </div>
+                <div class="todo-item" onclick="location.href='student-quiz-home.html'">
+                    <div class="todo-ic" style="background:#dcfce7;color:#16a34a;"><i class="bi bi-journal-check"></i></div>
+                    <div class="todo-main">
+                        <div class="todo-name">待完成练习</div>
+                        <div class="todo-desc">今日错题重练 12 题未完成</div>
+                    </div>
+                    <div class="todo-right"><span class="todo-num">12题</span><i class="bi bi-chevron-right"></i></div>
+                </div>
+                <div class="todo-item" onclick="location.href='student-finance.html'">
+                    <div class="todo-ic" style="background:#f3e8ff;color:#9333ea;"><i class="bi bi-receipt"></i></div>
+                    <div class="todo-main">
+                        <div class="todo-name">发票待处理</div>
+                        <div class="todo-desc">剩余可开票额度 ¥2,700，可申请开票</div>
+                    </div>
+                    <div class="todo-right"><span class="todo-tag warn">可开票</span><i class="bi bi-chevron-right"></i></div>
+                </div>
+            </div>
+
+            <!-- 最近课程 / 约课 -->
+            <div class="section-title"><i class="bi bi-calendar-event text-primary"></i> 下一节课</div>
+            <div class="lesson-card">
+                <span class="lesson-tagline">明天 · 实操集训</span>
+                <div class="lesson-name">消防控制室监控设施操作实训</div>
+                <div class="lesson-meta">
+                    <div><i class="bi bi-clock"></i> 2026-07-03 周五 09:00 - 11:30</div>
+                    <div><i class="bi bi-geo-alt"></i> 渝北校区 · 实训楼 3 楼 302 实操室</div>
+                    <div><i class="bi bi-person-badge"></i> 授课老师：王教练</div>
+                </div>
+                <div class="lesson-actions">
+                    <button class="lesson-btn ghost" onclick="toast('课节详情（原型占位）')">课节详情</button>
+                    <button class="lesson-btn primary" onclick="location.href='student-booking.html'">扫码签到</button>
+                </div>
+            </div>
+
+            <!-- 题库练习入口区块（§7.13：入口跳题库首页 student-quiz-home.html） -->
+            <div class="section-title">
+                <i class="bi bi-journal-check text-primary"></i> 题库练习
+                <span class="st-more" onclick="location.href='student-quiz-home.html'">进入题库 <i class="bi bi-chevron-right"></i></span>
+            </div>
+            <div class="practice-card" onclick="location.href='student-quiz-home.html'">
+                <div class="practice-ic"><i class="bi bi-pencil-square"></i></div>
+                <div class="practice-body">
+                    <div class="practice-title">消防控制室监控 · 今日练习建议</div>
+                    <div class="practice-desc">章节练习 · 专项练习 · 错题本 · 理论模考</div>
+                    <div class="p-nums">已连续练习 6 天 · 昨日正确率 82%</div>
+                </div>
+                <i class="bi bi-chevron-right" style="color:#4A90E2;"></i>
+            </div>
+
+            <!-- 重要通知 -->
+            <div class="section-title">
+                <i class="bi bi-megaphone text-primary"></i> 重要通知
+                <span class="st-count">3</span>
+                <span class="st-more" onclick="location.href='student-message.html'">全部 <i class="bi bi-chevron-right"></i></span>
+            </div>
+            <div class="notice-card">
+                <div class="notice-item" onclick="location.href='student-message.html'">
+                    <i class="bi bi-clipboard-check notice-ic"></i>
+                    <div class="notice-body">
+                        <div class="notice-text">报名审核（鉴定站）已通过，请及时确认考试时间<span class="n-new">NEW</span></div>
+                        <div class="notice-time">今天 10:24</div>
+                    </div>
+                </div>
+                <div class="notice-item" onclick="location.href='student-message.html'">
+                    <i class="bi bi-calendar2-week notice-ic"></i>
+                    <div class="notice-body">
+                        <div class="notice-text">7 月批次考试时间已排定，请于 07-08 前确认<span class="n-new">NEW</span></div>
+                        <div class="notice-time">今天 09:10</div>
+                    </div>
+                </div>
+                <div class="notice-item" onclick="location.href='student-message.html'">
+                    <i class="bi bi-exclamation-triangle notice-ic"></i>
+                    <div class="notice-body">
+                        <div class="notice-text">工作证明照片模糊已被驳回，请重新上传清晰照片</div>
+                        <div class="notice-time">昨天 16:42</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 邀请有礼 banner（受 D13 运营开关控制，默认关闭：置灰展示，奖励规则待商务拍板 Q2） -->
+            <div class="invite-banner disabled" onclick="toast('推荐有礼待商务开放，敬请期待')">
+                <div class="ib-icon">🎁</div>
+                <div style="flex:1;">
+                    <div class="ib-title">邀请好友得奖励</div>
+                    <div class="ib-desc">每成功邀请 1 位好友报名，可获相应奖励</div>
+                </div>
+                <span class="ib-tag">待商务开放</span>
+            </div>
+        </div>
+
+        <!-- AI 悬浮按钮 -->
+        <a href="student-ai-assistant.html" class="float-btn"><i class="bi bi-robot"></i></a>
+
+        <!-- 底部 5-tab -->
+        <div class="tab-bar">
+            <div class="tab-item active" onclick="location.href='student-home.html'"><i class="bi bi-house tab-icon"></i><div class="tab-label">首页</div></div>
+            <div class="tab-item" onclick="location.href='course-learn.html'"><i class="bi bi-book tab-icon"></i><div class="tab-label">课程</div></div>
+            <div class="tab-item" onclick="location.href='student-quiz-home.html'"><i class="bi bi-journal-check tab-icon"></i><div class="tab-label">题库</div></div>
+            <div class="tab-item" onclick="location.href='student-service.html'"><i class="bi bi-clipboard-check tab-icon"></i><div class="tab-label">服务</div></div>
+            <div class="tab-item" onclick="location.href='student-profile.html'"><i class="bi bi-person tab-icon"></i><div class="tab-label">我的</div></div>
+        </div>
+    </div>
+
+    <!-- 身份切换弹层（一号多档案，与 student-profile.html 档案集一致） -->
+    <div class="mask" id="switchMask" onclick="closeSwitch(event)">
+        <div class="sheet" onclick="event.stopPropagation()">
+            <div class="sheet-title">切换身份</div>
+            <div class="sheet-sub">同一手机号下的多个报名档案，切换后仅展示对应身份数据</div>
+            <div class="id-card active" onclick="pickIdentity('a', this)">
+                <div class="ic-avatar"><i class="bi bi-fire"></i></div>
+                <div class="ic-main">
+                    <div class="ic-name">张* · 消防设施操作员（中级·监控）</div>
+                    <div class="ic-meta">冲刺班 · 待安排考试 · 默认身份</div>
+                </div>
+                <i class="bi bi-check-circle-fill ic-check"></i>
+            </div>
+            <div class="id-card" onclick="pickIdentity('b', this)">
+                <div class="ic-avatar"><i class="bi bi-fire"></i></div>
+                <div class="ic-main">
+                    <div class="ic-name">张* · 消防设施操作员（中级·维保）</div>
+                    <div class="ic-meta">基础班 · 资料审核</div>
+                </div>
+                <i class="bi bi-check-circle-fill ic-check hide"></i>
+            </div>
+            <div class="id-card" onclick="pickIdentity('c', this)">
+                <div class="ic-avatar"><i class="bi bi-shield-check"></i></div>
+                <div class="ic-main">
+                    <div class="ic-name">张* · 注册安全工程师</div>
+                    <div class="ic-meta">强化班 · 取证</div>
+                </div>
+                <i class="bi bi-check-circle-fill ic-check hide"></i>
+            </div>
+            <div class="sheet-close" onclick="closeSwitch()">取消</div>
+        </div>
+    </div>
+
+    <div class="toast-tip" id="toast"></div>
+
+    <script>
+        function openSwitch() { document.getElementById('switchMask').classList.add('show'); }
+        function closeSwitch(e) {
+            if (e && e.target && !e.target.classList.contains('mask') && e.type === 'click' && !e.target.classList.contains('sheet-close')) {
+                // 仅点遮罩或取消才关闭；此判断兜底
+            }
+            document.getElementById('switchMask').classList.remove('show');
+        }
+        // 示例学员统一 mock 数据（与 student-profile.html 弹层同一套 3 个档案）
+        var IDENTITIES = {
+            a: { label: '消防设施操作员（中级·监控）· 冲刺班', title: '消防设施操作员（中级·监控）',
+                 sub: '冲刺班 · 有效期至 2026-12-31',
+                 cur: '待安排考试 · 鉴定站已排期，请在 07-08 前确认考试时间',
+                 step: 4, stats: ['2', '156', '1'] },
+            b: { label: '消防设施操作员（中级·维保）· 基础班', title: '消防设施操作员（中级·维保）',
+                 sub: '基础班 · 有效期至 2027-06-30',
+                 cur: '资料审核 · 已提交鉴定站，等待审核结果',
+                 step: 2, stats: ['1', '42', '1'] },
+            c: { label: '注册安全工程师 · 强化班', title: '注册安全工程师',
+                 sub: '强化班 · 有效期至 2026-09-30',
+                 cur: '取证 · 证书已制发，请留意领取通知',
+                 step: 7, stats: ['1', '88', '1'] }
+        };
+        // 切换身份：按所选档案重渲染服务卡 / 生命周期进度 / 统计（演示「切换后仅展示对应身份数据」）
+        function pickIdentity(key, el) {
+            var d = IDENTITIES[key];
+            if (!d) { closeSwitch(); return; }
+            // 弹层选中态
+            document.querySelectorAll('#switchMask .id-card').forEach(function (c) {
+                c.classList.remove('active');
+                c.querySelector('.ic-check').classList.add('hide');
+            });
+            el.classList.add('active');
+            el.querySelector('.ic-check').classList.remove('hide');
+            // 头部身份条 + 服务卡
+            document.getElementById('curIdName').textContent = d.label;
+            document.getElementById('scTitle').textContent = d.title;
+            document.getElementById('scSub').textContent = d.sub;
+            document.getElementById('scCurText').innerHTML = '当前进度：<b>' + d.cur + '</b>';
+            // 8 段生命周期（渲染段1-7 主线，段8 已放弃为旁支不入条）
+            document.querySelectorAll('#lifeSteps .life-step').forEach(function (s, i) {
+                s.classList.remove('done', 'cur');
+                if (i + 1 < d.step) s.classList.add('done');
+                if (i + 1 === d.step) s.classList.add('cur');
+                s.querySelector('.l-dot').innerHTML = (i + 1 < d.step) ? '<i class="bi bi-check"></i>' : '';
+            });
+            // 头部统计
+            var st = document.querySelectorAll('.stats-row .stat-value');
+            st[0].textContent = d.stats[0];
+            st[1].textContent = d.stats[1];
+            st[2].textContent = d.stats[2];
+            closeSwitch();
+            toast('已切换身份：' + d.title);
+        }
+        function toast(msg) {
+            var t = document.getElementById('toast');
+            t.textContent = msg;
+            t.classList.add('show');
+            setTimeout(function () { t.classList.remove('show'); }, 1600);
+        }
+    </script>
+</body>
+</html>

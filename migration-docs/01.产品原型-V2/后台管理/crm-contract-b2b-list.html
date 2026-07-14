@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>合同列表</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">企业合同列表</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary"><i class="bi bi-download"></i> 导出</button>
+                <button class="btn btn-primary"><i class="bi bi-plus-lg"></i> 新增合同</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">186</div>
+                <div class="stat-label">合同总数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">¥8,560,000</div>
+                <div class="stat-label">合同总金额</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">145</div>
+                <div class="stat-label">执行中</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">12</div>
+                <div class="stat-label">即将到期</div>
+            </div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item">
+                    <div class="filter-label">关键词</div>
+                    <input type="text" class="filter-input" placeholder="合同号/企业名称">
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">合同类型</div>
+                    <select class="filter-select">
+                        <option>全部类型</option>
+                        <option>培训服务合同</option>
+                        <option>年度框架合同</option>
+                        <option>项目合作合同</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">合同状态</div>
+                    <select class="filter-select">
+                        <option>全部状态</option>
+                        <option>待审批</option>
+                        <option>执行中</option>
+                        <option>已完成</option>
+                        <option>已终止</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">签订时间</div>
+                    <input type="date" class="filter-input">
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="data-card">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" class="checkbox"></th>
+                        <th>合同编号</th>
+                        <th>合同名称</th>
+                        <th>客户企业</th>
+                        <th>合同类型</th>
+                        <th>合同金额</th>
+                        <th>已收款</th>
+                        <th>合同状态</th>
+                        <th>有效期</th>
+                        <th>负责人</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><a href="crm-contract-detail.html" class="link">HT-2026-001</a></td>
+                        <td>2026年度消防培训框架合同</td>
+                        <td>重庆XX物业有限公司</td>
+                        <td>年度框架合同</td>
+                        <td style="font-weight: 600; color: #16a34a;">¥580,000</td>
+                        <td style="color: #16a34a;">¥290,000</td>
+                        <td><span class="status-tag status-success">执行中</span></td>
+                        <td>2026-01-01 ~ 2026-12-31</td>
+                        <td>张伟</td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                            <button class="btn btn-sm btn-secondary" onclick="location.href='fin-contract-finance.html'">财务</button>
+                            <button class="btn btn-sm btn-primary">收款</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><a href="crm-contract-detail.html" class="link">HT-2026-002</a></td>
+                        <td>消操培训服务合同</td>
+                        <td>四川XX消防工程有限公司</td>
+                        <td>培训服务合同</td>
+                        <td style="font-weight: 600; color: #16a34a;">¥320,000</td>
+                        <td style="color: #16a34a;">¥320,000</td>
+                        <td><span class="status-tag status-info">已完成</span></td>
+                        <td>2025-09-01 ~ 2026-03-31</td>
+                        <td>李丽</td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                            <button class="btn btn-sm btn-secondary" onclick="location.href='fin-contract-finance.html'">财务</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><a href="crm-contract-detail.html" class="link">HT-2026-003</a></td>
+                        <td>注安工程师培训合同</td>
+                        <td>重庆XX建筑工程有限公司</td>
+                        <td>培训服务合同</td>
+                        <td style="font-weight: 600; color: #16a34a;">¥450,000</td>
+                        <td style="color: #16a34a;">¥225,000</td>
+                        <td><span class="status-tag status-success">执行中</span></td>
+                        <td>2026-02-15 ~ 2026-08-15</td>
+                        <td>张伟</td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                            <button class="btn btn-sm btn-secondary" onclick="location.href='fin-contract-finance.html'">财务</button>
+                            <button class="btn btn-sm btn-primary">收款</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><a href="crm-contract-detail.html" class="link">HT-2026-004</a></td>
+                        <td>消防安全培训项目合同</td>
+                        <td>贵州XX安保服务有限公司</td>
+                        <td>项目合作合同</td>
+                        <td style="font-weight: 600; color: #16a34a;">¥180,000</td>
+                        <td>-</td>
+                        <td><span class="status-tag status-warning">待审批</span></td>
+                        <td>-</td>
+                        <td>王小明</td>
+                        <td>
+                            <button class="btn btn-sm btn-primary">审批</button>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                            <button class="btn btn-sm btn-secondary" onclick="location.href='fin-contract-finance.html'">财务</button>
+                        </td>
+                    </tr>
+                    <tr style="background: #fef2f2;">
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><a href="crm-contract-detail.html" class="link">HT-2025-089</a></td>
+                        <td>消操中级培训合同</td>
+                        <td>重庆XX物业公司</td>
+                        <td>培训服务合同</td>
+                        <td style="font-weight: 600; color: #16a34a;">¥156,000</td>
+                        <td style="color: #16a34a;">¥156,000</td>
+                        <td><span class="status-tag status-danger">即将到期</span></td>
+                        <td>2025-06-01 ~ 2026-04-30</td>
+                        <td>张伟</td>
+                        <td>
+                            <button class="btn btn-sm btn-warning">续签</button>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                            <button class="btn btn-sm btn-secondary" onclick="location.href='fin-contract-finance.html'">财务</button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="pagination-area">
+                <div class="pagination-info">
+                    <span>共 186 条记录</span>
+                    <select class="page-size-select">
+                        <option>每页20条</option>
+                        <option>每页50条</option>
+                    </select>
+                </div>
+                <div class="pagination-btns">
+                    <button class="page-btn" disabled>上一页</button>
+                    <button class="page-btn active">1</button>
+                    <button class="page-btn">2</button>
+                    <button class="page-btn">3</button>
+                    <button class="page-btn">...</button>
+                    <button class="page-btn">10</button>
+                    <button class="page-btn">下一页</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

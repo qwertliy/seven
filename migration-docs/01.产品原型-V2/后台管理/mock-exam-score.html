@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>模拟考试成绩</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .score-highlight { background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #fff; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+        .score-row { display: flex; justify-content: space-around; text-align: center; }
+        .score-value { font-size: 28px; font-weight: 700; }
+        .score-label { font-size: 12px; opacity: 0.9; }
+        .grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:16px; }
+        .report-card { background:#fff; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,.05); padding:16px; }
+        .report-title { font-size:14px; font-weight:600; margin-bottom:14px; display:flex; align-items:center; gap:6px; }
+        .bar-row { display:flex; align-items:center; gap:10px; margin-bottom:10px; font-size:13px; }
+        .bar-row .bn { width:130px; color:#475569; }
+        .bar-track { flex:1; height:8px; background:#eef2f7; border-radius:4px; overflow:hidden; }
+        .bar-fill { height:100%; border-radius:4px; background:#ef4444; }
+        .bar-row strong { width:42px; text-align:right; }
+        .conf-wrap { display:flex; align-items:center; gap:6px; }
+        .conf-bar { width:46px; height:6px; background:#e5e7eb; border-radius:3px; overflow:hidden; }
+        .conf-fill { height:100%; border-radius:3px; }
+        .mini-stat { display:flex; gap:20px; }
+        .mini-stat .ms-v { font-size:22px; font-weight:700; }
+        .mini-stat .ms-l { font-size:12px; color:#94a3b8; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">模拟考试成绩</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary"><i class="bi bi-clipboard-check"></i> <a href="mock-exam-review.html" style="color:inherit;text-decoration:none;">去复核工作台</a></button>
+                <button class="btn btn-secondary"><i class="bi bi-download"></i> 导出</button>
+            </div>
+        </div>
+
+        <div class="score-highlight">
+            <div class="score-row">
+                <div class="score-item"><div class="score-value">8,560</div><div class="score-label">总测评人次</div></div>
+                <div class="score-item"><div class="score-value">68.5%</div><div class="score-label">平均通过率</div></div>
+                <div class="score-item"><div class="score-value">11</div><div class="score-label">AI 低置信度待核</div></div>
+                <div class="score-item"><div class="score-value">34</div><div class="score-label">待教师复核</div></div>
+            </div>
+            <div style="margin-top: 12px; font-size: 13px; opacity: 0.9;">主观题由 AI 初评并经教师复核后计入正式成绩；拿证概率预测为二期预留（Q7 拍板首期不上线，不展示）</div>
+        </div>
+
+        <!-- AI 评分质量 + 薄弱项分布 -->
+        <div class="grid-2">
+            <div class="report-card">
+                <div class="report-title"><i class="bi bi-robot" style="color:#7c3aed;"></i> AI 评分质量</div>
+                <div class="mini-stat" style="margin-bottom:14px;">
+                    <div><div class="ms-v" style="color:#16a34a;">82%</div><div class="ms-l">AI 评分采纳率</div></div>
+                    <div><div class="ms-v" style="color:#d97706;">34</div><div class="ms-l">待复核（低置信度 11）</div></div>
+                    <div><div class="ms-v" style="color:#2563eb;">1.2k</div><div class="ms-l">已复核样本回流</div></div>
+                </div>
+                <div style="font-size:12px;color:#64748b;line-height:1.6;">口述/解答等主观题由 AI 评分后进入复核队列，教师确认后正式计入成绩；低置信度自动置顶提醒。</div>
+            </div>
+            <div class="report-card">
+                <div class="report-title"><i class="bi bi-bug" style="color:#ef4444;"></i> 高频错点 / 薄弱项分布</div>
+                <div class="bar-row"><span class="bn">末端试水操作顺序</span><div class="bar-track"><div class="bar-fill" style="width:78%;"></div></div><strong>78%</strong></div>
+                <div class="bar-row"><span class="bn">主备泵切换</span><div class="bar-track"><div class="bar-fill" style="width:64%;background:#f59e0b;"></div></div><strong>64%</strong></div>
+                <div class="bar-row"><span class="bn">报警阀组部件识别</span><div class="bar-track"><div class="bar-fill" style="width:52%;background:#f59e0b;"></div></div><strong>52%</strong></div>
+                <div class="bar-row"><span class="bn">联动控制逻辑</span><div class="bar-track"><div class="bar-fill" style="width:41%;background:#16a34a;"></div></div><strong>41%</strong></div>
+            </div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item"><div class="filter-label">关键词</div><input type="text" class="filter-input" placeholder="学员姓名/电话"></div>
+                <div class="filter-item"><div class="filter-label">考试名称</div><select class="filter-select"><option>全部考试</option><option>消操中级监控综合模拟考试</option><option>消操中级监控口述模拟考试</option><option>消操中级监控理论模拟考试</option><option>消操中级实操模拟考试</option></select></div>
+                <div class="filter-item"><div class="filter-label">复核状态</div><select class="filter-select"><option>全部</option><option>AI 自动评分</option><option>待复核</option><option>已复核</option></select></div>
+                <div class="filter-item"><div class="filter-label">是否通过</div><select class="filter-select"><option>全部</option><option>已通过</option><option>未通过</option></select></div>
+                <div class="filter-item"><button class="btn btn-primary"><i class="bi bi-search"></i> 搜索</button></div>
+                <div class="filter-item"><button class="btn btn-secondary"><i class="bi bi-arrow-counterclockwise"></i> 重置</button></div>
+            </div>
+        </div>
+
+        <div class="data-card">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" class="checkbox"></th>
+                        <th>学员信息</th>
+                        <th>考试名称</th>
+                        <th>总分</th>
+                        <th>AI 置信度</th>
+                        <th>复核状态</th>
+                        <th>是否通过</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><div style="font-weight:500;">张三</div><div style="font-size:12px;color:#666;">138****5678</div></td>
+                        <td>消操中级监控理论模拟考试</td>
+                        <td style="font-weight:600;color:#16a34a;">82分</td>
+                        <td><span style="font-size:12px;color:#94a3b8;">— 客观题</span></td>
+                        <td><span class="status-tag status-info">AI 自动</span></td>
+                        <td><span class="status-tag status-success">通过</span></td>
+                        <td><button class="btn btn-sm btn-secondary">详情</button></td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><div style="font-weight:500;">钱七</div><div style="font-size:12px;color:#666;">135****8765</div></td>
+                        <td>消操中级监控口述模拟考试</td>
+                        <td style="font-weight:600;color:#ef4444;">48分</td>
+                        <td><div class="conf-wrap"><div class="conf-bar"><div class="conf-fill" style="width:48%;background:#ef4444;"></div></div><span style="color:#ef4444;">48%</span></div></td>
+                        <td><span class="status-tag status-warning">待复核</span></td>
+                        <td><span class="status-tag status-default">待定</span></td>
+                        <td><a href="mock-exam-review.html" class="btn btn-sm btn-primary" style="text-decoration:none;">复核</a></td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><div style="font-weight:500;">孙八</div><div style="font-size:12px;color:#666;">136****2233</div></td>
+                        <td>消操中级实操模拟考试</td>
+                        <td style="font-weight:600;color:#f59e0b;">152分</td>
+                        <td><div class="conf-wrap"><div class="conf-bar"><div class="conf-fill" style="width:52%;background:#f59e0b;"></div></div><span style="color:#d97706;">52%</span></div></td>
+                        <td><span class="status-tag status-warning">待复核</span></td>
+                        <td><span class="status-tag status-default">待定</span></td>
+                        <td><a href="mock-exam-review.html" class="btn btn-sm btn-primary" style="text-decoration:none;">复核</a></td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><div style="font-weight:500;">王五</div><div style="font-size:12px;color:#666;">137****9876</div></td>
+                        <td>消操中级监控综合模拟考试</td>
+                        <td style="font-weight:600;color:#16a34a;">238分</td>
+                        <td><div class="conf-wrap"><div class="conf-bar"><div class="conf-fill" style="width:91%;background:#16a34a;"></div></div><span style="color:#16a34a;">91%</span></div></td>
+                        <td><span class="status-tag status-success">已复核</span></td>
+                        <td><span class="status-tag status-success">通过</span></td>
+                        <td><button class="btn btn-sm btn-secondary">详情</button></td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="pagination-area">
+                <div class="pagination-info"><span>共 8,560 条记录</span><select class="page-size-select"><option>每页20条</option><option>每页50条</option></select></div>
+                <div class="pagination-btns">
+                    <button class="page-btn" disabled>上一页</button>
+                    <button class="page-btn active">1</button>
+                    <button class="page-btn">2</button>
+                    <button class="page-btn">3</button>
+                    <button class="page-btn">...</button>
+                    <button class="page-btn">428</button>
+                    <button class="page-btn">下一页</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

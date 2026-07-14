@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>企业列表</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        body { background: #f5f7fa; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        .page-title { font-size: 20px; font-weight: 600; color: #1a1f36; }
+        .filter-card { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 20px; box-shadow: 0 2px 12px rgba(0,0,0,0.04); }
+        .filter-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-end; }
+        .filter-item { display: flex; flex-direction: column; gap: 6px; }
+        .filter-label { font-size: 12px; color: #666; }
+        .filter-input { padding: 8px 12px; border: 1px solid #e5e7eb; border-radius: 6px; font-size: 13px; min-width: 140px; }
+        .btn-primary-custom { background: #4A90E2; color: #fff; border: none; padding: 8px 20px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+        .btn-secondary-custom { background: #fff; color: #666; border: 1px solid #e5e7eb; padding: 8px 20px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+        .stats-row { display: flex; gap: 16px; margin-bottom: 20px; }
+        .stat-card { background: #fff; border-radius: 8px; padding: 16px 24px; flex: 1; box-shadow: 0 2px 8px rgba(0,0,0,0.04); }
+        .stat-value { font-size: 24px; font-weight: 700; color: #1a1f36; }
+        .stat-label { font-size: 13px; color: #666; }
+        .enterprise-card { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 2px 12px rgba(0,0,0,0.04); }
+        .enterprise-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
+        .enterprise-info { display: flex; gap: 16px; }
+        .enterprise-logo { width: 56px; height: 56px; border-radius: 8px; background: linear-gradient(135deg, #8b5cf6, #6d28d9); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 600; }
+        .enterprise-name { font-size: 16px; font-weight: 600; color: #1a1f36; }
+        .enterprise-meta { font-size: 13px; color: #666; margin-top: 4px; }
+        .enterprise-tags { display: flex; gap: 8px; margin-top: 8px; }
+        .tag { padding: 2px 8px; border-radius: 4px; font-size: 11px; }
+        .tag-potential { background: #dbeafe; color: #2563eb; }
+        .tag-intent { background: #fef3c7; color: #d97706; }
+        .tag-opportunity { background: #dcfce7; color: #16a34a; }
+        .tag-signed { background: #e0f2fe; color: #0284c7; }
+        .tag-lost { background: #f3f4f6; color: #6b7280; }
+        .enterprise-stats { display: flex; gap: 32px; text-align: right; }
+        .stat-item { }
+        .stat-value { font-size: 18px; font-weight: 600; color: #1a1f36; }
+        .stat-label { font-size: 12px; color: #666; }
+        .enterprise-detail { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; padding-top: 16px; border-top: 1px solid #f0f0f0; }
+        .detail-item { }
+        .detail-label { font-size: 12px; color: #666; }
+        .detail-value { font-size: 13px; color: #1a1f36; margin-top: 4px; }
+        .action-btn { padding: 8px 16px; border: none; border-radius: 6px; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; }
+        .action-btn-primary { background: #4A90E2; color: #fff; }
+        .action-btn-secondary { background: #f3f4f6; color: #666; }
+        .decision-chain { background: #f8fafc; border-radius: 8px; padding: 16px; margin-top: 16px; }
+        .chain-title { font-size: 13px; font-weight: 600; color: #1a1f36; margin-bottom: 12px; }
+        .chain-item { display: flex; align-items: center; padding: 8px 0; }
+        .chain-avatar { width: 32px; height: 32px; border-radius: 50%; background: #e5e7eb; display: flex; align-items: center; justify-content: center; font-size: 12px; margin-right: 10px; }
+        .chain-info { flex: 1; }
+        .chain-name { font-size: 13px; font-weight: 500; color: #1a1f36; }
+        .chain-role { font-size: 11px; color: #666; }
+        .chain-type { font-size: 11px; padding: 2px 8px; border-radius: 4px; }
+        .type-decision { background: #fee2e2; color: #dc2626; }
+        .type-contact { background: #dbeafe; color: #2563eb; }
+        .type-insider { background: #dcfce7; color: #16a34a; }
+        .type-influencer { background: #fef3c7; color: #d97706; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">企业档案</div>
+            <div>
+                <button class="btn-secondary-custom me-2"><i class="bi bi-download"></i> 导出</button>
+                <button class="btn-primary-custom"><i class="bi bi-plus-lg"></i> 新增企业</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">86</div>
+                <div class="stat-label">企业总数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">28</div>
+                <div class="stat-label">商机客户</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">15</div>
+                <div class="stat-label">签约客户</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">¥500,000</div>
+                <div class="stat-label">本月签约金额</div>
+            </div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item">
+                    <div class="filter-label">关键词</div>
+                    <input type="text" class="filter-input" placeholder="企业名称/联系人">
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">行业性质</div>
+                    <select class="filter-input">
+                        <option>全部行业</option>
+                        <option>物业</option>
+                        <option>消防工程</option>
+                        <option>制造</option>
+                        <option>政府</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">企业规模</div>
+                    <select class="filter-input">
+                        <option>全部规模</option>
+                        <option>50人以下</option>
+                        <option>50-200人</option>
+                        <option>200-500人</option>
+                        <option>500人以上</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">客户状态</div>
+                    <select class="filter-input">
+                        <option>全部状态</option>
+                        <option>潜在客户</option>
+                        <option>意向客户</option>
+                        <option>商机客户</option>
+                        <option>签约客户</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">归属销售</div>
+                    <select class="filter-input">
+                        <option>全部销售</option>
+                        <option>陈经理</option>
+                        <option>刘主管</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <button class="btn-primary-custom"><i class="bi bi-search"></i> 查询</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="enterprise-card">
+            <div class="enterprise-header">
+                <div class="enterprise-info">
+                    <div class="enterprise-logo">万</div>
+                    <div>
+                        <div class="enterprise-name">万科物业管理有限公司</div>
+                        <div class="enterprise-meta"><i class="bi bi-geo-alt"></i> 重庆市渝北区 | <i class="bi bi-building"></i> 物业 | <i class="bi bi-people"></i> 500人以上</div>
+                        <div class="enterprise-tags">
+                            <span class="tag tag-signed">签约客户</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="enterprise-stats">
+                    <div class="stat-item">
+                        <div class="stat-value">3</div>
+                        <div class="stat-label">商机数</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value">¥156,000</div>
+                        <div class="stat-label">累计签约</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value">86人</div>
+                        <div class="stat-label">培训人数</div>
+                    </div>
+                </div>
+            </div>
+            <div class="enterprise-detail">
+                <div class="detail-item">
+                    <div class="detail-label">统一社会信用代码</div>
+                    <div class="detail-value">91500000MA5***</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">主营业务</div>
+                    <div class="detail-value">物业管理、物业服务</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">归属销售</div>
+                    <div class="detail-value">陈经理</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">建档时间</div>
+                    <div class="detail-value">2025-06-15</div>
+                </div>
+            </div>
+            <div class="decision-chain">
+                <div class="chain-title"><i class="bi bi-diagram-3"></i> 决策链条</div>
+                <div style="display: flex; gap: 24px;">
+                    <div class="chain-item">
+                        <div class="chain-avatar">张</div>
+                        <div class="chain-info">
+                            <div class="chain-name">张总 <span class="chain-type type-decision">最终决策人</span></div>
+                            <div class="chain-role">总经理</div>
+                        </div>
+                    </div>
+                    <div class="chain-item">
+                        <div class="chain-avatar">李</div>
+                        <div class="chain-info">
+                            <div class="chain-name">李经理 <span class="chain-type type-contact">直接对接人</span></div>
+                            <div class="chain-role">人力资源部</div>
+                        </div>
+                    </div>
+                    <div class="chain-item">
+                        <div class="chain-avatar">王</div>
+                        <div class="chain-info">
+                            <div class="chain-name">王主管 <span class="chain-type type-insider">内线联系人</span></div>
+                            <div class="chain-role">安全部门</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div style="margin-top: 16px; display: flex; gap: 8px;">
+                <button class="action-btn action-btn-primary"><i class="bi bi-plus-lg"></i> 新增商机</button>
+                <button class="action-btn action-btn-secondary"><i class="bi bi-eye"></i> 查看详情</button>
+                <button class="action-btn action-btn-secondary"><i class="bi bi-people"></i> 联系人管理</button>
+            </div>
+        </div>
+
+        <div class="enterprise-card">
+            <div class="enterprise-header">
+                <div class="enterprise-info">
+                    <div class="enterprise-logo" style="background: linear-gradient(135deg, #10b981, #059669);">龙</div>
+                    <div>
+                        <div class="enterprise-name">龙湖物业服务集团有限公司</div>
+                        <div class="enterprise-meta"><i class="bi bi-geo-alt"></i> 重庆市渝中区 | <i class="bi bi-building"></i> 物业 | <i class="bi bi-people"></i> 500人以上</div>
+                        <div class="enterprise-tags">
+                            <span class="tag tag-opportunity">商机客户</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="enterprise-stats">
+                    <div class="stat-item">
+                        <div class="stat-value">2</div>
+                        <div class="stat-label">商机数</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value">¥80,000</div>
+                        <div class="stat-label">预计金额</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value">-</div>
+                        <div class="stat-label">培训人数</div>
+                    </div>
+                </div>
+            </div>
+            <div class="enterprise-detail">
+                <div class="detail-item">
+                    <div class="detail-label">统一社会信用代码</div>
+                    <div class="detail-value">91500000MA6***</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">主营业务</div>
+                    <div class="detail-value">物业管理服务</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">归属销售</div>
+                    <div class="detail-value">刘主管</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">建档时间</div>
+                    <div class="detail-value">2026-01-20</div>
+                </div>
+            </div>
+            <div style="margin-top: 16px; display: flex; gap: 8px;">
+                <button class="action-btn action-btn-primary"><i class="bi bi-plus-lg"></i> 新增商机</button>
+                <button class="action-btn action-btn-secondary"><i class="bi bi-eye"></i> 查看详情</button>
+            </div>
+        </div>
+
+        <div class="enterprise-card">
+            <div class="enterprise-header">
+                <div class="enterprise-info">
+                    <div class="enterprise-logo" style="background: linear-gradient(135deg, #f59e0b, #d97706);">华</div>
+                    <div>
+                        <div class="enterprise-name">华能消防工程有限公司</div>
+                        <div class="enterprise-meta"><i class="bi bi-geo-alt"></i> 重庆市江北区 | <i class="bi bi-building"></i> 消防工程 | <i class="bi bi-people"></i> 50-200人</div>
+                        <div class="enterprise-tags">
+                            <span class="tag tag-intent">意向客户</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="enterprise-stats">
+                    <div class="stat-item">
+                        <div class="stat-value">1</div>
+                        <div class="stat-label">商机数</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value">¥35,000</div>
+                        <div class="stat-label">预计金额</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value">-</div>
+                        <div class="stat-label">培训人数</div>
+                    </div>
+                </div>
+            </div>
+            <div class="enterprise-detail">
+                <div class="detail-item">
+                    <div class="detail-label">统一社会信用代码</div>
+                    <div class="detail-value">91500000MA7***</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">主营业务</div>
+                    <div class="detail-value">消防设施工程</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">归属销售</div>
+                    <div class="detail-value">陈经理</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">建档时间</div>
+                    <div class="detail-value">2026-03-10</div>
+                </div>
+            </div>
+            <div style="margin-top: 16px; display: flex; gap: 8px;">
+                <button class="action-btn action-btn-primary"><i class="bi bi-plus-lg"></i> 新增商机</button>
+                <button class="action-btn action-btn-secondary"><i class="bi bi-eye"></i> 查看详情</button>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

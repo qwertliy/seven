@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>业务统计</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        body { background: #f5f7fa; padding: 16px; }
+        .report-tabs { display: flex; gap: 0; margin-bottom: 16px; background: #fff; border-radius: 8px; padding: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); overflow-x: auto; }
+        .report-tab { padding: 8px 16px; border-radius: 6px; font-size: 13px; cursor: pointer; transition: all 0.2s; color: #667085; white-space: nowrap; }
+        .report-tab.active { background: #4A90E2; color: #fff; font-weight: 600; }
+        .panel { display: none; }
+        .panel.active { display: block; }
+        .report-card { background: #fff; border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+        .report-title { font-size: 15px; font-weight: 600; margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        .title-left { display: flex; align-items: center; gap: 8px; }
+        .title-left i { color: #4A90E2; }
+        .metric-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-bottom: 16px; }
+        .metric-card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 14px; }
+        .metric-value { font-size: 22px; font-weight: 700; color: #1a1f36; }
+        .metric-label { font-size: 12px; color: #667085; margin-top: 4px; }
+        .metric-note { font-size: 12px; margin-top: 6px; color: #10b981; }
+        .metric-note.warn { color: #f59e0b; }
+        .grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+        .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+        .funnel { display: grid; gap: 10px; }
+        .funnel-row { display: grid; grid-template-columns: 92px 1fr 72px 82px; align-items: center; gap: 10px; }
+        .funnel-label { font-size: 13px; color: #475569; }
+        .funnel-track { height: 30px; background: #eef2f7; border-radius: 6px; overflow: hidden; }
+        .funnel-fill { height: 100%; border-radius: 6px; background: #4A90E2; color: #fff; font-size: 12px; display: flex; align-items: center; padding-left: 10px; }
+        .funnel-rate { font-size: 12px; color: #64748b; }
+        .bar-list { display: grid; gap: 12px; }
+        .bar-row { display: grid; grid-template-columns: 92px 1fr 64px; align-items: center; gap: 10px; font-size: 13px; }
+        .bar-track { height: 12px; background: #eef2f7; border-radius: 999px; overflow: hidden; }
+        .bar-fill { height: 100%; border-radius: 999px; background: #4A90E2; }
+        .stage-board { display: grid; grid-template-columns: repeat(7, minmax(132px, 1fr)); gap: 10px; overflow-x: auto; }
+        .stage-card { border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; background: #f8fafc; min-height: 110px; }
+        .stage-name { font-size: 13px; font-weight: 600; color: #1a1f36; }
+        .stage-count { font-size: 22px; font-weight: 700; margin-top: 8px; }
+        .stage-rate { font-size: 12px; color: #64748b; margin-top: 4px; }
+        .compare-list { display: grid; gap: 10px; }
+        .compare-item { display: grid; grid-template-columns: 1fr 88px 88px; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid #f0f0f0; font-size: 13px; }
+        .compare-item:last-child { border-bottom: 0; }
+        .link-btn { border: 1px solid #dbeafe; background: #eff6ff; color: #2563eb; border-radius: 6px; padding: 5px 8px; font-size: 12px; cursor: pointer; }
+        .toast-note { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #1a1f36; color: #fff; padding: 10px 14px; border-radius: 8px; font-size: 13px; display: none; z-index: 1200; box-shadow: 0 8px 24px rgba(15,23,42,0.25); }
+        @media (max-width: 1280px) {
+            .metric-grid { grid-template-columns: repeat(3, 1fr); }
+            .grid-3 { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 980px) {
+            .grid-2 { grid-template-columns: 1fr; }
+            .metric-grid { grid-template-columns: repeat(2, 1fr); }
+        }
+        @media (max-width: 680px) {
+            .metric-grid { grid-template-columns: 1fr; }
+            .funnel-row, .bar-row, .compare-item { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="page-header">
+        <div class="page-title">业务统计</div>
+        <div class="page-actions">
+            <select class="filter-select" style="width:auto;">
+                <option>今日</option>
+                <option>本周</option>
+                <option selected>本月</option>
+                <option>本季度</option>
+            </select>
+            <button class="btn btn-secondary" onclick="showToast('已生成当前统计导出任务')"><i class="bi bi-download"></i> 导出</button>
+        </div>
+    </div>
+
+    <div class="report-tabs">
+        <div class="report-tab active" data-panel="overview">经营总览</div>
+        <div class="report-tab" data-panel="lead">线索转化</div>
+        <div class="report-tab" data-panel="sales">产品销售</div>
+        <div class="report-tab" data-panel="delivery">教务交付</div>
+        <div class="report-tab" data-panel="exam">考试取证</div>
+        <div class="report-tab" data-panel="finance">财务结果</div>
+    </div>
+
+    <div class="metric-grid">
+        <div class="metric-card">
+            <div class="metric-value">1,256</div>
+            <div class="metric-label">新增线索</div>
+            <div class="metric-note">有效线索 892</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-value">71.0%</div>
+            <div class="metric-label">有效沟通率</div>
+            <div class="metric-note">较上月 +2.8%</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-value">312</div>
+            <div class="metric-label">成交订单</div>
+            <div class="metric-note">C端 286 · B端 26</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-value">¥1,268,400</div>
+            <div class="metric-label">实收金额</div>
+            <div class="metric-note">确收 ¥936,200</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-value">486</div>
+            <div class="metric-label">交付中学员</div>
+            <div class="metric-note warn">异常 37 人</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-value">71.8%</div>
+            <div class="metric-label">本期通过率</div>
+            <div class="metric-note">补考后 82.4%</div>
+        </div>
+    </div>
+
+    <div class="panel active" id="panel-overview">
+        <div class="grid-2">
+            <div class="report-card">
+                <div class="report-title">
+                    <span class="title-left"><i class="bi bi-filter-circle"></i> 客户转化漏斗</span>
+                    <button class="link-btn" onclick="openPanel('lead')">看线索明细</button>
+                </div>
+                <div class="funnel">
+                    <div class="funnel-row">
+                        <div class="funnel-label">新增线索</div>
+                        <div class="funnel-track"><div class="funnel-fill" style="width:100%;">1,256</div></div>
+                        <div>100%</div>
+                        <div class="funnel-rate">来源总量</div>
+                    </div>
+                    <div class="funnel-row">
+                        <div class="funnel-label">有效沟通</div>
+                        <div class="funnel-track"><div class="funnel-fill" style="width:71%; background:#10b981;">892</div></div>
+                        <div>71.0%</div>
+                        <div class="funnel-rate">线索有效率</div>
+                    </div>
+                    <div class="funnel-row">
+                        <div class="funnel-label">意向确认</div>
+                        <div class="funnel-track"><div class="funnel-fill" style="width:42%; background:#f59e0b;">523</div></div>
+                        <div>58.6%</div>
+                        <div class="funnel-rate">沟通转意向</div>
+                    </div>
+                    <div class="funnel-row">
+                        <div class="funnel-label">订单成交</div>
+                        <div class="funnel-track"><div class="funnel-fill" style="width:25%; background:#8b5cf6;">312</div></div>
+                        <div>59.7%</div>
+                        <div class="funnel-rate">意向转成交</div>
+                    </div>
+                    <div class="funnel-row">
+                        <div class="funnel-label">支付成功</div>
+                        <div class="funnel-track"><div class="funnel-fill" style="width:23%; background:#ef4444;">286</div></div>
+                        <div>91.7%</div>
+                        <div class="funnel-rate">成交支付率</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="report-card">
+                <div class="report-title">
+                    <span class="title-left"><i class="bi bi-mortarboard"></i> 交付与考试概览</span>
+                    <button class="link-btn" onclick="openPanel('delivery')">看交付明细</button>
+                </div>
+                <div class="stage-board">
+                    <div class="stage-card">
+                        <div class="stage-name">订单支付</div>
+                        <div class="stage-count">286</div>
+                        <div class="stage-rate">本月新增</div>
+                    </div>
+                    <div class="stage-card">
+                        <div class="stage-name">权益开通</div>
+                        <div class="stage-count">274</div>
+                        <div class="stage-rate">95.8%</div>
+                    </div>
+                    <div class="stage-card">
+                        <div class="stage-name">资料收集</div>
+                        <div class="stage-count">218</div>
+                        <div class="stage-rate">12 人超时</div>
+                    </div>
+                    <div class="stage-card">
+                        <div class="stage-name">分班排课</div>
+                        <div class="stage-count">186</div>
+                        <div class="stage-rate">9 人待分班</div>
+                    </div>
+                    <div class="stage-card">
+                        <div class="stage-name">报名考试</div>
+                        <div class="stage-count">132</div>
+                        <div class="stage-rate">4 人待回填</div>
+                    </div>
+                    <div class="stage-card">
+                        <div class="stage-name">考试通过</div>
+                        <div class="stage-count">95</div>
+                        <div class="stage-rate">71.8%</div>
+                    </div>
+                    <div class="stage-card">
+                        <div class="stage-name">证书发放</div>
+                        <div class="stage-count">68</div>
+                        <div class="stage-rate">27 本待发</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid-3">
+            <div class="report-card">
+                <div class="report-title"><span class="title-left"><i class="bi bi-share"></i> 渠道贡献</span></div>
+                <div class="bar-list">
+                    <div class="bar-row"><span>抖音</span><div class="bar-track"><div class="bar-fill" style="width:35%;"></div></div><strong>35%</strong></div>
+                    <div class="bar-row"><span>微信</span><div class="bar-track"><div class="bar-fill" style="width:28%; background:#10b981;"></div></div><strong>28%</strong></div>
+                    <div class="bar-row"><span>视频号</span><div class="bar-track"><div class="bar-fill" style="width:18%; background:#f59e0b;"></div></div><strong>18%</strong></div>
+                    <div class="bar-row"><span>转介绍</span><div class="bar-track"><div class="bar-fill" style="width:12%; background:#8b5cf6;"></div></div><strong>12%</strong></div>
+                </div>
+            </div>
+            <div class="report-card">
+                <div class="report-title"><span class="title-left"><i class="bi bi-box-seam"></i> 热销产品</span></div>
+                <div class="compare-list">
+                    <div class="compare-item"><span>消操初级基础班</span><strong>156 单</strong><button class="link-btn" onclick="go('course-product-list.html','产品套餐')">产品</button></div>
+                    <div class="compare-item"><span>消操中级冲刺班</span><strong>78 单</strong><button class="link-btn" onclick="go('course-product-list.html','产品套餐')">产品</button></div>
+                    <div class="compare-item"><span>注安精讲班</span><strong>89 单</strong><button class="link-btn" onclick="go('course-product-list.html','产品套餐')">产品</button></div>
+                </div>
+            </div>
+            <div class="report-card">
+                <div class="report-title"><span class="title-left"><i class="bi bi-exclamation-triangle"></i> 异常集中项</span></div>
+                <div class="compare-list">
+                    <div class="compare-item"><span>资料待补超时</span><strong>12</strong><button class="link-btn" onclick="go('course-delivery-list.html','服务交付')">处理</button></div>
+                    <div class="compare-item"><span>预约待确认</span><strong>28</strong><button class="link-btn" onclick="go('booking-list.html','预约记录')">处理</button></div>
+                    <div class="compare-item"><span>鉴定费待匹配</span><strong>6</strong><button class="link-btn" onclick="go('fin-appraisal-payment.html','鉴定费代付')">处理</button></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="panel" id="panel-lead">
+        <div class="grid-2">
+            <div class="report-card">
+                <div class="report-title"><span class="title-left"><i class="bi bi-person-lines-fill"></i> 线索阶段转化</span></div>
+                <div class="data-card" style="box-shadow:none;">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>渠道</th>
+                                <th>新增线索</th>
+                                <th>有效沟通</th>
+                                <th>意向客户</th>
+                                <th>成交订单</th>
+                                <th>线索成交率</th>
+                                <th>主要归属</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>抖音</td><td>440</td><td>310</td><td>178</td><td>96</td><td><span class="status-tag status-success">21.8%</span></td><td>王小明</td></tr>
+                            <tr><td>微信</td><td>352</td><td>268</td><td>162</td><td>88</td><td><span class="status-tag status-success">25.0%</span></td><td>李丽</td></tr>
+                            <tr><td>视频号</td><td>226</td><td>166</td><td>92</td><td>48</td><td><span class="status-tag status-warning">21.2%</span></td><td>张伟</td></tr>
+                            <tr><td>转介绍</td><td>151</td><td>122</td><td>76</td><td>55</td><td><span class="status-tag status-success">36.4%</span></td><td>王芳</td></tr>
+                            <tr><td>其他</td><td>87</td><td>26</td><td>15</td><td>7</td><td><span class="status-tag status-danger">8.0%</span></td><td>公海池</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="report-card">
+                <div class="report-title"><span class="title-left"><i class="bi bi-headset"></i> 顾问转化排行</span></div>
+                <div class="compare-list">
+                    <div class="compare-item"><span>王小明 · 成交 28 单</span><strong>32%</strong><button class="link-btn" onclick="go('crm-follow-list.html','跟进记录')">跟进</button></div>
+                    <div class="compare-item"><span>李丽 · 成交 24 单</span><strong>35%</strong><button class="link-btn" onclick="go('crm-follow-list.html','跟进记录')">跟进</button></div>
+                    <div class="compare-item"><span>张伟 · 成交 21 单</span><strong>28%</strong><button class="link-btn" onclick="go('crm-follow-list.html','跟进记录')">跟进</button></div>
+                    <div class="compare-item"><span>王芳 · 成交 17 单</span><strong>31%</strong><button class="link-btn" onclick="go('crm-follow-list.html','跟进记录')">跟进</button></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="panel" id="panel-sales">
+        <div class="report-card">
+            <div class="report-title"><span class="title-left"><i class="bi bi-bag-check"></i> 产品服务销售</span></div>
+            <div class="data-card" style="box-shadow:none;">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>产品/服务</th>
+                            <th>销售单数</th>
+                            <th>销售金额</th>
+                            <th>客单价</th>
+                            <th>退款单</th>
+                            <th>交付中</th>
+                            <th>完课率</th>
+                            <th>通过率</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>消防设施操作员初级基础班</td><td>156</td><td>¥436,800</td><td>¥2,800</td><td>3</td><td>142</td><td>68%</td><td>73%</td><td><button class="link-btn" onclick="go('course-product-list.html','产品套餐')">产品</button></td></tr>
+                        <tr><td>消防设施操作员中级冲刺班</td><td>78</td><td>¥312,000</td><td>¥4,000</td><td>1</td><td>71</td><td>74%</td><td>69%</td><td><button class="link-btn" onclick="go('course-product-list.html','产品套餐')">产品</button></td></tr>
+                        <tr><td>注册安全工程师精讲班</td><td>89</td><td>¥356,000</td><td>¥4,000</td><td>2</td><td>82</td><td>58%</td><td>62%</td><td><button class="link-btn" onclick="go('course-product-list.html','产品套餐')">产品</button></td></tr>
+                        <tr><td>应急救援员企业专班</td><td>26</td><td>¥163,600</td><td>¥6,292</td><td>0</td><td>26</td><td>83%</td><td>88%</td><td><button class="link-btn" onclick="go('b-project-list.html','项目管理')">项目</button></td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="grid-2">
+            <div class="report-card">
+                <div class="report-title"><span class="title-left"><i class="bi bi-pie-chart"></i> 服务项收入构成</span></div>
+                <div class="bar-list">
+                    <div class="bar-row"><span>线上课程</span><div class="bar-track"><div class="bar-fill" style="width:44%;"></div></div><strong>44%</strong></div>
+                    <div class="bar-row"><span>线下实操</span><div class="bar-track"><div class="bar-fill" style="width:28%; background:#10b981;"></div></div><strong>28%</strong></div>
+                    <div class="bar-row"><span>报名服务</span><div class="bar-track"><div class="bar-fill" style="width:16%; background:#f59e0b;"></div></div><strong>16%</strong></div>
+                    <div class="bar-row"><span>题库冲刺</span><div class="bar-track"><div class="bar-fill" style="width:12%; background:#8b5cf6;"></div></div><strong>12%</strong></div>
+                </div>
+            </div>
+            <div class="report-card">
+                <div class="report-title"><span class="title-left"><i class="bi bi-arrow-repeat"></i> 销售到交付衔接</span></div>
+                <div class="compare-list">
+                    <div class="compare-item"><span>支付后自动开通</span><strong>95.8%</strong><button class="link-btn" onclick="go('course-delivery-list.html','服务交付')">查看</button></div>
+                    <div class="compare-item"><span>支付后 24h 内分班</span><strong>86.2%</strong><button class="link-btn" onclick="go('class-list.html','班级管理')">分班</button></div>
+                    <div class="compare-item"><span>报名服务按时提交</span><strong>91.4%</strong><button class="link-btn" onclick="go('edu-lifecycle.html','生命周期管理')">节点</button></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="panel" id="panel-delivery">
+        <div class="report-card">
+            <div class="report-title"><span class="title-left"><i class="bi bi-diagram-3"></i> 教务交付阶段统计</span></div>
+            <div class="stage-board">
+                <div class="stage-card"><div class="stage-name">待开通</div><div class="stage-count">12</div><div class="stage-rate">自动开通失败 3</div></div>
+                <div class="stage-card"><div class="stage-name">资料收集</div><div class="stage-count">218</div><div class="stage-rate">完成率 82%</div></div>
+                <div class="stage-card"><div class="stage-name">分班中</div><div class="stage-count">42</div><div class="stage-rate">超时 9 人</div></div>
+                <div class="stage-card"><div class="stage-name">授课中</div><div class="stage-count">186</div><div class="stage-rate">出勤 86.4%</div></div>
+                <div class="stage-card"><div class="stage-name">报名提交</div><div class="stage-count">132</div><div class="stage-rate">回填率 94%</div></div>
+                <div class="stage-card"><div class="stage-name">考试安排</div><div class="stage-count">95</div><div class="stage-rate">补考 14 人</div></div>
+                <div class="stage-card"><div class="stage-name">证书发放</div><div class="stage-count">68</div><div class="stage-rate">待领取 27 本</div></div>
+            </div>
+        </div>
+        <div class="grid-2">
+            <div class="report-card">
+                <div class="report-title"><span class="title-left"><i class="bi bi-clipboard-data"></i> 交付异常明细</span></div>
+                <div class="data-card" style="box-shadow:none;">
+                    <table class="data-table">
+                        <thead><tr><th>异常类型</th><th>数量</th><th>平均停留</th><th>责任环节</th><th>操作</th></tr></thead>
+                        <tbody>
+                            <tr><td>资料退回待补</td><td>12</td><td>4.8 天</td><td>资料服务</td><td><button class="link-btn" onclick="go('course-delivery-list.html','服务交付')">处理</button></td></tr>
+                            <tr><td>待分班超时</td><td>9</td><td>2.1 天</td><td>班级管理</td><td><button class="link-btn" onclick="go('class-list.html','班级管理')">分班</button></td></tr>
+                            <tr><td>课节冲突</td><td>2</td><td>0.5 天</td><td>排课管理</td><td><button class="link-btn" onclick="go('schedule-list.html','排课管理')">排课</button></td></tr>
+                            <tr><td>预约待确认</td><td>28</td><td>0.6 天</td><td>预约记录</td><td><button class="link-btn" onclick="go('booking-list.html','预约记录')">确认</button></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="report-card">
+                <div class="report-title"><span class="title-left"><i class="bi bi-people"></i> 班级交付表现</span></div>
+                <div class="compare-list">
+                    <div class="compare-item"><span>消操中级 6月周末班</span><strong>91% 出勤</strong><button class="link-btn" onclick="go('class-list.html','班级管理')">班级</button></div>
+                    <div class="compare-item"><span>消操初级 6月晚间班</span><strong>88% 出勤</strong><button class="link-btn" onclick="go('class-list.html','班级管理')">班级</button></div>
+                    <div class="compare-item"><span>应急救援员企业专班</span><strong>96% 出勤</strong><button class="link-btn" onclick="go('class-list.html','班级管理')">班级</button></div>
+                    <div class="compare-item"><span>消操中级补考班</span><strong>待排课</strong><button class="link-btn" onclick="go('schedule-list.html','排课管理')">排课</button></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="panel" id="panel-exam">
+        <div class="report-card">
+            <div class="report-title"><span class="title-left"><i class="bi bi-award"></i> 考试与取证统计</span></div>
+            <div class="data-card" style="box-shadow:none;">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>工种/批次</th>
+                            <th>报名人数</th>
+                            <th>参考人数</th>
+                            <th>理论通过</th>
+                            <th>实操通过</th>
+                            <th>综合通过率</th>
+                            <th>补考人数</th>
+                            <th>证书发放</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>消防设施操作员初级 · 7月第4批</td><td>86</td><td>82</td><td>72</td><td>68</td><td><span class="status-tag status-success">82.9%</span></td><td>10</td><td>54</td><td><button class="link-btn" onclick="go('exam-score-list.html','成绩管理')">成绩</button></td></tr>
+                        <tr><td>消防设施操作员中级 · 8月第2批</td><td>64</td><td>59</td><td>48</td><td>41</td><td><span class="status-tag status-warning">69.5%</span></td><td>14</td><td>21</td><td><button class="link-btn" onclick="go('exam-score-list.html','成绩管理')">成绩</button></td></tr>
+                        <tr><td>应急救援员初级 · 企业专班</td><td>28</td><td>28</td><td>26</td><td>25</td><td><span class="status-tag status-success">89.3%</span></td><td>2</td><td>20</td><td><button class="link-btn" onclick="go('certificate-list.html','证书管理')">证书</button></td></tr>
+                        <tr><td>注册安全工程师 · 9月考期</td><td>42</td><td>待考试</td><td>-</td><td>-</td><td><span class="status-tag status-info">备考中</span></td><td>-</td><td>-</td><td><button class="link-btn" onclick="go('practice-exam-list.html','实操考试')">备考</button></td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="grid-2">
+            <div class="report-card">
+                <div class="report-title"><span class="title-left"><i class="bi bi-bar-chart-steps"></i> 通过率趋势</span></div>
+                <div class="bar-list">
+                    <div class="bar-row"><span>3月批次</span><div class="bar-track"><div class="bar-fill" style="width:64%;"></div></div><strong>64%</strong></div>
+                    <div class="bar-row"><span>4月批次</span><div class="bar-track"><div class="bar-fill" style="width:69%; background:#10b981;"></div></div><strong>69%</strong></div>
+                    <div class="bar-row"><span>5月批次</span><div class="bar-track"><div class="bar-fill" style="width:72%; background:#f59e0b;"></div></div><strong>72%</strong></div>
+                    <div class="bar-row"><span>6月批次</span><div class="bar-track"><div class="bar-fill" style="width:78%; background:#8b5cf6;"></div></div><strong>78%</strong></div>
+                </div>
+            </div>
+            <div class="report-card">
+                <div class="report-title"><span class="title-left"><i class="bi bi-file-earmark-check"></i> 证书状态</span></div>
+                <div class="compare-list">
+                    <div class="compare-item"><span>已发放</span><strong>68</strong><button class="link-btn" onclick="go('certificate-list.html','证书管理')">查看</button></div>
+                    <div class="compare-item"><span>待领取</span><strong>27</strong><button class="link-btn" onclick="go('certificate-list.html','证书管理')">处理</button></div>
+                    <div class="compare-item"><span>信息待核对</span><strong>6</strong><button class="link-btn" onclick="go('certificate-list.html','证书管理')">核对</button></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="panel" id="panel-finance">
+        <div class="grid-2">
+            <div class="report-card">
+                <div class="report-title"><span class="title-left"><i class="bi bi-wallet2"></i> 收入结果</span></div>
+                <div class="data-card" style="box-shadow:none;">
+                    <table class="data-table">
+                        <thead><tr><th>口径</th><th>金额</th><th>占比</th><th>状态</th><th>操作</th></tr></thead>
+                        <tbody>
+                            <tr><td>实收金额</td><td>¥1,268,400</td><td>100%</td><td><span class="status-tag status-success">已入账</span></td><td><button class="link-btn" onclick="go('fin-payment-ledger.html','收款流水')">流水</button></td></tr>
+                            <tr><td>确收收入</td><td>¥936,200</td><td>73.8%</td><td><span class="status-tag status-info">按规则确认</span></td><td><button class="link-btn" onclick="go('fin-revenue-confirmation.html','收入确认')">确收</button></td></tr>
+                            <tr><td>应收余额</td><td>¥486,000</td><td>38.3%</td><td><span class="status-tag status-warning">待回款</span></td><td><button class="link-btn" onclick="go('fin-receivables.html','应收账款')">应收</button></td></tr>
+                            <tr><td>鉴定费代付</td><td>¥32,800</td><td>2.6%</td><td><span class="status-tag status-warning">6 笔待匹配</span></td><td><button class="link-btn" onclick="go('fin-appraisal-payment.html','鉴定费代付')">代付</button></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="report-card">
+                <div class="report-title"><span class="title-left"><i class="bi bi-graph-up-arrow"></i> 项目利润</span></div>
+                <div class="compare-list">
+                    <div class="compare-item"><span>C端课程毛利</span><strong>58.4%</strong><button class="link-btn" onclick="go('fin-project-profit-report.html','项目利润')">利润</button></div>
+                    <div class="compare-item"><span>B端企业专班毛利</span><strong>41.7%</strong><button class="link-btn" onclick="go('fin-project-profit-report.html','项目利润')">利润</button></div>
+                    <div class="compare-item"><span>线下实操场地成本率</span><strong>22.6%</strong><button class="link-btn" onclick="go('supply-settlement-list.html','结算列表')">结算</button></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="toastNote" class="toast-note"></div>
+
+    <script>
+        document.querySelectorAll('.report-tab').forEach(tab => {
+            tab.addEventListener('click', () => openPanel(tab.getAttribute('data-panel')));
+        });
+        function openPanel(name) {
+            document.querySelectorAll('.report-tab').forEach(tab => {
+                tab.classList.toggle('active', tab.getAttribute('data-panel') === name);
+            });
+            document.querySelectorAll('.panel').forEach(panel => panel.classList.remove('active'));
+            document.getElementById('panel-' + name).classList.add('active');
+        }
+        function go(page, title) {
+            if (window.parent && window.parent !== window && typeof window.parent.loadPage === 'function') {
+                window.parent.loadPage(page, title);
+            } else {
+                location.href = page;
+            }
+        }
+        function showToast(text) {
+            const toast = document.getElementById('toastNote');
+            toast.textContent = text;
+            toast.style.display = 'block';
+            clearTimeout(window.toastTimer);
+            window.toastTimer = setTimeout(() => toast.style.display = 'none', 1800);
+        }
+    </script>
+</body>
+</html>

@@ -18,13 +18,15 @@ from app.db.base import Base
 from app.core.app import create_app
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance
 from app.models.auth import SystemLog, UnifiedPermission, UnifiedRole, UnifiedRolePermission, UnifiedUser, UnifiedUserRole
-from app.models.business import COrder, COrderFeeItem, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderProductChangeApplication, COrderRefundApplication, COrderStudentReplacementApplication, Customer, FeishuDealSuccessNotification, FinanceAppraisalFeeApplication, FinanceFundLedger, FinanceInvoiceAdjustmentRecord, FinanceInvoiceApplication, FinanceInvoiceApplicationItem, FinanceReceivable, HanlianAcademyStudentSyncRecord, Student, SystemBusinessSubject, SystemPaymentChannelConfig, SystemReceiptAccount
+from app.models.booking import StudentBookingEntitlement
+from app.models.business import COrder, COrderFeeItem, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderProductChangeApplication, COrderRefundApplication, COrderStudentReplacementApplication, Customer, FeishuDealSuccessNotification, FinanceAppraisalFeeApplication, FinanceFundLedger, FinanceInvoiceAdjustmentRecord, FinanceInvoiceApplication, FinanceInvoiceApplicationItem, FinanceInvoiceApprovalRequest, FinanceInvoiceApprovalRequestItem, FinanceReceivable, HanlianAcademyStudentSyncRecord, Student, SystemBusinessSubject, SystemPaymentChannelConfig, SystemReceiptAccount
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.education_lifecycle import EducationExamArrangement
-from app.models.product import CourseProduct, CourseProductFeeComponent
+from app.models.product import CourseProduct, CourseProductFeeComponent, CourseProductSku, CourseSku
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentNotifyPayload, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.schemas.crm import CPaymentRecordCreateRequest
 from app.schemas.admin_manage import FinanceInvoiceOnlineRedFlushRequest, FinanceInvoiceOrderApprovalSubmitRequest, FinanceInvoiceRedFlushRequest
+from app.schemas.student_portal import StudentInvoiceApplyRequest
 from app.services.chinaums_pay import (
     check_chinaums_payment_qrcode_support,
     create_appraisal_fee_advance_payment_qrcode,
@@ -36,10 +38,11 @@ from app.services.chinaums_pay import (
     refresh_chinaums_payment_qrcode,
     sync_chinaums_payment_status,
 )
-from app.services.crm_c import cancel_c_order, create_c_payment_record, list_c_order_ledger_records, list_c_payment_records, simulate_c_order_payment
+from app.services.crm_c import cancel_c_order, create_c_payment_record, ensure_c_order_effective_side_effects, list_c_order_ledger_records, list_c_payment_records, simulate_c_order_payment
 from app.services.c_order_refunds import _create_refund_fund_ledger
 from app.services.finance import create_finance_appraisal_fee_application_from_orders, handle_invoice_approval_finished, list_finance_invoice_order_candidates, online_red_flush_finance_invoice_application, preview_finance_appraisal_fee_application, red_flush_finance_invoice_application, submit_finance_invoice_order_approval_request
 from app.services.finance import create_payment_channel_config
+from app.services.student_portal_learning import resubmit_student_invoice_application
 from app.schemas.admin_manage import SystemPaymentChannelConfigSaveRequest
 
 
@@ -588,6 +591,94 @@ def _seed_paid_appraisal_order(db, *, order_no: str, student_no: str, subject_id
     )
     db.commit()
     return order
+
+
+def test_paid_order_grants_booking_entitlement_from_offline_delivery_sku() -> None:
+    """Verify paid orders grant booking rights from OFFLINE_BOOKING delivery SKUs."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        product = CourseProduct(
+            product_name="可线下约课产品",
+            product_code="CPBOOK5",
+            certificate_id=1,
+            product_type="CERT_SERVICE",
+            sales_channel="ONLINE",
+            sale_price=1280,
+            base_price=1280,
+            original_price=1280,
+            status="ACTIVE",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        sku = CourseSku(
+            sku_code="SKUCERTKXXYK5CBOOK",
+            sku_name="可线下约课5次",
+            category="CERT_SERVICE",
+            delivery_template="OFFLINE_BOOKING",
+            activation_rule_type="OFFLINE_BOOKING",
+            activation_rule_config={"bookingLimitType": "LIMITED", "bookingLimitCount": 5},
+            resource_refs=[],
+            sale_mode="BUNDLE_ONLY",
+            base_price=0,
+            status="ACTIVE",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        customer = Customer(
+            customer_name="约课权益客户",
+            phone="13800001009",
+            owner_id=user.id,
+            status="DEAL",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([product, sku, customer])
+        db.flush()
+        db.add(
+            CourseProductSku(
+                product_id=product.id,
+                sku_id=sku.id,
+                quantity=1,
+                status="ACTIVE",
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        order = COrder(
+            order_no="ORDERBOOK5",
+            customer_id=customer.id,
+            owner_id=user.id,
+            customer_name=customer.customer_name,
+            phone=customer.phone,
+            product_id=product.id,
+            product_name=product.product_name,
+            amount=1280,
+            paid_amount=1280,
+            payment_status="PAID",
+            status="PAID",
+            paid_at=datetime.now(UTC).isoformat(),
+            order_effect_status="VALID",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add(order)
+        db.flush()
+
+        student = ensure_c_order_effective_side_effects(db, order, user, source="PAYMENT_PAID")
+        db.commit()
+
+        entitlement = db.query(StudentBookingEntitlement).filter(StudentBookingEntitlement.order_id == order.id).one()
+        assert student is not None
+        assert entitlement.student_id == student.id
+        assert entitlement.total_count == 5
+        assert entitlement.status == "ACTIVE"
+    finally:
+        db.close()
 
 
 def test_local_payment_status_does_not_call_gateway(monkeypatch) -> None:
@@ -1391,6 +1482,145 @@ def test_submit_invoice_approval_request_keeps_selected_candidates_initialized()
 
         assert result["sourceNo"] == order.order_no
         assert result["invoiceSubjectName"] == "支付主体1"
+    finally:
+        db.close()
+
+
+def test_student_invoice_resubmit_reuses_rejected_request_no() -> None:
+    """Verify rejected student invoice resubmission keeps the original request number."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        _grant_permissions(db, user, "crm:c-deal:invoice-apply")
+        _seed_invoice_approval_definition(db, user.id)
+        _seed_business_subject(db, 1, "支付主体1")
+        student = Student(
+            student_no="STU202607100001",
+            student_name="张三",
+            phone="13800138000",
+            student_status="ACTIVE",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        customer = Customer(
+            customer_name="张三",
+            phone=student.phone,
+            owner_id=user.id,
+            status="DEAL",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([student, customer])
+        db.flush()
+        order = COrder(
+            order_no="CO202607100001",
+            customer_id=customer.id,
+            student_id=student.id,
+            owner_id=user.id,
+            customer_name=customer.customer_name,
+            phone=customer.phone,
+            product_id=1,
+            product_name="消防设施操作员精品班",
+            amount=1000,
+            paid_amount=1000,
+            payment_status="PAID",
+            status="PAID",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add(order)
+        db.flush()
+        request = FinanceInvoiceApprovalRequest(
+            request_no="KPSQ202607100001",
+            application_mode="SINGLE",
+            source_type="C_ORDER",
+            source_table="c_orders",
+            source_id=order.id,
+            source_no=order.order_no,
+            order_id=order.id,
+            customer_id=customer.id,
+            student_id=student.id,
+            invoice_title="旧抬头",
+            title_type="PERSONAL",
+            person_id_no="110101199001011234",
+            invoice_type="NORMAL",
+            buyer_email="old@example.com",
+            buyer_mobile=student.phone,
+            invoice_subject_id=1,
+            invoice_subject_name="支付主体1",
+            received_amount=1000,
+            issued_amount=0,
+            approving_amount=0,
+            available_amount=1000,
+            requested_amount=100,
+            approval_status="APPROVAL_REJECTED",
+            applicant_id=user.id,
+            owner_id=user.id,
+            source_snapshot={"tax": {"invoiceTitle": "旧抬头"}},
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+            remark="旧备注",
+        )
+        db.add(request)
+        db.flush()
+        db.add(
+            FinanceInvoiceApprovalRequestItem(
+                request_id=request.id,
+                item_type="ORDER",
+                source_table="c_orders",
+                source_id=order.id,
+                source_no=order.order_no,
+                order_id=order.id,
+                order_no=order.order_no,
+                student_id=student.id,
+                student_name_snapshot=student.student_name,
+                phone_snapshot=student.phone,
+                customer_id=customer.id,
+                customer_name_snapshot=customer.customer_name,
+                product_id=order.product_id,
+                product_name_snapshot=order.product_name,
+                received_amount=1000,
+                issued_amount=0,
+                approving_amount=0,
+                available_amount=1000,
+                requested_amount=100,
+                is_deleted=False,
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        db.commit()
+
+        result = resubmit_student_invoice_application(
+            db,
+            student,
+            order.id,
+            request.id,
+            StudentInvoiceApplyRequest.model_validate(
+                {
+                    "invoiceTitle": "新抬头",
+                    "titleType": "PERSONAL",
+                    "personIdNo": "110101199001019999",
+                    "buyerEmail": "new@example.com",
+                    "invoiceContent": "培训费",
+                    "requestedAmount": 300,
+                }
+            ),
+        )
+
+        db.refresh(request)
+        assert result["applicationNo"] == "KPSQ202607100001"
+        assert result["id"] == request.id
+        assert request.request_no == "KPSQ202607100001"
+        assert request.invoice_title == "新抬头"
+        assert float(request.requested_amount) == 300
+        assert request.approval_status in {"APPROVING", "APPROVED"}
+        assert request.approval_instance_id is not None
+        assert db.query(FinanceInvoiceApprovalRequest).count() == 1
     finally:
         db.close()
 
