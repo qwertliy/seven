@@ -96,6 +96,7 @@ type COrderApprovalSnapshotItem = {
   channelBasePrice?: number;
   applicationReason?: string;
   serviceFirstReason?: string;
+  serviceFirstAttachmentFiles?: FileAsset[];
 };
 
 type ContractProductSnapshotItem = {
@@ -1236,6 +1237,8 @@ function ApprovalDetailDrawer({
         "order_ids",
         "orderNos",
         "order_nos",
+        "serviceFirstAttachmentFiles",
+        "service_first_attachment_files",
         ...(isCrmContractApproval(instance) ? ["attachments", "products"] : []),
         "changeSummary",
         "diffItems",
@@ -1460,6 +1463,14 @@ function ApprovalDetailDrawer({
       instance?.snapshotJson?.attachment_files;
     return isFileAssetList(value) ? value : [];
   }, [instance]);
+  const serviceFirstAttachmentFiles = useMemo(() => {
+    const value =
+      instance?.snapshotJson?.serviceFirstAttachmentFiles ||
+      instance?.snapshotJson?.service_first_attachment_files;
+    return isFileAssetList(value) ? value : [];
+  }, [instance]);
+  const previewBizId =
+    instance?.bizType === "crm_c_service_first" ? instance.id : instance?.bizId;
   const contractProducts = useMemo(() => {
     const value = instance?.snapshotJson?.products;
     return isContractProductList(value) ? value : [];
@@ -2963,6 +2974,31 @@ function ApprovalDetailDrawer({
                       />
                     </div>
                   ) : null}
+                  {instance?.bizType === "crm_c_service_first" &&
+                  serviceFirstAttachmentFiles.length > 0 ? (
+                    <div className="rounded-[8px] border border-[#e7edf5] bg-white">
+                      <div className="flex items-center justify-between border-b border-[#e7edf5] px-4 py-3">
+                        <span className="text-sm font-semibold text-slate-900">
+                          申请附件
+                        </span>
+                        <span className="text-xs text-slate-400">
+                          {serviceFirstAttachmentFiles.length} 项
+                        </span>
+                      </div>
+                      <DataTable<ApprovalSnapshotFileItem>
+                        rowKey={(record, index) =>
+                          record.key ||
+                          record.url ||
+                          `${record.name || "service-first-file"}-${index}`
+                        }
+                        size="small"
+                        columns={approvalFileColumns}
+                        dataSource={serviceFirstAttachmentFiles}
+                        pagination={false}
+                        scroll={{ x: 900 }}
+                      />
+                    </div>
+                  ) : null}
                   {isCrmContractApproval(instance) &&
                   contractProducts.length > 0 ? (
                     <div className="rounded-[8px] border border-[#e7edf5] bg-white">
@@ -3310,7 +3346,7 @@ function ApprovalDetailDrawer({
         file={previewFile}
         files={previewFiles}
         bizType={instance?.bizType}
-        bizId={instance?.bizId}
+        bizId={previewBizId}
         onClose={() => {
           setPreviewFile(null);
           setPreviewFiles([]);

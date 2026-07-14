@@ -2392,6 +2392,7 @@ def _build_c_service_first_snapshot(db: Session, item: COrder, applicant: Unifie
         "dealPayMethod": item.deal_pay_method,
         "channelName": db.query(SystemOrderChannel.channel_name).filter(SystemOrderChannel.id == item.channel_id).scalar() if item.channel_id else None,
         "serviceFirstReason": item.service_first_reason,
+        "serviceFirstAttachmentFiles": item.service_first_attachment_files or [],
         "ownerName": owner_name,
         "applicantName": applicant.real_name,
     }

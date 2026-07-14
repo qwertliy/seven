@@ -235,6 +235,8 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "feeDiffItems": "费用差额明细",
     "serviceFirstReason": "申请原因",
     "service_first_reason": "申请原因",
+    "serviceFirstAttachmentFiles": "申请附件",
+    "service_first_attachment_files": "申请附件",
     "dealPayMethod": "支付方式",
     "deal_pay_method": "支付方式",
     "approvalBasePrice": "审批底价",
@@ -754,7 +756,15 @@ def format_snapshot_value(key: Any, value: Any) -> str:
                 for index, item in enumerate(value)
                 if isinstance(item, dict)
             )
-        if field_key in {"attachments", "unableRecoverRebateFiles", "unable_recover_rebate_files"}:
+        if field_key in {
+            "attachments",
+            "attachmentFiles",
+            "attachment_files",
+            "serviceFirstAttachmentFiles",
+            "service_first_attachment_files",
+            "unableRecoverRebateFiles",
+            "unable_recover_rebate_files",
+        }:
             return "；".join(
                 _format_file_asset_item(item, index)
                 for index, item in enumerate(value)

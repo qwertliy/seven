@@ -1526,6 +1526,7 @@ export type CConfirmDealPayload = {
   fundLedgerAllocatedAmount?: number;
   serviceFirst?: boolean;
   serviceFirstReason?: string;
+  serviceFirstAttachmentFiles?: FileAsset[];
   selectedFeeComponentIds?: number[];
   trainingFeeAmount?: number;
   contractTemplateId?: number;

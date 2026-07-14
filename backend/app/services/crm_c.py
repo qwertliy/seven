@@ -923,6 +923,46 @@ def _normalize_text(value: str | None) -> str | None:
     return normalized or None
 
 
+def _normalize_file_assets(files: object | None) -> list[dict[str, Any]]:
+    """Normalize uploaded file assets before storing them in JSON fields."""
+    if not isinstance(files, list):
+        return []
+    allowed_keys = {
+        "name",
+        "key",
+        "url",
+        "size",
+        "type",
+        "hash",
+        "provider",
+        "visibility",
+        "uploadedAt",
+        "uploadedBy",
+    }
+    normalized: list[dict[str, Any]] = []
+    for file_asset in files:
+        if not isinstance(file_asset, dict):
+            continue
+        key = _normalize_text(file_asset.get("key"))
+        if not key:
+            continue
+        payload = {name: file_asset.get(name) for name in allowed_keys if file_asset.get(name) is not None}
+        payload["key"] = key
+        normalized.append(payload)
+    return normalized
+
+
+def _file_asset_keys(files: object | None) -> set[str]:
+    """Collect storage keys from serialized file assets."""
+    if not isinstance(files, list):
+        return set()
+    return {
+        str(file_asset.get("key") or "")
+        for file_asset in files
+        if isinstance(file_asset, dict) and file_asset.get("key")
+    }
+
+
 def _mask_account_no(value: str | None) -> str | None:
     """Mask one receipt account number for list and snapshot display."""
     normalized = re.sub(r"\s+", "", value or "")
@@ -6972,6 +7012,29 @@ def _assert_c_order_access(db: Session, current_user: UnifiedUser, order: COrder
     )
 
 
+def assert_c_service_first_file_access(db: Session, approval_instance_id: int, key: str, current_user: UnifiedUser) -> None:
+    """Validate whether the current user can read one service-first approval attachment."""
+    from app.models.approval import ApprovalInstance
+
+    row = (
+        db.query(ApprovalInstance, COrder)
+        .join(COrder, ApprovalInstance.biz_id == COrder.id)
+        .filter(
+            ApprovalInstance.id == approval_instance_id,
+            ApprovalInstance.biz_type == "crm_c_service_first",
+            ApprovalInstance.is_deleted.is_(False),
+            COrder.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if row is None:
+        raise AppError("APPROVAL-C-SERVICE-FIRST-404", "先服务后收费审批不存在", 404)
+    _instance, order = row
+    _assert_c_order_access(db, current_user, order)
+    if key not in _file_asset_keys(order.service_first_attachment_files):
+        raise AppError("STORAGE-FILE-FORBIDDEN-001", "文件不属于当前业务记录", 403)
+
+
 def _scope_visible_user_ids_from_payload(db: Session, current_user: UnifiedUser, scope: dict[str, Any]) -> set[int] | None:
     """Convert one resolved operation scope into related user IDs."""
     scope_type = scope.get("type")
@@ -7760,6 +7823,7 @@ def confirm_c_deal(
     is_free_service = deal_pay_method == "FREE_SERVICE"
     service_first = bool(payload.service_first)
     service_first_reason = _normalize_text(payload.service_first_reason or payload.remark)
+    service_first_attachment_files = _normalize_file_assets(payload.service_first_attachment_files)
     if is_free_service and not _normalize_text(payload.remark):
         raise AppError("CRM-C-DEAL-FREE-SERVICE-REASON-001", "免费服务必须在备注中填写申请原因", 400)
     if service_first:
@@ -7767,6 +7831,8 @@ def confirm_c_deal(
             raise AppError("CRM-C-DEAL-SERVICE-FIRST-001", "免费服务不能同时申请先服务后收费", 400)
         if not service_first_reason:
             raise AppError("CRM-C-DEAL-SERVICE-FIRST-002", "先服务后收费必须填写申请原因", 400)
+        if len(service_first_attachment_files) > 10:
+            raise AppError("CRM-C-DEAL-SERVICE-FIRST-ATTACHMENT-001", "先服务后收费申请附件不能超过10个", 400)
     if deal_pay_method in LEDGER_DEAL_PAY_METHODS and not service_first and payload.fund_ledger_id is None and not payload.skip_fund_ledger_link:
         raise AppError("CRM-C-DEAL-FUND-LEDGER-007", "当前支付方式必须选择关联收款流水", 400)
     if payload.fund_ledger_id is not None:
@@ -7929,6 +7995,7 @@ def confirm_c_deal(
         service_first=service_first,
         service_first_approval_status="PENDING_APPROVAL" if service_first else None,
         service_first_reason=service_first_reason if service_first else None,
+        service_first_attachment_files=service_first_attachment_files if service_first else [],
         source_type=payload.source_type,
         source_id=payload.source_id,
         channel_id=channel.id if channel else None,
@@ -8137,6 +8204,7 @@ def confirm_c_deal(
             "freeServiceApprovalInstanceId": free_service_approval_instance.id if free_service_approval_instance else None,
             "serviceFirst": service_first,
             "serviceFirstApprovalInstanceId": service_first_approval_instance.id if service_first_approval_instance else None,
+            "serviceFirstAttachmentFileCount": len(service_first_attachment_files) if service_first else 0,
             "selectedFeeComponentIds": sorted(selected_fee_component_ids) if selected_fee_component_ids is not None else None,
             "trainingFeeAmount": str(training_fee_amount) if training_fee_amount is not None else None,
         },
