@@ -14,6 +14,7 @@ from app.schemas.booking import (
     EducationAutoScheduleRuleCreateRequest,
     EducationAutoScheduleRuleUpdateRequest,
     EducationClassAssignmentBatchAssignRequest,
+    EducationClassAssignmentBatchConfirmRequest,
     EducationClassAssignmentBatchRetryRequest,
     EducationClassAssignmentBackfillRequest,
     EducationClassCreateRequest,
@@ -41,6 +42,7 @@ from app.services.booking import (
     confirm_schedules,
     backfill_unassigned_effective_orders,
     batch_assign_class_assignment_records,
+    batch_confirm_class_assignment_records,
     build_class_student_import_template_workbook,
     confirm_class_student_import,
     create_auto_schedule_rule,
@@ -799,6 +801,17 @@ def batch_assign_class_assignment_records_route(
 ):
     """Assign multiple automatic class assignment records to one class."""
     return success_response(batch_assign_class_assignment_records(db, payload, current_user), get_request_id())
+
+
+@router.post("/education/class-assignments/batch-confirm")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:class-assignment:batch-confirm", default_content="确认接收分班")
+def batch_confirm_class_assignment_records_route(
+    payload: EducationClassAssignmentBatchConfirmRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class-assignment:batch-confirm")),
+):
+    """Confirm multiple pending class assignment records into the assigned state."""
+    return success_response(batch_confirm_class_assignment_records(db, payload, current_user), get_request_id())
 
 
 @router.post("/education/class-assignments/backfill")
