@@ -1784,7 +1784,7 @@ function CDealListPage() {
                   disabled={
                     !selectedOrders.some(
                       (order) =>
-                        order.dealPayMethod === "BANK_TRANSFER" &&
+                        ["SCAN_PAY", "BANK_TRANSFER"].includes(order.dealPayMethod || "") &&
                         order.paymentStatus === "UNPAID",
                     )
                   }
@@ -2177,7 +2177,7 @@ function CDealListPage() {
       <COrderFundLedgerApprovalModal
         open={fundLedgerApprovalOpen}
         orders={selectedOrders.filter(
-          (order) => order.dealPayMethod === "BANK_TRANSFER",
+          (order) => ["SCAN_PAY", "BANK_TRANSFER"].includes(order.dealPayMethod || ""),
         )}
         onClose={() => setFundLedgerApprovalOpen(false)}
         onSubmitted={async () => {
@@ -2263,7 +2263,7 @@ function CDealListPage() {
             } else if (
               !shouldWaitApproval &&
               result.order.paymentStatus === "PARTIAL" &&
-              ["ONLINE", "SCAN_PAY"].includes(result.order.dealPayMethod || payload.dealPayMethod || "ONLINE")
+              (result.order.dealPayMethod || payload.dealPayMethod || "ONLINE") === "ONLINE"
             ) {
               void openPaymentOrder(result.order);
             } else {
@@ -2272,7 +2272,7 @@ function CDealListPage() {
                   openOrder: {
                     ...result.order,
                     paymentBusinessSubjectId:
-                      payload.dealPayMethod !== "BANK_TRANSFER" &&
+                      !["SCAN_PAY", "BANK_TRANSFER"].includes(payload.dealPayMethod || "") &&
                       payload.dealPayMethod !== "FREE_SERVICE"
                         ? payload.businessSubjectId
                         : undefined,

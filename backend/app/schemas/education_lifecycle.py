@@ -185,5 +185,12 @@ class ExamScoreAttemptSaveRequest(BaseModel):
     subjects: list[ExamScoreSubjectSaveRequest] = Field(default_factory=list)
 
 
+class ExamScoreAttemptDeleteRequest(BaseModel):
+    round_no: int = Field(alias="roundNo", ge=1)
+    payment_no: int | None = Field(default=None, alias="paymentNo", ge=1)
+    attempt_no: int = Field(alias="attemptNo", ge=1)
+
+
 class ExamScoreSaveRequest(BaseModel):
     batches: list[ExamScoreAttemptSaveRequest] = Field(default_factory=list)
+    deleted_attempts: list[ExamScoreAttemptDeleteRequest] = Field(default_factory=list, alias="deletedAttempts")

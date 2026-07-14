@@ -1500,6 +1500,13 @@ function ApprovalDetailDrawer({
       objectValue(studentReplacementDetail?.application?.beforeSnapshot?.order),
     [studentReplacementDetail],
   );
+  const replacementSourceStudentSnapshot = useMemo(
+    () =>
+      objectValue(
+        studentReplacementDetail?.application?.beforeSnapshot?.student,
+      ),
+    [studentReplacementDetail],
+  );
   const replacementTargetSnapshot = useMemo(
     () =>
       objectValue(
@@ -2275,7 +2282,11 @@ function ApprovalDetailDrawer({
             "",
           )}
           idCardNo={textValue(
-            sourceOrderDetail?.idCardNo || replacementSourceSnapshot.idCardNo,
+            sourceOrderDetail?.idCardNo ||
+              replacementSourceSnapshot.idCardNo ||
+              replacementSourceSnapshot.id_card_no ||
+              replacementSourceStudentSnapshot.idCardNo ||
+              replacementSourceStudentSnapshot.id_card_no,
             "",
           )}
           productName={

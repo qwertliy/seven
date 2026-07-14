@@ -45,7 +45,7 @@ export function canShowCOrderOnlinePay(order?: COrderItem | null) {
   if (order.status === "FREE_SERVICE") return false;
   if (order.paymentStatus === "PAID" || order.paymentStatus === "FREE_SERVICE") return false;
   if (!PAYABLE_ORDER_STATUSES.has(order.status)) return false;
-  return ["ONLINE", "SCAN_PAY"].includes(order.dealPayMethod || "ONLINE");
+  return (order.dealPayMethod || "ONLINE") === "ONLINE";
 }
 
 /**
@@ -58,11 +58,11 @@ export function orderForAutoOnlinePayment(order: COrderItem, payload: CConfirmDe
     ...order,
     dealPayMethod,
     paymentBusinessSubjectId:
-      dealPayMethod !== "BANK_TRANSFER" && dealPayMethod !== "FREE_SERVICE"
+      !["SCAN_PAY", "BANK_TRANSFER", "FREE_SERVICE"].includes(dealPayMethod)
         ? payload.businessSubjectId || order.paymentBusinessSubjectId
         : order.paymentBusinessSubjectId,
   };
-  if (!["ONLINE", "SCAN_PAY"].includes(dealPayMethod)) return null;
+  if (dealPayMethod !== "ONLINE") return null;
   return canShowCOrderOnlinePay(nextOrder) ? nextOrder : null;
 }
 
@@ -186,7 +186,7 @@ export function canApplyCOrderAnyInvoice(order: COrderItem) {
  * Return whether a C-end order can be selected for fund-ledger link actions.
  */
 export function canSelectCOrderForFundLedgerLink(order: COrderItem) {
-  return order.dealPayMethod === "BANK_TRANSFER" && order.paymentStatus === "UNPAID" && !CANCELLED_ORDER_STATUSES.has(order.status || "");
+  return ["SCAN_PAY", "BANK_TRANSFER"].includes(order.dealPayMethod || "") && order.paymentStatus === "UNPAID" && !CANCELLED_ORDER_STATUSES.has(order.status || "");
 }
 
 /**
