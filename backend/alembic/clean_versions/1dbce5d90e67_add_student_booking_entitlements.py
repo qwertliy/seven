@@ -15,7 +15,69 @@ branch_labels = None
 depends_on = None
 
 
+ENTITLEMENT_TABLE = "student_booking_entitlements"
+ENTITLEMENT_LOG_TABLE = "student_booking_entitlement_logs"
+BOOKING_COLUMNS = {
+    "entitlement_id",
+    "freeze_log_id",
+    "consume_log_id",
+    "release_log_id",
+    "booking_cost_count",
+    "cancel_deadline_at",
+    "cancel_policy_snapshot",
+    "approval_mode",
+    "rejected_at",
+    "rejected_by",
+    "reject_reason",
+}
+BOOKING_FOREIGN_KEYS = {
+    "fk_education_booking_records_entitlement_id",
+    "fk_education_booking_records_freeze_log_id",
+    "fk_education_booking_records_consume_log_id",
+    "fk_education_booking_records_release_log_id",
+    "fk_education_booking_records_rejected_by",
+}
+
+
+def _structure_already_installed(connection) -> bool:
+    """Return whether the complete booking entitlement structure already exists."""
+    inspector = sa.inspect(connection)
+    table_names = set(inspector.get_table_names())
+    if not {ENTITLEMENT_TABLE, ENTITLEMENT_LOG_TABLE}.issubset(table_names):
+        return False
+    booking_columns = {column["name"] for column in inspector.get_columns("education_booking_records")}
+    booking_foreign_keys = {
+        foreign_key.get("name")
+        for foreign_key in inspector.get_foreign_keys("education_booking_records")
+    }
+    return BOOKING_COLUMNS.issubset(booking_columns) and BOOKING_FOREIGN_KEYS.issubset(booking_foreign_keys)
+
+
+def _refresh_existing_comments(connection) -> None:
+    """Refresh Chinese comments when the shared database already has the structure."""
+    if connection.dialect.name != "postgresql":
+        return
+    op.execute(sa.text("COMMENT ON TABLE student_booking_entitlements IS '学员约课权益账户表'"))
+    op.execute(sa.text("COMMENT ON TABLE student_booking_entitlement_logs IS '学员约课权益流水表'"))
+
+
+def _ensure_booking_config() -> None:
+    """Ensure the built-in free-cancellation configuration exists."""
+    op.execute(
+        """
+        INSERT INTO system_configs (config_key, config_value, config_name, status, is_encrypted, created_by, updated_by, remark)
+        VALUES ('education.booking.free_cancel_before_hours', '24', '约课免费取消提前小时数', 'ACTIVE', false, 1, 1, '学员端约课取消规则，开课前达到该小时数取消释放权益')
+        ON CONFLICT (config_key) DO NOTHING
+        """
+    )
+
+
 def upgrade() -> None:
+    connection = op.get_bind()
+    if _structure_already_installed(connection):
+        _refresh_existing_comments(connection)
+        _ensure_booking_config()
+        return
     op.create_table(
         "student_booking_entitlements",
         sa.Column("student_id", sa.Integer(), nullable=False, comment="学员ID"),
@@ -106,13 +168,7 @@ def upgrade() -> None:
     op.create_foreign_key("fk_education_booking_records_release_log_id", "education_booking_records", "student_booking_entitlement_logs", ["release_log_id"], ["id"])
     op.create_foreign_key("fk_education_booking_records_rejected_by", "education_booking_records", "unified_users", ["rejected_by"], ["id"])
 
-    op.execute(
-        """
-        INSERT INTO system_configs (config_key, config_value, config_name, status, is_encrypted, created_by, updated_by, remark)
-        VALUES ('education.booking.free_cancel_before_hours', '24', '约课免费取消提前小时数', 'ACTIVE', false, 1, 1, '学员端约课取消规则，开课前达到该小时数取消释放权益')
-        ON CONFLICT (config_key) DO NOTHING
-        """
-    )
+    _ensure_booking_config()
 
 
 def downgrade() -> None:

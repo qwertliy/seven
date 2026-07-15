@@ -759,6 +759,17 @@ def seed_initial_data(db: Session) -> None:
     permissions = [
         # ── Top-level MENU nodes ──────────────────────────────────────
         ("dashboard:view",     "数据看板",   "MENU",   "/dashboard",          "Dashboard",   None,              0),
+        ("operation:management:menu", "运营管理", "MENU", None, None, None, 70),
+        (
+            "operation:notification:menu",
+            "消息通知",
+            "MENU",
+            "/operation/notifications",
+            "OperationNotifications",
+            "operation:management:menu",
+            30,
+        ),
+        ("operation:notification:view", "查看消息通知", "VIEW", None, None, "operation:notification:menu", 0),
         ("crm:c-lead",         "C端线索",    "MENU",   None,                  None,          None,              11),
         (
             "crm:c-lead:list",
@@ -1529,7 +1540,7 @@ def seed_initial_data(db: Session) -> None:
         ("education:teacher:create", "新增讲师", "BUTTON", None, None, "education:teacher:menu", 1),
         ("education:teacher:update", "编辑讲师", "BUTTON", None, None, "education:teacher:menu", 2),
         ("education:teacher:delete", "删除讲师", "BUTTON", None, None, "education:teacher:menu", 3),
-        ("notification:view", "通知中心", "MENU", "/notifications", "Notifications", None, 45),
+        ("notification:view", "通知中心", "MENU", "/notifications", "Notifications", None, 1),
         ("edu:chrome_plugin", "Chrome插件", "BUTTON", None, None, "education:menu", 1),
         ("education:student:group", "学员管理", "MENU", None, None, "education:menu", 10),
         (
@@ -1884,6 +1895,9 @@ def seed_initial_data(db: Session) -> None:
         ("reminder:task:done", "完成提醒任务", "BUTTON", None, None, "notification:view", 24),
         ("reminder:task:dispatch", "触发提醒扫描", "BUTTON", None, None, "notification:view", 25),
         ("notification:read", "标记消息已读", "BUTTON", None, None, "notification:view", 1),
+        ("operation:notification:create", "新建消息通知", "BUTTON", None, None, "operation:notification:menu", 1),
+        ("operation:notification:update", "编辑消息通知", "BUTTON", None, None, "operation:notification:menu", 2),
+        ("operation:notification:send", "发送消息通知", "BUTTON", None, None, "operation:notification:menu", 3),
         # ── B-end CRM button children ────────────────────────────────
         ("crm:enterprise:create", "新建企业", "BUTTON", None, None, "crm:enterprise", 1),
         ("crm:enterprise:update", "编辑企业", "BUTTON", None, None, "crm:enterprise", 2),

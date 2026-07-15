@@ -5,6 +5,17 @@ class ResetPasswordRequest(BaseModel):
     new_password: str = Field(alias="newPassword", min_length=6, max_length=128)
 
 
+class OperationNotificationSaveRequest(BaseModel):
+    """Validate one operation notification draft or immediate-send request."""
+
+    title: str = Field(min_length=1, max_length=255)
+    message_type: str = Field(alias="messageType", min_length=1, max_length=32)
+    content: str = Field(min_length=1, max_length=5000)
+    target_type: str = Field(alias="targetType", min_length=1, max_length=32)
+    target_user_ids: list[int] = Field(default_factory=list, alias="targetUserIds", max_length=10000)
+    link_url: str | None = Field(default=None, alias="linkUrl", max_length=500)
+
+
 class AssignRolePermissionsRequest(BaseModel):
     permission_ids: list[int] = Field(default_factory=list, alias="permissionIds")
 

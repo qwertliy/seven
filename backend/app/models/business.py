@@ -191,6 +191,30 @@ class NotificationDeliveryLog(AuditMixin, Base):
     retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
+class OperationNotification(AuditMixin, Base):
+    __tablename__ = "operation_notifications"
+    __table_args__ = (
+        UniqueConstraint("notice_no", name="uq_operation_notifications_notice_no"),
+        {"comment": "运营消息通知任务表"},
+    )
+
+    notice_no: Mapped[str] = mapped_column(String(64), nullable=False, comment="消息编号")
+    title: Mapped[str] = mapped_column(String(255), nullable=False, comment="消息标题")
+    message_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False, comment="消息类型")
+    content: Mapped[str] = mapped_column(Text, nullable=False, comment="消息内容")
+    target_type: Mapped[str] = mapped_column(String(32), nullable=False, comment="发送对象类型")
+    target_user_ids: Mapped[list[int] | None] = mapped_column(JSON, comment="指定接收用户ID列表")
+    target_summary: Mapped[str] = mapped_column(String(255), nullable=False, comment="发送对象摘要")
+    recipient_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="应发送人数")
+    status: Mapped[str] = mapped_column(String(32), index=True, default="DRAFT", nullable=False, comment="发送状态")
+    sent_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), index=True, comment="发送时间")
+    sender_id: Mapped[int | None] = mapped_column(Integer, index=True, comment="发送人ID")
+    link_url: Mapped[str | None] = mapped_column(String(500), comment="跳转链接")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否删除")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+
+
 class FeishuDealSuccessNotification(AuditMixin, Base):
     __tablename__ = "feishu_deal_success_notifications"
     __table_args__ = (UniqueConstraint("event_key", name="uq_feishu_deal_success_notifications_event_key"),)

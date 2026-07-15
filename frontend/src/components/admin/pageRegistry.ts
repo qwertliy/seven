@@ -162,6 +162,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/operation/coupons": {
     title: "优惠券管理",
   },
+  "/operation/notifications": {
+    title: "消息通知",
+  },
   "/approval/definitions": {
     title: "审批定义",
   },

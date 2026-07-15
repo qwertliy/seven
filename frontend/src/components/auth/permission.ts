@@ -94,6 +94,10 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/notifications", permission: "notification:view" },
   { path: "/operations/activities", anyOf: [] },
   { path: "/operation/coupons", permission: "operation:coupon:menu" },
+  {
+    path: "/operation/notifications",
+    permission: "operation:notification:view",
+  },
   { path: "/approval/definitions", permission: "approval:definition" },
   { path: "/approval/instances", permission: "approval:instance:view" },
   { path: "/approval/todo", permission: "approval:todo" },

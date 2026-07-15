@@ -325,7 +325,12 @@ export const navigationSections: NavigationSection[] = [
         path: "/operation/coupons",
         permission: "operation:coupon:menu",
       },
-      { label: "消息通知", icon: "bi-bell", disabled: true },
+      {
+        label: "消息通知",
+        icon: "bi-bell",
+        path: "/operation/notifications",
+        permission: "operation:notification:menu",
+      },
     ],
   },
   {
