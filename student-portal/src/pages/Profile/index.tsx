@@ -56,7 +56,7 @@ function ProfilePage() {
   return (
     <View className="profile-page">
       <StudentPageHeader title="个人资料" className="profile-header" />
-      <Toast message={toast} />
+      <Toast message={toast} duration={3000} onClose={() => setToast("")} />
       <View className="profile-hero">
         <View className="profile-hero-avatar">
           {student?.avatar ? (
