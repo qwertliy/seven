@@ -104,6 +104,39 @@ export function previewImage(url: string, urls: string[] = [url]) {
   });
 }
 
+/** Run a callback after the current render frame with a cross-end fallback. */
+export function deferFrame(callback: () => void) {
+  if (process.env.TARO_ENV === "h5" && typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(callback);
+    return;
+  }
+  setTimeout(callback, 16);
+}
+
+/** Run a delayed callback without relying on browser globals. */
+export function delay(callback: () => void, ms: number) {
+  setTimeout(callback, ms);
+}
+
+/** Open an external URL on H5, or copy it on mini program where external tabs are unavailable. */
+export function openExternalUrl(url: string, emptyMessage = "暂无可打开链接") {
+  if (!url) {
+    showToast(emptyMessage);
+    return;
+  }
+
+  if (process.env.TARO_ENV === "h5" && typeof window !== "undefined") {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+
+  void Taro.setClipboardData({
+    data: url,
+    success: () => showToast("链接已复制，请在浏览器中打开"),
+    fail: () => showToast("链接复制失败，请稍后重试"),
+  });
+}
+
 /** Resolve API base URL from Taro env. Empty string keeps H5 relative requests. */
 export function getApiBaseUrl() {
   return (process.env.TARO_APP_API_BASE_URL || "").trim().replace(/\/$/, "");

@@ -198,6 +198,23 @@ npm run lint
 
 学员端基于 Taro 4 + React + TypeScript 开发，同一套源码支持 H5 和微信小程序。
 
+当前关键技术版本：
+
+| 类型 | 依赖 | 版本 |
+| ---- | ---- | ---- |
+| 跨端框架 | `@tarojs/*` | `4.2.0` |
+| 前端框架 | `react` / `react-dom` | `^18.3.1` |
+| UI 组件库 | `@nutui/nutui-react-taro` | `^3.0.20` |
+| TypeScript | `typescript` | `^5.8.3` |
+| 构建器 | `webpack` | `^5.91.0` |
+
+UI 组件使用约定：
+
+- 学员端基础 UI 试点使用 `@nutui/nutui-react-taro`，该组件库用于 Taro React 场景，可同时构建 H5 与微信小程序。
+- 页面中优先按组件路径和组件样式路径按需引入 NutUI，避免全量引入导致 H5 / 小程序包体明显增大。
+- 业务组件仍保留项目内部封装，例如资料表单、上传字段、课程卡片、服务卡片等；NutUI 主要用于按钮、输入框、标签、信息行、弹窗、Tabs、Toast 等基础 UI。
+- 新增或改造学员端页面后，至少执行 `npm run build:h5` 和 `npm run build:weapp`，不能只以 H5 预览效果判断小程序端兼容性。
+
 ### 1. 安装依赖
 
 ```bash
