@@ -71,10 +71,10 @@ function ProfileAvatarPicker({ avatar, name, onChange }: ProfileAvatarPickerProp
         />
       ) : (
         <View className="profile-avatar-placeholder">
-          <Text className="profile-avatar-placeholder-text">{name.slice(0, 1) || "学"}</Text>
+          <Text className="iconfont icon-yonghu profile-avatar-placeholder-icon" />
         </View>
       )}
-      <Text className="profile-avatar-action">点击修改头像</Text>
+      <Text className="profile-avatar-action">{avatar ? "更换头像" : "上传头像"}</Text>
     </View>
   );
 }

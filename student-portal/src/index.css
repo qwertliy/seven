@@ -3848,12 +3848,20 @@ page {
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
 }
 
 .home-avatar-icon,
 .home-bell-icon {
   font-size: 22px;
   line-height: 1;
+}
+
+.home-avatar-image {
+  width: 48px;
+  height: 48px;
+  border-radius: 24px;
+  display: block;
 }
 
 .home-avatar-icon.iconfont,
@@ -5140,6 +5148,14 @@ page {
   align-items: center;
   justify-content: center;
   flex: 0 0 60px;
+  overflow: hidden;
+}
+
+.mine-avatar-image {
+  width: 60px;
+  height: 60px;
+  border-radius: 30px;
+  display: block;
 }
 
 .mine-avatar-icon {

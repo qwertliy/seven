@@ -62,7 +62,7 @@ function ProfilePage() {
           {student?.avatar ? (
             <Image className="profile-hero-avatar-image" src={avatarUrl || student.avatar} mode="aspectFill" />
           ) : (
-            <Text className="profile-hero-avatar-text">{student?.studentName?.slice(0, 1) || "学"}</Text>
+            <Text className="iconfont icon-yonghu profile-hero-avatar-icon" />
           )}
         </View>
         <View className="profile-hero-info">
@@ -78,7 +78,9 @@ function ProfilePage() {
               {student?.avatar ? (
                 <Image className="profile-avatar-inline-image" src={avatarUrl || student.avatar} mode="aspectFill" />
               ) : (
-                <View className="profile-avatar-inline-placeholder">{student?.studentName?.slice(0, 1) || "学"}</View>
+                <View className="profile-avatar-inline-placeholder">
+                  <Text className="iconfont icon-yonghu profile-avatar-inline-icon" />
+                </View>
               )}
               <Text className="profile-info-arrow">›</Text>
             </View>

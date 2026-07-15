@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Text, View } from "@tarojs/components";
+import { Button, Image, Text, View } from "@tarojs/components";
 import { useDidShow } from "@tarojs/taro";
 import AppPage from "@/components/AppPage";
 import StudentTabBar from "@/components/StudentTabBar";
 import Toast from "@/components/Toast";
+import { fetchCurrentStudent } from "@/api/auth";
 import { fetchStudentHome, type StudentHomePayload } from "@/api/home";
 import { isLoggedIn, readStudent } from "@/stores/authStore";
+import type { StudentUser } from "@/types/auth";
+import type { FileAsset, StudentLoginArchive } from "@/types/material";
 import { formatDateTime } from "@/utils/date";
+import { resolveFileAssetUrl } from "@/utils/fileAsset";
 import { maskPhoneNumber } from "@/utils/phone";
 import {
   getStorageText,
@@ -18,7 +22,6 @@ import {
   ROUTES,
   showToast,
 } from "@/utils/platform";
-import type { StudentLoginArchive } from "@/types/material";
 
 type HomeArchive = StudentLoginArchive & {
   statusText: string;
@@ -128,7 +131,8 @@ function EmptyServiceCard() {
 
 /** Render the student home dashboard. */
 function HomePage() {
-  const currentStudent = readStudent();
+  const [currentStudent, setCurrentStudent] = useState<StudentUser | null>(() => readStudent());
+  const [avatarUrl, setAvatarUrl] = useState("");
   const [toast, setToast] = useState("");
   const [switchVisible, setSwitchVisible] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -170,7 +174,29 @@ function HomePage() {
     };
   }, []);
 
+  useEffect(() => {
+    let mounted = true;
+    resolveFileAssetUrl(currentStudent?.avatar ? ({ key: currentStudent.avatar, name: currentStudent.studentName, visibility: "PRIVATE" } as FileAsset) : null)
+      .then((url) => {
+        if (mounted) setAvatarUrl(url);
+      })
+      .catch(() => {
+        if (mounted) setAvatarUrl("");
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [currentStudent]);
+
   useDidShow(() => {
+    const cachedStudent = readStudent();
+    if (cachedStudent) setCurrentStudent(cachedStudent);
+    fetchCurrentStudent()
+      .then(setCurrentStudent)
+      .catch(() => {
+        // Keep the existing header data when profile refresh fails.
+      });
+
     const savedArchive = getStorageText(STUDENT_PORTAL_SELECTED_ARCHIVE_KEY);
     if (savedArchive) {
       try {
@@ -224,7 +250,11 @@ function HomePage() {
         <View className="home-header">
           <View className="home-header-top">
             <View className="home-avatar" onClick={() => setSwitchVisible(true)}>
-              <Text className="iconfont icon-yonghu home-avatar-icon" />
+              {currentStudent?.avatar ? (
+                <Image className="home-avatar-image" src={avatarUrl || currentStudent.avatar} mode="aspectFill" />
+              ) : (
+                <Text className="iconfont icon-yonghu home-avatar-icon" />
+              )}
             </View>
             <View className="home-greet" onClick={() => setSwitchVisible(true)}>
               <Text className="home-greet-hi">{greetingText}</Text>

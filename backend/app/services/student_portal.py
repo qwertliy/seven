@@ -46,7 +46,6 @@ MIGRATED_BASIC_PROFILE_MATERIAL_FIELD_CODES = {
     "fire_signup_major_name",
     "fire_signup_graduation_date",
     "fire_signup_education_certificate",
-    "fire_signup_photo",
 }
 _CODE_RANDOM = SystemRandom()
 _SMS_CODES: dict[str, dict[str, Any]] = {}

@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Text, View } from "@tarojs/components";
+import { Button, Image, Text, View } from "@tarojs/components";
 import AppPage from "@/components/AppPage";
 import StudentTabBar from "@/components/StudentTabBar";
 import Toast from "@/components/Toast";
-import { logoutStudent } from "@/api/auth";
+import { fetchCurrentStudent, logoutStudent } from "@/api/auth";
 import { fetchStudentHome, type StudentHomePayload } from "@/api/home";
 import { clearAuthSession, readStudent } from "@/stores/authStore";
 import type { StudentLoginArchive } from "@/types/material";
+import type { FileAsset } from "@/types/material";
+import type { StudentUser } from "@/types/auth";
+import { resolveFileAssetUrl } from "@/utils/fileAsset";
 import { maskPhoneNumber } from "@/utils/phone";
 import {
   getStorageText,
@@ -48,7 +51,8 @@ function resolveStage(text?: string | null) {
 
 /** Render the student mine center with profile, services and account actions. */
 function MinePage() {
-  const currentStudent = readStudent();
+  const [currentStudent, setCurrentStudent] = useState<StudentUser | null>(() => readStudent());
+  const [avatarUrl, setAvatarUrl] = useState("");
   const [toast, setToast] = useState("");
   const [switchVisible, setSwitchVisible] = useState(false);
   const [payload, setPayload] = useState<StudentHomePayload | null>(null);
@@ -85,6 +89,34 @@ function MinePage() {
       mounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    fetchCurrentStudent()
+      .then((student) => {
+        if (mounted) setCurrentStudent(student);
+      })
+      .catch(() => {
+        // The home payload and cached student can still render this page.
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    resolveFileAssetUrl(currentStudent?.avatar ? ({ key: currentStudent.avatar, name: currentStudent.studentName, visibility: "PRIVATE" } as FileAsset) : null)
+      .then((url) => {
+        if (mounted) setAvatarUrl(url);
+      })
+      .catch(() => {
+        if (mounted) setAvatarUrl("");
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [currentStudent]);
 
   const activeArchive = useMemo(() => {
     const archives = payload?.archives || [];
@@ -185,7 +217,11 @@ function MinePage() {
 
           <View className="mine-user">
             <View className="mine-avatar" onClick={() => void replaceTo(ROUTES.profile)}>
-              <Text className="iconfont icon-yonghu mine-avatar-icon" />
+              {currentStudent?.avatar ? (
+                <Image className="mine-avatar-image" src={avatarUrl || currentStudent.avatar} mode="aspectFill" />
+              ) : (
+                <Text className="iconfont icon-yonghu mine-avatar-icon" />
+              )}
             </View>
             <View className="mine-user-info">
               <View className="mine-name-row">
