@@ -677,6 +677,37 @@ def test_submit_contract_creates_site_notification_for_pending_approver(monkeypa
         db.close()
 
 
+def test_approval_instance_list_keyword_matches_instance_no(monkeypatch) -> None:
+    """Verify approval instance list keyword search supports approval instance numbers."""
+    db = _db_session()
+    try:
+        monkeypatch.setattr("app.services.approval_engine.is_feishu_approval_enabled", lambda: False)
+        applicant, _manager, _general_manager = _seed_approval_contract_flow(db)
+        instance = submit_contract_for_approval(
+            db,
+            contract_id=1,
+            operator=applicant,
+            submit_source="MANUAL",
+            comment="提交审批",
+        )
+
+        items, total = list_approval_instances(
+            db,
+            biz_type=None,
+            status=None,
+            applicant_id=None,
+            keyword=instance.instance_no,
+            page=1,
+            page_size=10,
+            current_user=None,
+        )
+
+        assert total == 1
+        assert [item["id"] for item in items] == [instance.id]
+    finally:
+        db.close()
+
+
 def test_approval_detail_includes_not_yet_created_approval_nodes(monkeypatch) -> None:
     """Verify approval detail previews downstream approval nodes before runtime tasks are created."""
     db = _db_session()

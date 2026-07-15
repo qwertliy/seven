@@ -66,6 +66,7 @@ from app.schemas.booking import (
     EducationBookingHandleRequest,
     EducationClassCreateRequest,
     EducationClassAssignmentBatchAssignRequest,
+    EducationClassAssignmentBatchConfirmRequest,
     EducationClassAssignmentBatchRetryRequest,
     EducationClassAssignmentBackfillRequest,
     EducationClassAssignmentIgnoreRequest,
@@ -144,13 +145,14 @@ AUTO_SCHEDULE_RULE_PERMISSIONS = [
     ("education:class-assignment:menu", "分班管理", "MENU", "/education/class-assignments", "EducationClassAssignmentList", "education:class:group", 3),
     ("education:class-assignment:retry", "重试自动分班", "BUTTON", None, None, "education:class-assignment:menu", 1),
     ("education:class-assignment:batch-assign", "班主任分配", "BUTTON", None, None, "education:class-assignment:menu", 2),
-    ("education:class-assignment:backfill", "补偿未分班订单", "BUTTON", None, None, "education:class-assignment:menu", 3),
+    ("education:class-assignment:batch-confirm", "确认接收分班", "BUTTON", None, None, "education:class-assignment:menu", 3),
+    ("education:class-assignment:backfill", "补偿未分班订单", "BUTTON", None, None, "education:class-assignment:menu", 4),
 ]
 
 CLASS_GENERATION_METHODS = {"MANUAL", "RULE", "SYSTEM"}
 CLASS_STATUSES = {"ACTIVE", "DISABLED"}
 CLASS_RULE_STATUSES = {"ACTIVE", "DISABLED"}
-CLASS_ASSIGNMENT_STATUSES = {"SUCCESS", "FAILED", "IGNORED"}
+CLASS_ASSIGNMENT_STATUSES = {"SUCCESS", "FAILED", "IGNORED", "PENDING_CONFIRM"}
 CLASS_STUDENT_IMPORT_HEADERS = ["学员名称", "身份证号", "证书名称"]
 EDUCATION_CLASS_SCOPE_MODULE = "education:class:view"
 OFFLINE_BOOKING_CATEGORY = "OFFLINE_BOOKING"
@@ -918,12 +920,37 @@ def serialize_class_assignment_record(
     }
 
 
-def get_class_assignment_stats(db: Session) -> dict[str, int]:
-    """Return automatic class assignment status counters."""
+def _apply_class_assignment_scope(query, visible_user_ids: set[int] | None):
+    """Apply related-user data scope to assignment records."""
+    if visible_user_ids is None:
+        return query
+    if not visible_user_ids:
+        return query.filter(EducationClassAssignmentRecord.id.in_([-1]))
+    sorted_ids = sorted(visible_user_ids)
+    return query.filter(
+        or_(
+            EducationClassAssignmentRecord.head_teacher_id.in_(sorted_ids),
+            EducationClassAssignmentRecord.created_by.in_(sorted_ids),
+        )
+    )
+
+
+def get_class_assignment_stats(
+    db: Session,
+    *,
+    accessible_scopes: set[str] | None = None,
+    current_user: UnifiedUser | None = None,
+) -> dict[str, int]:
+    """Return automatic class assignment counters limited to authorized views."""
     base = db.query(EducationClassAssignmentRecord).filter(EducationClassAssignmentRecord.is_deleted.is_(False))
-    failed_count = base.filter(EducationClassAssignmentRecord.status == "FAILED").count()
-    success_count = base.filter(EducationClassAssignmentRecord.status == "SUCCESS").count()
-    ignored_count = base.filter(EducationClassAssignmentRecord.status == "IGNORED").count()
+    if current_user is not None:
+        _, visible_user_ids = _get_scope_user_ids(db, current_user, EDUCATION_CLASS_SCOPE_MODULE)
+        base = _apply_class_assignment_scope(base, visible_user_ids)
+    can_access = lambda scope: accessible_scopes is None or scope in accessible_scopes
+    failed_count = base.filter(EducationClassAssignmentRecord.status == "FAILED").count() if can_access("PENDING") else 0
+    pending_confirm_count = base.filter(EducationClassAssignmentRecord.status == "PENDING_CONFIRM").count() if can_access("PENDING_CONFIRM") else 0
+    success_count = base.filter(EducationClassAssignmentRecord.status == "SUCCESS").count() if can_access("ASSIGNED") else 0
+    ignored_count = base.filter(EducationClassAssignmentRecord.status == "IGNORED").count() if can_access("ASSIGNED") else 0
     today_start = datetime.combine(date.today(), time.min)
     today_end = datetime.combine(date.today(), time.max)
     today_head_teacher_assigned_count = base.filter(
@@ -931,13 +958,14 @@ def get_class_assignment_stats(db: Session) -> dict[str, int]:
         EducationClassAssignmentRecord.head_teacher_id.is_not(None),
         EducationClassAssignmentRecord.handled_at >= today_start,
         EducationClassAssignmentRecord.handled_at <= today_end,
-    ).count()
+    ).count() if can_access("ASSIGNED") else 0
     return {
         "pendingCount": failed_count,
+        "pendingConfirmCount": pending_confirm_count,
         "autoAssignedCount": success_count,
         "manualAssignedCount": ignored_count,
         "todayHeadTeacherAssignedCount": today_head_teacher_assigned_count,
-        "totalCount": failed_count + success_count + ignored_count,
+        "totalCount": failed_count + pending_confirm_count + success_count + ignored_count,
     }
 
 
@@ -3762,11 +3790,15 @@ def list_class_assignment_records(
     assigned_at_end: str | None = None,
     status: str | None = None,
     assignment_scope: str | None = None,
+    current_user: UnifiedUser | None = None,
     page: int = 1,
     page_size: int = 10,
 ) -> tuple[list[EducationClassAssignmentRecord], int]:
     """List automatic class assignment records with backend pagination."""
     query = db.query(EducationClassAssignmentRecord).filter(EducationClassAssignmentRecord.is_deleted.is_(False))
+    if current_user is not None:
+        _, visible_user_ids = _get_scope_user_ids(db, current_user, EDUCATION_CLASS_SCOPE_MODULE)
+        query = _apply_class_assignment_scope(query, visible_user_ids)
     normalized_keyword = _normalize_text(keyword)
     if normalized_keyword:
         like = f"%{normalized_keyword}%"
@@ -3791,16 +3823,26 @@ def list_class_assignment_records(
         query = query.filter(EducationClassAssignmentRecord.head_teacher_id == head_teacher_id)
     assigned_start = _parse_assignment_time_boundary(assigned_at_start)
     assigned_end = _parse_assignment_time_boundary(assigned_at_end)
-    if assigned_start is not None:
-        query = query.filter(EducationClassAssignmentRecord.handled_at >= assigned_start)
-    if assigned_end is not None:
-        query = query.filter(EducationClassAssignmentRecord.handled_at <= assigned_end)
+    if assignment_scope == "PENDING":
+        if assigned_start is not None:
+            query = query.filter(EducationClassAssignmentRecord.created_at >= assigned_start)
+        if assigned_end is not None:
+            query = query.filter(EducationClassAssignmentRecord.created_at <= assigned_end)
+        query = query.filter(EducationClassAssignmentRecord.status == "FAILED")
+    elif assignment_scope == "PENDING_CONFIRM":
+        if assigned_start is not None:
+            query = query.filter(EducationClassAssignmentRecord.created_at >= assigned_start)
+        if assigned_end is not None:
+            query = query.filter(EducationClassAssignmentRecord.created_at <= assigned_end)
+        query = query.filter(EducationClassAssignmentRecord.status == "PENDING_CONFIRM")
+    elif assignment_scope == "ASSIGNED":
+        if assigned_start is not None:
+            query = query.filter(EducationClassAssignmentRecord.handled_at >= assigned_start)
+        if assigned_end is not None:
+            query = query.filter(EducationClassAssignmentRecord.handled_at <= assigned_end)
+        query = query.filter(EducationClassAssignmentRecord.status.in_(["SUCCESS", "IGNORED"]))
     if status:
         query = query.filter(EducationClassAssignmentRecord.status == status)
-    elif assignment_scope == "PENDING":
-        query = query.filter(EducationClassAssignmentRecord.status == "FAILED")
-    elif assignment_scope == "ASSIGNED":
-        query = query.filter(EducationClassAssignmentRecord.status.in_(["SUCCESS", "IGNORED"]))
     total = query.count()
     rows = (
         query.order_by(EducationClassAssignmentRecord.created_at.desc(), EducationClassAssignmentRecord.id.desc())
@@ -3829,7 +3871,7 @@ def batch_assign_class_assignment_records(
     payload: EducationClassAssignmentBatchAssignRequest,
     operator: UnifiedUser,
 ) -> dict[str, Any]:
-    """Assign selected paid orders to one head-teacher class and mark records as manually handled."""
+    """Assign selected paid orders to one head-teacher class and mark records as pending confirmation."""
     class_item = _get_class_or_404(db, payload.class_id)
     record_ids = list(dict.fromkeys(payload.record_ids))
     rows = (
@@ -3858,7 +3900,96 @@ def batch_assign_class_assignment_records(
                 raise AppError("EDU-CLASS-ASSIGNMENT-ORDER-NOT-FOUND-002", "关联订单不存在", 404)
             if student is None:
                 raise AppError("EDU-CLASS-ASSIGNMENT-STUDENT-NOT-FOUND-001", "关联学员不存在", 404)
-            source_class_id = order.teaching_class_id or record.class_id
+            source_class_id = order.teaching_class_id
+            record.class_id = class_item.id
+            record.class_name_snapshot = class_item.class_name
+            record.head_teacher_id = class_item.head_teacher_id
+            record.head_teacher_name_snapshot = class_item.head_teacher_name
+            record.status = "PENDING_CONFIRM"
+            record.failure_reason = None
+            record.handled_by = operator.id
+            record.handled_at = datetime.now()
+            record.updated_by = operator.id
+            db.add(record)
+            db.flush()
+            results.append(
+                {
+                    "recordId": record.id,
+                    "orderId": order.id,
+                    "orderNo": order.order_no,
+                    "classId": class_item.id,
+                    "className": class_item.class_name,
+                    "headTeacherId": class_item.head_teacher_id,
+                    "headTeacherName": class_item.head_teacher_name,
+                    "sourceClassId": source_class_id,
+                    "status": "PENDING_CONFIRM",
+                }
+            )
+            success_count += 1
+        except Exception as exc:
+            failed_count += 1
+            results.append(
+                {
+                    "recordId": record.id,
+                    "orderId": record.order_id,
+                    "orderNo": record.order_no,
+                    "status": "FAILED",
+                    "failureReason": (getattr(exc, "message", None) or str(exc))[:1000],
+                }
+            )
+    db.commit()
+    set_audit_target("education_class_assignment_record", record_ids[0], f"班主任分配{len(record_ids)}条")
+    set_audit_content(f"班主任分配待确认分班{len(record_ids)}条")
+    set_audit_diff({"recordIds": record_ids, "classId": class_item.id, "results": results})
+    return {
+        "items": results,
+        "totalCount": len(results),
+        "successCount": success_count,
+        "failedCount": failed_count,
+        "skippedCount": skipped_count,
+    }
+
+
+def batch_confirm_class_assignment_records(
+    db: Session,
+    payload: EducationClassAssignmentBatchConfirmRequest,
+    operator: UnifiedUser,
+) -> dict[str, Any]:
+    """Confirm selected pending class assignment records into the assigned state."""
+    record_ids = list(dict.fromkeys(payload.record_ids))
+    rows = (
+        db.query(EducationClassAssignmentRecord)
+        .filter(
+            EducationClassAssignmentRecord.id.in_(record_ids),
+            EducationClassAssignmentRecord.is_deleted.is_(False),
+            EducationClassAssignmentRecord.status == "PENDING_CONFIRM",
+        )
+        .order_by(EducationClassAssignmentRecord.id.asc())
+        .all()
+    )
+    rows = [row for row in rows if row.head_teacher_id == operator.id]
+    found_ids = {item.id for item in rows}
+    missing_ids = [record_id for record_id in record_ids if record_id not in found_ids]
+    if missing_ids:
+        raise AppError("EDU-CLASS-ASSIGNMENT-CONFIRM-FORBIDDEN-001", "只能确认分配给本人的待确认记录", 403)
+
+    results: list[dict[str, Any]] = []
+    success_count = 0
+    failed_count = 0
+    skipped_count = 0
+    for record in rows:
+        try:
+            class_item = _get_class_or_404(db, record.class_id)
+            if record.head_teacher_id != operator.id:
+                raise AppError("EDU-CLASS-ASSIGNMENT-CONFIRM-FORBIDDEN-001", "只能确认分配给本人的待确认记录", 403)
+            order = db.query(COrder).filter(COrder.id == record.order_id, COrder.is_deleted.is_(False)).first()
+            student = db.query(Student).filter(Student.id == record.student_id, Student.is_deleted.is_(False)).first() if record.student_id else None
+            if order is None:
+                raise AppError("EDU-CLASS-ASSIGNMENT-ORDER-NOT-FOUND-002", "关联订单不存在", 404)
+            if student is None:
+                raise AppError("EDU-CLASS-ASSIGNMENT-STUDENT-NOT-FOUND-001", "关联学员不存在", 404)
+
+            source_class_id = order.teaching_class_id
             if source_class_id and source_class_id != class_item.id:
                 old_rows = (
                     db.query(EducationClassStudent)
@@ -3874,14 +4005,11 @@ def batch_assign_class_assignment_records(
                     old_row.is_deleted = True
                     old_row.status = "REMOVED"
                     old_row.updated_by = operator.id
-                    old_row.remark = f"重新分班至【{class_item.class_name}】"
+                    old_row.remark = f"确认接收后转入【{class_item.class_name}】"
                     db.add(old_row)
                 _update_class_student_count(db, source_class_id)
+
             class_student = _assign_order_to_class(db, order, student, class_item, operator_id=operator.id)
-            record.class_id = class_item.id
-            record.class_name_snapshot = class_item.class_name
-            record.head_teacher_id = class_item.head_teacher_id
-            record.head_teacher_name_snapshot = class_item.head_teacher_name
             record.status = "IGNORED"
             record.failure_reason = None
             record.handled_by = operator.id
@@ -3899,7 +4027,6 @@ def batch_assign_class_assignment_records(
                     "className": class_item.class_name,
                     "headTeacherId": class_item.head_teacher_id,
                     "headTeacherName": class_item.head_teacher_name,
-                    "sourceClassId": source_class_id,
                     "status": "SUCCESS",
                 }
             )
@@ -3916,9 +4043,9 @@ def batch_assign_class_assignment_records(
                 }
             )
     db.commit()
-    set_audit_target("education_class_assignment_record", record_ids[0], f"班主任分配{len(record_ids)}条")
-    set_audit_content(f"班主任分配或重新分班{len(record_ids)}条")
-    set_audit_diff({"recordIds": record_ids, "classId": class_item.id, "results": results})
+    set_audit_target("education_class_assignment_record", record_ids[0], f"确认{len(record_ids)}条")
+    set_audit_content(f"确认接收分班{len(record_ids)}条")
+    set_audit_diff({"recordIds": record_ids, "results": results})
     return {
         "items": results,
         "totalCount": len(results),

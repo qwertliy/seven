@@ -3,7 +3,7 @@ import re
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import case, func, or_, text
+from sqlalchemy import case, func, or_, text, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -5552,6 +5552,14 @@ def save_exam_scores(
     protected_fixed_keys: set[tuple[int, int, int, str]] = set()
     auto_filled_subjects: list[str] = []
     auto_status_subjects: list[str] = []
+    deleted_attempt_keys = {
+        (
+            item.round_no,
+            item.payment_no or item.round_no,
+            item.attempt_no,
+        )
+        for item in payload.deleted_attempts
+    }
     rule_subjects = _active_exam_rule_subjects_for_certificate(db, certificate)
     rule_subject_by_id = {item.id: item for item in rule_subjects}
     rule_subject_by_code = {item.subject_code: item for item in rule_subjects}
@@ -5764,6 +5772,8 @@ def save_exam_scores(
         .filter(EducationExamScore.order_id == order.id)
         .all()
         if (
+            (round_no, payment_no, attempt_no) not in deleted_attempt_keys
+            and
             makeup_type in EXAM_MAKEUP_TYPES
             and (subject_type in rule_subject_by_code or (round_no, payment_no, attempt_no, subject_type) in protected_fixed_keys)
         )
@@ -5771,6 +5781,22 @@ def save_exam_scores(
     delete_ids = sorted(existing_score_ids - incoming_ids - protected_score_ids)
     if delete_ids:
         db.query(EducationExamScore).filter(EducationExamScore.id.in_(delete_ids)).delete(synchronize_session=False)
+    if deleted_attempt_keys:
+        db.query(EducationExamArrangement).filter(
+            EducationExamArrangement.order_id == order.id,
+            tuple_(
+                EducationExamArrangement.round_no,
+                EducationExamArrangement.payment_no,
+                EducationExamArrangement.attempt_no,
+            ).in_(deleted_attempt_keys),
+            ~EducationExamArrangement.id.in_(
+                db.query(EducationExamScore.arrangement_id)
+                .filter(
+                    EducationExamScore.order_id == order.id,
+                    EducationExamScore.arrangement_id.isnot(None),
+                )
+            ),
+        ).delete(synchronize_session=False)
     db.flush()
     _refresh_order_exam_status(db, order)
     db.commit()
@@ -5782,6 +5808,10 @@ def save_exam_scores(
             "autoFilledSubjects": auto_filled_subjects,
             "autoStatusSubjects": auto_status_subjects,
             "protectedFixedSubjectIds": sorted(protected_score_ids),
+            "deletedAttempts": [
+                {"roundNo": round_no, "paymentNo": payment_no, "attemptNo": attempt_no}
+                for round_no, payment_no, attempt_no in sorted(deleted_attempt_keys)
+            ],
             "deletedScoreIds": delete_ids,
         }
     )

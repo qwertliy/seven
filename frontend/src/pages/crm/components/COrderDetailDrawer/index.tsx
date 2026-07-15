@@ -44,7 +44,7 @@ import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHist
 import COrderFundLedgerApprovalModal from "@/pages/crm/components/COrderFundLedgerApprovalModal";
 import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import { dateTimeOrDash, enumLabel, fixedEnumLabels, textOrDash } from "../../cCrmShared";
-import { canCancelCOrder, canShowCOrderOnlinePay, canStartCOrderContractSign } from "../../cOrderActions";
+import { canCancelCOrder, canLinkCOrderReceivable, canShowCOrderOnlinePay, canStartCOrderContractSign } from "../../cOrderActions";
 
 type LabelMap = Record<string, string>;
 
@@ -89,16 +89,7 @@ const PRODUCT_CHANGE_EXTRA_PAYMENT_STATUSES = new Set(["PENDING_EXTRA_PAYMENT", 
 const CANCELLED_ORDER_STATUSES = new Set(["CANCELLED", "CANCELED"]);
 
 function canLinkTailPaymentOrder(order?: COrderItem | null) {
-  // Partial orders, including deposit-paid orders, use tail-payment linking.
-  const amount = Number(order?.amount || 0);
-  const paidAmount = Number(order?.paidAmount || 0);
-  const unpaidAmount = Number(order?.unpaidAmount ?? Math.max(amount - paidAmount, 0));
-  return Boolean(
-    order &&
-      order.status === "PARTIAL_PAID" &&
-      paidAmount > 0 &&
-      unpaidAmount > 0,
-  );
+  return canLinkCOrderReceivable(order);
 }
 
 function orderWithRelatedSkuPurchases(response: {
@@ -323,7 +314,7 @@ function COrderDetailDrawer({
         tailForm.setFieldValue("settledAmount", Number(receivable.outstandingAmount || detailOrder.unpaidAmount || 0));
       }
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载尾款应收失败");
+      messageApi.error(error instanceof Error ? error.message : "加载应收失败");
     } finally {
       setTailLoading(false);
     }
@@ -342,13 +333,13 @@ function COrderDetailDrawer({
         settledAmount: Number(values.settledAmount || 0),
         remark: values.remark,
       });
-      messageApi.success("尾款流水已关联");
+      messageApi.success("应收流水已关联");
       setTailModalOpen(false);
       setTailReceivable(null);
       setSelectedTailLedger(null);
       await refreshDetailOrder();
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "关联尾款失败");
+      messageApi.error(error instanceof Error ? error.message : "关联流水失败");
     } finally {
       setTailConfirming(false);
     }
@@ -488,11 +479,11 @@ function COrderDetailDrawer({
           {canLinkTailPayment ? (
             <PermissionControl permission="finance:receivable:confirm-income">
               <Button type="primary" loading={tailLoading} onClick={openTailPaymentModal}>
-                关联尾款
+                关联流水
               </Button>
             </PermissionControl>
           ) : null}
-          {detailOrder?.dealPayMethod === "BANK_TRANSFER" && detailOrder?.paymentStatus === "UNPAID" ? (
+          {["SCAN_PAY", "BANK_TRANSFER"].includes(detailOrder?.dealPayMethod || "") && detailOrder?.paymentStatus === "UNPAID" ? (
             <PermissionControl permission="crm:c-deal:fund-ledger-apply">
               <Button type="primary" onClick={() => setFundLedgerApprovalOpen(true)}>
                 关联流水
@@ -521,7 +512,7 @@ function COrderDetailDrawer({
       <div className="space-y-4">
         {(canPay || canLinkTailPayment) && !isFreeServiceOrder ? (
           <div className="rounded-[8px] border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            {canLinkTailPayment ? "当前订单已部分支付，可优先关联到账账户下的尾款流水，也可继续发起在线尾款支付。" : "当前订单尚未支付，生成银联商务支付码后可让学员扫码完成付款。"}
+            {canLinkTailPayment ? "当前订单存在待收应收，可关联到账流水完成收款确认。" : "当前订单尚未支付，生成银联商务支付码后可让学员扫码完成付款。"}
           </div>
         ) : null}
 
@@ -1237,7 +1228,7 @@ function COrderDetailDrawer({
         destroyOnHidden
         open={tailModalOpen}
         width={860}
-        title="关联尾款"
+        title="关联应收流水"
         confirmLoading={tailConfirming}
         okText="确认关联"
         cancelText="关闭"
@@ -1245,9 +1236,11 @@ function COrderDetailDrawer({
         onOk={submitTailLedgerLink}
         footer={(_, { OkBtn, CancelBtn }) => (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <PermissionControl permission="crm:c-deal:pay">
-              <Button onClick={() => void handleTailOnlinePay()}>在线支付</Button>
-            </PermissionControl>
+            {canShowCOrderOnlinePay(detailOrder) ? (
+              <PermissionControl permission="crm:c-deal:pay">
+                <Button onClick={() => void handleTailOnlinePay()}>在线支付</Button>
+              </PermissionControl>
+            ) : <span />}
             <Space>
               <CancelBtn />
               <OkBtn />
@@ -1266,7 +1259,7 @@ function COrderDetailDrawer({
               <div className="mt-1 font-medium text-slate-800">{formatCurrency(detailOrder?.paidAmount)}</div>
             </div>
             <div>
-              <div className="text-xs text-slate-500">待收尾款</div>
+              <div className="text-xs text-slate-500">待收金额</div>
               <div className="mt-1 font-medium text-slate-800">{formatCurrency(tailReceivable?.outstandingAmount ?? detailOrder?.unpaidAmount)}</div>
             </div>
             <div>
@@ -1297,7 +1290,7 @@ function COrderDetailDrawer({
                 }}
                 loadLedgers={(ledgerNo) => loadTailLedgers(tailReceivable, ledgerNo)}
                 minUnsettledAmount={Number(tailReceivable.outstandingAmount || 0)}
-                emptyDescription="请输入完整流水号后搜索可关联尾款流水"
+                emptyDescription="请输入完整流水号后搜索可关联应收流水"
               />
               <Form form={tailForm} layout="vertical">
                 <Form.Item label="关联金额" name="settledAmount" rules={[{ required: true, message: "请输入关联金额" }]}>
@@ -1309,7 +1302,7 @@ function COrderDetailDrawer({
               </Form>
             </>
           ) : (
-            <Empty description={tailLoading ? "正在加载尾款应收" : "未找到该订单未结清的尾款应收"} />
+            <Empty description={tailLoading ? "正在加载应收" : "未找到该订单未结清的应收"} />
           )}
         </div>
       </Modal>

@@ -64,6 +64,7 @@ import {
 import { fetchStudentDetail, type StudentDetail } from "@/api/students";
 import Select from "@/components/Select";
 import FundLedgerExactSearch from "@/components/finance/FundLedgerExactSearch";
+import FileUploader from "@/components/FileUploader";
 import { formatCurrency } from "@/components/crm/crmShared";
 import { STUDENT_GENDER_LABELS } from "@/constants/student";
 import { ArrowLeft, ArrowRight, Check } from "lucide-react";
@@ -839,6 +840,14 @@ const optionalIdCardRules = [
   { max: 32, message: "身份证号不能超过 32 个字符" },
 ];
 
+const LEDGER_DEAL_PAY_METHODS = ["SCAN_PAY", "BANK_TRANSFER"] as const;
+
+function receiptAccountTypeForDealPayMethod(value?: string) {
+  if (value === "SCAN_PAY") return "SCAN_PAY";
+  if (value === "BANK_TRANSFER") return "BANK_TRANSFER";
+  return undefined;
+}
+
 export function clueLevelTone(value?: string | number | null) {
   const normalizedValue = String(value ?? "").toUpperCase();
   if (["A", "HIGH", "高意向"].includes(normalizedValue)) {
@@ -1418,6 +1427,7 @@ export function ConfirmDealModal({
   const selectedChannelId = Form.useWatch("channelId", form);
   const submit = async () => {
     const values = await form.validateFields();
+    const currentFundLedgerId = form.getFieldValue("fundLedgerId");
     const dealMode = values.studentDealMode || "NEW";
     if (dealMode === "EXISTING" && !values.studentId) {
       setStudentBindError("请先查询并绑定已有学员后再确认成交。");
@@ -1446,21 +1456,30 @@ export function ConfirmDealModal({
       supplierProductPriceId: values.supplierProductPriceId,
       receiptAccountId: undefined,
       fundLedgerId:
-        normalizedDealPayMethod === "BANK_TRANSFER"
-          ? values.fundLedgerId
+        LEDGER_DEAL_PAY_METHODS.includes(
+          normalizedDealPayMethod as (typeof LEDGER_DEAL_PAY_METHODS)[number],
+        )
+          ? currentFundLedgerId
           : undefined,
       skipFundLedgerLink:
-        normalizedDealPayMethod === "BANK_TRANSFER"
-          ? !values.fundLedgerId
+        LEDGER_DEAL_PAY_METHODS.includes(
+          normalizedDealPayMethod as (typeof LEDGER_DEAL_PAY_METHODS)[number],
+        )
+          ? !currentFundLedgerId
           : false,
       fundLedgerAllocatedAmount:
-        normalizedDealPayMethod === "BANK_TRANSFER" && values.fundLedgerId
+        LEDGER_DEAL_PAY_METHODS.includes(
+          normalizedDealPayMethod as (typeof LEDGER_DEAL_PAY_METHODS)[number],
+        ) && currentFundLedgerId
           ? fundLedgerMatchAmount
           : undefined,
       serviceFirst: Boolean(values.serviceFirst),
       serviceFirstReason: values.serviceFirst
         ? values.serviceFirstReason
         : undefined,
+      serviceFirstAttachmentFiles: values.serviceFirst
+        ? values.serviceFirstAttachmentFiles || []
+        : [],
       depositEnabled: Boolean(values.depositEnabled),
       depositAmount: values.depositEnabled ? values.depositAmount : undefined,
       sourceType,
@@ -1682,6 +1701,8 @@ export function ConfirmDealModal({
     return Number(trainingFeeAmount) < Number(approvalThreshold);
   }, [approvalThreshold, trainingFeeAmount]);
   const isFreeService = selectedDealPayMethod === "FREE_SERVICE";
+  const ledgerReceiptAccountType = receiptAccountTypeForDealPayMethod(effectiveDealPayMethod);
+  const shouldUseLedgerPayment = Boolean(ledgerReceiptAccountType);
   const shouldLockStudentDealMode = Boolean(
     (lockStudentBinding || studentDealModeLocked) && selectedStudentId,
   );
@@ -1704,6 +1725,7 @@ export function ConfirmDealModal({
     }
     const response = await fetchMatchableFundLedgers({
       businessSubjectId: selectedBusinessSubjectId,
+      accountType: ledgerReceiptAccountType,
       channelId: selectedChannelId || undefined,
       ledgerNo,
       page: 1,
@@ -1836,6 +1858,8 @@ export function ConfirmDealModal({
       fundLedgerAllocatedAmount: undefined,
       serviceFirst: initialValues?.serviceFirst || false,
       serviceFirstReason: initialValues?.serviceFirstReason,
+      serviceFirstAttachmentFiles:
+        initialValues?.serviceFirstAttachmentFiles || [],
       depositEnabled: initialValues?.depositEnabled || false,
       depositAmount: initialValues?.depositAmount,
       selectedFeeComponentIds: initialValues?.selectedFeeComponentIds,
@@ -1969,10 +1993,10 @@ export function ConfirmDealModal({
         "depositEnabled",
         "serviceFirst",
       ] as string[];
-      if (effectiveDealPayMethod === "ONLINE" || effectiveDealPayMethod === "SCAN_PAY") {
+      if (effectiveDealPayMethod === "ONLINE") {
         names.push("businessSubjectId");
       }
-      if (selectedDealPayMethod === "BANK_TRANSFER") {
+      if (shouldUseLedgerPayment) {
         names.push("businessSubjectId");
         if (
           selectedBusinessSubjectId &&
@@ -1984,6 +2008,7 @@ export function ConfirmDealModal({
       }
       if (selectedServiceFirst) {
         names.push("serviceFirstReason");
+        names.push("serviceFirstAttachmentFiles");
       }
       if (!selectedChannelId) {
         names.push("specialTerms");
@@ -2113,6 +2138,7 @@ export function ConfirmDealModal({
         fundLedgerId: undefined,
         serviceFirst: false,
         serviceFirstReason: undefined,
+        serviceFirstAttachmentFiles: [],
       });
       setSelectedFundLedger(null);
       return;
@@ -2141,14 +2167,14 @@ export function ConfirmDealModal({
     if (!open) return;
     if (effectiveDealPayMethod === "ONLINE" || effectiveDealPayMethod === "SCAN_PAY") {
       const currentSubjectId = form.getFieldValue("businessSubjectId");
-      if (defaultBusinessSubject && !currentSubjectId) {
+      if (effectiveDealPayMethod === "ONLINE" && defaultBusinessSubject && !currentSubjectId) {
         form.setFieldValue("businessSubjectId", defaultBusinessSubject.id);
       }
-      if (!defaultBusinessSubject && currentSubjectId) {
+      if (effectiveDealPayMethod === "ONLINE" && !defaultBusinessSubject && currentSubjectId) {
         form.setFieldValue("businessSubjectId", undefined);
       }
     }
-    if (effectiveDealPayMethod === "BANK_TRANSFER") {
+    if (shouldUseLedgerPayment) {
       const currentSubjectId = form.getFieldValue("businessSubjectId");
       if (!currentSubjectId && businessSubjects[0]) {
         form.setFieldValue("businessSubjectId", businessSubjects[0].id);
@@ -2161,6 +2187,7 @@ export function ConfirmDealModal({
       form.setFieldsValue({
         serviceFirst: false,
         serviceFirstReason: undefined,
+        serviceFirstAttachmentFiles: [],
       });
       form.setFieldsValue({ depositEnabled: false, depositAmount: undefined });
     }
@@ -2188,6 +2215,7 @@ export function ConfirmDealModal({
     selectedDealPayMethod,
     selectedFeeTotal,
     selectedProduct,
+    shouldUseLedgerPayment,
   ]);
 
   useEffect(() => {
@@ -2227,7 +2255,7 @@ export function ConfirmDealModal({
   useEffect(() => {
     if (
       !open ||
-      selectedDealPayMethod !== "BANK_TRANSFER" ||
+      !shouldUseLedgerPayment ||
       selectedServiceFirst ||
       !selectedBusinessSubjectId
     ) {
@@ -2240,11 +2268,16 @@ export function ConfirmDealModal({
     selectedDealPayMethod,
     selectedBusinessSubjectId,
     selectedServiceFirst,
+    shouldUseLedgerPayment,
   ]);
 
   useEffect(() => {
     if (!open || !selectedFundLedgerId || !selectedServiceFirst) return;
-    form.setFieldsValue({ serviceFirst: false, serviceFirstReason: undefined });
+    form.setFieldsValue({
+      serviceFirst: false,
+      serviceFirstReason: undefined,
+      serviceFirstAttachmentFiles: [],
+    });
   }, [form, open, selectedFundLedgerId, selectedServiceFirst]);
 
   return (
@@ -2957,7 +2990,7 @@ export function ConfirmDealModal({
                 options={dealPayMethodOptions()}
               />
             </Form.Item>
-            {effectiveDealPayMethod === "ONLINE" || effectiveDealPayMethod === "SCAN_PAY" ? (
+            {effectiveDealPayMethod === "ONLINE" ? (
               <Form.Item
                 className="md:col-span-2"
                 label="支付主体"
@@ -2978,28 +3011,30 @@ export function ConfirmDealModal({
                 />
               </Form.Item>
             ) : null}
-            {selectedDealPayMethod === "BANK_TRANSFER" ? (
+            {shouldUseLedgerPayment ? (
               <Alert
                 className="md:col-span-2"
                 type="info"
                 showIcon
-                message="对公转账按支付主体搜索收款流水，可先不关联流水，成交后可在订单详情或列表中继续关联。"
+                message="扫码支付和对公转账按支付主体搜索对应类型的收款流水，可先不关联流水，成交后可在订单详情或列表中继续关联。"
               />
             ) : null}
-            {selectedDealPayMethod === "BANK_TRANSFER" ? (
+            {shouldUseLedgerPayment ? (
               <Form.Item
                 className="md:col-span-2"
                 label="支付主体"
                 name="businessSubjectId"
                 rules={
-                  selectedDealPayMethod === "BANK_TRANSFER"
+                  shouldUseLedgerPayment
                     ? [{ required: true, message: "请选择支付主体" }]
                     : []
                 }
               >
                 <Select
                   showSearch
-                  placeholder="请选择对公转账支付主体"
+                  placeholder={effectiveDealPayMethod === "SCAN_PAY" ? "请选择扫码支付主体" : "请选择对公转账支付主体"}
+                  disabled={businessSubjects.length === 0}
+                  notFoundContent="暂无启用中的支付主体"
                   onChange={() => {
                     form.setFieldsValue({ fundLedgerId: undefined });
                     setSelectedFundLedger(null);
@@ -3013,7 +3048,10 @@ export function ConfirmDealModal({
                 />
               </Form.Item>
             ) : null}
-            {selectedDealPayMethod === "BANK_TRANSFER" &&
+            <Form.Item name="fundLedgerId" hidden>
+              <InputNumber />
+            </Form.Item>
+            {shouldUseLedgerPayment &&
             selectedBusinessSubjectId &&
             !selectedServiceFirst ? (
               <>
@@ -3030,6 +3068,7 @@ export function ConfirmDealModal({
                         form.setFieldsValue({
                           serviceFirst: false,
                           serviceFirstReason: undefined,
+                          serviceFirstAttachmentFiles: [],
                         });
                       }
                     }}
@@ -3123,6 +3162,19 @@ export function ConfirmDealModal({
                       <Input.TextArea
                         rows={3}
                         placeholder="请输入先服务后收费申请原因"
+                      />
+                    </Form.Item>
+                    <Form.Item
+                      className="md:col-span-2"
+                      label="申请附件"
+                      name="serviceFirstAttachmentFiles"
+                    >
+                      <FileUploader
+                        bizType="crm/c-deal/service-first"
+                        maxCount={10}
+                        buttonText="上传申请附件"
+                        accept=".jpg,.jpeg,.png,.pdf,.doc,.docx,.xls,.xlsx"
+                        visibility="PRIVATE"
                       />
                     </Form.Item>
                   </>

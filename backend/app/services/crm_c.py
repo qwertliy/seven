@@ -160,6 +160,7 @@ C_ORDER_RELATED_APPROVAL_LABELS = {
 }
 
 DEAL_PAY_METHODS = {"ONLINE", "SCAN_PAY", "BANK_TRANSFER", "FREE_SERVICE"}
+LEDGER_DEAL_PAY_METHODS = {"SCAN_PAY", "BANK_TRANSFER"}
 C_ORDER_SORT_FIELDS = {"createdAt"}
 C_ORDER_SORT_ORDERS = {"ascend", "descend"}
 C_ORDER_ROW_OPERATION_SCOPE_PERMISSIONS = (
@@ -922,6 +923,46 @@ def _normalize_text(value: str | None) -> str | None:
     return normalized or None
 
 
+def _normalize_file_assets(files: object | None) -> list[dict[str, Any]]:
+    """Normalize uploaded file assets before storing them in JSON fields."""
+    if not isinstance(files, list):
+        return []
+    allowed_keys = {
+        "name",
+        "key",
+        "url",
+        "size",
+        "type",
+        "hash",
+        "provider",
+        "visibility",
+        "uploadedAt",
+        "uploadedBy",
+    }
+    normalized: list[dict[str, Any]] = []
+    for file_asset in files:
+        if not isinstance(file_asset, dict):
+            continue
+        key = _normalize_text(file_asset.get("key"))
+        if not key:
+            continue
+        payload = {name: file_asset.get(name) for name in allowed_keys if file_asset.get(name) is not None}
+        payload["key"] = key
+        normalized.append(payload)
+    return normalized
+
+
+def _file_asset_keys(files: object | None) -> set[str]:
+    """Collect storage keys from serialized file assets."""
+    if not isinstance(files, list):
+        return set()
+    return {
+        str(file_asset.get("key") or "")
+        for file_asset in files
+        if isinstance(file_asset, dict) and file_asset.get("key")
+    }
+
+
 def _mask_account_no(value: str | None) -> str | None:
     """Mask one receipt account number for list and snapshot display."""
     normalized = re.sub(r"\s+", "", value or "")
@@ -1011,19 +1052,36 @@ def _default_business_subject_or_404(db: Session) -> SystemInvoiceSubject:
     return subject
 
 
-def _active_receipt_account_for_subject_or_404(db: Session, subject_id: int | None) -> SystemReceiptAccount:
+def _normalize_receipt_account_type(account_type: str | None) -> str | None:
+    """Normalize legacy receipt account types."""
+    if not account_type:
+        return None
+    normalized = account_type.strip().upper()
+    return "BANK_TRANSFER" if normalized == "BANK" else normalized
+
+
+def _active_receipt_account_for_subject_or_404(
+    db: Session,
+    subject_id: int | None,
+    *,
+    account_type: str | None = None,
+) -> SystemReceiptAccount:
     """Return the default active receipt account under one business subject."""
     subject = _active_business_subject_or_404(db, subject_id)
-    account = (
+    normalized_account_type = _normalize_receipt_account_type(account_type)
+    query = (
         db.query(SystemReceiptAccount)
         .filter(
             SystemReceiptAccount.business_subject_id == subject.id,
             SystemReceiptAccount.is_deleted.is_(False),
             SystemReceiptAccount.status == "ACTIVE",
         )
-        .order_by(SystemReceiptAccount.is_default.desc(), SystemReceiptAccount.created_at.desc(), SystemReceiptAccount.id.desc())
-        .first()
     )
+    if normalized_account_type == "BANK_TRANSFER":
+        query = query.filter(SystemReceiptAccount.account_type.in_(["BANK_TRANSFER", "BANK"]))
+    elif normalized_account_type is not None:
+        query = query.filter(SystemReceiptAccount.account_type == normalized_account_type)
+    account = query.order_by(SystemReceiptAccount.is_default.desc(), SystemReceiptAccount.created_at.desc(), SystemReceiptAccount.id.desc()).first()
     if account is None:
         raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-001", "该支付主体未配置启用中的到账账户", 400)
     return account
@@ -6957,6 +7015,29 @@ def _assert_c_order_access(db: Session, current_user: UnifiedUser, order: COrder
     )
 
 
+def assert_c_service_first_file_access(db: Session, approval_instance_id: int, key: str, current_user: UnifiedUser) -> None:
+    """Validate whether the current user can read one service-first approval attachment."""
+    from app.models.approval import ApprovalInstance
+
+    row = (
+        db.query(ApprovalInstance, COrder)
+        .join(COrder, ApprovalInstance.biz_id == COrder.id)
+        .filter(
+            ApprovalInstance.id == approval_instance_id,
+            ApprovalInstance.biz_type == "crm_c_service_first",
+            ApprovalInstance.is_deleted.is_(False),
+            COrder.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if row is None:
+        raise AppError("APPROVAL-C-SERVICE-FIRST-404", "先服务后收费审批不存在", 404)
+    _instance, order = row
+    _assert_c_order_access(db, current_user, order)
+    if key not in _file_asset_keys(order.service_first_attachment_files):
+        raise AppError("STORAGE-FILE-FORBIDDEN-001", "文件不属于当前业务记录", 403)
+
+
 def _scope_visible_user_ids_from_payload(db: Session, current_user: UnifiedUser, scope: dict[str, Any]) -> set[int] | None:
     """Convert one resolved operation scope into related user IDs."""
     scope_type = scope.get("type")
@@ -7614,6 +7695,7 @@ def confirm_c_deal(
     current_user: UnifiedUser,
     *,
     auto_submit_order_approval: bool = True,
+    send_deal_success_notification: bool = True,
 ) -> dict:
     """Confirm a C-end deal and create customer, order and electronic contract."""
     if payload.source_type not in {"lead", "customer", "manual"}:
@@ -7696,7 +7778,8 @@ def confirm_c_deal(
         )
         if channel is None:
             raise AppError("CRM-C-DEAL-CHANNEL-001", "请选择已审核通过且启用的成交渠道", 400)
-    if deal_pay_method == "BANK_TRANSFER":
+    if deal_pay_method in LEDGER_DEAL_PAY_METHODS:
+        expected_receipt_account_type = "SCAN_PAY" if deal_pay_method == "SCAN_PAY" else "BANK_TRANSFER"
         if payload.receipt_account_id is not None:
             receipt_account = (
                 db.query(SystemReceiptAccount)
@@ -7709,8 +7792,14 @@ def confirm_c_deal(
             )
             if receipt_account is None:
                 raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-002", "请选择启用中的到账账户", 400)
+            if _normalize_receipt_account_type(receipt_account.account_type) != expected_receipt_account_type:
+                raise AppError("CRM-C-DEAL-RECEIPT-ACCOUNT-003", "请选择与支付方式匹配的到账账户", 400)
         else:
-            receipt_account = _active_receipt_account_for_subject_or_404(db, payload.business_subject_id)
+            receipt_account = _active_receipt_account_for_subject_or_404(
+                db,
+                payload.business_subject_id,
+                account_type=expected_receipt_account_type,
+            )
     if payload.supplier_product_price_id:
         supplier_price = (
             db.query(SystemSupplierProductPrice)
@@ -7738,6 +7827,7 @@ def confirm_c_deal(
     is_free_service = deal_pay_method == "FREE_SERVICE"
     service_first = bool(payload.service_first)
     service_first_reason = _normalize_text(payload.service_first_reason or payload.remark)
+    service_first_attachment_files = _normalize_file_assets(payload.service_first_attachment_files)
     if is_free_service and not _normalize_text(payload.remark):
         raise AppError("CRM-C-DEAL-FREE-SERVICE-REASON-001", "免费服务必须在备注中填写申请原因", 400)
     if service_first:
@@ -7745,16 +7835,23 @@ def confirm_c_deal(
             raise AppError("CRM-C-DEAL-SERVICE-FIRST-001", "免费服务不能同时申请先服务后收费", 400)
         if not service_first_reason:
             raise AppError("CRM-C-DEAL-SERVICE-FIRST-002", "先服务后收费必须填写申请原因", 400)
-    if deal_pay_method == "BANK_TRANSFER" and not service_first and payload.fund_ledger_id is None and not payload.skip_fund_ledger_link:
-        raise AppError("CRM-C-DEAL-FUND-LEDGER-007", "对公转账成交必须选择关联收款流水", 400)
+        if len(service_first_attachment_files) > 10:
+            raise AppError("CRM-C-DEAL-SERVICE-FIRST-ATTACHMENT-001", "先服务后收费申请附件不能超过10个", 400)
+    if deal_pay_method in LEDGER_DEAL_PAY_METHODS and not service_first and payload.fund_ledger_id is None and not payload.skip_fund_ledger_link:
+        raise AppError("CRM-C-DEAL-FUND-LEDGER-007", "当前支付方式必须选择关联收款流水", 400)
     if payload.fund_ledger_id is not None:
-        if deal_pay_method != "BANK_TRANSFER":
-            raise AppError("CRM-C-DEAL-FUND-LEDGER-001", "只有对公转账可以选择收款流水", 400)
+        if deal_pay_method not in LEDGER_DEAL_PAY_METHODS:
+            raise AppError("CRM-C-DEAL-FUND-LEDGER-001", "只有扫码支付和对公转账可以选择收款流水", 400)
         if service_first:
             raise AppError("CRM-C-DEAL-FUND-LEDGER-003", "已关联实际到账流水的订单不能同时选择先服务后收费", 400)
         ledger = db.query(FinanceFundLedger).filter(FinanceFundLedger.id == payload.fund_ledger_id, FinanceFundLedger.is_deleted.is_(False)).first()
         if ledger is None:
             raise AppError("CRM-C-DEAL-FUND-LEDGER-004", "选择的收款流水不存在", 404)
+        if receipt_account is not None:
+            from app.services.finance import _ledger_account_matches_receipt_subject
+
+            if not _ledger_account_matches_receipt_subject(db, ledger, receipt_account):
+                raise AppError("CRM-C-DEAL-FUND-LEDGER-006", "请选择当前支付主体和支付方式对应的收款流水", 400)
         expected_amount = deposit_amount if deposit_enabled and deposit_amount is not None else (calculated_order_amount if calculated_order_amount is not None else payload.amount)
         if _money(ledger.unsettled_amount) < _money(expected_amount):
             raise AppError("CRM-C-DEAL-FUND-LEDGER-005", "流水剩余可匹配金额不足以覆盖本次匹配金额", 400)
@@ -7764,7 +7861,7 @@ def confirm_c_deal(
         _active_business_subject_or_404(db, receipt_account.business_subject_id)
     payment_business_subject = None
     payment_business_subject_id = payload.business_subject_id
-    if deal_pay_method == "BANK_TRANSFER" and receipt_account is not None:
+    if deal_pay_method in LEDGER_DEAL_PAY_METHODS and receipt_account is not None:
         if payment_business_subject_id is not None and payment_business_subject_id != receipt_account.business_subject_id:
             raise AppError("CRM-C-DEAL-BUSINESS-SUBJECT-002", "支付主体与到账账户所属主体不一致", 400)
     if payment_business_subject_id is not None and deal_pay_method in {"ONLINE", "SCAN_PAY", "BANK_TRANSFER"}:
@@ -7902,6 +7999,7 @@ def confirm_c_deal(
         service_first=service_first,
         service_first_approval_status="PENDING_APPROVAL" if service_first else None,
         service_first_reason=service_first_reason if service_first else None,
+        service_first_attachment_files=service_first_attachment_files if service_first else [],
         source_type=payload.source_type,
         source_id=payload.source_id,
         channel_id=channel.id if channel else None,
@@ -8070,6 +8168,8 @@ def confirm_c_deal(
         db.commit()
         db.refresh(order)
     if (
+        send_deal_success_notification
+        and
         order.payment_status == "PAID"
         and (order.deal_pay_method == "BANK_TRANSFER" or payload.fund_ledger_id is not None)
         and payload.service_first is not True
@@ -8110,6 +8210,7 @@ def confirm_c_deal(
             "freeServiceApprovalInstanceId": free_service_approval_instance.id if free_service_approval_instance else None,
             "serviceFirst": service_first,
             "serviceFirstApprovalInstanceId": service_first_approval_instance.id if service_first_approval_instance else None,
+            "serviceFirstAttachmentFileCount": len(service_first_attachment_files) if service_first else 0,
             "selectedFeeComponentIds": sorted(selected_fee_component_ids) if selected_fee_component_ids is not None else None,
             "trainingFeeAmount": str(training_fee_amount) if training_fee_amount is not None else None,
         },

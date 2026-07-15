@@ -14,9 +14,23 @@ type Props = {
 
 function getOrderLedgerBase(order?: COrderItem | null) {
   if (!order) return 0;
-  return order.paymentStatus === "UNPAID"
-    ? Math.max(0, Number(order.amount || 0) - Number(order.issuedInvoiceAmount || 0) - Number(order.approvingInvoiceAmount || 0))
-    : Math.max(0, Number(order.paidAmount || 0));
+  if (order.paymentStatus === "UNPAID") {
+    const depositAmount = Number(order.depositAmount || 0);
+    if (order.depositEnabled && Number(order.paidAmount || 0) <= 0 && depositAmount > 0) {
+      return depositAmount;
+    }
+    return Math.max(0, Number(order.amount || 0));
+  }
+  return Math.max(0, Number(order.paidAmount || 0));
+}
+
+function orderLedgerBaseHint(order?: COrderItem | null) {
+  if (!order) return "请选择订单后搜索流水";
+  if (order.paymentStatus === "UNPAID" && order.depositEnabled && Number(order.paidAmount || 0) <= 0 && Number(order.depositAmount || 0) > 0) {
+    return "未支付定金订单按定金金额关联流水";
+  }
+  if (order.paymentStatus === "UNPAID") return "未支付订单按订单金额关联流水";
+  return "已支付订单按已收金额展示可关联额度";
 }
 
 function orderReceiptSubjectId(order: COrderItem) {
@@ -24,6 +38,10 @@ function orderReceiptSubjectId(order: COrderItem) {
     return order.receiptAccountSnapshot?.businessSubjectId;
   }
   return order.paymentBusinessSubjectId;
+}
+
+function normalizeReceiptAccountType(value?: string) {
+  return value === "BANK" || !value ? "BANK_TRANSFER" : value;
 }
 
 function COrderFundLedgerApprovalModal({ open, orders, onClose, onSubmitted }: Props) {
@@ -42,13 +60,27 @@ function COrderFundLedgerApprovalModal({ open, orders, onClose, onSubmitted }: P
     () => Array.from(new Set(selectedOrders.map((item) => orderReceiptSubjectId(item)).filter(Boolean))),
     [selectedOrders],
   );
-  const canUseReceiptSubject = receiptSubjectIds.length === 1 || (receiptSubjectIds.length === 0 && receiptAccountIds.length <= 1);
+  const receiptAccountTypes = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          selectedOrders
+            .map((item) => normalizeReceiptAccountType(item.receiptAccountSnapshot?.accountType))
+            .filter(Boolean),
+        ),
+      ),
+    [selectedOrders],
+  );
+  const canUseReceiptSubject =
+    receiptAccountTypes.length <= 1 &&
+    (receiptSubjectIds.length === 1 || (receiptSubjectIds.length === 0 && receiptAccountIds.length <= 1));
   const receiptAccountAnchorId = receiptAccountIds[0];
   const title = selectedOrders.length > 1 ? `批量关联流水（${selectedOrders.length} 单）` : "关联流水";
   const receiptAccountSummary = useMemo(() => {
     const selectedReceiptAccounts = selectedOrders.map((item) => item.receiptAccountSnapshot).filter(Boolean);
     const subjectNames = Array.from(new Set(selectedReceiptAccounts.map((item) => item?.businessSubjectName).filter(Boolean)));
     if (!selectedOrders.length) return "-";
+    if (receiptAccountTypes.length > 1) return "请选择支付方式账户类型一致的订单";
     if (subjectNames.length > 1) return "请选择收款主体一致的订单";
     if (subjectNames.length === 1) {
       const accountCount = new Set(selectedReceiptAccounts.map((item) => item?.id || item?.accountNoMasked || item?.accountName).filter(Boolean)).size;
@@ -57,7 +89,7 @@ function COrderFundLedgerApprovalModal({ open, orders, onClose, onSubmitted }: P
     return selectedReceiptAccounts.length === 1
       ? [selectedReceiptAccounts[0]?.accountName, selectedReceiptAccounts[0]?.bankName, selectedReceiptAccounts[0]?.accountNoMasked].filter(Boolean).join(" / ")
       : "请选择收款主体一致的订单";
-  }, [selectedOrders]);
+  }, [receiptAccountTypes.length, selectedOrders]);
   const channelSummary = useMemo(() => {
     const names = Array.from(new Set(selectedOrders.map((item) => item.channelName).filter(Boolean)));
     if (!selectedOrders.length) return "-";
@@ -66,7 +98,11 @@ function COrderFundLedgerApprovalModal({ open, orders, onClose, onSubmitted }: P
   const baseAmount = selectedOrders.length > 0
     ? selectedOrders.reduce((total, item) => total + getOrderLedgerBase(item), 0)
     : 0;
-  const titleHint = isAdvanceLink ? "未支付订单默认按订单金额展示可关联额度" : "已支付订单按已收金额展示可关联额度";
+  const titleHint = selectedOrders.length === 1
+    ? orderLedgerBaseHint(firstOrder)
+    : isAdvanceLink
+      ? "批量关联时按各订单本次应收金额合计关联流水"
+      : "已支付订单按已收金额展示可关联额度";
 
   const loadLedgers = async (ledgerNo: string) => {
     if (!selectedOrders.length) {
@@ -156,7 +192,7 @@ function COrderFundLedgerApprovalModal({ open, orders, onClose, onSubmitted }: P
               <div className="mt-1 font-medium text-slate-800">{channelSummary}</div>
             </div>
             <div>
-              <div className="text-xs text-slate-500">{isAdvanceLink ? "可开票金额" : "可关联金额"}</div>
+              <div className="text-xs text-slate-500">本次关联金额</div>
               <div className="mt-1 font-medium text-slate-800">{formatCurrency(baseAmount)}</div>
             </div>
             <div className="md:col-span-4">

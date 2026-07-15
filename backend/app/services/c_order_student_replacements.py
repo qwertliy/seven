@@ -41,6 +41,7 @@ from app.services.crm_c import (
     _normalize_text,
     serialize_c_order,
 )
+from app.services.feishu_approval import sync_feishu_approval_instance_after_commit
 from app.services.students import _validate_student_payload
 
 
@@ -95,14 +96,16 @@ def _student_snapshot(student: Student | None) -> dict[str, Any] | None:
     }
 
 
-def _order_snapshot(order: COrder, channel: SystemOrderChannel | None = None) -> dict[str, Any]:
+def _order_snapshot(order: COrder, channel: SystemOrderChannel | None = None, student: Student | None = None) -> dict[str, Any]:
     """Build a compact order snapshot for replacement records."""
+    student_material_snapshot = order.student_material_snapshot if isinstance(order.student_material_snapshot, dict) else {}
     return {
         "orderId": order.id,
         "orderNo": order.order_no,
         "studentId": order.student_id,
         "customerName": order.customer_name,
         "phone": order.phone,
+        "idCardNo": _normalize_text(student_material_snapshot.get("idCardNo")) or (student.id_card_no if student else None),
         "productId": order.product_id,
         "productName": order.product_name,
         "amount": _money(order.amount),
@@ -383,7 +386,7 @@ def create_c_order_student_replacement_application(
         target_company_post=target["companyPost"],
         target_contact_address=target["contactAddress"],
         application_status="PENDING_APPROVAL",
-        before_snapshot={"order": _order_snapshot(order, channel), "student": _student_snapshot(source_student)},
+        before_snapshot={"order": _order_snapshot(order, channel, source_student), "student": _student_snapshot(source_student)},
         after_snapshot={"targetStudent": target},
         replacement_reason=payload.replacement_reason.strip(),
         created_by=current_user.id,
@@ -392,11 +395,16 @@ def create_c_order_student_replacement_application(
     )
     db.add(item)
     db.flush()
-    _submit_replacement_approval(db, item, current_user)
+    approval_instance = _submit_replacement_approval(db, item, current_user)
     set_audit_target("c_order_student_replacement_application", item.id, item.application_no)
     set_audit_content(f"提交订单【{order.order_no}】换人申请，原学员【{source_student.student_name}】，新学员【{item.target_student_name}】")
     set_audit_diff({"before": item.before_snapshot, "after": item.after_snapshot})
     db.commit()
+    sync_feishu_approval_instance_after_commit(
+        db,
+        instance_id=approval_instance.id,
+        source="crm_c_order_student_replacement",
+    )
     db.refresh(item)
     if item.application_status == "APPROVED":
         apply_c_order_student_replacement(db, item, current_user)
@@ -799,9 +807,18 @@ def get_c_order_student_replacement_application_detail(db: Session, application_
     if item.target_order_id:
         target_order = _get_c_order_or_404(db, item.target_order_id)
         _assert_c_order_access(db, current_user, target_order)
+    source_order_data = serialize_c_order(source_order)
+    if not source_order_data.get("idCardNo") and item.source_student_id:
+        source_student = (
+            db.query(Student.id_card_no)
+            .filter(Student.id == item.source_student_id, Student.is_deleted.is_(False))
+            .first()
+        )
+        if source_student is not None:
+            source_order_data["idCardNo"] = source_student.id_card_no
     return {
         "application": serialize_student_replacement_application(item),
-        "sourceOrder": serialize_c_order(source_order),
+        "sourceOrder": source_order_data,
         "targetOrder": serialize_c_order(target_order) if target_order else None,
     }
 

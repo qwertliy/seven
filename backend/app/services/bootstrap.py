@@ -118,6 +118,12 @@ VIEW_PERMISSION_COMPAT_CODES = {
     "education:course-study-record:menu": "education:course-study-record:view",
 }
 
+CLASS_ASSIGNMENT_VIEW_PERMISSION_CODES = (
+    "education:class-assignment:pending:view",
+    "education:class-assignment:pending-confirm:view",
+    "education:class-assignment:assigned:view",
+)
+
 VIEW_PERMISSION_DISPLAY_NAMES = {
     "education:exam-rule:view": "查看考试规则",
 }
@@ -177,6 +183,23 @@ def _grant_permission_compat(db: Session, compat_map: dict[str, str]) -> None:
         }
         for role_id in existing_role_ids - target_role_ids:
             db.add(UnifiedRolePermission(role_id=role_id, permission_id=target_permission.id, created_by=1))
+
+
+def _grant_class_assignment_view_permissions(db: Session) -> None:
+    """Grant all class-assignment views to roles that already own its menu."""
+    source_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == "education:class-assignment:menu").first()
+    if source_permission is None:
+        return
+    role_ids = {item.role_id for item in db.query(UnifiedRolePermission).filter(UnifiedRolePermission.permission_id == source_permission.id).all()}
+    if not role_ids:
+        return
+    for code in CLASS_ASSIGNMENT_VIEW_PERMISSION_CODES:
+        permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == code).first()
+        if permission is None:
+            continue
+        assigned_role_ids = {item.role_id for item in db.query(UnifiedRolePermission).filter(UnifiedRolePermission.permission_id == permission.id).all()}
+        for role_id in role_ids - assigned_role_ids:
+            db.add(UnifiedRolePermission(role_id=role_id, permission_id=permission.id, created_by=1))
 
 
 def _ensure_view_permissions(db: Session) -> None:
@@ -2042,7 +2065,11 @@ def seed_initial_data(db: Session) -> None:
         ("education:class-rule:delete", "删除分班规则", "BUTTON", None, None, "education:class-rule:menu", 3),
         ("education:class-assignment:retry", "重试自动分班", "BUTTON", None, None, "education:class-assignment:menu", 1),
         ("education:class-assignment:batch-assign", "班主任分配", "BUTTON", None, None, "education:class-assignment:menu", 2),
-        ("education:class-assignment:backfill", "补偿未分班订单", "BUTTON", None, None, "education:class-assignment:menu", 3),
+        ("education:class-assignment:batch-confirm", "确认接收分班", "BUTTON", None, None, "education:class-assignment:menu", 3),
+        ("education:class-assignment:backfill", "补偿未分班订单", "BUTTON", None, None, "education:class-assignment:menu", 4),
+        ("education:class-assignment:pending:view", "待分班管理", "VIEW", None, None, "education:class-assignment:menu", 5),
+        ("education:class-assignment:pending-confirm:view", "待确认管理", "VIEW", None, None, "education:class-assignment:menu", 6),
+        ("education:class-assignment:assigned:view", "已分班记录", "VIEW", None, None, "education:class-assignment:menu", 7),
         ("education:student-material:menu", "学员资料", "MENU", "/settings?tab=student-material", "StudentMaterialSettings", "settings:crm-lead-rule", 20),
         ("education:student-material-field:manage", "资料字段管理", "BUTTON", None, None, "education:student-material:menu", 1),
         ("education:work-material-template:manage", "工种资料模板管理", "BUTTON", None, None, "education:student-material:menu", 2),
@@ -2192,6 +2219,7 @@ def seed_initial_data(db: Session) -> None:
     _ensure_view_permissions(db)
     db.flush()
     _grant_view_permission_compat(db)
+    _grant_class_assignment_view_permissions(db)
     _grant_permission_compat(db, MATERIAL_PERMISSION_COMPAT_CODES)
 
     obsolete_teacher_group = permission_by_code.get("education:teacher:group")

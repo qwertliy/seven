@@ -26,6 +26,7 @@ import {
   type ExamScoreAttemptSavePayload,
   type ExamScoreDetail,
   type ExamScoreDetailRecord,
+  type ExamScoreSavePayload,
   type ExamScoreStatus,
   type LifecycleFlowType,
   type ExamRuleSubjectPayload,
@@ -225,6 +226,7 @@ function ExamScoreDetailDrawer({ open, orderId, flowType, onClose, onSaved }: Ex
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
   const [attempts, setAttempts] = useState<EditableAttempt[]>([]);
+  const [deletedAttempts, setDeletedAttempts] = useState<Array<{ roundNo: number; paymentNo: number; attemptNo: number }>>([]);
   const [subjectOptions, setSubjectOptions] = useState<Array<{ label: string; value: number; subjectCode: string; subjectName: string; passScore?: number | null }>>([]);
   const isFireOperator = flowType ? flowType === "FIRE_OPERATOR" : isFireOperatorWorkType(detail?.certificate.workTypeName);
   const genericExamRecords = useMemo(() => (detail && !isFireOperator ? getGenericExamRecords(detail) : []), [detail, isFireOperator]);
@@ -237,6 +239,7 @@ function ExamScoreDetailDrawer({ open, orderId, flowType, onClose, onSaved }: Ex
       const data = await fetchExamScoreDetail(orderId);
       setDetail(data);
       setAttempts(toEditableAttempts(data));
+      setDeletedAttempts([]);
       if (data.certificate.workTypeId) {
         const rules = await fetchExamRules({ workTypeId: data.certificate.workTypeId, status: "ACTIVE", page: 1, pageSize: 1 });
         const activeRule = rules.items[0];
@@ -296,6 +299,7 @@ function ExamScoreDetailDrawer({ open, orderId, flowType, onClose, onSaved }: Ex
     if (!open) return;
     setDetail(null);
     setEditing(false);
+    setDeletedAttempts([]);
     void loadDetail();
   }, [open, loadDetail]);
 
@@ -367,6 +371,27 @@ function ExamScoreDetailDrawer({ open, orderId, flowType, onClose, onSaved }: Ex
   };
 
   const removeAttempt = (attemptKey: string) => {
+    const target = attempts.find((item) => item.key === attemptKey);
+    if (target && !target.key.startsWith("new-")) {
+      setDeletedAttempts((items) => {
+        const exists = items.some(
+          (item) =>
+            item.roundNo === target.roundNo &&
+            item.paymentNo === target.paymentNo &&
+            item.attemptNo === target.attemptNo,
+        );
+        return exists
+          ? items
+          : [
+              ...items,
+              {
+                roundNo: target.roundNo,
+                paymentNo: target.paymentNo,
+                attemptNo: target.attemptNo,
+              },
+            ];
+      });
+    }
     setAttempts((previous) => previous.filter((item) => item.key !== attemptKey));
   };
 
@@ -383,7 +408,7 @@ function ExamScoreDetailDrawer({ open, orderId, flowType, onClose, onSaved }: Ex
   const submit = async () => {
     if (!orderId) return;
     const normalizedAttempts = syncFixedSubjects(attempts);
-    const payload: { batches: ExamScoreAttemptSavePayload[] } = {
+    const payload: ExamScoreSavePayload = {
       batches: normalizedAttempts.map((attempt) => ({
         roundNo: attempt.roundNo,
         paymentNo: attempt.paymentNo,
@@ -402,11 +427,15 @@ function ExamScoreDetailDrawer({ open, orderId, flowType, onClose, onSaved }: Ex
         })),
       })),
     };
+    if (deletedAttempts.length) {
+      payload.deletedAttempts = deletedAttempts;
+    }
     setSaving(true);
     try {
       const saved = await saveExamScoreDetail(orderId, payload);
       setDetail(saved);
       setAttempts(toEditableAttempts(saved));
+      setDeletedAttempts([]);
       setEditing(false);
       message.success("考试信息已保存");
       onSaved?.();
@@ -428,7 +457,7 @@ function ExamScoreDetailDrawer({ open, orderId, flowType, onClose, onSaved }: Ex
         <Space>
           {editing ? (
             <>
-              <Button onClick={() => { setAttempts(toEditableAttempts(detail)); setEditing(false); }}>取消</Button>
+              <Button onClick={() => { setAttempts(toEditableAttempts(detail)); setDeletedAttempts([]); setEditing(false); }}>取消</Button>
               <Button type="primary" icon={<Save size={16} />} loading={saving} onClick={submit}>保存</Button>
             </>
           ) : canEditByScope ? (
@@ -496,13 +525,11 @@ function ExamScoreDetailDrawer({ open, orderId, flowType, onClose, onSaved }: Ex
                               <Button size="small" icon={<Plus size={16} />} onClick={() => addSubject(attempt.key)}>新增科目</Button>
                             </PermissionControl>
                           )}
-                          {isFixedSubjectAttempt(attempt) ? null : (
-                            <PermissionControl permission="education:exam-score:update">
-                              <Popconfirm title="确认删除本次考试？" onConfirm={() => removeAttempt(attempt.key)}>
-                                <Button size="small" danger icon={<Trash2 size={16} />} />
-                              </Popconfirm>
-                            </PermissionControl>
-                          )}
+                          <PermissionControl permission="education:exam-score:update">
+                            <Popconfirm title="确认删除本次考试？" onConfirm={() => removeAttempt(attempt.key)}>
+                              <Button size="small" danger icon={<Trash2 size={16} />} />
+                            </Popconfirm>
+                          </PermissionControl>
                         </Space>
                       </div>
                     ) : (

@@ -366,6 +366,16 @@ class EducationClassAssignmentBatchRetryRequest(BaseModel):
         return list(dict.fromkeys(value))
 
 
+class EducationClassAssignmentBatchConfirmRequest(BaseModel):
+    record_ids: list[int] = Field(alias="recordIds", min_length=1, max_length=100)
+
+    @field_validator("record_ids")
+    @classmethod
+    def normalize_record_ids(cls, value: list[int]) -> list[int]:
+        """Normalize selected pending-confirm record IDs."""
+        return list(dict.fromkeys(value))
+
+
 class EducationClassAssignmentIgnoreRequest(BaseModel):
     remark: str | None = Field(default=None, max_length=1000)
 

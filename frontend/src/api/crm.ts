@@ -1526,6 +1526,7 @@ export type CConfirmDealPayload = {
   fundLedgerAllocatedAmount?: number;
   serviceFirst?: boolean;
   serviceFirstReason?: string;
+  serviceFirstAttachmentFiles?: FileAsset[];
   selectedFeeComponentIds?: number[];
   trainingFeeAmount?: number;
   contractTemplateId?: number;
@@ -2353,6 +2354,9 @@ export type PaymentChannelConfigItem = {
   id?: number;
   businessSubjectId: number;
   businessSubjectName?: string;
+  receiptAccountId?: number;
+  receiptAccountName?: string;
+  receiptAccountSnapshot?: Record<string, unknown>;
   configCode?: string;
   configName: string;
   channelType: string;
@@ -4015,6 +4019,7 @@ export async function createIncomeFundLedger(payload: FinanceFundLedgerIncomePay
 export async function fetchMatchableFundLedgers(params?: {
   receiptAccountId?: number;
   businessSubjectId?: number;
+  accountType?: string;
   channelId?: number;
   keyword?: string;
   ledgerNo?: string;

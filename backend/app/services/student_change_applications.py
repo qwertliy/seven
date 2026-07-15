@@ -12,6 +12,7 @@ from app.models.auth import UnifiedPermission, UnifiedRolePermission, UnifiedUse
 from app.models.business import Student, StudentChangeApplication
 from app.schemas.students import StudentChangeApplicationCreateRequest, StudentSaveRequest, StudentUpdateRequest
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map
+from app.services.feishu_approval import sync_feishu_approval_instance_after_commit
 from app.services.students import (
     GENDER_LABELS,
     STUDENT_SCOPE_MODULE,
@@ -315,12 +316,17 @@ def create_student_change_application(
     )
     db.add(item)
     db.flush()
-    _submit_student_change_approval(db, item, current_user)
+    approval_instance = _submit_student_change_approval(db, item, current_user)
 
     set_audit_target("education_student", student.id, student.student_name)
     set_audit_content(f"提交学员【{student.student_name}】{APPLICATION_TYPE_LABELS[application_type]}审批，变更：{_change_summary(diff_items, application_type)}")
     set_audit_diff(diff_items)
     db.commit()
+    sync_feishu_approval_instance_after_commit(
+        db,
+        instance_id=approval_instance.id,
+        source=APPLICATION_BIZ_TYPES[application_type],
+    )
     db.refresh(item)
     if item.approval_status == "APPROVED":
         apply_student_change_application(db, item, current_user)

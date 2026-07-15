@@ -115,6 +115,21 @@ function filterNavigationItem(
   return canAccessPath(user, item.path) ? item : null;
 }
 
+const fixedApprovalMenuLabels = new Set(["审批中心", "审批定义", "我的审批"]);
+
+function lockedMenuLabel(label: string, className: string) {
+  const shouldLockLabel = fixedApprovalMenuLabels.has(label);
+
+  return (
+    <span
+      className={`${className}${shouldLockLabel ? " notranslate" : ""}`}
+      translate={shouldLockLabel ? "no" : undefined}
+    >
+      {label}
+    </span>
+  );
+}
+
 function AdminSidebar({
   expandedMenus,
   isSidebarCollapsed,
@@ -165,7 +180,9 @@ function AdminSidebar({
           const sectionTitle = resolveNavigationLabel(section.title);
           return (
             <nav key={section.title} className="prototype-nav-section notranslate" translate="no">
-              <div className="prototype-nav-section-title notranslate" translate="no">{sectionTitle}</div>
+              <div className="prototype-nav-section-title notranslate" translate="no">
+                {lockedMenuLabel(sectionTitle, "")}
+              </div>
               {section.items.map((item) => {
                 const itemLabel = resolveNavigationLabel(item.label, item.path);
               const menuKey = `${section.title}-${item.label}`;
@@ -196,9 +213,7 @@ function AdminSidebar({
                     >
                       <span className="prototype-nav-item-main">
                         {item.icon ? <i className={`bi ${item.icon}`} /> : null}
-                        <span className="prototype-nav-item-label notranslate" translate="no">
-                          {itemLabel}
-                        </span>
+                        {lockedMenuLabel(itemLabel, "prototype-nav-item-label")}
                       </span>
                       {itemBadge ? (
                         <span className="prototype-badge">{itemBadge}</span>
@@ -223,9 +238,7 @@ function AdminSidebar({
                             >
                               <span className="prototype-nav-item-main">
                                 <span className="prototype-submenu-dot" />
-                                <span className="prototype-nav-item-label notranslate" translate="no">
-                                  {childLabel}
-                                </span>
+                                {lockedMenuLabel(childLabel, "prototype-nav-item-label")}
                               </span>
                               {childBadge ? (
                                 <span className="prototype-badge">{childBadge}</span>
@@ -244,9 +257,7 @@ function AdminSidebar({
                           >
                             <span className="prototype-nav-item-main">
                               <span className="prototype-submenu-dot" />
-                              <span className="prototype-nav-item-label notranslate" translate="no">
-                                {childLabel}
-                              </span>
+                              {lockedMenuLabel(childLabel, "prototype-nav-item-label")}
                             </span>
                             {childBadge ? (
                               <span className="prototype-badge">{childBadge}</span>
@@ -276,9 +287,7 @@ function AdminSidebar({
                     >
                       <span className="prototype-nav-item-main">
                         {item.icon ? <i className={`bi ${item.icon}`} /> : null}
-                        <span className="prototype-nav-item-label notranslate" translate="no">
-                          {itemLabel}
-                        </span>
+                        {lockedMenuLabel(itemLabel, "prototype-nav-item-label")}
                       </span>
                       {itemBadge ? (
                         <span className="prototype-badge">{itemBadge}</span>
@@ -303,9 +312,7 @@ function AdminSidebar({
                   >
                     <span className="prototype-nav-item-main">
                       {item.icon ? <i className={`bi ${item.icon}`} /> : null}
-                      <span className="prototype-nav-item-label notranslate" translate="no">
-                        {itemLabel}
-                      </span>
+                      {lockedMenuLabel(itemLabel, "prototype-nav-item-label")}
                     </span>
                     {itemBadge ? (
                       <span className="prototype-badge">{itemBadge}</span>

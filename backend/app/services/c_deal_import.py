@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.booking import EducationSite
-from app.models.business import FinanceFundLedger, SystemInvoiceSubject, SystemOrderChannel
+from app.models.business import FinanceFundLedger, Student, SystemInvoiceSubject, SystemOrderChannel
 from app.models.product import CourseProduct, CourseProductFeeComponent
 from app.models.auth import UnifiedUser
 from app.schemas.crm import CConfirmDealRequest, CDealImportRequest, CDealImportRowPayload
@@ -122,6 +122,32 @@ def _single_match(rows: list[Any], field_label: str, value: str) -> tuple[Any | 
     return rows[0], []
 
 
+def _resolve_import_existing_student(db: Session, phone: str | None, id_card_no: str | None) -> tuple[Student | None, list[str]]:
+    """Resolve an existing student for import auto-binding by phone and identity hints."""
+    phone_student = None
+    id_card_student = None
+    if phone:
+        phone_student = db.query(Student).filter(Student.phone == phone, Student.is_deleted.is_(False)).first()
+    if id_card_no:
+        id_card_student = db.query(Student).filter(Student.id_card_no == id_card_no.upper(), Student.is_deleted.is_(False)).first()
+    if phone_student and id_card_student and phone_student.id != id_card_student.id:
+        return None, ["手机号和身份证号分别匹配到不同学员，请人工核对后再导入"]
+    if phone_student is None and id_card_student is None:
+        return None, []
+    student = phone_student or id_card_student
+    if phone_student is not None and id_card_no:
+        existing_id_card_no = (_normalize_text(phone_student.id_card_no) or "").upper()
+        if existing_id_card_no and existing_id_card_no != id_card_no.upper():
+            return None, ["导入身份证号码与手机号匹配的已有学员不一致，请人工核对后再导入"]
+    if phone_student is None and id_card_student is not None and phone:
+        existing_phone = _normalize_phone(id_card_student.phone)
+        if existing_phone and existing_phone != phone:
+            return None, ["导入手机号与身份证号匹配的已有学员不一致，请人工核对后再导入"]
+    if student is not None and not _normalize_text(student.id_card_no):
+        return None, ["手机号已匹配到已有学员，但该学员缺少身份证号，请先完善学员资料后再导入"]
+    return student, []
+
+
 def _resolve_c_deal_import_row(db: Session, row: CDealImportRowPayload) -> tuple[CConfirmDealRequest | None, list[str]]:
     """Resolve one import row into the existing confirm-deal payload."""
     errors: list[str] = []
@@ -170,8 +196,8 @@ def _resolve_c_deal_import_row(db: Session, row: CDealImportRowPayload) -> tuple
         errors.append("培训费和鉴定费合计必须大于0")
     if deal_pay_method in {"ONLINE", "SCAN_PAY", "BANK_TRANSFER"} and not business_subject_name:
         errors.append("支付主体不能为空")
-    if deal_pay_method == "BANK_TRANSFER" and not row.service_first and not fund_ledger_no:
-        errors.append("对公转账且非先服务后收费时，到账流水号不能为空")
+    if deal_pay_method in {"SCAN_PAY", "BANK_TRANSFER"} and not row.service_first and not fund_ledger_no:
+        errors.append("扫码支付或对公转账且非先服务后收费时，到账流水号不能为空")
 
     site = None
     if site_name:
@@ -269,6 +295,8 @@ def _resolve_c_deal_import_row(db: Session, row: CDealImportRowPayload) -> tuple
             _check_student_certificate_conflict(db, phone, product.certificate_id, product.product_type)
         except AppError as exc:
             errors.append(exc.message)
+    existing_student, student_match_errors = _resolve_import_existing_student(db, phone, normalized_id_card)
+    errors.extend(student_match_errors)
 
     if errors:
         return None, errors
@@ -276,7 +304,8 @@ def _resolve_c_deal_import_row(db: Session, row: CDealImportRowPayload) -> tuple
         CConfirmDealRequest(
             sourceType="manual",
             sourceId=None,
-            studentDealMode="NEW",
+            studentDealMode="EXISTING" if existing_student is not None else "NEW",
+            studentId=existing_student.id if existing_student is not None else None,
             customerName=customer_name,
             phone=phone,
             idCardNo=normalized_id_card,
@@ -377,13 +406,20 @@ def import_c_deals(db: Session, payload: CDealImportRequest, current_user: Unifi
     product_sale_price_map: dict[int, float | None] = {}
     channel_base_price_map: dict[int, float | None] = {}
     channel_type_map: dict[int, str | None] = {}
+    deal_success_order_ids: list[int] = []
     for row in normalized_rows:
         row_payload = payload_map.get(row.row_no)
         if row_payload is None:
             final_rows.append({"rowNo": row.row_no, "status": "FAILED", "errors": ["导入行解析失败"]})
             continue
         try:
-            result = confirm_c_deal(db, row_payload, current_user, auto_submit_order_approval=False)
+            result = confirm_c_deal(
+                db,
+                row_payload,
+                current_user,
+                auto_submit_order_approval=False,
+                send_deal_success_notification=False,
+            )
         except AppError as exc:
             db.rollback()
             final_rows.append({"rowNo": row.row_no, "status": "FAILED", "errors": [exc.message]})
@@ -429,6 +465,12 @@ def import_c_deals(db: Session, payload: CDealImportRequest, current_user: Unifi
                 approval_order_ids["crm_c_free_service"].append(normalized_order_id)
             if row_payload.service_first:
                 approval_order_ids["crm_c_service_first"].append(normalized_order_id)
+            if (
+                order.get("paymentStatus") == "PAID"
+                and (row_payload.deal_pay_method == "BANK_TRANSFER" or row_payload.fund_ledger_id is not None)
+                and row_payload.service_first is not True
+            ):
+                deal_success_order_ids.append(normalized_order_id)
         final_rows.append({"rowNo": row.row_no, "status": "SUCCESS", "orderId": order_id, "orderNo": order_no, "errors": []})
 
     approval_instance_ids: list[int] = []
@@ -452,6 +494,27 @@ def import_c_deals(db: Session, payload: CDealImportRequest, current_user: Unifi
             channel_type_map=channel_type_map if biz_type == "crm_c_order_low_price" else None,
         )
         approval_instance_ids.append(instance.id)
+
+    if deal_success_order_ids:
+        from app.models.business import COrder
+        from app.services.feishu_deal_success import TRIGGER_IMPORT_BATCH_PAID, notify_c_order_import_batch_deal_success
+
+        deal_success_orders = (
+            db.query(COrder)
+            .filter(COrder.id.in_(deal_success_order_ids), COrder.is_deleted.is_(False))
+            .order_by(COrder.id.asc())
+            .all()
+        )
+        try:
+            notify_c_order_import_batch_deal_success(
+                db,
+                deal_success_orders,
+                trigger_scene=TRIGGER_IMPORT_BATCH_PAID,
+                operator=current_user,
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
 
     success_count = sum(1 for row in final_rows if row["status"] == "SUCCESS")
     failed_count = len(final_rows) - success_count

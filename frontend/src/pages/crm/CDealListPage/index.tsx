@@ -107,6 +107,8 @@ import {
   canSelectCOrderForFundLedgerLink,
   canSelectCOrderForBatch,
   canStartCOrderContractSign,
+  canLinkCOrderReceivable,
+  cOrderReceivableAmount,
   orderForAutoOnlinePayment,
 } from "../cOrderActions";
 import { showCOrderHeadTeacherWechatModal } from "../cOrderEffectiveNotice";
@@ -157,21 +159,11 @@ function syncStatusLabel(status?: string) {
 }
 
 function orderTailAmount(order: COrderItem) {
-  return Math.max(
-    0,
-    Number(
-      order.unpaidAmount ??
-        Number(order.amount || 0) - Number(order.paidAmount || 0),
-    ),
-  );
+  return cOrderReceivableAmount(order);
 }
 
 function canBatchLinkOrderTail(order: COrderItem) {
-  return Boolean(
-    order.status === "PARTIAL_PAID" &&
-    Number(order.paidAmount || 0) > 0 &&
-    orderTailAmount(order) > 0,
-  );
+  return canLinkCOrderReceivable(order);
 }
 
 function orderPaymentSubjectId(order: COrderItem) {
@@ -1373,10 +1365,9 @@ function CDealListPage() {
   );
   const selectedOrdersCanBatchTail = useMemo(
     () =>
-      submittedFilters.status === "PARTIAL_PAID" &&
       selectedOrders.length > 0 &&
       selectedOrders.every(canBatchLinkOrderTail),
-    [selectedOrders, submittedFilters.status],
+    [selectedOrders],
   );
   const selectedOrdersTailAmount = useMemo(
     () =>
@@ -1389,16 +1380,12 @@ function CDealListPage() {
 
   const loadBatchTailLedgers = async (ledgerNo: string) => {
     if (!selectedOrdersCanBatchTail) {
-      messageApi.warning("请选择可关联尾款的部分支付订单");
+      messageApi.warning("请选择可关联流水的待收款订单");
       return [];
     }
     const receiptSubjectAnchor = sameReceiptSubjectAnchor(selectedOrders);
     if (!receiptSubjectAnchor.valid) {
       messageApi.warning("请选择收款主体一致的订单批量关联流水");
-      return [];
-    }
-    if (!receiptSubjectAnchor.receiptAccountId) {
-      messageApi.warning("订单未配置到账账户，无法按收款主体查询流水");
       return [];
     }
     const response = await fetchMatchableFundLedgers({
@@ -1804,7 +1791,7 @@ function CDealListPage() {
                   disabled={
                     !selectedOrders.some(
                       (order) =>
-                        order.dealPayMethod === "BANK_TRANSFER" &&
+                        ["SCAN_PAY", "BANK_TRANSFER"].includes(order.dealPayMethod || "") &&
                         order.paymentStatus === "UNPAID",
                     )
                   }
@@ -1813,7 +1800,7 @@ function CDealListPage() {
                   关联流水
                 </Button>
               </PermissionControl>
-              {submittedFilters.status === "PARTIAL_PAID" ? (
+              {selectedOrders.some(canBatchLinkOrderTail) ? (
                 <PermissionControl permission="finance:receivable:confirm-income">
                   <Button
                     size="small"
@@ -1856,7 +1843,8 @@ function CDealListPage() {
             onChange: handleSelectedOrdersChange,
             getCheckboxProps: (record) => ({
               disabled:
-                submittedFilters.status === "PARTIAL_PAID"
+                submittedFilters.status === "PARTIAL_PAID" ||
+                record.status === "EFFECTIVE_PENDING_PAYMENT"
                   ? !canBatchLinkOrderTail(record)
                   : !(
                       canSelectCOrderForBatch(record) ||
@@ -1874,7 +1862,7 @@ function CDealListPage() {
         destroyOnHidden
         open={batchTailOpen}
         width={860}
-        title="批量关联尾款流水"
+        title="批量关联应收流水"
         okText="确认关联"
         cancelText="关闭"
         confirmLoading={batchTailSubmitting}
@@ -1890,7 +1878,7 @@ function CDealListPage() {
               </div>
             </div>
             <div>
-              <div className="text-xs text-slate-500">待关联尾款</div>
+              <div className="text-xs text-slate-500">待关联金额</div>
               <div className="mt-1 font-medium text-slate-800">
                 {formatCurrency(selectedOrdersTailAmount)}
               </div>
@@ -1917,7 +1905,7 @@ function CDealListPage() {
             loadLedgers={loadBatchTailLedgers}
             minUnsettledAmount={selectedOrdersTailAmount}
             disabled={!selectedOrdersCanBatchTail}
-            emptyDescription="请输入完整流水号后搜索可批量关联尾款流水"
+            emptyDescription="请输入完整流水号后搜索可批量关联应收流水"
           />
           <Input.TextArea
             rows={3}
@@ -2196,7 +2184,7 @@ function CDealListPage() {
       <COrderFundLedgerApprovalModal
         open={fundLedgerApprovalOpen}
         orders={selectedOrders.filter(
-          (order) => order.dealPayMethod === "BANK_TRANSFER",
+          (order) => ["SCAN_PAY", "BANK_TRANSFER"].includes(order.dealPayMethod || ""),
         )}
         onClose={() => setFundLedgerApprovalOpen(false)}
         onSubmitted={async () => {
@@ -2282,7 +2270,7 @@ function CDealListPage() {
             } else if (
               !shouldWaitApproval &&
               result.order.paymentStatus === "PARTIAL" &&
-              ["ONLINE", "SCAN_PAY"].includes(result.order.dealPayMethod || payload.dealPayMethod || "ONLINE")
+              (result.order.dealPayMethod || payload.dealPayMethod || "ONLINE") === "ONLINE"
             ) {
               void openPaymentOrder(result.order);
             } else {
@@ -2291,7 +2279,7 @@ function CDealListPage() {
                   openOrder: {
                     ...result.order,
                     paymentBusinessSubjectId:
-                      payload.dealPayMethod !== "BANK_TRANSFER" &&
+                      !["SCAN_PAY", "BANK_TRANSFER"].includes(payload.dealPayMethod || "") &&
                       payload.dealPayMethod !== "FREE_SERVICE"
                         ? payload.businessSubjectId
                         : undefined,
