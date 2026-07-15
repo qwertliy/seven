@@ -362,8 +362,12 @@ def _student_region(value: Any) -> dict[str, str] | None:
     return None
 
 
-def _photo_payload(values: dict[str, Any]) -> dict[str, Any] | None:
-    """Build a photo payload from material file values."""
+def _photo_payload(values: dict[str, Any], student: Student | None = None) -> dict[str, Any] | None:
+    """Build a photo payload from student profile or material file values."""
+    if student is not None:
+        student_file = _student_file_payload(student.candidate_photo_file, "考生照片")
+        if student_file:
+            return student_file
     value = values.get("photo")
     item: dict[str, Any] | None = None
     if isinstance(value, list) and value and isinstance(value[0], dict):
@@ -609,7 +613,7 @@ def _build_signup_profile(order: COrder, student: Student, values: dict[str, Any
         "graduationDate": student.graduation_date or _material_text(values, "graduation_date"),
         "contactRegion": _material_region(values, "contact_region"),
         "contactAddress": _material_text(values, "contact_address") or student.contact_address,
-        "photo": _photo_payload(values),
+        "photo": _photo_payload(values, student),
         "qualification": _material_text(values, "qualification"),
         "qualificationText": _material_text(values, "qualification"),
         "educationCertificateFiles": [education_certificate_file] if education_certificate_file else _material_file_payloads(values, "education_certificate", "学历证明"),

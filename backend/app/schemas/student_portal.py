@@ -34,6 +34,10 @@ class StudentMaterialSaveRequest(BaseModel):
 class StudentBasicProfileRequest(BaseModel):
     """Validate current student basic identity profile save request."""
 
+    avatar: str | None = Field(default=None, max_length=255)
+    student_name: str | None = Field(default=None, alias="studentName", max_length=64)
+    gender: str | None = Field(default=None, max_length=16)
+    email: str | None = Field(default=None, max_length=128)
     nation: str | None = Field(default=None, max_length=32)
     household_region: dict | None = Field(default=None, alias="householdRegion")
     id_card_address: str | None = Field(default=None, alias="idCardAddress", max_length=255)
@@ -45,6 +49,7 @@ class StudentBasicProfileRequest(BaseModel):
     graduation_date: str | None = Field(default=None, alias="graduationDate", max_length=32)
     education_certificate_file: FileAssetRequest | None = Field(default=None, alias="educationCertificateFile")
     education_certificate_ocr_status: str | None = Field(default=None, alias="educationCertificateOcrStatus", max_length=32)
+    candidate_photo_file: FileAssetRequest | None = Field(default=None, alias="candidatePhotoFile")
 
 
 class StudentIdCardOcrRequest(BaseModel):

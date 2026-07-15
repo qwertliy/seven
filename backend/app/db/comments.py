@@ -305,6 +305,7 @@ COLUMN_COMMENTS: Mapping[str, str] = {
     "certificate_receiver_type": "证书领取人类型",
     "certificate_status": "证书状态",
     "certificate_type": "证书类型",
+    "candidate_photo_file": "考生照片附件",
     "chapter_id": "章节ID",
     "chapter_name": "章节名称",
     "close_reason": "关闭原因",

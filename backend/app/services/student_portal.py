@@ -36,14 +36,17 @@ STUDENT_TOKEN_VERSION = 0
 SMS_CODE_EXPIRES_SECONDS = 300
 SMS_CODE_RESEND_SECONDS = 60
 STUDENT_MATERIAL_BIZ_TYPE = "student/material"
+STUDENT_AVATAR_BIZ_TYPE = "student/avatar"
 STUDENT_ID_CARD_BIZ_TYPE = "student/id-card"
 STUDENT_EDUCATION_CERTIFICATE_BIZ_TYPE = "student/education-certificate"
-STUDENT_BASIC_PROFILE_FILE_FIELD_CODES = {"id_card_front", "id_card_back", "education_certificate"}
+STUDENT_CANDIDATE_PHOTO_BIZ_TYPE = "student/candidate-photo"
+STUDENT_BASIC_PROFILE_FILE_FIELD_CODES = {"avatar", "id_card_front", "id_card_back", "education_certificate", "candidate_photo"}
 MIGRATED_BASIC_PROFILE_MATERIAL_FIELD_CODES = {
     "fire_signup_school_name",
     "fire_signup_major_name",
     "fire_signup_graduation_date",
     "fire_signup_education_certificate",
+    "fire_signup_photo",
 }
 _CODE_RANDOM = SystemRandom()
 _SMS_CODES: dict[str, dict[str, Any]] = {}
@@ -87,8 +90,10 @@ def serialize_student(student: Student) -> dict[str, Any]:
         "studentNo": student.student_no,
         "studentName": student.student_name,
         "phone": student.phone,
+        "avatar": student.avatar,
         "idCardNo": student.id_card_no,
         "gender": student.gender,
+        "email": student.email,
         "age": student.age,
         "nation": student.nation,
         "householdRegion": student.household_region,
@@ -103,6 +108,7 @@ def serialize_student(student: Student) -> dict[str, Any]:
         "educationCertificateFile": _file_asset_view_payload(student.education_certificate_file),
         "educationCertificateOcrStatus": student.education_certificate_ocr_status,
         "educationCertificateOcrAt": student.education_certificate_ocr_at.isoformat() if student.education_certificate_ocr_at else None,
+        "candidatePhotoFile": _file_asset_view_payload(student.candidate_photo_file),
     }
 
 
@@ -448,6 +454,14 @@ def save_student_basic_profile(db: Session, student: Student, payload: StudentBa
     """Save current student's basic identity profile."""
     before = serialize_student_basic_profile(student)
     update_fields = payload.model_fields_set
+    if "avatar" in update_fields:
+        student.avatar = _normalize_text(payload.avatar)
+    if "student_name" in update_fields:
+        student.student_name = _normalize_text(payload.student_name) or student.student_name
+    if "gender" in update_fields:
+        student.gender = _normalize_text(payload.gender) or "0"
+    if "email" in update_fields:
+        student.email = _normalize_text(payload.email)
     if "nation" in update_fields:
         student.nation = _normalize_text(payload.nation)
     if "household_region" in update_fields:
@@ -478,6 +492,8 @@ def save_student_basic_profile(db: Session, student: Student, payload: StudentBa
             student.education_certificate_ocr_at = None
         elif payload.education_certificate_ocr_status == "SUCCESS":
             student.education_certificate_ocr_status = "SUCCESS"
+    if "candidate_photo_file" in update_fields:
+        student.candidate_photo_file = _file_asset_payload(payload.candidate_photo_file)
     student.updated_by = student.id
     db.add(student)
     db.commit()
@@ -488,22 +504,32 @@ def save_student_basic_profile(db: Session, student: Student, payload: StudentBa
     set_audit_diff(
         {
             "before": {
+                "avatar": before.get("avatar"),
+                "studentName": before.get("studentName"),
+                "gender": before.get("gender"),
+                "email": before.get("email"),
                 "nation": before.get("nation"),
                 "householdRegion": before.get("householdRegion"),
                 "idCardAddress": before.get("idCardAddress"),
                 "idCardValidPeriod": before.get("idCardValidPeriod"),
                 "schoolName": before.get("schoolName"),
                 "graduationDate": before.get("graduationDate"),
+                "candidatePhotoFile": before.get("candidatePhotoFile"),
                 "idCardOcrStatus": before.get("idCardOcrStatus"),
                 "educationCertificateOcrStatus": before.get("educationCertificateOcrStatus"),
             },
             "after": {
+                "avatar": after.get("avatar"),
+                "studentName": after.get("studentName"),
+                "gender": after.get("gender"),
+                "email": after.get("email"),
                 "nation": after.get("nation"),
                 "householdRegion": after.get("householdRegion"),
                 "idCardAddress": after.get("idCardAddress"),
                 "idCardValidPeriod": after.get("idCardValidPeriod"),
                 "schoolName": after.get("schoolName"),
                 "graduationDate": after.get("graduationDate"),
+                "candidatePhotoFile": after.get("candidatePhotoFile"),
                 "idCardOcrStatus": after.get("idCardOcrStatus"),
                 "educationCertificateOcrStatus": after.get("educationCertificateOcrStatus"),
             },
@@ -975,16 +1001,24 @@ def save_student_materials(db: Session, student: Student, payload: StudentMateri
 
 def create_student_upload_credential(db: Session, student: Student, filename: str, field_code: str | None = None) -> dict[str, Any]:
     """Create one private upload credential for student material."""
-    if field_code in {"id_card_front", "id_card_back"}:
+    if field_code == "avatar":
+        biz_type = STUDENT_AVATAR_BIZ_TYPE
+    elif field_code in {"id_card_front", "id_card_back"}:
         biz_type = STUDENT_ID_CARD_BIZ_TYPE
     elif field_code == "education_certificate":
         biz_type = STUDENT_EDUCATION_CERTIFICATE_BIZ_TYPE
+    elif field_code == "candidate_photo":
+        biz_type = STUDENT_CANDIDATE_PHOTO_BIZ_TYPE
     else:
         biz_type = STUDENT_MATERIAL_BIZ_TYPE
     if field_code:
         if field_code in STUDENT_BASIC_PROFILE_FILE_FIELD_CODES:
             set_audit_target("student", student.id, student.student_name)
-            file_name = "学历证明附件" if field_code == "education_certificate" else "身份证附件"
+            file_name = {
+                "avatar": "头像",
+                "education_certificate": "学历证明附件",
+                "candidate_photo": "考生照片",
+            }.get(field_code, "身份证附件")
             set_audit_content(f"学员【{student.student_name}】获取{file_name}上传凭证")
             return create_upload_credential(filename=filename, biz_type=biz_type, visibility="PRIVATE")
         exists = (
@@ -1013,11 +1047,18 @@ def _file_asset_has_key(file_asset: Any, key: str) -> bool:
 
 def assert_student_material_file_access(db: Session, student: Student, key: str, field_code: str | None = None) -> None:
     """Ensure a student can access one material file key."""
+    if (field_code in (None, "avatar")) and student.avatar == key:
+        return
     if _assert_student_id_card_file_access(student, key):
         return
     if (
         (field_code in (None, "education_certificate"))
         and _file_asset_has_key(student.education_certificate_file, key)
+    ):
+        return
+    if (
+        (field_code in (None, "candidate_photo"))
+        and _file_asset_has_key(student.candidate_photo_file, key)
     ):
         return
     query = (
