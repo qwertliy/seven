@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
+from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.models.auth import UnifiedUser
-from app.models.business import Notification, NotificationDeliveryLog
+from app.models.business import Notification, NotificationDeliveryLog, OperationNotification
 from app.services.feishu_approval import (
     ensure_feishu_response_success,
     find_feishu_user_identity,
@@ -33,6 +36,353 @@ def _serialize_timestamp(value: object | None) -> str | None:
     if isinstance(value, datetime):
         return value.isoformat()
     return str(value)
+
+
+OPERATION_NOTIFICATION_BIZ_TYPE = "operation_notification"
+OPERATION_NOTIFICATION_TYPES = {"EXAM", "COURSE", "SYSTEM", "MARKETING", "REMINDER"}
+OPERATION_NOTIFICATION_TARGETS = {"ALL_USERS", "SPECIFIED_USERS"}
+CHINA_TZ = ZoneInfo("Asia/Shanghai")
+
+
+def _clean_text(value: str | None) -> str:
+    """Return one trimmed text value."""
+    return (value or "").strip()
+
+
+def _operation_notice_no(record_id: int, now: datetime | None = None) -> str:
+    """Generate a readable operation notification number from its database id."""
+    current = now or _now()
+    return f"N{current.astimezone(CHINA_TZ).strftime('%Y%m%d')}{record_id:08d}"
+
+
+def _validate_operation_notification_payload(
+    db: Session,
+    *,
+    message_type: str,
+    target_type: str,
+    target_user_ids: list[int],
+) -> tuple[str, list[int], str]:
+    """Validate notification type and resolve its target user snapshot."""
+    normalized_type = message_type.upper()
+    normalized_target = target_type.upper()
+    if normalized_type not in OPERATION_NOTIFICATION_TYPES:
+        raise AppError("OPERATION-NOTIFICATION-TYPE-INVALID", "消息类型无效", 400)
+    if normalized_target not in OPERATION_NOTIFICATION_TARGETS:
+        raise AppError("OPERATION-NOTIFICATION-TARGET-INVALID", "发送对象无效", 400)
+
+    active_user_query = db.query(UnifiedUser.id).filter(
+        UnifiedUser.status == "ACTIVE",
+        UnifiedUser.is_deleted.is_(False),
+    )
+    if normalized_target == "ALL_USERS":
+        user_ids = [row[0] for row in active_user_query.order_by(UnifiedUser.id.asc()).all()]
+        return normalized_type, user_ids, "全部后台用户"
+
+    requested_ids = sorted({user_id for user_id in target_user_ids if user_id > 0})
+    if not requested_ids:
+        raise AppError("OPERATION-NOTIFICATION-TARGET-EMPTY", "请选择接收用户", 400)
+    user_ids = [
+        row[0]
+        for row in active_user_query.filter(UnifiedUser.id.in_(requested_ids)).order_by(UnifiedUser.id.asc()).all()
+    ]
+    if len(user_ids) != len(requested_ids):
+        raise AppError("OPERATION-NOTIFICATION-TARGET-NOT-FOUND", "部分接收用户不存在或已停用", 400)
+    return normalized_type, user_ids, f"指定后台用户（{len(user_ids)}人）"
+
+
+def _operation_notification_counts(db: Session, notice_ids: list[int]) -> dict[int, dict[str, int]]:
+    """Aggregate delivery and read counts for operation notification records."""
+    if not notice_ids:
+        return {}
+    rows = (
+        db.query(
+            Notification.biz_id,
+            func.count(Notification.id).label("delivered_count"),
+            func.sum(case((Notification.status == "READ", 1), else_=0)).label("read_count"),
+        )
+        .filter(
+            Notification.biz_type == OPERATION_NOTIFICATION_BIZ_TYPE,
+            Notification.biz_id.in_(notice_ids),
+            Notification.is_deleted.is_(False),
+        )
+        .group_by(Notification.biz_id)
+        .all()
+    )
+    return {
+        int(row.biz_id): {
+            "deliveredCount": int(row.delivered_count or 0),
+            "readCount": int(row.read_count or 0),
+        }
+        for row in rows
+        if row.biz_id is not None
+    }
+
+
+def _serialize_operation_notification(
+    item: OperationNotification,
+    counts: dict[str, int] | None = None,
+) -> dict[str, Any]:
+    """Serialize one operation notification management record."""
+    metrics = counts or {}
+    delivered_count = int(metrics.get("deliveredCount", 0))
+    read_count = int(metrics.get("readCount", 0))
+    return {
+        "id": item.id,
+        "noticeNo": item.notice_no,
+        "title": item.title,
+        "messageType": item.message_type,
+        "content": item.content,
+        "targetType": item.target_type,
+        "targetUserIds": item.target_user_ids or [],
+        "targetSummary": item.target_summary,
+        "recipientCount": item.recipient_count,
+        "deliveredCount": delivered_count,
+        "readCount": read_count,
+        "status": item.status,
+        "sentAt": _serialize_timestamp(item.sent_at),
+        "senderId": item.sender_id,
+        "linkUrl": item.link_url,
+        "createdAt": _serialize_timestamp(item.created_at),
+        "updatedAt": _serialize_timestamp(item.updated_at),
+    }
+
+
+def list_operation_notifications(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    message_type: str | None = None,
+    status: str | None = None,
+    sent_date: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict[str, Any]], int]:
+    """List operation notifications with backend filtering and pagination."""
+    query = db.query(OperationNotification).filter(OperationNotification.is_deleted.is_(False))
+    cleaned_keyword = _clean_text(keyword)
+    if cleaned_keyword:
+        query = query.filter(
+            OperationNotification.title.ilike(f"%{cleaned_keyword}%")
+            | OperationNotification.notice_no.ilike(f"%{cleaned_keyword}%")
+        )
+    if message_type:
+        query = query.filter(OperationNotification.message_type == message_type.upper())
+    if status:
+        query = query.filter(OperationNotification.status == status.upper())
+    if sent_date:
+        try:
+            local_start = datetime.strptime(sent_date, "%Y-%m-%d").replace(tzinfo=CHINA_TZ)
+        except ValueError as exc:
+            raise AppError("OPERATION-NOTIFICATION-DATE-INVALID", "发送日期格式无效", 400) from exc
+        start = local_start.astimezone(UTC)
+        query = query.filter(OperationNotification.sent_at >= start, OperationNotification.sent_at < start + timedelta(days=1))
+
+    total = query.count()
+    rows = (
+        query.order_by(OperationNotification.created_at.desc(), OperationNotification.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    counts = _operation_notification_counts(db, [item.id for item in rows])
+    return [_serialize_operation_notification(item, counts.get(item.id)) for item in rows], total
+
+
+def get_operation_notification(db: Session, notification_id: int) -> dict[str, Any]:
+    """Return one operation notification detail with live delivery metrics."""
+    item = db.query(OperationNotification).filter(
+        OperationNotification.id == notification_id,
+        OperationNotification.is_deleted.is_(False),
+    ).first()
+    if item is None:
+        raise AppError("OPERATION-NOTIFICATION-NOT-FOUND", "消息通知不存在", 404)
+    counts = _operation_notification_counts(db, [item.id])
+    return _serialize_operation_notification(item, counts.get(item.id))
+
+
+def operation_notification_statistics(db: Session) -> dict[str, Any]:
+    """Return notification count, today's sends, delivery rate, and read rate."""
+    total = db.query(func.count(OperationNotification.id)).filter(
+        OperationNotification.is_deleted.is_(False)
+    ).scalar() or 0
+    local_today = _now().astimezone(CHINA_TZ).date()
+    today_start = datetime.combine(local_today, datetime.min.time(), tzinfo=CHINA_TZ).astimezone(UTC)
+    today_sent = db.query(func.count(OperationNotification.id)).filter(
+        OperationNotification.is_deleted.is_(False),
+        OperationNotification.status == "SENT",
+        OperationNotification.sent_at >= today_start,
+    ).scalar() or 0
+    delivery_rows = db.query(
+        func.count(Notification.id),
+        func.sum(case((Notification.status == "READ", 1), else_=0)),
+    ).filter(
+        Notification.biz_type == OPERATION_NOTIFICATION_BIZ_TYPE,
+        Notification.is_deleted.is_(False),
+    ).one()
+    delivered = int(delivery_rows[0] or 0)
+    read_count = int(delivery_rows[1] or 0)
+    expected = db.query(func.sum(OperationNotification.recipient_count)).filter(
+        OperationNotification.is_deleted.is_(False),
+        OperationNotification.status == "SENT",
+    ).scalar() or 0
+    return {
+        "total": int(total),
+        "todaySent": int(today_sent),
+        "deliveryRate": round(delivered * 100 / int(expected), 1) if expected else 0.0,
+        "readRate": round(read_count * 100 / delivered, 1) if delivered else 0.0,
+    }
+
+
+def save_operation_notification(
+    db: Session,
+    *,
+    current_user: UnifiedUser,
+    title: str,
+    message_type: str,
+    content: str,
+    target_type: str,
+    target_user_ids: list[int],
+    link_url: str | None = None,
+    notification_id: int | None = None,
+) -> dict[str, Any]:
+    """Create or update one operation notification draft."""
+    cleaned_title = _clean_text(title)
+    cleaned_content = _clean_text(content)
+    cleaned_link = _clean_text(link_url) or None
+    if not cleaned_title:
+        raise AppError("OPERATION-NOTIFICATION-TITLE-EMPTY", "请输入消息标题", 400)
+    if not cleaned_content:
+        raise AppError("OPERATION-NOTIFICATION-CONTENT-EMPTY", "请输入消息内容", 400)
+    normalized_type, resolved_user_ids, target_summary = _validate_operation_notification_payload(
+        db,
+        message_type=message_type,
+        target_type=target_type,
+        target_user_ids=target_user_ids,
+    )
+    item = None
+    before: dict[str, Any] | None = None
+    if notification_id is not None:
+        item = db.query(OperationNotification).filter(
+            OperationNotification.id == notification_id,
+            OperationNotification.is_deleted.is_(False),
+        ).first()
+        if item is None:
+            raise AppError("OPERATION-NOTIFICATION-NOT-FOUND", "消息通知不存在", 404)
+        if item.status != "DRAFT":
+            raise AppError("OPERATION-NOTIFICATION-NOT-DRAFT", "仅草稿消息可以编辑", 409)
+        before = _serialize_operation_notification(item)
+    else:
+        item = OperationNotification(
+            notice_no=f"TMP{uuid4().hex.upper()}",
+            status="DRAFT",
+            created_by=current_user.id,
+        )
+
+    item.title = cleaned_title
+    item.message_type = normalized_type
+    item.content = cleaned_content
+    item.target_type = target_type.upper()
+    item.target_user_ids = resolved_user_ids if target_type.upper() == "SPECIFIED_USERS" else []
+    item.target_summary = target_summary
+    item.recipient_count = len(resolved_user_ids)
+    item.link_url = cleaned_link
+    item.updated_by = current_user.id
+    db.add(item)
+    db.flush()
+    if item.notice_no.startswith("TMP"):
+        item.notice_no = _operation_notice_no(item.id)
+        db.add(item)
+        db.flush()
+
+    db.commit()
+    result = get_operation_notification(db, item.id)
+    set_audit_target("operation_notification", item.id, item.title)
+    set_audit_content(f"{'编辑' if notification_id else '新建'}消息通知：{item.title}")
+    set_audit_diff({"before": before, "after": result})
+    return result
+
+
+def send_operation_notification(
+    db: Session,
+    *,
+    notification_id: int,
+    current_user: UnifiedUser,
+) -> dict[str, Any]:
+    """Send one existing draft operation notification."""
+    item = db.query(OperationNotification).filter(
+        OperationNotification.id == notification_id,
+        OperationNotification.is_deleted.is_(False),
+    ).first()
+    if item is None:
+        raise AppError("OPERATION-NOTIFICATION-NOT-FOUND", "消息通知不存在", 404)
+    if item.status != "DRAFT":
+        raise AppError("OPERATION-NOTIFICATION-ALREADY-SENT", "消息已发送，请勿重复操作", 409)
+    _, receiver_ids, target_summary = _validate_operation_notification_payload(
+        db,
+        message_type=item.message_type,
+        target_type=item.target_type,
+        target_user_ids=item.target_user_ids or [],
+    )
+    before = _serialize_operation_notification(item)
+    item.target_summary = target_summary
+    item.recipient_count = len(receiver_ids)
+    _send_operation_notification(db, item=item, current_user=current_user, receiver_ids=receiver_ids)
+    db.commit()
+    result = get_operation_notification(db, item.id)
+    set_audit_target("operation_notification", item.id, item.title)
+    set_audit_content(f"发送消息通知：{item.title}")
+    set_audit_diff({"before": before, "after": result})
+    return result
+
+
+def _send_operation_notification(
+    db: Session,
+    *,
+    item: OperationNotification,
+    current_user: UnifiedUser,
+    receiver_ids: list[int],
+) -> None:
+    """Create one site notification per resolved backend user."""
+    if not receiver_ids:
+        raise AppError("OPERATION-NOTIFICATION-NO-RECIPIENT", "没有可发送的后台用户", 400)
+    notifications = [
+        Notification(
+            message_type=item.message_type,
+            title=item.title,
+            content=item.content,
+            receiver_id=receiver_id,
+            sender_id=current_user.id,
+            biz_type=OPERATION_NOTIFICATION_BIZ_TYPE,
+            biz_id=item.id,
+            link_url=item.link_url,
+            status="UNREAD",
+            created_by=current_user.id,
+            updated_by=current_user.id,
+        )
+        for receiver_id in receiver_ids
+    ]
+    db.add_all(notifications)
+    db.flush()
+    sent_at = _now()
+    db.add_all(
+        [
+            NotificationDeliveryLog(
+                notification_id=notification.id,
+                channel="SITE",
+                send_status="SUCCESS",
+                receiver_id=notification.receiver_id,
+                payload={"title": item.title, "content": item.content},
+                sent_at=sent_at,
+                retry_count=0,
+            )
+            for notification in notifications
+        ]
+    )
+    item.status = "SENT"
+    item.sent_at = _now()
+    item.sender_id = current_user.id
+    item.updated_by = current_user.id
+    db.add(item)
 
 
 def create_notification(
