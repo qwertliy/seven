@@ -289,6 +289,7 @@ function TeachingPlanPage() {
   const [paperPreviewInitialFile, setPaperPreviewInitialFile] = useState<FileAsset | null>(null);
   const [paperPreviewPlanId, setPaperPreviewPlanId] = useState<number | undefined>();
   const [paperSaving, setPaperSaving] = useState(false);
+  const [paperUploading, setPaperUploading] = useState(false);
   const [attendanceOpen, setAttendanceOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<TeachingPlanStudent | null>(null);
   const [attendanceSaving, setAttendanceSaving] = useState(false);
@@ -514,6 +515,7 @@ function TeachingPlanPage() {
   function openPaperSheetModal(record: TeachingPlanItem | TeachingPlanDetail) {
     setActivePlan((current) => (current?.id === record.id ? current : ({ ...record, students: [] } as TeachingPlanDetail)));
     setPaperFiles(record.paperSignSheetFiles || []);
+    setPaperUploading(false);
     setPaperSheetOpen(true);
   }
 
@@ -531,6 +533,10 @@ function TeachingPlanPage() {
     if (!activePlan) {
       return;
     }
+    if (paperUploading) {
+      messageApi.warning("文件正在上传，请等待传输完成后再确认");
+      return;
+    }
     setPaperSaving(true);
     try {
       await saveTeachingPlanPaperSheet(activePlan.id, paperFiles);
@@ -545,6 +551,14 @@ function TeachingPlanPage() {
     } finally {
       setPaperSaving(false);
     }
+  }
+
+  function closePaperSheetModal() {
+    if (paperUploading) {
+      messageApi.warning("文件正在上传，请等待传输完成后再关闭");
+      return;
+    }
+    setPaperSheetOpen(false);
   }
 
   function openAttendanceModal(student: TeachingPlanStudent) {
@@ -1229,8 +1243,9 @@ function TeachingPlanPage() {
         open={paperSheetOpen}
         width={680}
         confirmLoading={paperSaving}
+        okButtonProps={{ disabled: paperUploading }}
         onOk={submitPaperSheet}
-        onCancel={() => setPaperSheetOpen(false)}
+        onCancel={closePaperSheetModal}
         destroyOnHidden
       >
         <FileUploader
@@ -1243,6 +1258,7 @@ function TeachingPlanPage() {
           previewBizType="education/teaching-plan/sign-sheet"
           previewBizId={activePlan?.id}
           onChange={setPaperFiles}
+          onUploadingChange={setPaperUploading}
         />
       </Modal>
 
