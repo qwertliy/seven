@@ -141,6 +141,10 @@ class FinanceInvoiceOnlineRedFlushRequest(BaseModel):
     reason: str = Field(default="财务手动发起线上红冲", min_length=1, max_length=1000)
 
 
+class FinanceMyInvoiceReissueRequest(FinanceInvoiceApprovalSubmitBaseRequest):
+    reason: str = Field(default="用户申请发票重开", min_length=1, max_length=1000)
+
+
 class FinanceInvoiceVoidRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=1000)
     files: list[dict] = Field(default_factory=list)

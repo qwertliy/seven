@@ -901,6 +901,29 @@ export async function onlineRedFlushFinanceInvoiceApplication(id: number, payloa
   return response.data.data;
 }
 
+export async function reissueMyFinanceInvoiceApplication(id: number, payload: {
+  invoiceTitle: string;
+  titleType: string;
+  taxNo?: string;
+  personIdNo?: string;
+  invoiceType: string;
+  buyerMobile: string;
+  buyerEmail?: string;
+  buyerAddress?: string;
+  buyerPhone?: string;
+  buyerBankName?: string;
+  buyerBankAccount?: string;
+  reason: string;
+  remark?: string;
+}) {
+  const response = await apiClient.post<ApiResponse<FinanceInvoiceApplication>>(
+    `/api/admin/finance/my-invoices/${id}/reissue`,
+    payload,
+  );
+  notifyBadgeCountsRefresh();
+  return response.data.data;
+}
+
 export async function voidFinanceInvoiceApplication(id: number, payload: {
   reason: string;
   files?: FileAsset[];

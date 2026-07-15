@@ -984,6 +984,7 @@ def seed_initial_data(db: Session) -> None:
         ),
         ("invoice:my-invoice:view", "查看我的发票", "BUTTON", None, None, "invoice:my-invoice:menu", 1),
         ("invoice:my-invoice:detail", "查看我的发票详情", "BUTTON", None, None, "invoice:my-invoice:menu", 2),
+        ("invoice:my-invoice:reissue", "重开发票", "BUTTON", None, None, "invoice:my-invoice:menu", 3),
         ("crm:contract:receive-payment", "合同关联渠道流水", "BUTTON", None, None, "crm:contract", 9),
         ("finance:payable:menu", "应付账款", "MENU", "/finance/payables", None, "finance:menu", 11),
         (

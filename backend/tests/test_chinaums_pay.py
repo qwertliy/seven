@@ -18,13 +18,13 @@ from app.db.base import Base
 from app.core.app import create_app
 from app.models.approval import ApprovalDefinition, ApprovalDefinitionVersion, ApprovalInstance
 from app.models.auth import SystemLog, UnifiedPermission, UnifiedRole, UnifiedRolePermission, UnifiedUser, UnifiedUserRole
-from app.models.business import COrder, COrderFeeItem, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderProductChangeApplication, COrderRefundApplication, COrderStudentReplacementApplication, Customer, FeishuDealSuccessNotification, FinanceAppraisalFeeApplication, FinanceFundLedger, FinanceInvoiceAdjustmentRecord, FinanceInvoiceApplication, FinanceInvoiceApplicationItem, FinanceReceivable, HanlianAcademyStudentSyncRecord, Student, SystemBusinessSubject, SystemPaymentChannelConfig, SystemReceiptAccount
+from app.models.business import COrder, COrderFeeItem, COrderPerformanceAttribution, CPaymentNotification, CPaymentOrder, CPaymentRecord, CPaymentRefund, COrderProductChangeApplication, COrderRefundApplication, COrderStudentReplacementApplication, Customer, FeishuDealSuccessNotification, FinanceAppraisalFeeApplication, FinanceFundLedger, FinanceInvoiceAdjustmentRecord, FinanceInvoiceApplication, FinanceInvoiceApplicationItem, FinanceInvoiceApprovalRequest, FinanceReceivable, HanlianAcademyStudentSyncRecord, Student, SystemBusinessSubject, SystemPaymentChannelConfig, SystemReceiptAccount
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.education_lifecycle import EducationExamArrangement
 from app.models.product import CourseProduct, CourseProductFeeComponent
 from app.schemas.chinaums_pay import ChinaumsBillQrCodeCreateRequest, ChinaumsPaymentNotifyPayload, ChinaumsPaymentSyncRequest, ChinaumsRefundRequest
 from app.schemas.crm import CPaymentRecordCreateRequest
-from app.schemas.admin_manage import FinanceInvoiceOnlineRedFlushRequest, FinanceInvoiceOrderApprovalSubmitRequest, FinanceInvoiceRedFlushRequest
+from app.schemas.admin_manage import FinanceInvoiceOnlineRedFlushRequest, FinanceInvoiceOrderApprovalSubmitRequest, FinanceInvoiceRedFlushRequest, FinanceMyInvoiceReissueRequest
 from app.services.chinaums_pay import (
     check_chinaums_payment_qrcode_support,
     create_appraisal_fee_advance_payment_qrcode,
@@ -38,7 +38,7 @@ from app.services.chinaums_pay import (
 )
 from app.services.crm_c import cancel_c_order, create_c_payment_record, list_c_order_ledger_records, list_c_payment_records, simulate_c_order_payment
 from app.services.c_order_refunds import _create_refund_fund_ledger
-from app.services.finance import create_finance_appraisal_fee_application_from_orders, handle_invoice_approval_finished, list_finance_invoice_order_candidates, online_red_flush_finance_invoice_application, preview_finance_appraisal_fee_application, red_flush_finance_invoice_application, submit_finance_invoice_order_approval_request
+from app.services.finance import create_finance_appraisal_fee_application_from_orders, handle_invoice_approval_finished, list_finance_invoice_order_candidates, online_red_flush_finance_invoice_application, preview_finance_appraisal_fee_application, red_flush_finance_invoice_application, reissue_my_finance_invoice_application, submit_finance_invoice_order_approval_request
 from app.services.finance import create_payment_channel_config
 from app.schemas.admin_manage import SystemPaymentChannelConfigSaveRequest
 
@@ -1684,6 +1684,128 @@ def test_manual_full_red_flush_releases_order_for_reinvoice() -> None:
         assert candidates[0]["invoiceStatus"] == "NOT_INVOICED"
         assert candidates[0]["issuedAmount"] == 0.0
         assert candidates[0]["availableAmount"] == 1280.0
+    finally:
+        db.close()
+
+
+def test_my_invoice_reissue_creates_red_flush_and_replacement_invoice(monkeypatch) -> None:
+    """Verify my-invoice reissue starts red flush and creates a replacement invoice."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_payment_order(db)
+        subject = _seed_business_subject(db, 1, "支付主体1")
+        order.paid_amount = order.amount
+        order.unpaid_amount = 0
+        order.payment_status = "PAID"
+        order.status = "PAID"
+        order.invoice_status = "INVOICED"
+        request = FinanceInvoiceApprovalRequest(
+            request_no="KPSQ202607140001",
+            application_mode="SINGLE",
+            source_type="C_ORDER",
+            source_table="c_orders",
+            source_id=order.id,
+            source_no=order.order_no,
+            invoice_title=order.customer_name,
+            title_type="PERSONAL",
+            invoice_type="NORMAL",
+            requested_amount=1280,
+            approval_status="CONVERTED",
+            applicant_id=user.id,
+            owner_id=user.id,
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add(request)
+        db.flush()
+        application = FinanceInvoiceApplication(
+            application_no="KP202607140001",
+            request_id=request.id,
+            application_mode="SINGLE",
+            source_type="C_ORDER",
+            source_table="c_orders",
+            source_id=order.id,
+            source_no=order.order_no,
+            order_id=order.id,
+            customer_id=order.customer_id,
+            invoice_title=order.customer_name,
+            title_type="PERSONAL",
+            invoice_type="NORMAL",
+            buyer_mobile=order.phone,
+            invoice_subject_id=subject.id,
+            invoice_subject_name=subject.subject_name,
+            invoice_subject_snapshot={"subjectName": subject.subject_name, "sellerTaxNo": subject.seller_tax_no},
+            seller_tax_no_snapshot=subject.seller_tax_no,
+            invoice_amount=1280,
+            issued_amount=1280,
+            red_flushed_amount=0,
+            status="ISSUED",
+            invoice_no="INV202607140001",
+            external_platform="FAPIAOYUN",
+            external_serial_no="FPY202607140001",
+            external_status="SUCCEEDED",
+            owner_id=user.id,
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add(application)
+        db.flush()
+        db.add(
+            FinanceInvoiceApplicationItem(
+                application_id=application.id,
+                item_type="ORDER",
+                source_table="c_orders",
+                source_id=order.id,
+                source_no=order.order_no,
+                order_id=order.id,
+                order_no=order.order_no,
+                customer_id=order.customer_id,
+                customer_name_snapshot=order.customer_name,
+                invoice_amount=1280,
+                issued_amount=1280,
+                red_flushed_amount=0,
+                is_deleted=False,
+                created_by=user.id,
+                updated_by=user.id,
+            )
+        )
+        db.commit()
+        issue_calls: list[int] = []
+        red_flush_calls: list[tuple[int, int]] = []
+        monkeypatch.setattr("app.services.invoice_platform_service.execute_auto_issue", lambda _db, row, **_kwargs: issue_calls.append(row.id))
+        monkeypatch.setattr("app.services.invoice_platform_service.execute_auto_red_flush", lambda _db, row, adjustment, **_kwargs: red_flush_calls.append((row.id, adjustment.id)))
+
+        result = reissue_my_finance_invoice_application(
+            db,
+            application.id,
+            FinanceMyInvoiceReissueRequest.model_validate(
+                {
+                    "invoiceTitle": "张三重开",
+                    "titleType": "PERSONAL",
+                    "invoiceType": "NORMAL",
+                    "buyerMobile": "13900139000",
+                    "reason": "发票抬头修正",
+                }
+            ),
+            user,
+        )
+
+        db.refresh(application)
+        adjustment = db.query(FinanceInvoiceAdjustmentRecord).filter(FinanceInvoiceAdjustmentRecord.application_id == application.id).one()
+        replacement = db.query(FinanceInvoiceApplication).filter(FinanceInvoiceApplication.id == result["id"]).one()
+        assert application.status == "PENDING_RED_FLUSH"
+        assert adjustment.trigger_type == "REISSUE"
+        assert adjustment.source_snapshot["reissue"] is True
+        assert replacement.id in issue_calls
+        assert red_flush_calls == [(application.id, adjustment.id)]
+        assert replacement.invoice_title == "张三重开"
+        assert replacement.buyer_mobile == "13900139000"
+        assert replacement.invoice_amount == 1280
+        assert replacement.status == "PENDING_ISSUE"
+        assert replacement.source_snapshot["originalApplicationNo"] == application.application_no
     finally:
         db.close()
 

@@ -5114,6 +5114,193 @@ def retry_auto_red_flush_finance_invoice_application(db: Session, application_id
     return get_finance_invoice_application_detail(db, application.id, current_user)
 
 
+def _assert_my_invoice_application(db: Session, application: FinanceInvoiceApplication, current_user: UnifiedUser) -> None:
+    """Ensure one invoice application belongs to the current applicant."""
+    request_owner_id = (
+        db.query(FinanceInvoiceApprovalRequest.created_by)
+        .filter(
+            FinanceInvoiceApprovalRequest.id == application.request_id,
+            FinanceInvoiceApprovalRequest.is_deleted.is_(False),
+        )
+        .scalar()
+    )
+    if request_owner_id != current_user.id:
+        raise AppError("INVOICE-APPLICATION-FORBIDDEN-001", "只能操作本人提交的发票申请", 403)
+
+
+def _create_reissue_request_item(original_item: FinanceInvoiceApplicationItem, payload) -> FinanceInvoiceApprovalRequestItem:
+    """Create one invoice approval request item from an original invoice item."""
+    source_snapshot = original_item.source_snapshot if isinstance(original_item.source_snapshot, dict) else {}
+    source_snapshot = {**source_snapshot, "invoiceInfo": _invoice_info_snapshot(payload)}
+    return FinanceInvoiceApprovalRequestItem(
+        item_type=original_item.item_type,
+        source_table=original_item.source_table,
+        source_id=original_item.source_id,
+        source_no=original_item.source_no,
+        order_id=original_item.order_id,
+        order_no=original_item.order_no,
+        contract_id=original_item.contract_id,
+        contract_no=original_item.contract_no,
+        fund_ledger_id=original_item.fund_ledger_id,
+        ledger_no=original_item.ledger_no,
+        allocation_id=original_item.allocation_id,
+        student_id=original_item.student_id,
+        student_name_snapshot=original_item.student_name_snapshot,
+        phone_snapshot=original_item.phone_snapshot,
+        customer_id=original_item.customer_id,
+        customer_name_snapshot=original_item.customer_name_snapshot,
+        enterprise_id=original_item.enterprise_id,
+        enterprise_name_snapshot=original_item.enterprise_name_snapshot,
+        product_id=original_item.product_id,
+        product_name_snapshot=original_item.product_name_snapshot,
+        received_amount=original_item.invoice_amount,
+        issued_amount=0,
+        approving_amount=0,
+        available_amount=original_item.invoice_amount,
+        requested_amount=original_item.invoice_amount,
+        source_snapshot=source_snapshot,
+        remark=original_item.remark,
+    )
+
+
+def reissue_my_finance_invoice_application(db: Session, application_id: int, payload, current_user: UnifiedUser) -> dict[str, Any]:
+    """Red-flush one issued personal invoice and create a replacement invoice."""
+    application = _get_invoice_application_or_404(db, application_id)
+    _assert_my_invoice_application(db, application, current_user)
+    if application.source_type == "RED_FLUSH" or _to_decimal(application.invoice_amount) <= Decimal("0"):
+        raise AppError("INVOICE-REISSUE-SOURCE-001", "红冲发票不可重开", 400)
+    if application.source_type not in {"C_ORDER", "C_ORDER_BATCH"}:
+        raise AppError("INVOICE-REISSUE-SOURCE-002", "仅支持成交订单发票重开", 400)
+    if application.status != "ISSUED":
+        raise AppError("INVOICE-REISSUE-STATUS-001", "仅已开票且未红冲的发票可重开", 400)
+    remaining = max(_to_decimal(application.issued_amount) - _to_decimal(application.red_flushed_amount), Decimal("0.00"))
+    if remaining <= Decimal("0.00") or remaining != _to_decimal(application.issued_amount):
+        raise AppError("INVOICE-REISSUE-AMOUNT-001", "当前发票已红冲或部分红冲，不可重开", 400)
+    if (application.external_platform or "").upper() != "FAPIAOYUN" or not application.external_serial_no:
+        raise AppError("INVOICE-REISSUE-PLATFORM-001", "当前发票不支持自动红冲重开", 400)
+    pending_adjustment = (
+        db.query(FinanceInvoiceAdjustmentRecord.id)
+        .filter(
+            FinanceInvoiceAdjustmentRecord.application_id == application.id,
+            FinanceInvoiceAdjustmentRecord.adjustment_type == "RED_FLUSH",
+            FinanceInvoiceAdjustmentRecord.status == "PENDING",
+            FinanceInvoiceAdjustmentRecord.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if pending_adjustment is not None:
+        raise AppError("INVOICE-REISSUE-PENDING-001", "当前发票已有进行中的红冲，不可重复重开", 409)
+    items = _get_invoice_application_items(db, application.id)
+    if not items or any(not item.order_id for item in items):
+        raise AppError("INVOICE-REISSUE-ITEM-001", "原发票缺少订单明细，无法重开", 400)
+    _validate_invoice_tax_fields(payload, {
+        "invoiceSubjectId": application.invoice_subject_id,
+        "invoiceSubjectName": application.invoice_subject_name,
+        "subjectSnapshot": application.invoice_subject_snapshot,
+        "sellerTaxNo": application.seller_tax_no_snapshot,
+        "sellerAddress": application.seller_address_snapshot,
+        "sellerPhone": application.seller_phone_snapshot,
+        "sellerBankName": application.seller_bank_name_snapshot,
+        "sellerBankAccount": application.seller_bank_account_snapshot,
+    })
+    item_amounts = [{"itemId": item.id, "amount": float(_to_decimal(item.issued_amount) - _to_decimal(item.red_flushed_amount))} for item in items]
+    reason = _normalize_text(payload.reason) or "用户申请发票重开"
+    try:
+        application.red_flush_status = "PENDING_RED_FLUSH"
+        application.status = "PENDING_RED_FLUSH"
+        application.red_flush_reason = reason
+        application.red_issue_reason = "01"
+        application.updated_by = current_user.id
+        adjustment = FinanceInvoiceAdjustmentRecord(
+            application_id=application.id,
+            adjustment_no=_generate_biz_no(db, FinanceInvoiceAdjustmentRecord, "adjustment_no", "KPTZ"),
+            adjustment_type="RED_FLUSH",
+            trigger_type="REISSUE",
+            trigger_source_table="finance_invoice_applications",
+            trigger_source_no=application.application_no,
+            amount=float(remaining),
+            original_invoice_no=application.invoice_no,
+            reason=reason,
+            status="PENDING",
+            external_status="NOT_SUBMITTED",
+            red_issue_reason="01",
+            source_snapshot={"itemAmounts": item_amounts, "reissue": True},
+            created_by=current_user.id,
+            updated_by=current_user.id,
+        )
+        db.add(application)
+        db.add(adjustment)
+        db.flush()
+        reissue_items = [_create_reissue_request_item(item, payload) for item in items]
+        request = _create_invoice_request(
+            db,
+            current_user,
+            payload,
+            application_mode=application.application_mode,
+            batch_invoice_mode=application.batch_invoice_mode,
+            source_type=application.source_type,
+            source_table=application.source_table or "c_orders",
+            source_id=application.source_id,
+            source_no=application.source_no,
+            items=reissue_items,
+            seller_snapshot={
+                "invoiceSubjectId": application.invoice_subject_id,
+                "invoiceSubjectName": application.invoice_subject_name,
+                "subjectSnapshot": application.invoice_subject_snapshot,
+                "sellerTaxNo": application.seller_tax_no_snapshot,
+                "sellerAddress": application.seller_address_snapshot,
+                "sellerPhone": application.seller_phone_snapshot,
+                "sellerBankName": application.seller_bank_name_snapshot,
+                "sellerBankAccount": application.seller_bank_account_snapshot,
+            },
+            extra_source_snapshot={
+                "reissue": True,
+                "originalApplicationId": application.id,
+                "originalApplicationNo": application.application_no,
+                "redFlushAdjustmentId": adjustment.id,
+                "redFlushAdjustmentNo": adjustment.adjustment_no,
+            },
+        )
+        request.approval_status = "CONVERTED"
+        request.approved_at = _now_iso()
+        request.converted_at = _now_iso()
+        request.approval_instance_id = application.approval_instance_id
+        reissue_application = _create_invoice_application_from_items(db, request, reissue_items, current_user.id)
+        reissue_application.approval_instance_id = application.approval_instance_id
+        reissue_application.source_snapshot = {
+            **(reissue_application.source_snapshot or {}),
+            "reissue": True,
+            "originalApplicationId": application.id,
+            "originalApplicationNo": application.application_no,
+            "redFlushAdjustmentId": adjustment.id,
+            "redFlushAdjustmentNo": adjustment.adjustment_no,
+        }
+        request.application_id = reissue_application.id
+        for item in items:
+            _sync_order_invoice_status(db, item.order_id, current_user.id)
+        from app.services.invoice_platform_service import execute_auto_issue, execute_auto_red_flush
+
+        red_record = execute_auto_red_flush(db, application, adjustment, operator_id=current_user.id)
+        if (red_record is not None and red_record.status == "FAILED") or adjustment.external_status == "FAILED":
+            raise AppError("INVOICE-REISSUE-RED-FLUSH-FAILED", adjustment.external_error_message or "自动红冲提交失败，暂不可重开", 502)
+        _refresh_invoice_application_subject_snapshot(db, reissue_application)
+        execute_auto_issue(db, reissue_application, operator_id=current_user.id)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    set_audit_target("finance_invoice_application", application.id, application.application_no)
+    set_audit_content(f"重开发票【{application.application_no}】，自动红冲后生成新开票申请【{reissue_application.application_no}】")
+    set_audit_diff({
+        "originalApplicationNo": application.application_no,
+        "redFlushAdjustmentNo": adjustment.adjustment_no,
+        "reissueApplicationNo": reissue_application.application_no,
+        "amount": _money(remaining),
+        "reason": reason,
+    })
+    return get_my_finance_invoice_application_detail(db, reissue_application.id, current_user)
+
+
 def sync_invoice_application_status(db: Session, application_id: int, current_user: UnifiedUser) -> dict[str, Any]:
     """Synchronize one invoice application status."""
     application = _get_invoice_application_or_404(db, application_id)

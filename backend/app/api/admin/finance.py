@@ -21,6 +21,7 @@ from app.schemas.admin_manage import (
     FinanceFundLedgerIncomeCreateRequest,
     FinanceInvoiceContractApprovalSubmitRequest,
     FinanceInvoiceIssueRequest,
+    FinanceMyInvoiceReissueRequest,
     FinanceInvoiceOnlineRedFlushRequest,
     FinanceInvoiceOrderApprovalSubmitRequest,
     FinanceInvoiceRedFlushRequest,
@@ -78,6 +79,7 @@ from app.services.finance import (
     online_red_flush_finance_invoice_application,
     retry_auto_issue_finance_invoice_application,
     retry_auto_red_flush_finance_invoice_application,
+    reissue_my_finance_invoice_application,
     sync_invoice_application_status,
     red_flush_finance_invoice_application,
     void_finance_invoice_application,
@@ -506,6 +508,18 @@ def get_my_finance_invoice_application_detail_route(
 ):
     """Get detail for an invoice application submitted by the current user."""
     return success_response(get_my_finance_invoice_application_detail(db, application_id, current_user), get_request_id())
+
+
+@router.post("/finance/my-invoices/{application_id}/reissue")
+@audit_log(module="finance", module_name="发票管理", operation_type="UPDATE", action="invoice:my-invoice:reissue", default_content="重开发票", is_sensitive=True)
+def reissue_my_finance_invoice_application_route(
+    application_id: int,
+    payload: FinanceMyInvoiceReissueRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("invoice:my-invoice:reissue")),
+):
+    """Red-flush and reissue one invoice application submitted by the current user."""
+    return success_response(reissue_my_finance_invoice_application(db, application_id, payload, current_user), get_request_id())
 
 
 @router.get("/finance/invoice-applications/{application_id}")
