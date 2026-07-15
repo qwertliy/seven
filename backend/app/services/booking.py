@@ -4200,7 +4200,6 @@ def list_teaching_plan_eligible_students(
                 Student.student_name.ilike(like),
                 Student.phone.ilike(like),
                 Student.id_card_no.ilike(like),
-                Student.student_no.ilike(like),
             )
         )
     if student_status:
@@ -4217,6 +4216,10 @@ def list_teaching_plan_eligible_students(
         .order_by(COrder.student_id.asc(), COrder.created_at.desc(), COrder.id.desc())
         .all()
     )
+    latest_order_by_student: dict[int, COrder] = {}
+    for order in raw_orders:
+        if order.student_id is not None:
+            latest_order_by_student.setdefault(order.student_id, order)
     teacher_ids = {order.teacher_id for order in raw_orders if order.teacher_id}
     user_ids = (
         {item.owner_id for item in rows if item.owner_id}
@@ -4226,17 +4229,41 @@ def list_teaching_plan_eligible_students(
     owner_map = _get_user_profile_map(db, user_ids)
     teacher_name_map = {user_id: profile.get("name") for user_id, profile in owner_map.items()}
     order_preview_map = student_order_preview_map(db, student_ids, teacher_name_map, raw_orders)
-    return [
-        serialize_student_list_item(
+    display_orders = [
+        latest_order_map.get(item.latest_order_id) if item.latest_order_id else latest_order_by_student.get(item.id)
+        for item in rows
+    ]
+    class_ids = {order.teaching_class_id for order in display_orders if order and order.teaching_class_id}
+    class_map = {
+        item.id: item
+        for item in db.query(EducationClass)
+        .filter(EducationClass.id.in_(class_ids or {-1}), EducationClass.is_deleted.is_(False))
+        .all()
+    }
+    result: list[dict] = []
+    for item in rows:
+        latest_order = latest_order_map.get(item.latest_order_id) if item.latest_order_id else None
+        latest_order = latest_order or latest_order_by_student.get(item.id)
+        class_item = class_map.get(latest_order.teaching_class_id) if latest_order and latest_order.teaching_class_id else None
+        teacher_id = latest_order.teacher_id if latest_order else None
+        teacher_name = teacher_name_map.get(teacher_id) if teacher_id else None
+        if teacher_id is None and class_item is not None:
+            teacher_id = class_item.head_teacher_id
+            teacher_name = class_item.head_teacher_name
+        row = serialize_student_list_item(
             item,
-            latest_order_map.get(item.latest_order_id or -1),
+            latest_order,
             owner_map.get(item.owner_id or -1, {}).get("name"),
             owner_map.get(item.source_owner_id or -1, {}).get("name"),
             order_count_map.get(item.id, item.order_count),
             order_preview_map.get(item.id, []),
         )
-        for item in rows
-    ], total
+        row["classId"] = class_item.id if class_item else None
+        row["className"] = class_item.class_name if class_item else None
+        row["academicTeacherId"] = teacher_id
+        row["academicTeacherName"] = teacher_name
+        result.append(row)
+    return result, total
 
 
 def _find_teaching_plan_import_student(

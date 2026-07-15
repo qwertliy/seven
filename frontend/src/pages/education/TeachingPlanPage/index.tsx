@@ -38,6 +38,7 @@ import dayjs from "dayjs";
 import DataTable from "@/components/DataTable";
 import FilePreviewModal from "@/components/FilePreviewModal";
 import FileUploader from "@/components/FileUploader";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
 import useAuth from "@/components/auth/useAuth";
@@ -884,12 +885,37 @@ function TeachingPlanPage() {
       dataIndex: "studentName",
       width: 180,
       render: (_, record) => (
-        <StudentProfilePopover studentId={record.id} name={record.studentName} phone={record.phone} idCardNo={record.idCardNo} />
+        <StudentProfilePopover studentId={record.id} name={record.studentName} phone={record.phone} idCardNo={record.idCardNo} maskPhone />
       ),
     },
-    { title: "学员编号", dataIndex: "studentNo", width: 130, render: (value) => value || "-" },
+    {
+      title: "身份证号",
+      dataIndex: "idCardNo",
+      width: 190,
+      render: (value) => (
+        <MaskedCopyText
+          value={value}
+          masked
+          maskType="idCard"
+          tooltipTitle="点击复制身份证号"
+          copySuccessMessage="身份证号已复制"
+          copyErrorMessage="复制身份证号失败"
+        />
+      ),
+    },
     { title: "证书", dataIndex: "latestCertificateName", width: 160, render: (value) => value || "-" },
     { title: "产品", dataIndex: "latestProductName", width: 180, render: (value) => value || "-" },
+    {
+      title: "班主任",
+      dataIndex: "academicTeacherName",
+      width: 140,
+      render: (_, record) => (
+        record.academicTeacherId || record.academicTeacherName
+          ? <UserProfilePopover userId={record.academicTeacherId} name={record.academicTeacherName} />
+          : "-"
+      ),
+    },
+    { title: "分配班级", dataIndex: "className", width: 160, render: (value) => value || "-" },
     { title: "状态", dataIndex: "studentStatus", width: 100, render: (value: StudentStatus) => STUDENT_STATUS_LABELS[value] || value },
   ];
 
@@ -1159,7 +1185,7 @@ function TeachingPlanPage() {
       <Modal
         title="拉取上课学员"
         open={studentModalOpen}
-        width={980}
+        width={1280}
         confirmLoading={pulling}
         onOk={submitPullStudents}
         onCancel={() => setStudentModalOpen(false)}
@@ -1171,7 +1197,7 @@ function TeachingPlanPage() {
         <Form form={studentFilterForm} className="mb-4 mt-4" onKeyDown={submitOnEnter(() => loadStudents(1, studentPageSize))}>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_auto]">
             <Form.Item name="keyword" label="关键词" className="mb-0">
-              <Input allowClear placeholder="姓名 / 手机号 / 学员编号" />
+              <Input allowClear placeholder="姓名 / 手机号 / 身份证号" />
             </Form.Item>
             <div className="flex items-end gap-3">
               <Button type="primary" icon={<SearchOutlined />} onClick={() => loadStudents(1, studentPageSize)}>
