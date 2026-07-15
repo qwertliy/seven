@@ -292,7 +292,47 @@ PYTHONPATH=. .venv/bin/python scripts/repair_legacy_fund_ledger_data.py sync-rev
 - 同步更新 `revenue_amount`、`commission_base_amount`、`paid_amount`、`unpaid_amount`、`receivable_amount`。
 - 重新计算订单支付状态，并同步订单发票状态。
 
-### 5. 将历史开票申请修正为多个订单
+### 5. 免费服务订单转待支付并设置成交金额
+
+适用于历史免费服务订单需要改为普通待支付订单，并补齐成交金额和应收账款的场景。脚本默认 dry-run，只预览不写库。
+
+```bash
+cd backend
+PYTHONPATH=. .venv/bin/python scripts/repair_free_service_order_to_pending.py \
+  --order-no ORDER_NO \
+  --amount 2580
+```
+
+确认输出无误后执行：
+
+```bash
+cd backend
+PYTHONPATH=. .venv/bin/python scripts/repair_free_service_order_to_pending.py \
+  --order-no ORDER_NO \
+  --amount 2580 \
+  --operator-id 1 \
+  --execute
+```
+
+可用参数：
+
+- `--order-id` / `--order-no`：定位订单，二选一。
+- `--amount`：目标成交金额，必须大于 `0`。
+- `--operator-id`：修复操作人用户 ID，默认 `1`。
+- `--allow-non-free`：允许修正非免费服务状态订单；仍会拒绝已有收款或退费订单。
+- `--rebuild-fees`：软删原费用项并重建一条培训费明细；不传则只修正订单金额/状态和应收账款。
+- `--output`：可选，输出 dry-run 或执行结果 JSON。
+- `--execute`：提交数据库；不传即 dry-run。
+
+修复内容：
+
+- 将订单金额、成交收入金额、业绩基数金额设置为目标成交金额。
+- 将已收金额设为 `0`，未收金额和应收金额设为目标成交金额。
+- 将支付状态改为 `UNPAID`，订单状态改为 `PENDING_PAY`。
+- 清理免费服务和先服务后收费审批状态，避免继续按免费服务展示。
+- 创建或更新该订单的应收账款，执行时写入 `system_logs` 操作日志。
+
+### 6. 将历史开票申请修正为多个订单
 
 适用于历史导入时把一张发票错误绑定到单个订单，但实际应绑定到多个成交订单，且多个订单成交金额合计等于开票金额的场景。
 
