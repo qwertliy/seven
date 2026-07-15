@@ -150,6 +150,7 @@ def test_fapiaoyun_issue_payload_uses_normal_line_property(monkeypatch) -> None:
 
         payload = captured["payload"]
         assert payload["lineProperty"] == "0"
+        assert payload["invoiceDetail"][0]["goodsName"] == "培训费"
         assert payload["invoiceDetail"][0]["lineProperty"] == "0"
     finally:
         db.close()
@@ -228,7 +229,7 @@ def test_fapiaoyun_red_invoice_detail_uses_negative_quantity() -> None:
                     {
                         "detailRowNo": 1,
                         "billSourceId": "1",
-                        "goodsName": "*非学历教育服务*培训费",
+                        "goodsName": "培训费",
                         "revenueCode": "3070201020000000000",
                         "specification": "培训费",
                         "units": "次",
@@ -377,7 +378,7 @@ def test_fapiaoyun_full_service_red_reason_uses_invoice_error_code() -> None:
                     {
                         "detailRowNo": 1,
                         "billSourceId": "1",
-                        "goodsName": "*非学历教育服务*培训费",
+                        "goodsName": "培训费",
                         "revenueCode": "3070201020000000000",
                         "quantity": "1",
                         "price": "7358.49",
@@ -442,7 +443,7 @@ def test_fapiaoyun_partial_service_red_reason_uses_service_stop_code() -> None:
                     {
                         "detailRowNo": 1,
                         "billSourceId": "1",
-                        "goodsName": "*非学历教育服务*培训费",
+                        "goodsName": "培训费",
                         "revenueCode": "3070201020000000000",
                         "quantity": "1",
                         "price": "7358.49",
@@ -508,7 +509,7 @@ def test_fapiaoyun_auto_red_flush_submits_documented_reason(monkeypatch) -> None
                     {
                         "detailRowNo": 1,
                         "billSourceId": "1",
-                        "goodsName": "*非学历教育服务*培训费",
+                        "goodsName": "培训费",
                         "revenueCode": "3070201020000000000",
                         "quantity": "1",
                         "price": "7358.49",

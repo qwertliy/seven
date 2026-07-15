@@ -29,6 +29,8 @@ PLAN_STAGE_COLUMNS = [
     "course_type",
     "teacher_id",
     "teacher_name",
+    "teacher_ids",
+    "teacher_names",
     "site_id",
     "site_name",
     "start_time",
@@ -151,6 +153,8 @@ CREATE TEMP TABLE tmp_legacy_teaching_migration_plans (
     course_type VARCHAR(32),
     teacher_id INTEGER,
     teacher_name VARCHAR(64),
+    teacher_ids JSON,
+    teacher_names JSON,
     site_id INTEGER,
     site_name VARCHAR(128),
     start_time TIMESTAMPTZ,
@@ -323,9 +327,21 @@ JOIN education_teachers et
  AND (
      et.user_id = t.user_id
      OR BTRIM(et.teacher_name) = BTRIM(t.teacher_name)
- )
+)
 WHERE et.user_id IS NOT NULL
 ORDER BY t.legacy_user_id, (et.user_id = t.user_id) DESC, et.id ASC;
+
+CREATE TEMP TABLE tmp_legacy_teaching_migration_plan_teachers_resolved AS
+SELECT
+    p.legacy_plan_id,
+    json_agg(tr.schedule_teacher_id ORDER BY teacher_item.ordinality) AS schedule_teacher_ids,
+    json_agg(tr.schedule_teacher_name ORDER BY teacher_item.ordinality) AS schedule_teacher_names
+FROM tmp_legacy_teaching_migration_plans p
+JOIN LATERAL json_array_elements_text(COALESCE(p.teacher_ids, '[]'::json))
+     WITH ORDINALITY AS teacher_item(legacy_user_id, ordinality) ON TRUE
+JOIN tmp_legacy_teaching_migration_teacher_resolved tr
+  ON tr.legacy_user_id = teacher_item.legacy_user_id::integer
+GROUP BY p.legacy_plan_id;
 
 CREATE TEMP TABLE tmp_legacy_teaching_migration_schedule_map AS
 SELECT
@@ -342,7 +358,6 @@ UNION
 SELECT DISTINCT es.id
 FROM education_schedules es
 JOIN tmp_legacy_teaching_migration_plans p ON TRUE
-LEFT JOIN tmp_legacy_teaching_migration_teacher_resolved tr ON tr.legacy_user_id = p.teacher_id
 WHERE es.is_deleted = FALSE
   AND (
       substring(es.remark from '\\[LEGACY_TEACHING_PLAN:([0-9]+)\\]')::integer = p.legacy_plan_id
@@ -351,13 +366,6 @@ WHERE es.is_deleted = FALSE
           AND es.course_type = p.course_type
           AND es.start_time = p.start_time
           AND es.end_time = p.end_time
-          AND (
-              COALESCE(es.teacher_id, 0) = COALESCE(tr.schedule_teacher_id, 0)
-              OR (
-                  p.teacher_name IS NOT NULL
-                  AND BTRIM(COALESCE(es.teacher_name, '')) = BTRIM(p.teacher_name)
-              )
-          )
           AND COALESCE(es.site_id, 0) = COALESCE(p.site_id, 0)
       )
   );
@@ -371,7 +379,7 @@ USING tmp_legacy_teaching_migration_existing_schedules existing
 WHERE es.id = existing.id;
 
 INSERT INTO education_schedules (
-    id, course_name, certificate_short_name, course_type, teacher_id, teacher_name,
+    id, course_name, certificate_short_name, course_type, teacher_id, teacher_name, teacher_ids, teacher_names,
     site_id, site_name, start_time, end_time,
     morning_sign_start_time, morning_sign_end_time,
     afternoon_sign_start_time, afternoon_sign_end_time,
@@ -379,7 +387,8 @@ INSERT INTO education_schedules (
     is_deleted, created_by, updated_by, remark, created_at, updated_at
 )
 SELECT
-    sm.schedule_id, p.course_name, '{FIXED_TEACHING_WORK_TYPE_NAME}', p.course_type, tr.schedule_teacher_id, COALESCE(tr.schedule_teacher_name, p.teacher_name),
+    sm.schedule_id, p.course_name, '{FIXED_TEACHING_WORK_TYPE_NAME}', p.course_type, NULL::integer, NULL::varchar,
+    ptr.schedule_teacher_ids, COALESCE(ptr.schedule_teacher_names, p.teacher_names),
     p.site_id, p.site_name, p.start_time, p.end_time,
     p.morning_sign_start_time, p.morning_sign_end_time,
     p.afternoon_sign_start_time, p.afternoon_sign_end_time,
@@ -387,7 +396,7 @@ SELECT
     FALSE, 1, 1, NULL, COALESCE(p.created_at, NOW()), COALESCE(p.updated_at, p.created_at, NOW())
 FROM tmp_legacy_teaching_migration_plans p
 JOIN tmp_legacy_teaching_migration_schedule_map sm ON sm.legacy_plan_id = p.legacy_plan_id
-LEFT JOIN tmp_legacy_teaching_migration_teacher_resolved tr ON tr.legacy_user_id = p.teacher_id
+LEFT JOIN tmp_legacy_teaching_migration_plan_teachers_resolved ptr ON ptr.legacy_plan_id = p.legacy_plan_id
 ORDER BY p.legacy_plan_id;
 
 WITH student_rows AS (
@@ -623,10 +632,9 @@ def _export_legacy_teaching_sql(
 
     progress = ProgressReporter("legacy teaching plan SQL rows", len(plans))
     for plan in plans:
-        plan_payload, teacher_payload = _plan_stage_payload(plan, user_map, legacy_user_names, site_map, summary)
+        plan_payload, teacher_payloads = _plan_stage_payload(plan, user_map, legacy_user_names, site_map, summary)
         plan_rows.append(plan_payload)
-        if teacher_payload is not None:
-            teacher_rows.append(teacher_payload)
+        teacher_rows.extend(teacher_payloads)
         summary.plans_staged += 1
         progress.advance()
     progress.finish()
@@ -667,20 +675,43 @@ def _plan_stage_payload(
     legacy_user_names: dict[int, str],
     site_map: dict[str, dict[str, Any]],
     summary: LegacyTeachingSqlSummary,
-) -> tuple[dict[str, Any], dict[str, Any] | None]:
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Build one staging row for education_schedules."""
     legacy_plan_id = int(row["id"])
     course_name = _clean_text(row.get("name")) or f"旧系统教学计划{legacy_plan_id}"
     site = _site_for_course(course_name, site_map)
-    teacher_legacy_id = _first_legacy_user_id(row.get("master_user_id"))
-    teacher_user_id = user_map.get(teacher_legacy_id) if teacher_legacy_id is not None else None
+    teacher_legacy_ids = _legacy_teacher_ids(row)
+    teacher_legacy_id = teacher_legacy_ids[0] if teacher_legacy_ids else None
     teacher_name = legacy_user_names.get(teacher_legacy_id) if teacher_legacy_id is not None else None
-    if teacher_legacy_id is not None and teacher_user_id is not None:
-        summary.matched_teachers += 1
-    elif teacher_legacy_id is not None:
-        summary.unmatched_teachers.append(
-            {"legacyPlanId": legacy_plan_id, "legacyUserId": teacher_legacy_id, "legacyUserName": teacher_name}
-        )
+    teacher_user_ids: list[int] = []
+    teacher_names: list[str] = []
+    teacher_payloads: list[dict[str, Any]] = []
+    for legacy_user_id in teacher_legacy_ids:
+        user_id = user_map.get(legacy_user_id)
+        name = legacy_user_names.get(legacy_user_id)
+        cleaned_name = _clean_text(name)
+        if cleaned_name:
+            teacher_payloads.append(
+                {
+                    "legacy_user_id": legacy_user_id,
+                    "user_id": user_id,
+                    "teacher_name": cleaned_name,
+                    "site_id": site.get("site_id") if site else None,
+                    "site_name": site.get("site_name") if site else None,
+                    "created_at": row.get("created_at"),
+                    "updated_at": row.get("updated_at") or row.get("created_at"),
+                }
+            )
+        if user_id is not None:
+            summary.matched_teachers += 1
+            if user_id not in teacher_user_ids:
+                teacher_user_ids.append(user_id)
+        else:
+            summary.unmatched_teachers.append(
+                {"legacyPlanId": legacy_plan_id, "legacyUserId": legacy_user_id, "legacyUserName": name}
+            )
+        if cleaned_name:
+            teacher_names.append(cleaned_name)
     plan_date = _parse_date(row.get("plan_time")) or _date_from_datetime(row.get("created_at")) or date.today()
     morning_start = _parse_time(row.get("sign_strat_time")) or time(7, 30)
     morning_end = _parse_time(row.get("sign_end_time")) or time(12, 0)
@@ -701,6 +732,8 @@ def _plan_stage_payload(
         "course_type": "OFFLINE",
         "teacher_id": teacher_legacy_id,
         "teacher_name": _clean_text(teacher_name),
+        "teacher_ids": json.dumps(teacher_legacy_ids, ensure_ascii=False) if teacher_legacy_ids else None,
+        "teacher_names": json.dumps(teacher_names, ensure_ascii=False) if teacher_names else None,
         "site_id": site.get("site_id") if site else None,
         "site_name": site.get("site_name") if site else None,
         "start_time": datetime.combine(plan_date, start_clock),
@@ -716,18 +749,7 @@ def _plan_stage_payload(
         "created_at": row.get("created_at"),
         "updated_at": row.get("updated_at") or row.get("created_at"),
     }
-    teacher_payload = None
-    if teacher_legacy_id is not None and teacher_user_id is not None and _clean_text(teacher_name):
-        teacher_payload = {
-            "legacy_user_id": teacher_legacy_id,
-            "user_id": teacher_user_id,
-            "teacher_name": _clean_text(teacher_name),
-            "site_id": site.get("site_id") if site else None,
-            "site_name": site.get("site_name") if site else None,
-            "created_at": row.get("created_at"),
-            "updated_at": row.get("updated_at") or row.get("created_at"),
-        }
-    return plan_payload, teacher_payload
+    return plan_payload, teacher_payloads
 
 
 def _student_stage_payload(row: dict[str, Any], student_map: dict[int, dict[str, Any]]) -> dict[str, Any]:
@@ -762,14 +784,14 @@ def _student_stage_payload(row: dict[str, Any], student_map: dict[int, dict[str,
 
 
 def _dedupe_teacher_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Return one teacher staging row per system user and site."""
+    """Return one teacher staging row per legacy teacher and site."""
     result: dict[tuple[int, int], dict[str, Any]] = {}
     for row in rows:
-        user_id = _safe_int(row.get("user_id"))
+        legacy_user_id = _safe_int(row.get("legacy_user_id"))
         site_id = _safe_int(row.get("site_id"))
-        if user_id <= 0:
+        if legacy_user_id <= 0 or not _clean_text(row.get("teacher_name")):
             continue
-        key = (user_id, site_id)
+        key = (legacy_user_id, site_id)
         result[key] = row
     return list(result.values())
 
@@ -805,7 +827,7 @@ def _teacher_stage_counts(target: Connection, teacher_rows: list[dict[str, Any]]
 
 
 def _legacy_user_real_name_map(source: Connection, target: Connection) -> tuple[dict[int, int], dict[int, str]]:
-    """Return old jh-oa user id to new unified_users.id by matching display names."""
+    """Return old user id to target system user id by matching teacher names."""
     old_users = _fetchall(
         source,
         """
@@ -824,6 +846,22 @@ def _legacy_user_real_name_map(source: Connection, target: Connection) -> tuple[
         for row in _fetchall(
             target,
             """
+            SELECT BTRIM(teacher_name) AS teacher_name, MIN(user_id) AS user_id
+            FROM education_teachers
+            WHERE BTRIM(teacher_name) IN :ids
+              AND is_deleted = FALSE
+              AND status = 'ACTIVE'
+              AND user_id IS NOT NULL
+            GROUP BY BTRIM(teacher_name)
+            """,
+            {"ids": names},
+        ):
+            for legacy_id, name in legacy_user_names.items():
+                if name == row["teacher_name"]:
+                    result[legacy_id] = int(row["user_id"])
+        for row in _fetchall(
+            target,
+            """
             SELECT BTRIM(real_name) AS real_name, MIN(id) AS id
             FROM unified_users
             WHERE BTRIM(real_name) IN :ids AND is_deleted = FALSE
@@ -832,7 +870,7 @@ def _legacy_user_real_name_map(source: Connection, target: Connection) -> tuple[
             {"ids": names},
         ):
             for legacy_id, name in legacy_user_names.items():
-                if name == row["real_name"]:
+                if legacy_id not in result and name == row["real_name"]:
                     result[legacy_id] = int(row["id"])
     return result, legacy_user_names
 
@@ -951,13 +989,22 @@ def _date_from_datetime(value: Any) -> date | None:
     return _parse_datetime(value).date() if _parse_datetime(value) else None
 
 
-def _first_legacy_user_id(value: Any) -> int | None:
-    """Extract the first legacy user id from a comma-separated field."""
+def _legacy_teacher_ids(row: dict[str, Any]) -> list[int]:
+    """Extract all legacy teacher user IDs from one legacy teaching plan."""
+    return _legacy_user_ids(row.get("master_user_id"))
+
+
+def _legacy_user_ids(value: Any) -> list[int]:
+    """Extract ordered legacy user IDs from a loose comma-separated value."""
     text_value = _clean_text(value)
     if not text_value:
-        return None
-    match = re.search(r"\d+", text_value)
-    return int(match.group(0)) if match else None
+        return []
+    result: list[int] = []
+    for raw_id in re.findall(r"\d+", text_value):
+        legacy_user_id = int(raw_id)
+        if legacy_user_id > 0 and legacy_user_id not in result:
+            result.append(legacy_user_id)
+    return result
 
 
 def _paper_sign_files(value: Any) -> str | None:

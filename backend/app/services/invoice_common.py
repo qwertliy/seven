@@ -17,7 +17,7 @@ from app.models.business import (
 from app.models.product import CourseProductSku, CourseSku
 
 
-TRAINING_GOODS_NAME = "*非学历教育服务*培训费"
+TRAINING_GOODS_NAME = "培训费"
 TRAINING_GOODS_RED_FALLBACK_NAME = "培训费"
 
 

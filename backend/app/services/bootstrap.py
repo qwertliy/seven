@@ -118,6 +118,12 @@ VIEW_PERMISSION_COMPAT_CODES = {
     "education:course-study-record:menu": "education:course-study-record:view",
 }
 
+CLASS_ASSIGNMENT_VIEW_PERMISSION_CODES = (
+    "education:class-assignment:pending:view",
+    "education:class-assignment:pending-confirm:view",
+    "education:class-assignment:assigned:view",
+)
+
 VIEW_PERMISSION_DISPLAY_NAMES = {
     "education:exam-rule:view": "查看考试规则",
 }
@@ -177,6 +183,23 @@ def _grant_permission_compat(db: Session, compat_map: dict[str, str]) -> None:
         }
         for role_id in existing_role_ids - target_role_ids:
             db.add(UnifiedRolePermission(role_id=role_id, permission_id=target_permission.id, created_by=1))
+
+
+def _grant_class_assignment_view_permissions(db: Session) -> None:
+    """Grant all class-assignment views to roles that already own its menu."""
+    source_permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == "education:class-assignment:menu").first()
+    if source_permission is None:
+        return
+    role_ids = {item.role_id for item in db.query(UnifiedRolePermission).filter(UnifiedRolePermission.permission_id == source_permission.id).all()}
+    if not role_ids:
+        return
+    for code in CLASS_ASSIGNMENT_VIEW_PERMISSION_CODES:
+        permission = db.query(UnifiedPermission).filter(UnifiedPermission.code == code).first()
+        if permission is None:
+            continue
+        assigned_role_ids = {item.role_id for item in db.query(UnifiedRolePermission).filter(UnifiedRolePermission.permission_id == permission.id).all()}
+        for role_id in role_ids - assigned_role_ids:
+            db.add(UnifiedRolePermission(role_id=role_id, permission_id=permission.id, created_by=1))
 
 
 def _ensure_view_permissions(db: Session) -> None:
@@ -736,6 +759,17 @@ def seed_initial_data(db: Session) -> None:
     permissions = [
         # ── Top-level MENU nodes ──────────────────────────────────────
         ("dashboard:view",     "数据看板",   "MENU",   "/dashboard",          "Dashboard",   None,              0),
+        ("operation:management:menu", "运营管理", "MENU", None, None, None, 70),
+        (
+            "operation:notification:menu",
+            "消息通知",
+            "MENU",
+            "/operation/notifications",
+            "OperationNotifications",
+            "operation:management:menu",
+            30,
+        ),
+        ("operation:notification:view", "查看消息通知", "VIEW", None, None, "operation:notification:menu", 0),
         ("crm:c-lead",         "C端线索",    "MENU",   None,                  None,          None,              11),
         (
             "crm:c-lead:list",
@@ -1506,7 +1540,7 @@ def seed_initial_data(db: Session) -> None:
         ("education:teacher:create", "新增讲师", "BUTTON", None, None, "education:teacher:menu", 1),
         ("education:teacher:update", "编辑讲师", "BUTTON", None, None, "education:teacher:menu", 2),
         ("education:teacher:delete", "删除讲师", "BUTTON", None, None, "education:teacher:menu", 3),
-        ("notification:view", "通知中心", "MENU", "/notifications", "Notifications", None, 45),
+        ("notification:view", "通知中心", "MENU", "/notifications", "Notifications", None, 1),
         ("edu:chrome_plugin", "Chrome插件", "BUTTON", None, None, "education:menu", 1),
         ("education:student:group", "学员管理", "MENU", None, None, "education:menu", 10),
         (
@@ -1783,15 +1817,16 @@ def seed_initial_data(db: Session) -> None:
         ("crm:c-customer:follow", "新增跟进", "BUTTON", None, None, "crm:c-customer:list", 5),
         ("crm:c-customer:reminder", "设置提醒", "BUTTON", None, None, "crm:c-customer:list", 6),
         ("crm:c-deal:create", "确认成交", "BUTTON", None, None, "crm:c-deal:list", 1),
-        ("crm:c-deal:export", "导出成交", "BUTTON", None, None, "crm:c-deal:list", 2),
-        ("crm:c-deal:pay", "订单支付", "BUTTON", None, None, "crm:c-deal:list", 3),
-        ("crm:c-deal:pay-refresh", "刷新支付二维码", "BUTTON", None, None, "crm:c-deal:list", 4),
-        ("crm:c-deal:pay-sync", "同步支付状态", "BUTTON", None, None, "crm:c-deal:list", 5),
-        ("crm:c-deal:refund-apply", "申请退款", "BUTTON", None, None, "crm:c-deal:list", 6),
-        ("crm:c-deal:refund-apply-batch", "批量申请退款", "BUTTON", None, None, "crm:c-deal:list", 7),
-        ("crm:c-deal:refund-history", "查看退款记录", "BUTTON", None, None, "crm:c-deal:list", 8),
-        ("crm:c-deal:ledger-records", "查看订单流水", "BUTTON", None, None, "crm:c-deal:list", 9),
-        ("crm:c-deal:material:update", "填写学员资料", "BUTTON", None, None, "crm:c-deal:list", 10),
+        ("crm:c-deal:import", "导入成交", "BUTTON", None, None, "crm:c-deal:list", 2),
+        ("crm:c-deal:export", "导出成交", "BUTTON", None, None, "crm:c-deal:list", 3),
+        ("crm:c-deal:pay", "订单支付", "BUTTON", None, None, "crm:c-deal:list", 4),
+        ("crm:c-deal:pay-refresh", "刷新支付二维码", "BUTTON", None, None, "crm:c-deal:list", 5),
+        ("crm:c-deal:pay-sync", "同步支付状态", "BUTTON", None, None, "crm:c-deal:list", 6),
+        ("crm:c-deal:refund-apply", "申请退款", "BUTTON", None, None, "crm:c-deal:list", 7),
+        ("crm:c-deal:refund-apply-batch", "批量申请退款", "BUTTON", None, None, "crm:c-deal:list", 8),
+        ("crm:c-deal:refund-history", "查看退款记录", "BUTTON", None, None, "crm:c-deal:list", 9),
+        ("crm:c-deal:ledger-records", "查看订单流水", "BUTTON", None, None, "crm:c-deal:list", 10),
+        ("crm:c-deal:material:update", "填写学员资料", "BUTTON", None, None, "crm:c-deal:list", 11),
         ("crm:c-order:product-change-apply", "申请变更产品", "BUTTON", None, None, "crm:c-deal:list", 11),
         ("crm:c-order:product-change:list", "查看产品变更记录", "BUTTON", None, None, "crm:c-deal:list", 12),
         ("crm:c-order:product-change:detail", "查看产品变更详情", "BUTTON", None, None, "crm:c-deal:list", 13),
@@ -1801,13 +1836,14 @@ def seed_initial_data(db: Session) -> None:
         ("crm:c-order:student-replacement:list", "查看订单换人记录", "BUTTON", None, None, "crm:c-deal:list", 17),
         ("crm:c-deal:hanlian-sync", "推送学员产品信息", "BUTTON", None, None, "crm:c-deal:list", 18),
         ("crm:c-deal:hanlian-sync-log", "查看学苑同步日志", "BUTTON", None, None, "crm:c-deal:list", 19),
+        ("crm:c-order:sku-purchase:create", "创建SKU单购订单", "BUTTON", None, None, "crm:c-deal:list", 20),
         ("crm:business-report:sync", "手动统计业务报表", "BUTTON", None, None, "crm:business-report:menu", 1),
         ("crm:business-report:export", "导出招生看板", "BUTTON", None, None, "crm:business-report:menu", 2),
         ("crm:business-report:work-type-setting", "设置统计工种", "BUTTON", None, None, "crm:business-report:menu", 3),
         ("crm:recruitment-target:save", "保存招生指标", "BUTTON", None, None, "crm:recruitment-target:menu", 1),
-        ("crm:c-deal:invoice-apply", "成交订单申请开票", "BUTTON", None, None, "crm:c-deal:list", 20),
-        ("crm:c-deal:invoice-apply-batch", "成交订单批量开票", "BUTTON", None, None, "crm:c-deal:list", 21),
-        ("crm:c-deal:fund-ledger-apply", "关联订单流水", "BUTTON", None, None, "crm:c-deal:list", 22),
+        ("crm:c-deal:invoice-apply", "成交订单申请开票", "BUTTON", None, None, "crm:c-deal:list", 21),
+        ("crm:c-deal:invoice-apply-batch", "成交订单批量开票", "BUTTON", None, None, "crm:c-deal:list", 22),
+        ("crm:c-deal:fund-ledger-apply", "关联订单流水", "BUTTON", None, None, "crm:c-deal:list", 23),
         ("crm:c-contract:submit-approval", "提交审批", "BUTTON", None, None, "crm:c-contract:list", 1),
         ("crm:c-contract:sign", "电子签署", "BUTTON", None, None, "crm:c-contract:list", 2),
         ("crm:c-contract:template", "查看合同模板", "BUTTON", None, None, "crm:c-contract:list", 3),
@@ -1859,6 +1895,9 @@ def seed_initial_data(db: Session) -> None:
         ("reminder:task:done", "完成提醒任务", "BUTTON", None, None, "notification:view", 24),
         ("reminder:task:dispatch", "触发提醒扫描", "BUTTON", None, None, "notification:view", 25),
         ("notification:read", "标记消息已读", "BUTTON", None, None, "notification:view", 1),
+        ("operation:notification:create", "新建消息通知", "BUTTON", None, None, "operation:notification:menu", 1),
+        ("operation:notification:update", "编辑消息通知", "BUTTON", None, None, "operation:notification:menu", 2),
+        ("operation:notification:send", "发送消息通知", "BUTTON", None, None, "operation:notification:menu", 3),
         # ── B-end CRM button children ────────────────────────────────
         ("crm:enterprise:create", "新建企业", "BUTTON", None, None, "crm:enterprise", 1),
         ("crm:enterprise:update", "编辑企业", "BUTTON", None, None, "crm:enterprise", 2),
@@ -2040,7 +2079,11 @@ def seed_initial_data(db: Session) -> None:
         ("education:class-rule:delete", "删除分班规则", "BUTTON", None, None, "education:class-rule:menu", 3),
         ("education:class-assignment:retry", "重试自动分班", "BUTTON", None, None, "education:class-assignment:menu", 1),
         ("education:class-assignment:batch-assign", "班主任分配", "BUTTON", None, None, "education:class-assignment:menu", 2),
-        ("education:class-assignment:backfill", "补偿未分班订单", "BUTTON", None, None, "education:class-assignment:menu", 3),
+        ("education:class-assignment:batch-confirm", "确认接收分班", "BUTTON", None, None, "education:class-assignment:menu", 3),
+        ("education:class-assignment:backfill", "补偿未分班订单", "BUTTON", None, None, "education:class-assignment:menu", 4),
+        ("education:class-assignment:pending:view", "待分班管理", "VIEW", None, None, "education:class-assignment:menu", 5),
+        ("education:class-assignment:pending-confirm:view", "待确认管理", "VIEW", None, None, "education:class-assignment:menu", 6),
+        ("education:class-assignment:assigned:view", "已分班记录", "VIEW", None, None, "education:class-assignment:menu", 7),
         ("education:student-material:menu", "学员资料", "MENU", "/settings?tab=student-material", "StudentMaterialSettings", "settings:crm-lead-rule", 20),
         ("education:student-material-field:manage", "资料字段管理", "BUTTON", None, None, "education:student-material:menu", 1),
         ("education:work-material-template:manage", "工种资料模板管理", "BUTTON", None, None, "education:student-material:menu", 2),
@@ -2190,6 +2233,7 @@ def seed_initial_data(db: Session) -> None:
     _ensure_view_permissions(db)
     db.flush()
     _grant_view_permission_compat(db)
+    _grant_class_assignment_view_permissions(db)
     _grant_permission_compat(db, MATERIAL_PERMISSION_COMPAT_CODES)
 
     obsolete_teacher_group = permission_by_code.get("education:teacher:group")

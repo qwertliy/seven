@@ -1,7 +1,7 @@
 """seed coupon permissions
 
 Revision ID: d23e8257c991
-Revises: b3b73d129fff
+Revises: e4fbc6386758
 Create Date: 2026-07-15 10:12:29.757850
 """
 from alembic import op
@@ -9,7 +9,7 @@ import sqlalchemy as sa
 
 
 revision = 'd23e8257c991'
-down_revision = 'b3b73d129fff'
+down_revision = 'e4fbc6386758'
 branch_labels = None
 depends_on = None
 

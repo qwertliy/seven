@@ -18,7 +18,13 @@ function headTeacherMissingText(order?: COrderItem | null) {
  * Show the head teacher WeChat QR code after an effective C-end order is returned.
  */
 export function showCOrderHeadTeacherWechatModal(order?: COrderItem | null) {
-  if (!isEffectiveCOrder(order) || !order?.id || shownHeadTeacherOrderIds.has(order.id)) return;
+  if (
+    !isEffectiveCOrder(order) ||
+    !order?.id ||
+    !order.productId ||
+    order.sourceType === "SKU_SINGLE_PURCHASE" ||
+    shownHeadTeacherOrderIds.has(order.id)
+  ) return;
   shownHeadTeacherOrderIds.add(order.id);
   const headTeacher = order.headTeacher;
   if (!headTeacher?.wechatQrCodeUrl) {

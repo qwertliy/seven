@@ -23,6 +23,9 @@ const messageTypeOptions = [
   { label: "系统", value: "SYSTEM" },
   { label: "合同", value: "CONTRACT" },
   { label: "支付", value: "PAYMENT" },
+  { label: "考试通知", value: "EXAM" },
+  { label: "课程提醒", value: "COURSE" },
+  { label: "营销活动", value: "MARKETING" },
 ];
 
 const statusOptions = [

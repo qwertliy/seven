@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Alert, Button, Collapse, ColorPicker, Form, Input, InputNumber, Modal, Popconfirm, Space, Switch, Tag, Tooltip, message, type TableColumnsType } from "antd";
+import { Alert, Button, ColorPicker, Form, Input, InputNumber, Modal, Popconfirm, Space, Switch, Tag, Tooltip, message, type TableColumnsType } from "antd";
 import { Edit3, GripVertical, Search } from "lucide-react";
 import DataTable from "@/components/DataTable";
 import { useSearchParams } from "react-router-dom";
@@ -25,6 +25,7 @@ import {
   fetchBusinessSubjects,
   fetchCrmLeadRule,
   fetchPaymentChannelConfigs,
+  fetchReceiptAccountOptions,
   fetchReceiptAccounts,
   setDefaultBusinessSubject,
   setDefaultPaymentChannelConfig,
@@ -46,6 +47,7 @@ import {
   type PaymentChannelConfigItem,
   type ReceiptAccountItem,
   type ReceiptAccountPayload,
+  type ReceiptAccountUpdatePayload,
   type SystemTag,
   type SystemTagGroup,
   type SystemTagGroupPayload,
@@ -65,6 +67,20 @@ import ExamRuleSettingsPanel from "@/pages/settings/ExamRuleSettingsPanel";
 import { submitOnEnter } from "@/utils/form";
 import { formatDateTime } from "@/utils/date";
 import "@/styles/common.css";
+
+const RECEIPT_ACCOUNT_TYPE_OPTIONS = [
+  { label: "扫码支付", value: "SCAN_PAY" },
+  { label: "对公转账", value: "BANK_TRANSFER" },
+];
+
+function normalizeReceiptAccountType(value?: string) {
+  return value === "BANK" || !value ? "BANK_TRANSFER" : value;
+}
+
+function receiptAccountTypeLabel(value?: string) {
+  const normalizedValue = normalizeReceiptAccountType(value);
+  return RECEIPT_ACCOUNT_TYPE_OPTIONS.find((item) => item.value === normalizedValue)?.label || value || "-";
+}
 
 type SettingsTabKey =
   | "basic"
@@ -815,9 +831,11 @@ function ReceiptAccountPanel() {
 
   const openCreate = () => {
     setEditing(null);
+    form.resetFields();
     form.setFieldsValue({
       businessSubjectId: businessSubjects[0]?.id,
-      accountType: "BANK",
+      accountNo: "",
+      accountType: "BANK_TRANSFER",
       status: "ACTIVE",
       isDefault: false,
     });
@@ -826,12 +844,13 @@ function ReceiptAccountPanel() {
 
   const openEdit = (record: ReceiptAccountItem) => {
     setEditing(record);
+    form.resetFields();
     form.setFieldsValue({
       businessSubjectId: record.businessSubjectId,
       accountName: record.accountName,
       bankName: record.bankName,
-      accountNo: "",
-      accountType: record.accountType || "BANK",
+      accountNo: record.accountNoMasked,
+      accountType: normalizeReceiptAccountType(record.accountType),
       isDefault: record.isDefault,
       status: record.status,
       remark: record.remark,
@@ -843,7 +862,11 @@ function ReceiptAccountPanel() {
     const values = await form.validateFields();
     try {
       if (editing) {
-        await updateReceiptAccount(editing.id, values);
+        const payload: ReceiptAccountUpdatePayload = { ...values };
+        if (!payload.accountNo || payload.accountNo === editing.accountNoMasked) {
+          delete payload.accountNo;
+        }
+        await updateReceiptAccount(editing.id, payload);
         messageApi.success("收款账户已更新");
       } else {
         await createReceiptAccount(values);
@@ -872,6 +895,7 @@ function ReceiptAccountPanel() {
     { title: "所属主体", dataIndex: "businessSubjectName", width: 180, render: (value?: string) => value || "-" },
     { title: "开户行", dataIndex: "bankName", width: 180, render: (value?: string) => value || "-" },
     { title: "账号", dataIndex: "accountNoMasked", width: 180, render: (value?: string) => value || "-" },
+    { title: "账户类型", dataIndex: "accountType", width: 120, render: (value?: string) => receiptAccountTypeLabel(value) },
     {
       title: "默认",
       dataIndex: "isDefault",
@@ -1001,15 +1025,15 @@ function ReceiptAccountPanel() {
             name="accountNo"
             label="账号"
             rules={[
-              { required: true, message: editing ? "请重新输入账号后保存" : "请输入账号" },
+              { required: !editing, message: "请输入账号" },
               { min: 4, message: "账号至少4位" },
               { max: 128, message: "账号不能超过128个字符" },
             ]}
           >
-            <Input placeholder={editing ? "为安全起见，编辑时请重新输入账号" : "请输入账号"} />
+            <Input placeholder="请输入账号" />
           </Form.Item>
           <Form.Item name="accountType" label="账户类型" rules={[{ required: true, message: "请选择账户类型" }]}>
-            <Select searchMode="off" options={[{ label: "银行账户", value: "BANK" }]} />
+            <Select searchMode="off" options={RECEIPT_ACCOUNT_TYPE_OPTIONS} />
           </Form.Item>
           <Form.Item name="status" label="状态" rules={[{ required: true, message: "请选择状态" }]}>
             <Select searchMode="off" options={[{ label: "启用", value: "ACTIVE" }, { label: "停用", value: "DISABLED" }]} />
@@ -1029,6 +1053,7 @@ function ReceiptAccountPanel() {
 function createEmptyPaymentChannelConfig(subjectId?: number): PaymentChannelConfigItem {
   return {
     businessSubjectId: subjectId || 0,
+    receiptAccountId: undefined,
     configName: "",
     channelType: "CHINAUMS_BILLS_QR",
     isDefault: false,
@@ -1048,6 +1073,7 @@ function PaymentChannelConfigPanel() {
   const [form] = Form.useForm<PaymentChannelConfigItem>();
   const [items, setItems] = useState<PaymentChannelConfigItem[]>([]);
   const [businessSubjects, setBusinessSubjects] = useState<BusinessSubjectItem[]>([]);
+  const [receiptAccounts, setReceiptAccounts] = useState<ReceiptAccountItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [status, setStatus] = useState<string>();
@@ -1085,6 +1111,7 @@ function PaymentChannelConfigPanel() {
 
   useEffect(() => {
     fetchBusinessSubjectOptions().then(setBusinessSubjects).catch(() => setBusinessSubjects([]));
+    fetchReceiptAccountOptions().then(setReceiptAccounts).catch(() => setReceiptAccounts([]));
   }, []);
 
   const loadConfiguredPaymentSubjectIds = async () => {
@@ -1188,6 +1215,7 @@ function PaymentChannelConfigPanel() {
   const columns: TableColumnsType<PaymentChannelConfigItem> = [
     { title: "配置名称", dataIndex: "configName", width: 180, fixed: "left" },
     { title: "所属主体", dataIndex: "businessSubjectName", width: 180, render: (value?: string) => value || "-" },
+    { title: "入账账户", dataIndex: "receiptAccountName", width: 200, render: (value?: string) => value || "-" },
     { title: "配置编码", dataIndex: "configCode", width: 160, render: (value?: string) => value || "-" },
     { title: "渠道类型", dataIndex: "channelType", width: 160, render: (value?: string) => value === "CHINAUMS_BILLS_QR" ? "银联商务二维码" : value || "-" },
     { title: "商户号", dataIndex: "merchantNo", width: 160, render: (value?: string) => value || "-" },
@@ -1308,7 +1336,7 @@ function PaymentChannelConfigPanel() {
           dataSource={items}
           loading={loading}
           pagination={{ current: page, pageSize, total, showSizeChanger: true }}
-          scroll={{ x: 1590 }}
+          scroll={{ x: 1790 }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);
             setPageSize(pagination.pageSize || 10);
@@ -1331,7 +1359,30 @@ function PaymentChannelConfigPanel() {
               disabled={paymentSubjectOptions.length === 0}
               notFoundContent="暂无未配置在线支付参数的主体"
               options={paymentSubjectOptions.map((item) => ({ label: item.subjectName, value: item.id }))}
+              onChange={() => form.setFieldValue("receiptAccountId", undefined)}
             />
+          </Form.Item>
+          <Form.Item shouldUpdate={(previous, current) => previous.businessSubjectId !== current.businessSubjectId} noStyle>
+            {({ getFieldValue }) => {
+              const currentSubjectId = Number(getFieldValue("businessSubjectId") || 0);
+              const accountOptions = receiptAccounts
+                .filter((item) => item.status === "ACTIVE" && item.businessSubjectId === currentSubjectId)
+                .map((item) => ({
+                  label: item.accountNoMasked ? `${item.accountName}（${item.accountNoMasked}）` : item.accountName,
+                  value: item.id,
+                }));
+              return (
+                <Form.Item name="receiptAccountId" label="入账收款账户" rules={[{ required: true, message: "请选择入账收款账户" }]}>
+                  <Select
+                    showSearch
+                    placeholder="请选择收款账户"
+                    disabled={!currentSubjectId}
+                    notFoundContent="当前主体暂无启用收款账户"
+                    options={accountOptions}
+                  />
+                </Form.Item>
+              );
+            }}
           </Form.Item>
           <Form.Item name="configName" label="配置名称" rules={[{ required: true, message: "请输入配置名称" }, { max: 128, message: "配置名称不能超过128个字符" }]}>
             <Input placeholder="请输入配置名称" />
@@ -1742,7 +1793,7 @@ function TagManagementPanel() {
                   <div>
                     <div className="text-xl font-semibold text-slate-900">{selectedGroup.groupName}</div>
                     <div className="mt-2 text-sm text-slate-500">
-                      标签数量：{tags.length}　适用对象：{selectedGroup.moduleLabel || selectedGroup.module}
+                      标签数量：{tags.length} 适用对象：{selectedGroup.moduleLabel || selectedGroup.module}
                     </div>
                   </div>
                   <Space wrap>

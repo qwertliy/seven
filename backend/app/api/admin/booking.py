@@ -4,7 +4,15 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from app.api.deps import db_dependency, get_current_user, require_any_permission, require_permission
+from app.api.deps import (
+    CLASS_ASSIGNMENT_VIEW_PERMISSIONS,
+    class_assignment_accessible_scopes,
+    db_dependency,
+    get_current_user,
+    require_any_permission,
+    require_class_assignment_view,
+    require_permission,
+)
 from app.core.operation_audit import audit_log
 from app.core.request_context import get_request_id
 from app.core.response import success_response
@@ -17,6 +25,7 @@ from app.schemas.booking import (
     EducationBookingCreateRequest,
     EducationBookingHandleRequest,
     EducationClassAssignmentBatchAssignRequest,
+    EducationClassAssignmentBatchConfirmRequest,
     EducationClassAssignmentBatchRetryRequest,
     EducationClassAssignmentBackfillRequest,
     EducationClassCreateRequest,
@@ -46,6 +55,7 @@ from app.services.booking import (
     cancel_booking_record,
     backfill_unassigned_effective_orders,
     batch_assign_class_assignment_records,
+    batch_confirm_class_assignment_records,
     build_class_student_import_template_workbook,
     confirm_class_student_import,
     create_booking_record,
@@ -73,6 +83,7 @@ from app.services.booking import (
     get_teaching_plan_detail,
     import_teaching_plan_students,
     batch_retry_class_assignment_records,
+    class_assignment_student_id_card_map,
     get_class_assignment_stats,
     list_teaching_plan_operation_logs,
     list_class_assignment_records,
@@ -86,6 +97,7 @@ from app.services.booking import (
     list_booking_schedule_options,
     list_booking_student_options,
     get_head_teacher_wechat_qr_code_map,
+    list_class_head_teacher_options,
     list_schedules,
     list_site_options,
     list_sites,
@@ -597,17 +609,7 @@ def list_class_head_teacher_options_route(
     current_user: UnifiedUser = Depends(require_permission("education:class:view")),
 ):
     """List active system users for education class head teacher selectors."""
-    query = db.query(UnifiedUser).filter(UnifiedUser.is_deleted.is_(False), UnifiedUser.status == "ACTIVE")
-    if keyword and keyword.strip():
-        like = f"%{keyword.strip()}%"
-        query = query.filter(
-            UnifiedUser.real_name.ilike(like)
-            | UnifiedUser.username.ilike(like)
-            | UnifiedUser.phone.ilike(like)
-            | UnifiedUser.email.ilike(like)
-        )
-    total = query.count()
-    users = query.order_by(UnifiedUser.id.asc()).offset((page - 1) * page_size).limit(page_size).all()
+    users, total = list_class_head_teacher_options(db, keyword=keyword, page=page, page_size=page_size)
     department_map = {
         item.id: item.name
         for item in db.query(UnifiedDepartment.id, UnifiedDepartment.name).filter(UnifiedDepartment.is_deleted.is_(False)).all()
@@ -808,36 +810,62 @@ def get_class_rule_detail_route(
 @router.get("/education/class-assignments")
 def list_class_assignment_records_route(
     keyword: str | None = Query(default=None),
+    product_name: str | None = Query(default=None, alias="productName"),
     product_id: int | None = Query(default=None, alias="productId"),
     rule_id: int | None = Query(default=None, alias="ruleId"),
+    head_teacher_id: int | None = Query(default=None, alias="headTeacherId"),
+    assigned_at_start: str | None = Query(default=None, alias="assignedAtStart"),
+    assigned_at_end: str | None = Query(default=None, alias="assignedAtEnd"),
     status: str | None = Query(default=None),
     assignment_scope: str | None = Query(default=None, alias="assignmentScope"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:class-assignment:view")),
+    current_user: UnifiedUser = Depends(get_current_user),
 ):
     """List automatic education class assignment records."""
+    require_class_assignment_view(db, current_user, assignment_scope)
     rows, total = list_class_assignment_records(
         db,
         keyword=keyword,
+        product_name=product_name,
         product_id=product_id,
         rule_id=rule_id,
+        head_teacher_id=head_teacher_id,
+        assigned_at_start=assigned_at_start,
+        assigned_at_end=assigned_at_end,
         status=status,
         assignment_scope=assignment_scope,
+        current_user=current_user,
         page=page,
         page_size=page_size,
     )
-    return success_response({"items": [serialize_class_assignment_record(item) for item in rows], "page": page, "pageSize": page_size, "total": total}, get_request_id())
+    student_id_card_map = class_assignment_student_id_card_map(db, rows)
+    return success_response(
+        {
+            "items": [serialize_class_assignment_record(item, student_id_card_map) for item in rows],
+            "page": page,
+            "pageSize": page_size,
+            "total": total,
+        },
+        get_request_id(),
+    )
 
 
 @router.get("/education/class-assignments/stats")
 def get_class_assignment_stats_route(
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:class-assignment:view")),
+    current_user: UnifiedUser = Depends(require_any_permission(*CLASS_ASSIGNMENT_VIEW_PERMISSIONS.values())),
 ):
     """Return automatic education class assignment stats."""
-    return success_response(get_class_assignment_stats(db), get_request_id())
+    return success_response(
+        get_class_assignment_stats(
+            db,
+            accessible_scopes=class_assignment_accessible_scopes(db, current_user),
+            current_user=current_user,
+        ),
+        get_request_id(),
+    )
 
 
 @router.post("/education/schedules")
@@ -955,6 +983,17 @@ def batch_assign_class_assignment_records_route(
 ):
     """Assign multiple automatic class assignment records to one class."""
     return success_response(batch_assign_class_assignment_records(db, payload, current_user), get_request_id())
+
+
+@router.post("/education/class-assignments/batch-confirm")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:class-assignment:batch-confirm", default_content="确认接收分班")
+def batch_confirm_class_assignment_records_route(
+    payload: EducationClassAssignmentBatchConfirmRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:class-assignment:batch-confirm")),
+):
+    """Confirm multiple pending class assignment records into the assigned state."""
+    return success_response(batch_confirm_class_assignment_records(db, payload, current_user), get_request_id())
 
 
 @router.post("/education/class-assignments/backfill")

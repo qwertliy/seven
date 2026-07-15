@@ -176,13 +176,30 @@ function StudentDetailPage() {
 
   useEffect(() => {
     if (!id) return;
-    setLoading(true);
-    fetchStudentDetail(Number(id))
-      .then(setDetail)
-      .catch((error) => {
-        message.error(error instanceof Error ? error.message : "加载学员详情失败");
-      })
-      .finally(() => setLoading(false));
+    let ignore = false;
+
+    async function loadDetail() {
+      setLoading(true);
+      try {
+        const nextDetail = await fetchStudentDetail(Number(id));
+        if (!ignore) {
+          setDetail(nextDetail);
+        }
+      } catch (error) {
+        if (!ignore) {
+          message.error(error instanceof Error ? error.message : "加载学员详情失败");
+        }
+      } finally {
+        if (!ignore) {
+          setLoading(false);
+        }
+      }
+    }
+
+    void loadDetail();
+    return () => {
+      ignore = true;
+    };
   }, [id]);
 
   const avatarText = detail?.studentName?.slice(0, 1) || "学";
@@ -377,6 +394,7 @@ function StudentDetailPage() {
           }}
         />
       ) : null}
+
     </div>
   );
 }

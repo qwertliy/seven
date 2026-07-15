@@ -82,6 +82,8 @@ def _payment_config_snapshot(row: SystemPaymentChannelConfig | None) -> dict:
     return {
         "id": row.id,
         "businessSubjectId": row.business_subject_id,
+        "receiptAccountId": row.receipt_account_id,
+        "receiptAccountSnapshot": row.receipt_account_snapshot,
         "configCode": row.config_code,
         "configName": row.config_name,
         "channelType": row.channel_type,
@@ -197,6 +199,16 @@ def _payment_config_for_required_subject(db: Session, subject_id: int | None, *,
         return payment_config
     subject_name = _payment_subject_name(db, subject_id) or f"ID {subject_id}"
     raise AppError("CHINAUMS-PAY-CONFIG-001", f"主体【{subject_name}】不支持在线支付", 400)
+
+
+def _assert_payment_config_receipt_account_configured(db: Session, payment_config: SystemPaymentChannelConfig) -> SystemReceiptAccount:
+    """Return the active receipt account bound to a payment config or raise an error."""
+    account = _active_receipt_account_by_id(db, payment_config.receipt_account_id)
+    if account is None:
+        raise AppError("CHINAUMS-PAY-CONFIG-RECEIPT-001", f"在线支付配置【{payment_config.config_name}】未绑定启用中的收款账户", 400)
+    if account.business_subject_id != payment_config.business_subject_id:
+        raise AppError("CHINAUMS-PAY-CONFIG-RECEIPT-002", f"在线支付配置【{payment_config.config_name}】绑定的收款账户主体不一致", 400)
+    return account
 
 
 def _parse_notify_raw_body(raw_body: dict | str | None) -> dict:
@@ -480,6 +492,50 @@ def _receipt_account_for_subject(db: Session, subject_id: int | None) -> SystemR
     )
 
 
+def _active_receipt_account_by_id(db: Session, receipt_account_id: int | None) -> SystemReceiptAccount | None:
+    """Return one active receipt account by id."""
+    if receipt_account_id is None:
+        return None
+    return (
+        db.query(SystemReceiptAccount)
+        .filter(
+            SystemReceiptAccount.id == receipt_account_id,
+            SystemReceiptAccount.is_deleted.is_(False),
+            SystemReceiptAccount.status == "ACTIVE",
+        )
+        .first()
+    )
+
+
+def _receipt_account_from_payment_config_snapshot(db: Session, snapshot: dict | None) -> SystemReceiptAccount | None:
+    """Return the receipt account bound on one payment config snapshot."""
+    if not isinstance(snapshot, dict):
+        return None
+    return _active_receipt_account_by_id(db, snapshot.get("receiptAccountId")) or _receipt_account_from_snapshot(db, snapshot.get("receiptAccountSnapshot"))
+
+
+def _payment_config_receipt_account(db: Session, payment_order: CPaymentOrder | None) -> SystemReceiptAccount | None:
+    """Return the receipt account bound to one payment order's payment config."""
+    if payment_order is None:
+        return None
+    snapshot_account = _receipt_account_from_payment_config_snapshot(db, _coerce_mapping(payment_order.payment_config_snapshot))
+    if snapshot_account is not None:
+        return snapshot_account
+    if payment_order.payment_config_id:
+        receipt_account_id = (
+            db.query(SystemPaymentChannelConfig.receipt_account_id)
+            .filter(
+                SystemPaymentChannelConfig.id == payment_order.payment_config_id,
+                SystemPaymentChannelConfig.is_deleted.is_(False),
+            )
+            .scalar()
+        )
+        account = _active_receipt_account_by_id(db, receipt_account_id)
+        if account is not None:
+            return account
+    return None
+
+
 def _payment_subject_id_from_order_receipts(db: Session, order: COrder) -> int | None:
     """Return the unique payment subject id from the source order's receipt account or ledgers."""
     subject_ids: set[int] = set()
@@ -538,6 +594,7 @@ def _advance_payment_config_for_source_order(db: Session, source_order: COrder) 
             f"支付主体【{subject_name or subject_id}】未配置启用的在线支付参数，请先到主体管理配置",
             400,
         )
+    _assert_payment_config_receipt_account_configured(db, payment_config)
     return subject_id, payment_config
 
 
@@ -764,6 +821,7 @@ def _create_or_update_order_fund_ledger(
     pay_method: str,
     biz_type: str = "C_ORDER_PAYMENT",
     source: str | None = None,
+    payment_order: CPaymentOrder | None = None,
 ) -> FinanceFundLedger:
     """Create one income ledger row for one C-end order payment."""
     ledger = None
@@ -788,7 +846,7 @@ def _create_or_update_order_fund_ledger(
             source_no=order.order_no,
             created_by=operator_id,
         )
-    receipt_account = _receipt_account_for_subject(db, order.payment_business_subject_id)
+    receipt_account = _payment_config_receipt_account(db, payment_order) or _receipt_account_for_subject(db, order.payment_business_subject_id)
     ledger.amount = amount
     ledger.occurred_at = paid_at
     ledger.counterparty_type = "CUSTOMER"
@@ -834,6 +892,7 @@ def _sync_order_payment_fund_ledger(
     pay_method: str,
     biz_type: str = "C_ORDER_PAYMENT",
     source: str | None = None,
+    payment_order: CPaymentOrder | None = None,
 ) -> FinanceFundLedger:
     """Create or update the payment fund ledger for one order payment."""
     operator_id = current_user.id if current_user else (order.updated_by or order.created_by or 1)
@@ -847,6 +906,7 @@ def _sync_order_payment_fund_ledger(
         pay_method=pay_method,
         biz_type=biz_type,
         source=source,
+        payment_order=payment_order,
     )
     order.fund_ledger_id = ledger.id
     db.add(order)
@@ -1045,6 +1105,7 @@ def finalize_paid_order(
         pay_method=pay_method,
         biz_type=ledger_biz_type,
         source=source,
+        payment_order=payment_order,
     )
     if order.payment_status == "PAID":
         sync_order_fee_item_payments(db, order)
@@ -1096,6 +1157,7 @@ def create_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCreat
 
     subject_id = _order_payment_subject_id(db, order, payload.business_subject_id)
     payment_config = _payment_config_for_required_subject(db, subject_id, missing_message="订单未找到支付主体，无法生成支付码")
+    _assert_payment_config_receipt_account_configured(db, payment_config)
     payment_subject = _active_subject_for_payment_config(db, payment_config)
     payment_config_snapshot = _payment_config_snapshot(payment_config)
     client = _chinaums_client_from_snapshot(payment_config_snapshot)
@@ -1211,6 +1273,7 @@ def check_chinaums_payment_qrcode_support(db: Session, payload: ChinaumsBillQrCo
         raise AppError("CHINAUMS-PAY-008", "已取消订单不能重新生成支付码", 409)
     subject_id = _order_payment_subject_id(db, order, payload.business_subject_id)
     payment_config = _payment_config_for_required_subject(db, subject_id, missing_message="订单未找到支付主体，无法生成支付码")
+    _assert_payment_config_receipt_account_configured(db, payment_config)
     payment_subject = _active_subject_for_payment_config(db, payment_config)
     return {
         "supported": True,
@@ -1235,6 +1298,7 @@ def refresh_chinaums_payment_qrcode(db: Session, payload: ChinaumsBillQrCodeCrea
 
     subject_id = _order_payment_subject_id(db, order, payload.business_subject_id)
     payment_config = _payment_config_for_required_subject(db, subject_id, missing_message="订单未找到支付主体，无法生成支付码")
+    _assert_payment_config_receipt_account_configured(db, payment_config)
     payment_subject = _active_subject_for_payment_config(db, payment_config)
     payment_config_snapshot = _payment_config_snapshot(payment_config)
     client = _chinaums_client_from_snapshot(payment_config_snapshot)
@@ -1355,6 +1419,7 @@ def create_batch_chinaums_payment_qrcode(db: Session, payload: ChinaumsBatchBill
         raise AppError("CHINAUMS-BATCH-PAY-SUBJECT-001", "请选择支付主体一致的订单生成同一支付单", 400)
     subject_id = next(iter(subject_ids), payload.business_subject_id)
     payment_config = _payment_config_for_required_subject(db, subject_id, missing_message="所选订单未找到支付主体，无法生成批量支付码")
+    _assert_payment_config_receipt_account_configured(db, payment_config)
     payment_subject = _active_subject_for_payment_config(db, payment_config)
     payment_config_snapshot = _payment_config_snapshot(payment_config)
     client = _chinaums_client_from_snapshot(payment_config_snapshot)

@@ -21,9 +21,13 @@ from lark_oapi.core import JSON as LarkJSON
 
 
 DEAL_SUCCESS_EVENT_PREFIX = "c_order_deal_success"
+BATCH_DEAL_SUCCESS_TEMPLATE_ID = "AAqW89CPLZ0uN"
+BATCH_DEAL_SUCCESS_TEMPLATE_VERSION = "1.0.0"
 TRIGGER_ONLINE_PAYMENT_PAID = "ONLINE_PAYMENT_PAID"
 TRIGGER_BANK_TRANSFER_PAID = "BANK_TRANSFER_PAID"
 TRIGGER_SERVICE_FIRST_APPROVED = "SERVICE_FIRST_APPROVED"
+TRIGGER_IMPORT_BATCH_PAID = "IMPORT_BATCH_PAID"
+TRIGGER_IMPORT_BATCH_SERVICE_FIRST_APPROVED = "IMPORT_BATCH_SERVICE_FIRST_APPROVED"
 
 
 def notify_c_order_deal_success(
@@ -34,6 +38,9 @@ def notify_c_order_deal_success(
     operator: UnifiedUser | None = None,
 ) -> dict[str, Any]:
     """Send one idempotent Feishu group card for a successful C-order deal."""
+    if not _is_product_purchase_order(order):
+        return {"sent": False, "reason": "non_product_order"}
+
     settings = get_settings()
     event_key = _event_key(order.id)
     existing = _existing_log(db, event_key)
@@ -109,9 +116,112 @@ def notify_c_order_deal_success(
     return {"sent": True, "logId": log.id, "response": response}
 
 
+def notify_c_order_import_batch_deal_success(
+    db: Session,
+    orders: list[COrder],
+    *,
+    trigger_scene: str,
+    operator: UnifiedUser | None = None,
+    event_key: str | None = None,
+) -> dict[str, Any]:
+    """Send one idempotent Feishu group card for a batch-import deal success."""
+    valid_orders = [order for order in orders if _is_product_purchase_order(order)]
+    if not valid_orders:
+        return {"sent": False, "reason": "no_product_orders"}
+
+    settings = get_settings()
+    normalized_event_key = event_key or _batch_event_key(trigger_scene, [order.id for order in valid_orders])
+    existing = _existing_log(db, normalized_event_key)
+    if existing is not None:
+        return {"sent": False, "reason": "already_recorded", "logId": existing.id}
+
+    first_order = valid_orders[0]
+    log = FeishuDealSuccessNotification(
+        order_id=first_order.id,
+        order_no=first_order.order_no,
+        event_key=normalized_event_key,
+        trigger_scene=trigger_scene,
+        chat_id=settings.feishu_deal_success_chat_id,
+        template_id=BATCH_DEAL_SUCCESS_TEMPLATE_ID,
+        template_version=BATCH_DEAL_SUCCESS_TEMPLATE_VERSION,
+        send_status="PENDING",
+        created_by=operator.id if operator else (first_order.updated_by or first_order.created_by),
+        updated_by=operator.id if operator else (first_order.updated_by or first_order.created_by),
+    )
+    savepoint = db.begin_nested()
+    try:
+        db.add(log)
+        db.flush()
+        savepoint.commit()
+    except IntegrityError:
+        savepoint.rollback()
+        existing_after_conflict = _existing_log(db, normalized_event_key)
+        return {"sent": False, "reason": "already_recorded", "logId": existing_after_conflict.id if existing_after_conflict else None}
+
+    payload = _build_import_batch_deal_success_template_payload(db, valid_orders)
+    log.payload = payload
+
+    if not settings.feishu_deal_success_enabled:
+        log.send_status = "SKIPPED"
+        log.error_message = "feishu_deal_success_disabled"
+        db.add(log)
+        db.flush()
+        return {"sent": False, "reason": "disabled", "logId": log.id}
+
+    if not is_feishu_approval_enabled():
+        log.send_status = "SKIPPED"
+        log.error_message = "feishu_not_configured"
+        db.add(log)
+        db.flush()
+        return {"sent": False, "reason": "feishu_not_configured", "logId": log.id}
+
+    if not settings.feishu_deal_success_chat_id.strip():
+        log.send_status = "SKIPPED"
+        log.error_message = "feishu_deal_success_chat_id_empty"
+        db.add(log)
+        db.flush()
+        return {"sent": False, "reason": "chat_id_empty", "logId": log.id}
+
+    try:
+        response = _send_feishu_group_interactive_message(
+            chat_id=settings.feishu_deal_success_chat_id.strip(),
+            content=json.dumps(payload, ensure_ascii=False),
+            uuid=_message_uuid(normalized_event_key),
+        )
+    except Exception as exc:  # pragma: no cover - depends on remote SDK/runtime failures.
+        log.send_status = "FAILED"
+        log.error_message = str(exc)
+        if isinstance(exc, AppError) and exc.details:
+            log.response = exc.details
+        db.add(log)
+        db.flush()
+        return {"sent": False, "reason": "send_failed", "logId": log.id, "error": str(exc)}
+
+    log.send_status = "SUCCESS"
+    log.response = response
+    log.sent_at = datetime.now(UTC)
+    db.add(log)
+    db.flush()
+    return {"sent": True, "logId": log.id, "response": response}
+
+
+def _is_product_purchase_order(order: COrder) -> bool:
+    """Return whether one order is a normal product purchase that can send deal success cards."""
+    if not order.product_id:
+        return False
+    return order.source_type not in {"SKU_SINGLE_PURCHASE"}
+
+
 def _event_key(order_id: int) -> str:
     """Build the idempotency key for a C-order deal success notification."""
     return f"{DEAL_SUCCESS_EVENT_PREFIX}:{order_id}"
+
+
+def _batch_event_key(trigger_scene: str, order_ids: list[int]) -> str:
+    """Build the idempotency key for one batch-import deal success notification."""
+    normalized_ids = ",".join(str(order_id) for order_id in sorted(set(order_ids)))
+    digest = hashlib.sha1(f"{trigger_scene}:{normalized_ids}".encode("utf-8")).hexdigest()[:16]
+    return f"{DEAL_SUCCESS_EVENT_PREFIX}:batch:{digest}"
 
 
 def _message_uuid(event_key: str) -> str:
@@ -143,6 +253,43 @@ def _build_deal_success_template_payload(db: Session, order: COrder, settings: A
             },
         },
     }
+
+
+def _build_import_batch_deal_success_template_payload(db: Session, orders: list[COrder]) -> dict[str, Any]:
+    """Build the Feishu template card payload for imported batch deal success."""
+    first = orders[0]
+    return {
+        "type": "template",
+        "data": {
+            "template_id": BATCH_DEAL_SUCCESS_TEMPLATE_ID,
+            "template_version_name": BATCH_DEAL_SUCCESS_TEMPLATE_VERSION,
+            "template_variable": {
+                "username": _resolve_deal_owner_name(db, first),
+                "product": _resolve_batch_product_name(orders),
+                "count": len(orders),
+            },
+        },
+    }
+
+
+def _resolve_batch_product_name(orders: list[COrder]) -> str:
+    """Resolve the display product/work type for one batch-import deal card."""
+    product_names = []
+    seen: set[str] = set()
+    for order in orders:
+        name = order.certificate_name or order.product_name or order.course_name
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        product_names.append(name)
+        if len(product_names) >= 3:
+            break
+    if not product_names:
+        return "成交订单"
+    if len(seen) == 1:
+        return product_names[0]
+    suffix = "等" if len({order.certificate_name or order.product_name or order.course_name for order in orders if order.certificate_name or order.product_name or order.course_name}) > len(product_names) else ""
+    return "、".join(product_names) + suffix
 
 
 def _resolve_deal_owner_name(db: Session, order: COrder) -> str:

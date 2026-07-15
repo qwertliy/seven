@@ -196,6 +196,24 @@ function cleanParams(params: Record<string, unknown>) {
   );
 }
 
+function buildRepeatedParams(params: Record<string, unknown>) {
+  const searchParams = new URLSearchParams();
+  Object.entries(cleanParams(params)).forEach(([key, value]) => {
+    if (Array.isArray(value)) {
+      value.forEach((item) => {
+        if (item !== undefined && item !== null && item !== "") {
+          searchParams.append(key, String(item));
+        }
+      });
+      return;
+    }
+    if (value !== null) {
+      searchParams.set(key, String(value));
+    }
+  });
+  return searchParams;
+}
+
 export async function fetchAiPhoneEmployees(params: AiPhoneEmployeeQuery) {
   const response = await apiClient.get<
     ApiResponse<AiPhoneEmployeeListResponse>
@@ -663,6 +681,7 @@ export async function fetchAiPhoneCustomerLeads(params: {
   tag?: string;
   interestItem?: string;
   source?: string;
+  sources?: string[];
   ownerEmployeeId?: string;
   startTime?: string;
   endTime?: string;
@@ -673,7 +692,12 @@ export async function fetchAiPhoneCustomerLeads(params: {
 }) {
   const response = await apiClient.get<
     ApiResponse<AiPhoneCustomerLeadListResponse>
-  >("/api/admin/ai-phone/customer-leads", { params: cleanParams(params) });
+  >("/api/admin/ai-phone/customer-leads", {
+    params: cleanParams(params),
+    paramsSerializer: {
+      serialize: (value) => buildRepeatedParams(value as Record<string, unknown>).toString(),
+    },
+  });
   return response.data.data;
 }
 

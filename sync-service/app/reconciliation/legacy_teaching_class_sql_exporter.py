@@ -122,7 +122,7 @@ class LegacyTeachingClassSqlWriter:
 -- 生成时间：{datetime.now():%Y-%m-%d %H:%M:%S}
 -- 执行方式：psql -v ON_ERROR_STOP=1 -f {self.output_path.name}
 -- 注意：普通 SQL 编辑器通常不支持 COPY FROM stdin 数据段。
--- 幂等策略：固定班级 ID = {LEGACY_TEACHING_CLASS_ID_OFFSET} + teaching_class.id；班主任不一致派生班 ID 从 {LEGACY_TEACHING_CLASS_TRANSFER_ID_OFFSET} 开始，按固定 ID 删除并重建迁移数据。
+-- 幂等策略：固定班级 ID = {LEGACY_TEACHING_CLASS_ID_OFFSET} + teaching_class.id；班主任不一致派生班 ID 从 {LEGACY_TEACHING_CLASS_TRANSFER_ID_OFFSET} 开始，已存在则更新，不存在则插入。
 
 BEGIN;
 SET LOCAL client_min_messages = warning;
@@ -233,8 +233,27 @@ JOIN tmp_legacy_teaching_class_migration_classes c ON c.class_id = ec.id
 WHERE co.teaching_class_id = ec.id
   AND co.is_deleted = FALSE;
 
-DELETE FROM education_classes ec
-USING tmp_legacy_teaching_class_migration_classes c
+UPDATE education_classes ec
+SET class_name = c.class_name,
+    class_no = c.class_no,
+    generation_method = 'SYSTEM',
+    rule_id = NULL,
+    certificate_id = NULL,
+    product_id = NULL,
+    head_teacher_id = c.head_teacher_id,
+    head_teacher_name = c.head_teacher_name,
+    student_count = 0,
+    capacity = NULL,
+    auto_assign_enabled = FALSE,
+    source_order_id = NULL,
+    source_batch_no = 'LEGACY_TEACHING_CLASS_' || c.class_no,
+    status = c.status,
+    is_deleted = FALSE,
+    updated_by = 1,
+    remark = c.remark,
+    created_at = COALESCE(c.created_at, ec.created_at),
+    updated_at = COALESCE(c.updated_at, c.created_at, NOW())
+FROM tmp_legacy_teaching_class_migration_classes c
 WHERE ec.id = c.class_id;
 
 INSERT INTO education_classes (
@@ -251,6 +270,11 @@ SELECT
     'LEGACY_TEACHING_CLASS_' || c.class_no, c.status, FALSE, 1, 1,
     c.remark, COALESCE(c.created_at, NOW()), COALESCE(c.updated_at, c.created_at, NOW())
 FROM tmp_legacy_teaching_class_migration_classes c
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM education_classes ec
+    WHERE ec.id = c.class_id
+)
 ORDER BY c.legacy_class_id;
 
 UPDATE c_orders co

@@ -156,8 +156,14 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/notifications": {
     title: "通知中心",
   },
+  "/operations/activities": {
+    title: "活动管理",
+  },
   "/operation/coupons": {
     title: "优惠券管理",
+  },
+  "/operation/notifications": {
+    title: "消息通知",
   },
   "/approval/definitions": {
     title: "审批定义",
