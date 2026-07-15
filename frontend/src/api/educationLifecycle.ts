@@ -303,8 +303,15 @@ export type ExamScoreAttemptSavePayload = {
   subjects: ExamScoreSubjectSavePayload[];
 };
 
+export type ExamScoreAttemptDeletePayload = {
+  roundNo: number;
+  paymentNo?: number;
+  attemptNo: number;
+};
+
 export type ExamScoreSavePayload = {
   batches: ExamScoreAttemptSavePayload[];
+  deletedAttempts?: ExamScoreAttemptDeletePayload[];
 };
 
 export type MaterialSubmissionItemPayload = {

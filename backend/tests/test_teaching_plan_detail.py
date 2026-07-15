@@ -280,3 +280,188 @@ def test_teaching_plan_eligible_students_include_any_student_with_unpassed_order
         assert rows[0]["id"] == student.id
     finally:
         db.close()
+
+
+def test_teaching_plan_eligible_students_include_approved_free_service_and_service_first_orders() -> None:
+    """Verify teaching plan pulling allows approved free service and service-first effective orders."""
+    db = _db_session()
+    try:
+        role = UnifiedRole(id=1, code="SUPER_ADMIN", name="超级管理员", data_scope="ALL", status="ACTIVE", is_deleted=False)
+        user = UnifiedUser(id=1, username="admin", password_hash="hashed", real_name="管理员", status="ACTIVE", is_deleted=False)
+        db.add_all([role, user, UnifiedUserRole(user_id=user.id, role_id=role.id)])
+
+        work_type = WorkType(id=1, name="消防设施操作员", code="XFSS", status="ACTIVE", is_deleted=False)
+        level = WorkLevel(id=1, work_type_id=work_type.id, name="中级", code="MID", status="ACTIVE", is_deleted=False)
+        direction = WorkDirection(id=1, work_type_id=work_type.id, work_level_id=level.id, name="监控", short_name="监控", status="ACTIVE", is_deleted=False)
+        certificate = Certificate(
+            id=1,
+            certificate_name="中级监控",
+            certificate_short_name="中级监控",
+            certificate_code="CERT_MONITOR",
+            work_type_id=work_type.id,
+            work_level_id=level.id,
+            work_direction_id=direction.id,
+            status="ACTIVE",
+            is_deleted=False,
+        )
+        free_service_student = Student(
+            id=1,
+            student_no="STU0001",
+            student_name="免费服务学员",
+            phone="13800000000",
+            gender="1",
+            student_status="ACTIVE",
+            is_deleted=False,
+            owner_id=user.id,
+        )
+        service_first_student = Student(
+            id=2,
+            student_no="STU0002",
+            student_name="先服务后收费学员",
+            phone="13900000000",
+            gender="1",
+            student_status="ACTIVE",
+            is_deleted=False,
+            owner_id=user.id,
+        )
+        free_service_order = COrder(
+            id=1,
+            order_no="CO_FREE",
+            student_id=free_service_student.id,
+            owner_id=user.id,
+            customer_name=free_service_student.student_name,
+            phone=free_service_student.phone,
+            product_name="免费服务班",
+            certificate_id=certificate.id,
+            certificate_name=certificate.certificate_name,
+            amount=0,
+            paid_amount=0,
+            payment_status="FREE_SERVICE",
+            status="FREE_SERVICE",
+            order_effect_status="VALID",
+            free_service_approval_status="APPROVED",
+            is_deleted=False,
+        )
+        service_first_order = COrder(
+            id=2,
+            order_no="CO_SERVICE_FIRST",
+            student_id=service_first_student.id,
+            owner_id=user.id,
+            customer_name=service_first_student.student_name,
+            phone=service_first_student.phone,
+            product_name="先服务后收费班",
+            certificate_id=certificate.id,
+            certificate_name=certificate.certificate_name,
+            amount=1000,
+            paid_amount=0,
+            payment_status="UNPAID",
+            status="EFFECTIVE_PENDING_PAYMENT",
+            service_first=True,
+            service_first_approval_status="APPROVED",
+            service_first_approved_at=datetime(2026, 7, 12, 9, 0, 0),
+            order_effect_status="VALID",
+            is_deleted=False,
+        )
+        schedule = EducationSchedule(
+            id=1,
+            course_name="允许拉取的课程",
+            certificate_short_name="中级监控",
+            course_type="OFFLINE",
+            site_id=1,
+            start_time=datetime(2026, 7, 13, 9, 0, 0),
+            end_time=datetime(2026, 7, 13, 12, 0, 0),
+            status="CONFIRMED",
+            is_deleted=False,
+        )
+        db.add_all([work_type, level, direction, certificate, free_service_student, service_first_student, free_service_order, service_first_order, schedule])
+        db.commit()
+
+        rows, total = list_teaching_plan_eligible_students(db, schedule.id, user)
+
+        assert total == 2
+        assert {row["id"] for row in rows} == {free_service_student.id, service_first_student.id}
+    finally:
+        db.close()
+
+
+def test_teaching_plan_eligible_students_exclude_unapproved_free_service_and_service_first_orders() -> None:
+    """Verify teaching plan pulling excludes unapproved free service and service-first orders."""
+    db = _db_session()
+    try:
+        role = UnifiedRole(id=1, code="SUPER_ADMIN", name="超级管理员", data_scope="ALL", status="ACTIVE", is_deleted=False)
+        user = UnifiedUser(id=1, username="admin", password_hash="hashed", real_name="管理员", status="ACTIVE", is_deleted=False)
+        db.add_all([role, user, UnifiedUserRole(user_id=user.id, role_id=role.id)])
+
+        student_a = Student(
+            id=1,
+            student_no="STU0001",
+            student_name="未批免费服务学员",
+            phone="13800000000",
+            gender="1",
+            student_status="ACTIVE",
+            is_deleted=False,
+            owner_id=user.id,
+        )
+        student_b = Student(
+            id=2,
+            student_no="STU0002",
+            student_name="未批先服务后收费学员",
+            phone="13900000000",
+            gender="1",
+            student_status="ACTIVE",
+            is_deleted=False,
+            owner_id=user.id,
+        )
+        free_service_order = COrder(
+            id=1,
+            order_no="CO_FREE_PENDING",
+            student_id=student_a.id,
+            owner_id=user.id,
+            customer_name=student_a.student_name,
+            phone=student_a.phone,
+            product_name="免费服务班",
+            amount=0,
+            paid_amount=0,
+            payment_status="FREE_SERVICE",
+            status="FREE_SERVICE",
+            order_effect_status="VALID",
+            free_service_approval_status="PENDING_APPROVAL",
+            is_deleted=False,
+        )
+        service_first_order = COrder(
+            id=2,
+            order_no="CO_SERVICE_FIRST_PENDING",
+            student_id=student_b.id,
+            owner_id=user.id,
+            customer_name=student_b.student_name,
+            phone=student_b.phone,
+            product_name="先服务后收费班",
+            amount=1000,
+            paid_amount=0,
+            payment_status="UNPAID",
+            status="EFFECTIVE_PENDING_PAYMENT",
+            service_first=True,
+            service_first_approval_status="PENDING_APPROVAL",
+            order_effect_status="VALID",
+            is_deleted=False,
+        )
+        schedule = EducationSchedule(
+            id=1,
+            course_name="未审批不可拉取课程",
+            certificate_short_name="中级监控",
+            course_type="OFFLINE",
+            site_id=1,
+            start_time=datetime(2026, 7, 13, 9, 0, 0),
+            end_time=datetime(2026, 7, 13, 12, 0, 0),
+            status="CONFIRMED",
+            is_deleted=False,
+        )
+        db.add_all([student_a, student_b, free_service_order, service_first_order, schedule])
+        db.commit()
+
+        rows, total = list_teaching_plan_eligible_students(db, schedule.id, user)
+
+        assert total == 0
+        assert rows == []
+    finally:
+        db.close()

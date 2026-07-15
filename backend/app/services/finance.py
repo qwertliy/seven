@@ -71,6 +71,7 @@ from app.services.crm_c import (
     sync_c_order_low_price_effect_status,
 )
 from app.services.data_scope import resolve_operation_data_scope
+from app.services.feishu_approval import sync_feishu_approval_instance_after_commit
 from app.services.c_order_refunds import (
     confirm_finance_refund_application,
     count_pending_finance_refund_applications,
@@ -154,6 +155,7 @@ RECEIVABLE_STATUS_LABELS = {
 
 DEAL_PAY_METHOD_LABELS = {
     "ONLINE": "在线支付",
+    "SCAN_PAY": "扫码支付",
     "BANK_TRANSFER": "对公转账",
     "FREE_SERVICE": "免费服务",
 }
@@ -170,6 +172,7 @@ PAY_METHOD_LABELS = {
     "alipay": "支付宝",
     "bank": "银行转账",
 }
+LEDGER_DEAL_PAY_METHODS = {"SCAN_PAY", "BANK_TRANSFER"}
 
 REBATE_APPROVAL_STATUS_LABELS = {
     "PENDING_APPROVAL": "待审批",
@@ -786,19 +789,76 @@ def _receipt_account_identity(account: SystemReceiptAccount) -> tuple[str | None
     return account.account_name, account.account_no_masked or _mask_account_no(account.account_no)
 
 
-def _receipt_accounts_for_subject(db: Session, account: SystemReceiptAccount) -> list[SystemReceiptAccount]:
+def _receipt_account_snapshot(account: SystemReceiptAccount) -> dict[str, Any]:
+    """Build a stable receipt-account snapshot for payment-related order fields."""
+    return {
+        "id": account.id,
+        "accountName": account.account_name,
+        "bankName": account.bank_name,
+        "accountNoMasked": account.account_no_masked or _mask_account_no(account.account_no),
+        "accountType": account.account_type,
+        "businessSubjectId": account.business_subject_id,
+        "businessSubjectName": account.business_subject_name,
+        "businessSubjectSnapshot": account.business_subject_snapshot,
+    }
+
+
+def _business_subject_snapshot(subject: SystemInvoiceSubject | None) -> dict[str, Any] | None:
+    """Build a stable business-subject snapshot for payment-related order fields."""
+    if subject is None:
+        return None
+    return {
+        "id": subject.id,
+        "subjectCode": subject.subject_code,
+        "subjectName": subject.subject_name,
+        "shortName": subject.short_name,
+        "sellerTaxNo": subject.seller_tax_no,
+        "defaultTaxRate": float(subject.default_tax_rate or 0),
+        "goodsCode": subject.goods_code,
+        "normalInvoiceTypeCode": subject.normal_invoice_type_code,
+        "specialInvoiceTypeCode": subject.special_invoice_type_code,
+        "sellerAddress": subject.seller_address,
+        "sellerPhone": subject.seller_phone,
+        "sellerBankName": subject.seller_bank_name,
+        "sellerBankAccount": subject.seller_bank_account,
+    }
+
+
+def _normalize_receipt_account_type(account_type: str | None) -> str | None:
+    """Normalize legacy receipt account types to the configured payment type."""
+    if not account_type:
+        return None
+    normalized = account_type.strip().upper()
+    return "BANK_TRANSFER" if normalized == "BANK" else normalized
+
+
+def _receipt_accounts_for_subject(
+    db: Session,
+    account: SystemReceiptAccount,
+    *,
+    account_type: str | None = None,
+) -> list[SystemReceiptAccount]:
     """Return active receipt accounts under the same business subject."""
+    normalized_account_type = _normalize_receipt_account_type(account_type)
     if account.business_subject_id is None:
-        return [account]
-    return (
+        rows = [account]
+        if normalized_account_type is not None:
+            rows = [row for row in rows if _normalize_receipt_account_type(row.account_type) == normalized_account_type]
+        return rows
+    query = (
         db.query(SystemReceiptAccount)
         .filter(
             SystemReceiptAccount.business_subject_id == account.business_subject_id,
             SystemReceiptAccount.is_deleted.is_(False),
             SystemReceiptAccount.status == "ACTIVE",
         )
-        .all()
     )
+    if normalized_account_type is not None:
+        if normalized_account_type == "BANK_TRANSFER":
+            query = query.filter(SystemReceiptAccount.account_type.in_(["BANK_TRANSFER", "BANK"]))
+        else:
+            query = query.filter(SystemReceiptAccount.account_type == normalized_account_type)
+    return query.all()
 
 
 def _ledger_account_matches_receipt_subject(db: Session, ledger: FinanceFundLedger, account: SystemReceiptAccount) -> bool:
@@ -808,7 +868,11 @@ def _ledger_account_matches_receipt_subject(db: Session, ledger: FinanceFundLedg
         raw_subject_id = raw_payload.get("businessSubjectId") or raw_payload.get("business_subject_id")
         if raw_subject_id is not None:
             try:
-                if int(raw_subject_id) == int(account.business_subject_id):
+                raw_account_type = _normalize_receipt_account_type(raw_payload.get("accountType") or raw_payload.get("account_type"))
+                expected_account_type = _normalize_receipt_account_type(account.account_type)
+                if int(raw_subject_id) == int(account.business_subject_id) and (
+                    raw_account_type is None or raw_account_type == expected_account_type
+                ):
                     return True
             except (TypeError, ValueError):
                 pass
@@ -822,6 +886,76 @@ def _ledger_account_matches_receipt_subject(db: Session, ledger: FinanceFundLedg
     return False
 
 
+def _receipt_account_from_ledger(db: Session, ledger: FinanceFundLedger) -> SystemReceiptAccount | None:
+    """Resolve the active receipt account represented by one fund ledger."""
+    raw_payload = ledger.raw_payload if isinstance(ledger.raw_payload, dict) else {}
+    raw_account_id = raw_payload.get("receiptAccountId") or raw_payload.get("receipt_account_id")
+    if raw_account_id is not None:
+        try:
+            account = (
+                db.query(SystemReceiptAccount)
+                .filter(
+                    SystemReceiptAccount.id == int(raw_account_id),
+                    SystemReceiptAccount.is_deleted.is_(False),
+                    SystemReceiptAccount.status == "ACTIVE",
+                )
+                .first()
+            )
+            if account is not None:
+                return account
+        except (TypeError, ValueError):
+            pass
+    account_name = _normalize_text(ledger.account_name)
+    account_no_masked = _normalize_text(ledger.account_no_masked)
+    if not account_name and not account_no_masked:
+        return None
+    query = db.query(SystemReceiptAccount).filter(
+        SystemReceiptAccount.is_deleted.is_(False),
+        SystemReceiptAccount.status == "ACTIVE",
+    )
+    if account_name:
+        query = query.filter(SystemReceiptAccount.account_name == account_name)
+    if account_no_masked:
+        query = query.filter(SystemReceiptAccount.account_no_masked == account_no_masked)
+    return query.order_by(SystemReceiptAccount.is_default.desc(), SystemReceiptAccount.id.desc()).first()
+
+
+def _sync_order_bank_transfer_fields_from_ledger(db: Session, order: COrder, ledger: FinanceFundLedger) -> None:
+    """Backfill order payment method and receipt subject fields from a matched fund ledger."""
+    account = _receipt_account_from_ledger(db, ledger)
+    order.deal_pay_method = "BANK_TRANSFER"
+    if account is not None:
+        order.receipt_account_id = account.id
+        order.receipt_account_snapshot = _receipt_account_snapshot(account)
+        if account.business_subject_id is not None:
+            subject = (
+                db.query(SystemInvoiceSubject)
+                .filter(
+                    SystemInvoiceSubject.id == account.business_subject_id,
+                    SystemInvoiceSubject.is_deleted.is_(False),
+                )
+                .first()
+            )
+            order.payment_business_subject_id = account.business_subject_id
+            order.payment_business_subject_name = account.business_subject_name or (subject.subject_name if subject else None)
+            order.payment_business_subject_snapshot = account.business_subject_snapshot or _business_subject_snapshot(subject)
+    elif isinstance(ledger.raw_payload, dict):
+        subject_id = ledger.raw_payload.get("businessSubjectId") or ledger.raw_payload.get("business_subject_id")
+        try:
+            subject_id_int = int(subject_id) if subject_id is not None else None
+        except (TypeError, ValueError):
+            subject_id_int = None
+        if subject_id_int is not None:
+            subject = (
+                db.query(SystemInvoiceSubject)
+                .filter(SystemInvoiceSubject.id == subject_id_int, SystemInvoiceSubject.is_deleted.is_(False))
+                .first()
+            )
+            order.payment_business_subject_id = subject_id_int
+            order.payment_business_subject_name = subject.subject_name if subject else order.payment_business_subject_name
+            order.payment_business_subject_snapshot = _business_subject_snapshot(subject) or order.payment_business_subject_snapshot
+
+
 def _order_receipt_account_or_none(db: Session, order: COrder) -> SystemReceiptAccount | None:
     """Resolve the active receipt account configured for one order."""
     if not order.receipt_account_id:
@@ -831,8 +965,42 @@ def _order_receipt_account_or_none(db: Session, order: COrder) -> SystemReceiptA
 
 def _apply_receipt_subject_filter(query, db: Session, account: SystemReceiptAccount):
     """Filter ledgers to the receipt account's business subject instead of one account only."""
+    return _apply_business_subject_filter(
+        query,
+        db,
+        account.business_subject_id,
+        fallback_account=account,
+        account_type=account.account_type,
+    )
+
+
+def _apply_business_subject_filter(
+    query,
+    db: Session,
+    business_subject_id: int | None,
+    *,
+    fallback_account: SystemReceiptAccount | None = None,
+    account_type: str | None = None,
+):
+    """Filter ledgers to one business subject using subject metadata and receipt accounts."""
     account_filters = []
-    for subject_account in _receipt_accounts_for_subject(db, account):
+    normalized_account_type = _normalize_receipt_account_type(account_type)
+    if business_subject_id is not None:
+        subject_account_query = db.query(SystemReceiptAccount).filter(
+            SystemReceiptAccount.business_subject_id == business_subject_id,
+            SystemReceiptAccount.is_deleted.is_(False),
+            SystemReceiptAccount.status == "ACTIVE",
+        )
+        if normalized_account_type == "BANK_TRANSFER":
+            subject_account_query = subject_account_query.filter(SystemReceiptAccount.account_type.in_(["BANK_TRANSFER", "BANK"]))
+        elif normalized_account_type is not None:
+            subject_account_query = subject_account_query.filter(SystemReceiptAccount.account_type == normalized_account_type)
+        subject_accounts = subject_account_query.all()
+    elif fallback_account is not None:
+        subject_accounts = _receipt_accounts_for_subject(db, fallback_account, account_type=normalized_account_type)
+    else:
+        subject_accounts = []
+    for subject_account in subject_accounts:
         account_name, account_no_masked = _receipt_account_identity(subject_account)
         conditions = []
         if account_name:
@@ -842,12 +1010,24 @@ def _apply_receipt_subject_filter(query, db: Session, account: SystemReceiptAcco
         if conditions:
             account_filters.append(and_(*conditions))
     raw_filters = []
-    if account.business_subject_id is not None:
-        raw_filters.extend(
-            [
-                FinanceFundLedger.raw_payload["businessSubjectId"].as_string() == str(account.business_subject_id),
-                FinanceFundLedger.raw_payload["business_subject_id"].as_string() == str(account.business_subject_id),
+    if business_subject_id is not None:
+        subject_conditions = [
+            FinanceFundLedger.raw_payload["businessSubjectId"].as_string() == str(business_subject_id),
+            FinanceFundLedger.raw_payload["business_subject_id"].as_string() == str(business_subject_id),
+        ]
+        if normalized_account_type is not None:
+            subject_conditions = [
+                and_(
+                    condition,
+                    or_(
+                        FinanceFundLedger.raw_payload["accountType"].as_string() == normalized_account_type,
+                        FinanceFundLedger.raw_payload["account_type"].as_string() == normalized_account_type,
+                    ),
+                )
+                for condition in subject_conditions
             ]
+        raw_filters.extend(
+            subject_conditions
         )
     filters = [*account_filters, *raw_filters]
     if not filters:
@@ -878,6 +1058,7 @@ def create_income_fund_ledger(
     amount_decimal = _to_decimal(amount)
     if amount_decimal <= Decimal("0"):
         raise AppError("FINANCE-LEDGER-AMOUNT-001", "流水金额必须大于0", 400)
+    account_type = _normalize_receipt_account_type(account.account_type) or "BANK_TRANSFER"
     ledger = FinanceFundLedger(
         ledger_no=_generate_biz_no(db, FinanceFundLedger, "ledger_no", "FL"),
         direction="INCOME",
@@ -889,8 +1070,8 @@ def create_income_fund_ledger(
         counterparty_name=_normalize_text(counterparty_name),
         enterprise_id=channel.source_id if channel and channel.source_type == "B_CONTRACT" else None,
         channel_id=channel.id if channel else None,
-        pay_method="BANK_TRANSFER",
-        pay_channel="BANK_TRANSFER",
+        pay_method=account_type,
+        pay_channel=account_type,
         account_name=account.account_name,
         account_no_masked=account.account_no_masked or _mask_account_no(account.account_no),
         transaction_no=_normalize_text(transaction_no),
@@ -900,6 +1081,7 @@ def create_income_fund_ledger(
         unsettled_amount=float(amount_decimal),
         raw_payload={
             "receiptAccountId": account.id,
+            "accountType": account_type,
             "bankName": account.bank_name,
             "businessSubjectId": account.business_subject_id,
             "businessSubjectName": account.business_subject_name,
@@ -936,6 +1118,9 @@ def _matchable_fund_ledgers_query(
     current_user: UnifiedUser,
     *,
     receipt_account_id: int | None = None,
+    business_subject_id: int | None = None,
+    account_type: str | None = None,
+    channel_id: int | None = None,
     keyword: str | None = None,
     ledger_no: str | None = None,
 ):
@@ -956,6 +1141,10 @@ def _matchable_fund_ledgers_query(
     if receipt_account_id is not None:
         account = _receipt_account_or_404(db, receipt_account_id)
         query = _apply_receipt_subject_filter(query, db, account)
+    elif business_subject_id is not None:
+        query = _apply_business_subject_filter(query, db, business_subject_id, account_type=account_type)
+    if channel_id is not None:
+        query = query.filter(or_(FinanceFundLedger.channel_id.is_(None), FinanceFundLedger.channel_id == channel_id))
     if ledger_no:
         query = query.filter(FinanceFundLedger.ledger_no == ledger_no.strip())
     if keyword:
@@ -976,6 +1165,8 @@ def list_matchable_fund_ledgers(
     current_user: UnifiedUser,
     *,
     receipt_account_id: int | None = None,
+    business_subject_id: int | None = None,
+    account_type: str | None = None,
     channel_id: int | None = None,
     keyword: str | None = None,
     ledger_no: str | None = None,
@@ -987,6 +1178,9 @@ def list_matchable_fund_ledgers(
         db,
         current_user,
         receipt_account_id=receipt_account_id,
+        business_subject_id=business_subject_id,
+        account_type=account_type,
+        channel_id=channel_id,
         keyword=keyword,
         ledger_no=ledger_no,
     )
@@ -1065,6 +1259,7 @@ def _sync_target_after_allocation(db: Session, target_type: str, target: object,
         if receivable.order_id:
             order = db.query(COrder).filter(COrder.id == receivable.order_id, COrder.is_deleted.is_(False)).first()
             if order is not None:
+                _sync_order_bank_transfer_fields_from_ledger(db, order, ledger)
                 _sync_target_after_allocation(db, "C_ORDER", order, amount, ledger, operator)
 
 
@@ -1230,8 +1425,8 @@ def link_c_order_fund_ledger(
     )
     if order is None:
         raise AppError("FINANCE-C-ORDER-FUND-LEDGER-404", "订单不存在", 404)
-    if order.deal_pay_method != "BANK_TRANSFER":
-        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-001", "只有对公转账订单可以关联流水", 400)
+    if order.deal_pay_method not in LEDGER_DEAL_PAY_METHODS:
+        raise AppError("FINANCE-C-ORDER-FUND-LEDGER-001", "只有扫码支付和对公转账订单可以关联流水", 400)
     if order.payment_status != "UNPAID":
         raise AppError("FINANCE-C-ORDER-FUND-LEDGER-009", "只有未支付订单可以关联流水", 400)
     if fund_ledger_id is None:
@@ -1321,8 +1516,8 @@ def batch_link_c_order_fund_ledger(
     channels_by_order: dict[int, SystemOrderChannel | None] = {}
     for order_id in normalized_order_ids:
         order = order_map[order_id]
-        if order.deal_pay_method != "BANK_TRANSFER":
-            raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-004", f"订单【{order.order_no}】不是对公转账订单", 400)
+        if order.deal_pay_method not in LEDGER_DEAL_PAY_METHODS:
+            raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-004", f"订单【{order.order_no}】不是扫码支付或对公转账订单", 400)
         if order.payment_status != "UNPAID":
             raise AppError("FINANCE-C-ORDER-FUND-LEDGER-BATCH-009", f"订单【{order.order_no}】不是未支付订单", 400)
         channel = db.query(SystemOrderChannel).filter(SystemOrderChannel.id == order.channel_id, SystemOrderChannel.is_deleted.is_(False)).first() if order.channel_id else None
@@ -2087,10 +2282,14 @@ def set_default_business_subject(db: Session, subject_id: int, current_user: Uni
 
 def _serialize_payment_channel_config(row: SystemPaymentChannelConfig) -> dict[str, Any]:
     """Serialize one online payment channel configuration."""
+    receipt_snapshot = row.receipt_account_snapshot if isinstance(row.receipt_account_snapshot, dict) else {}
     return {
         "id": row.id,
         "businessSubjectId": row.business_subject_id,
         "businessSubjectName": getattr(row, "business_subject_name", None),
+        "receiptAccountId": row.receipt_account_id,
+        "receiptAccountName": receipt_snapshot.get("accountName"),
+        "receiptAccountSnapshot": receipt_snapshot or None,
         "configCode": row.config_code,
         "configName": row.config_name,
         "channelType": row.channel_type,
@@ -2167,7 +2366,40 @@ def _active_business_subject_or_error(db: Session, subject_id: int) -> SystemInv
     return subject
 
 
-def _apply_payment_channel_config_payload(row: SystemPaymentChannelConfig, payload, current_user: UnifiedUser) -> None:
+def _payment_config_receipt_account_snapshot(row: SystemReceiptAccount) -> dict[str, Any]:
+    """Build a receipt account snapshot stored on an online payment config."""
+    return {
+        "id": row.id,
+        "businessSubjectId": row.business_subject_id,
+        "businessSubjectName": row.business_subject_name,
+        "accountName": row.account_name,
+        "bankName": row.bank_name,
+        "accountNoMasked": row.account_no_masked,
+        "accountType": row.account_type,
+    }
+
+
+def _active_receipt_account_for_payment_config(db: Session, subject_id: int, receipt_account_id: int | None) -> SystemReceiptAccount:
+    """Fetch and validate the receipt account bound to one online payment config."""
+    if receipt_account_id is None:
+        raise AppError("SETTINGS-PAYMENT-CONFIG-RECEIPT-001", "请选择在线支付入账收款账户", 400)
+    account = (
+        db.query(SystemReceiptAccount)
+        .filter(
+            SystemReceiptAccount.id == receipt_account_id,
+            SystemReceiptAccount.status == "ACTIVE",
+            SystemReceiptAccount.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if account is None:
+        raise AppError("SETTINGS-PAYMENT-CONFIG-RECEIPT-002", "请选择启用中的收款账户", 400)
+    if account.business_subject_id != subject_id:
+        raise AppError("SETTINGS-PAYMENT-CONFIG-RECEIPT-003", "收款账户所属主体必须与支付配置主体一致", 400)
+    return account
+
+
+def _apply_payment_channel_config_payload(row: SystemPaymentChannelConfig, payload, current_user: UnifiedUser, receipt_account: SystemReceiptAccount) -> None:
     """Apply one payment channel configuration payload onto a model."""
     status = (payload.status or "ACTIVE").upper()
     if status not in {"ACTIVE", "DISABLED"}:
@@ -2193,6 +2425,8 @@ def _apply_payment_channel_config_payload(row: SystemPaymentChannelConfig, paylo
     if missing_fields or missing_settings:
         raise AppError("SETTINGS-PAYMENT-CONFIG-REQUIRED-001", f"银联商务配置不完整：{', '.join(missing_fields + missing_settings)}", 400)
     row.business_subject_id = payload.business_subject_id
+    row.receipt_account_id = receipt_account.id
+    row.receipt_account_snapshot = _payment_config_receipt_account_snapshot(receipt_account)
     row.config_name = _normalize_text(payload.config_name) or ""
     row.channel_type = (_normalize_text(payload.channel_type) or "CHINAUMS_BILLS_QR").upper()
     row.merchant_no = _normalize_text(payload.merchant_no)
@@ -2247,6 +2481,7 @@ def _payment_channel_config_code_exists(db: Session, config_code: str, *, except
 def create_payment_channel_config(db: Session, payload, current_user: UnifiedUser) -> dict[str, Any]:
     """Create one online payment channel configuration."""
     subject = _active_business_subject_or_error(db, payload.business_subject_id)
+    receipt_account = _active_receipt_account_for_payment_config(db, payload.business_subject_id, payload.receipt_account_id)
     _assert_payment_config_subject_available(db, payload.business_subject_id)
     config_code = _normalize_text(payload.config_code)
     if config_code and _payment_channel_config_code_exists(db, config_code):
@@ -2255,7 +2490,7 @@ def create_payment_channel_config(db: Session, payload, current_user: UnifiedUse
         config_code=config_code or _generate_biz_no(db, SystemPaymentChannelConfig, "config_code", "PAYCFG"),
         created_by=current_user.id,
     )
-    _apply_payment_channel_config_payload(row, payload, current_user)
+    _apply_payment_channel_config_payload(row, payload, current_user, receipt_account)
     db.add(row)
     try:
         db.flush()
@@ -2279,6 +2514,7 @@ def update_payment_channel_config(db: Session, config_id: int, payload, current_
     if row is None:
         raise AppError("SETTINGS-PAYMENT-CONFIG-404", "在线支付配置不存在", 404)
     subject = _active_business_subject_or_error(db, payload.business_subject_id)
+    receipt_account = _active_receipt_account_for_payment_config(db, payload.business_subject_id, payload.receipt_account_id)
     before = _serialize_payment_channel_config(row)
     _assert_payment_config_subject_available(db, payload.business_subject_id, except_id=row.id)
     if payload.config_code:
@@ -2286,7 +2522,7 @@ def update_payment_channel_config(db: Session, config_id: int, payload, current_
         if config_code and _payment_channel_config_code_exists(db, config_code, except_id=row.id):
             raise AppError("SETTINGS-PAYMENT-CONFIG-CODE-001", "配置编码已存在", 400)
         row.config_code = config_code or row.config_code
-    _apply_payment_channel_config_payload(row, payload, current_user)
+    _apply_payment_channel_config_payload(row, payload, current_user, receipt_account)
     db.add(row)
     try:
         db.flush()
@@ -2665,8 +2901,6 @@ def _validate_invoice_tax_fields(payload, seller_snapshot: dict[str, Any] | None
         raise AppError("FINANCE-INVOICE-TITLE-001", "请填写发票抬头", 400)
     if invoice_type not in INVOICE_TYPE_LABELS:
         raise AppError("FINANCE-INVOICE-TYPE-001", "发票类型不支持", 400)
-    if title_type == "PERSONAL" and not _normalize_text(getattr(payload, "person_id_no", None)):
-        raise AppError("FINANCE-INVOICE-IDNO-001", "个人抬头必须填写身份证号", 400)
     if title_type == "ENTERPRISE" and not tax_no:
         raise AppError("FINANCE-INVOICE-TAX-001", "企业抬头必须填写纳税人识别号", 400)
     if title_type == "ENTERPRISE" and tax_no and not INVOICE_TAX_NO_PATTERN.fullmatch(tax_no.upper()):
@@ -3255,6 +3489,9 @@ def _file_asset_identity(document: dict) -> str:
 
 def _serialize_rebate_snapshot_item(item: FinanceRebateApplicationItem, channel: SystemOrderChannel | None = None) -> dict[str, Any]:
     """Serialize one rebate item for approval snapshot display."""
+    source_snapshot = item.source_snapshot if isinstance(item.source_snapshot, dict) else {}
+    order_snapshot = source_snapshot.get("order") if isinstance(source_snapshot.get("order"), dict) else {}
+    base_amount = order_snapshot.get("rebateBaseAmount")
     return {
         "orderNo": item.order_no,
         "studentId": item.student_id,
@@ -3264,7 +3501,8 @@ def _serialize_rebate_snapshot_item(item: FinanceRebateApplicationItem, channel:
         "channelName": channel.channel_name if channel else None,
         "channelType": channel.channel_type if channel else None,
         "orderAmount": _to_float(item.order_amount),
-        "baseAmount": _to_float(item.default_rebate_amount) if item.default_rebate_amount is not None else None,
+        "baseAmount": _to_float(base_amount) if base_amount is not None else _to_float(item.order_amount),
+        "defaultRebateAmount": _to_float(item.default_rebate_amount) if item.default_rebate_amount is not None else None,
         "rebateAmount": _to_float(item.rebate_amount),
         "amountModified": item.amount_modified,
         "amountRemark": item.amount_remark,
@@ -3875,6 +4113,11 @@ def submit_finance_invoice_order_approval_request(db: Session, payload, current_
         for item in items:
             _sync_order_invoice_status(db, item.order_id, current_user.id)
         db.commit()
+        sync_feishu_approval_instance_after_commit(
+            db,
+            instance_id=instance.id,
+            source="finance_invoice",
+        )
     except Exception:
         db.rollback()
         raise
@@ -3962,6 +4205,11 @@ def submit_finance_invoice_contract_approval_request(db: Session, contract_id: i
             if item.order_id:
                 _sync_order_invoice_status(db, item.order_id, current_user.id)
         db.commit()
+        sync_feishu_approval_instance_after_commit(
+            db,
+            instance_id=instance.id,
+            source="finance_invoice",
+        )
     except Exception:
         db.rollback()
         raise
@@ -4052,6 +4300,11 @@ def submit_finance_invoice_channel_approval_request(db: Session, channel_id: int
         )
         instance = _submit_invoice_approval(db, request, current_user, items)
         db.commit()
+        sync_feishu_approval_instance_after_commit(
+            db,
+            instance_id=instance.id,
+            source="finance_invoice",
+        )
     except Exception:
         db.rollback()
         raise
@@ -4405,8 +4658,64 @@ def _get_invoice_application_items(db: Session, application_id: int) -> list[Fin
     )
 
 
-def _serialize_invoice_application_item(row: FinanceInvoiceApplicationItem) -> dict[str, Any]:
+def _invoice_item_student_profile_map(db: Session, items: list[FinanceInvoiceApplicationItem]) -> dict[int, dict[str, str | None]]:
+    """Return order student profiles used by invoice application items."""
+    order_ids = {item.order_id for item in items if item.order_id}
+    order_profile_map: dict[int, dict[str, str | None]] = {}
+    if order_ids:
+        order_rows = (
+            db.query(COrder.id, COrder.customer_name, Student.student_name, Student.id_card_no)
+            .outerjoin(Student, and_(Student.id == COrder.student_id, Student.is_deleted.is_(False)))
+            .filter(COrder.id.in_(order_ids), COrder.is_deleted.is_(False))
+            .all()
+        )
+        order_profile_map = {
+            order_id: {"studentName": student_name or customer_name, "idCardNo": id_card_no}
+            for order_id, customer_name, student_name, id_card_no in order_rows
+        }
+
+    student_ids = {
+        item.student_id
+        for item in items
+        if item.student_id and (not item.order_id or item.order_id not in order_profile_map)
+    }
+    student_profile_map: dict[int, dict[str, str | None]] = {}
+    if student_ids:
+        student_rows = (
+            db.query(Student.id, Student.student_name, Student.id_card_no)
+            .filter(Student.id.in_(student_ids), Student.is_deleted.is_(False))
+            .all()
+        )
+        student_profile_map = {
+            student_id: {"studentName": student_name, "idCardNo": id_card_no}
+            for student_id, student_name, id_card_no in student_rows
+        }
+
+    result: dict[int, dict[str, str | None]] = {}
+    for item in items:
+        profile = order_profile_map.get(item.order_id) if item.order_id else None
+        if profile is None and item.student_id:
+            profile = student_profile_map.get(item.student_id)
+        if profile is not None:
+            result[item.id] = profile
+    return result
+
+
+def _serialize_invoice_application_item(row: FinanceInvoiceApplicationItem, student_profile_map: dict[int, dict[str, str | None]] | None = None) -> dict[str, Any]:
     """Serialize one invoice application item."""
+    source_snapshot = row.source_snapshot if isinstance(row.source_snapshot, dict) else {}
+    invoice_info = source_snapshot.get("invoiceInfo") if isinstance(source_snapshot.get("invoiceInfo"), dict) else {}
+    student_profile = student_profile_map.get(row.id, {}) if student_profile_map else {}
+    id_card_no = (
+        source_snapshot.get("personIdNo")
+        or source_snapshot.get("idCardNo")
+        or source_snapshot.get("id_card_no")
+        or invoice_info.get("personIdNo")
+        or invoice_info.get("idCardNo")
+    )
+    if not id_card_no:
+        id_card_no = student_profile.get("idCardNo")
+    student_name_snapshot = student_profile.get("studentName") or row.student_name_snapshot
     return {
         "id": row.id,
         "applicationId": row.application_id,
@@ -4419,14 +4728,15 @@ def _serialize_invoice_application_item(row: FinanceInvoiceApplicationItem) -> d
         "ledgerNo": row.ledger_no,
         "allocationId": row.allocation_id,
         "studentId": row.student_id,
-        "studentNameSnapshot": row.student_name_snapshot,
+        "idCardNo": id_card_no,
+        "studentNameSnapshot": student_name_snapshot,
         "phoneSnapshot": row.phone_snapshot,
         "productNameSnapshot": row.product_name_snapshot,
         "invoiceAmount": _money(row.invoice_amount),
         "issuedAmount": _money(row.issued_amount),
         "redFlushedAmount": _money(row.red_flushed_amount),
         "remark": row.remark,
-        "sourceSnapshot": row.source_snapshot or {},
+        "sourceSnapshot": source_snapshot,
     }
 
 
@@ -4463,7 +4773,11 @@ def _invoice_application_file_urls(row: FinanceInvoiceApplication) -> dict[str, 
     return result
 
 
-def _serialize_invoice_application(row: FinanceInvoiceApplication, items: list[FinanceInvoiceApplicationItem] | None = None) -> dict[str, Any]:
+def _serialize_invoice_application(
+    row: FinanceInvoiceApplication,
+    items: list[FinanceInvoiceApplicationItem] | None = None,
+    student_profile_map: dict[int, dict[str, str | None]] | None = None,
+) -> dict[str, Any]:
     """Serialize one invoice application."""
     file_urls = _invoice_application_file_urls(row)
     return {
@@ -4521,7 +4835,7 @@ def _serialize_invoice_application(row: FinanceInvoiceApplication, items: list[F
         "voidReason": row.void_reason,
         "exceptionReason": row.exception_reason,
         "remark": row.remark,
-        "items": [_serialize_invoice_application_item(item) for item in (items or [])],
+        "items": [_serialize_invoice_application_item(item, student_profile_map) for item in (items or [])],
         "createdAt": row.created_at.isoformat() if row.created_at else None,
         "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
     }
@@ -4696,7 +5010,8 @@ def get_finance_invoice_application_detail(db: Session, application_id: int, cur
     """Get finance invoice application detail."""
     row = _get_invoice_application_or_404(db, application_id)
     _assert_related_visible(row.owner_id, row.created_by, _get_scope_user_ids(db, current_user, "finance:invoice-application:detail")[1])
-    result = _serialize_invoice_application(row, _get_invoice_application_items(db, row.id))
+    items = _get_invoice_application_items(db, row.id)
+    result = _serialize_invoice_application(row, items, _invoice_item_student_profile_map(db, items))
     request_owner_id = (
         db.query(FinanceInvoiceApprovalRequest.created_by)
         .filter(
@@ -4725,7 +5040,8 @@ def get_my_finance_invoice_application_detail(db: Session, application_id: int, 
     )
     if request_owner_id != current_user.id:
         raise AppError("INVOICE-APPLICATION-FORBIDDEN-001", "只能查看本人提交的发票申请", 403)
-    result = _serialize_invoice_application(row, _get_invoice_application_items(db, row.id))
+    items = _get_invoice_application_items(db, row.id)
+    result = _serialize_invoice_application(row, items, _invoice_item_student_profile_map(db, items))
     result["applicantId"] = request_owner_id
     result["applicantName"] = _get_user_profile_map(db, {request_owner_id}).get(request_owner_id, {}).get("name") if request_owner_id else None
     result["relatedInvoices"] = _invoice_application_related_records(db, row)
@@ -5917,6 +6233,13 @@ def _special_channel_default_rebate_amount(commission_base_amount: float | Decim
     return _money(min(_to_decimal(commission_base_amount), SPECIAL_CHANNEL_DEFAULT_REBATE_AMOUNT))
 
 
+def _order_rebate_base_amount(order: COrder) -> float:
+    """Return the order amount used to calculate channel rebate."""
+    if order.commission_base_amount is not None:
+        return _money(order.commission_base_amount)
+    return _money(order.amount)
+
+
 def _serialize_candidate_order(
     order: COrder,
     channel: SystemOrderChannel | None,
@@ -5925,7 +6248,7 @@ def _serialize_candidate_order(
     channel_missing: bool,
 ) -> dict[str, Any]:
     """Serialize one candidate rebate order."""
-    rebate_base_amount = _money(order.amount)
+    rebate_base_amount = _order_rebate_base_amount(order)
     if channel is None:
         default_rebate_amount = None
         validation_message = "请选择渠道后再计算返费"
@@ -5947,6 +6270,7 @@ def _serialize_candidate_order(
         "productId": order.product_id,
         "productName": order.product_name,
         "orderAmount": _money(order.amount),
+        "rebateBaseAmount": rebate_base_amount,
         "channelId": order.channel_id if order.channel_id else channel.id if channel else None,
         "channelName": channel.channel_name if channel else None,
         "channelType": channel.channel_type if channel else None,
@@ -6190,7 +6514,7 @@ def batch_confirm_order_tail_receivables(
     remark: str | None,
     current_user: UnifiedUser,
 ) -> dict:
-    """Confirm multiple partial-order tail receivables with one income fund ledger."""
+    """Confirm multiple order receivables with one income fund ledger."""
     normalized_order_ids = list(dict.fromkeys(int(order_id) for order_id in order_ids))
     if not normalized_order_ids:
         raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-ORDER-001", "请选择要关联尾款的订单", 400)
@@ -6234,10 +6558,6 @@ def batch_confirm_order_tail_receivables(
 
     for order_id in normalized_order_ids:
         order = order_map[order_id]
-        paid_amount = _to_decimal(order.paid_amount)
-        outstanding_amount = max(_to_decimal(order.amount) - paid_amount, Decimal("0"))
-        if order.status != "PARTIAL_PAID" or paid_amount <= Decimal("0") or outstanding_amount <= Decimal("0"):
-            raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-ORDER-STATUS-001", f"订单【{order.order_no}】不是可关联尾款的部分支付订单", 400)
         receivable = (
             db.query(FinanceReceivable)
             .filter(
@@ -6251,11 +6571,21 @@ def batch_confirm_order_tail_receivables(
             .first()
         )
         if receivable is None:
-            raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-RECEIVABLE-404", f"订单【{order.order_no}】未找到未结清尾款应收", 404)
+            raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-RECEIVABLE-404", f"订单【{order.order_no}】未找到未结清应收", 404)
+        paid_amount = _to_decimal(order.paid_amount)
+        outstanding_amount = max(_to_decimal(order.amount) - paid_amount, Decimal("0"))
+        can_confirm_partial_tail = order.status == "PARTIAL_PAID" and paid_amount > Decimal("0") and outstanding_amount > Decimal("0")
+        can_confirm_effective_receivable = (
+            order.status == "EFFECTIVE_PENDING_PAYMENT"
+            and order.payment_status in {"UNPAID", "PARTIAL"}
+            and _to_decimal(receivable.outstanding_amount) > Decimal("0")
+        )
+        if not (can_confirm_partial_tail or can_confirm_effective_receivable):
+            raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-ORDER-STATUS-001", f"订单【{order.order_no}】不是可关联流水的待收款订单", 400)
         if visible_user_ids is not None and {candidate for candidate in [receivable.owner_id, receivable.created_by] if candidate is not None}.isdisjoint(visible_user_ids):
             raise AppError("AUTH-FORBIDDEN-003", f"订单【{order.order_no}】尾款应收无权限访问", 403)
         if receivable.payment_method and receivable.payment_method != "BANK_TRANSFER":
-            raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-PAYMENT-METHOD-001", f"订单【{order.order_no}】尾款应收不是对公转账收款方式", 400)
+            raise AppError("FINANCE-RECEIVABLE-BATCH-INCOME-PAYMENT-METHOD-001", f"订单【{order.order_no}】应收不是对公转账收款方式", 400)
         receivable_rows.append((order, receivable, _to_decimal(receivable.outstanding_amount)))
 
     total_amount = sum((amount for _, _, amount in receivable_rows), Decimal("0"))
@@ -6347,12 +6677,12 @@ def list_finance_rebate_application_candidates(
                 or_(
                     and_(
                         or_(SystemOrderChannel.channel_code == "SPECIAL", SystemOrderChannel.channel_type == "SPECIAL"),
-                        COrder.amount > 0,
+                        func.coalesce(COrder.commission_base_amount, COrder.amount) > 0,
                     ),
                     and_(
                         SystemOrderChannel.channel_code != "SPECIAL",
                         SystemOrderChannel.channel_type != "SPECIAL",
-                        COrder.amount > SystemOrderChannelProductPrice.base_price,
+                        func.coalesce(COrder.commission_base_amount, COrder.amount) > SystemOrderChannelProductPrice.base_price,
                     ),
                 ),
             )
@@ -6416,11 +6746,11 @@ def _build_rebate_item_from_order(
     )
     if channel_price is None and not is_special_channel:
         raise AppError("FINANCE-REBATE-PRICE-001", f"订单【{order.order_no}】当前产品未配置该渠道，不能申请返费", 400)
-    rebate_base_amount = _money(order.amount)
+    rebate_base_amount = _order_rebate_base_amount(order)
     default_amount = (
         _special_channel_default_rebate_amount(rebate_base_amount)
         if is_special_channel
-        else rebate_base_amount - _money(channel_price.base_price)
+        else max(0.0, rebate_base_amount - _money(channel_price.base_price))
     )
     rebate_amount = (
         _to_decimal(payload_item.get("rebate_amount"))
@@ -6432,7 +6762,7 @@ def _build_rebate_item_from_order(
     if not is_special_channel and rebate_amount > _to_decimal(default_amount):
         raise AppError("FINANCE-REBATE-AMOUNT-002", f"订单【{order.order_no}】返费金额不能超过默认返费金额", 400)
     if is_special_channel and rebate_amount > _to_decimal(rebate_base_amount):
-        raise AppError("FINANCE-REBATE-AMOUNT-003", f"特殊渠道订单【{order.order_no}】返费金额不能超过订单金额", 400)
+        raise AppError("FINANCE-REBATE-AMOUNT-003", f"特殊渠道订单【{order.order_no}】返费金额不能超过返费基数", 400)
     transfer_screenshot_files = payload_item.get("transfer_screenshot_files") or []
     if is_special_channel and not transfer_screenshot_files:
         raise AppError("FINANCE-REBATE-TRANSFER-001", f"特殊渠道订单【{order.order_no}】必须上传转账截图", 400)
@@ -6456,7 +6786,14 @@ def _build_rebate_item_from_order(
         transfer_screenshot_files=transfer_screenshot_files,
         validation_status="PENDING",
         validation_message=None,
-        source_snapshot={"order": {"orderNo": order.order_no, "paidAt": order.paid_at, "channelId": order.channel_id}},
+        source_snapshot={
+            "order": {
+                "orderNo": order.order_no,
+                "paidAt": order.paid_at,
+                "channelId": order.channel_id,
+                "rebateBaseAmount": rebate_base_amount,
+            }
+        },
         created_by=order.created_by,
         updated_by=order.updated_by,
     )
@@ -6524,7 +6861,7 @@ def _create_rebate_application_rows(db: Session, payload, current_user: UnifiedU
         channel = channels.get(int(payload_item.channel_id)) if payload_item.channel_id is not None else None
         item_rows.append(_build_rebate_item_from_order(db, order, channel, payload_item.model_dump(by_alias=False)))
     rebate_amount = sum((_to_decimal(item.rebate_amount) for item in item_rows), Decimal("0.00"))
-    base_amount = sum((_to_decimal(item.default_rebate_amount) for item in item_rows if item.default_rebate_amount is not None), Decimal("0.00"))
+    base_amount = sum((_to_decimal(_order_rebate_base_amount(order_map[item.order_id])) for item in item_rows), Decimal("0.00"))
     rebate_rate = float(rebate_amount / base_amount) if base_amount > Decimal("0") else None
     period_month = None
     for item in item_rows:
@@ -6583,6 +6920,11 @@ def submit_finance_rebate_application_request(db: Session, payload, current_user
         instance = _submit_rebate_approval(db, application, current_user, item_rows=item_rows)
         db.add(application)
         db.commit()
+        sync_feishu_approval_instance_after_commit(
+            db,
+            instance_id=instance.id,
+            source="finance_rebate",
+        )
     except Exception:
         db.rollback()
         raise
@@ -6845,6 +7187,11 @@ def submit_finance_supplier_expense_application_request(db: Session, payload, cu
             handle_supplier_expense_approval_finished(db, instance, "APPROVED", current_user)
         db.add(application)
         db.commit()
+        sync_feishu_approval_instance_after_commit(
+            db,
+            instance_id=instance.id,
+            source="finance_supplier_expense",
+        )
     except Exception:
         db.rollback()
         raise
@@ -7062,6 +7409,11 @@ def submit_finance_rebate_application(db: Session, application_id: int, current_
     instance = _submit_rebate_approval(db, application, current_user)
     db.add(application)
     db.commit()
+    sync_feishu_approval_instance_after_commit(
+        db,
+        instance_id=instance.id,
+        source="finance_rebate",
+    )
     db.refresh(application)
     set_audit_target("finance_rebate_application", application.id, application.application_no)
     set_audit_content(f"提交返费审批【{application.application_no}】")
@@ -7559,6 +7911,12 @@ def create_finance_appraisal_fee_application_from_orders(
         db.add(application)
         created.append((application, instance, item_rows))
     db.commit()
+    for _application, instance, _rows in created:
+        sync_feishu_approval_instance_after_commit(
+            db,
+            instance_id=instance.id,
+            source="finance_appraisal_fee",
+        )
     application_ids = [application.id for application, _instance, _rows in created]
     applications = [get_finance_appraisal_fee_application_detail(db, application_id, current_user) for application_id in application_ids]
     total_amount = sum((_to_decimal(item["feeAmount"]) for item in eligible), Decimal("0.00"))

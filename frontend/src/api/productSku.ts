@@ -62,7 +62,6 @@ export type ProductSkuOption = {
 
 export type ProductSkuPayload = {
   skuName: string;
-  skuCode: string;
   category: string;
   certificateIds: number[];
   deliveryTemplate: string;

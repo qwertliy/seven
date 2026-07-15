@@ -19,6 +19,7 @@ export type FinanceRebateApplicationCandidate = {
   productId?: number;
   productName?: string;
   orderAmount: number;
+  rebateBaseAmount?: number;
   channelId?: number;
   channelName?: string;
   channelType?: string;
@@ -461,6 +462,7 @@ export type FinanceInvoiceApplicationItem = {
   ledgerNo?: string;
   allocationId?: number;
   studentId?: number;
+  idCardNo?: string;
   studentNameSnapshot?: string;
   phoneSnapshot?: string;
   productNameSnapshot?: string;

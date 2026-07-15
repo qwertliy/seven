@@ -789,6 +789,52 @@ def sync_feishu_approval_instance(
     return result
 
 
+def sync_feishu_approval_instance_after_commit(
+    db: Session,
+    *,
+    instance_id: int | None,
+    source: str,
+    raise_on_error: bool = False,
+    include_deleted_instance: bool = False,
+) -> dict[str, Any] | None:
+    """Sync one already-committed local approval instance to Feishu and persist diagnostics."""
+    if not instance_id or not is_feishu_approval_sync_enabled():
+        return None
+    query = db.query(ApprovalInstance).filter(ApprovalInstance.id == instance_id)
+    if not include_deleted_instance:
+        query = query.filter(ApprovalInstance.is_deleted.is_(False))
+    instance = query.first()
+    if instance is None:
+        return None
+    sync_log = _create_sync_log(
+        db,
+        instance_id=instance.id,
+        event_type="FEISHU_INSTANCE_CREATE",
+        request_payload={"instanceId": instance.id, "source": source},
+    )
+    try:
+        applicant = db.query(UnifiedUser).filter(UnifiedUser.id == instance.applicant_id).first()
+        if applicant is None:
+            raise AppError("FEISHU-APPROVAL-006", "审批发起人不存在，无法同步飞书", 400)
+        result = sync_feishu_approval_instance(db, instance=instance, applicant=applicant)
+        sync_log.response_payload = result
+        sync_log.status = "SUCCESS"
+        db.add(sync_log)
+        db.commit()
+        return result
+    except Exception as exc:
+        sync_log.response_payload = {
+            "message": str(exc),
+            "details": exc.details if isinstance(exc, AppError) else None,
+        }
+        sync_log.status = "FAILED"
+        db.add(sync_log)
+        db.commit()
+        if raise_on_error:
+            raise
+        return {"synced": False, "message": str(exc)}
+
+
 def update_feishu_approval_instance_status(
     db: Session,
     *,

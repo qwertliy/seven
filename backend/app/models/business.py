@@ -345,6 +345,7 @@ class COrder(AuditMixin, Base):
     service_first_approval_instance_id: Mapped[int | None] = mapped_column(ForeignKey("approval_instances.id"), index=True)
     service_first_approved_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
     service_first_reason: Mapped[str | None] = mapped_column(Text)
+    service_first_attachment_files: Mapped[list[dict] | None] = mapped_column(JSON, comment="先服务后收费申请附件")
     source_type: Mapped[str | None] = mapped_column(String(32))
     source_id: Mapped[int | None] = mapped_column(Integer)
     legacy_student_id: Mapped[int | None] = mapped_column(Integer, unique=True)
@@ -392,6 +393,47 @@ class COrder(AuditMixin, Base):
     created_by: Mapped[int | None] = mapped_column(Integer)
     updated_by: Mapped[int | None] = mapped_column(Integer)
     remark: Mapped[str | None] = mapped_column(Text)
+
+
+class COrderSkuItem(AuditMixin, Base):
+    __tablename__ = "c_order_sku_items"
+    __table_args__ = (
+        Index(
+            "uq_c_order_sku_items_order_sku_active",
+            "order_id",
+            "sku_id",
+            unique=True,
+            postgresql_where=text("is_deleted IS FALSE"),
+            sqlite_where=text("is_deleted = 0"),
+        ),
+        {"comment": "订单SKU明细快照表"},
+    )
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), index=True, nullable=False, comment="订单ID")
+    sku_id: Mapped[int] = mapped_column(ForeignKey("course_skus.id"), index=True, nullable=False, comment="SKU ID")
+    sku_code_snapshot: Mapped[str] = mapped_column(String(64), nullable=False, comment="SKU编码快照")
+    sku_name_snapshot: Mapped[str] = mapped_column(String(100), nullable=False, comment="SKU名称快照")
+    category_snapshot: Mapped[str] = mapped_column(String(32), nullable=False, comment="SKU品类快照")
+    certificate_id: Mapped[int | None] = mapped_column(ForeignKey("certificates.id"), index=True, comment="证书ID")
+    certificate_name_snapshot: Mapped[str | None] = mapped_column(String(200), comment="证书名称快照")
+    delivery_template_snapshot: Mapped[str | None] = mapped_column(String(32), comment="交付模板快照")
+    activation_rule_type_snapshot: Mapped[str | None] = mapped_column(String(32), comment="开通规则类型快照")
+    activation_rule_snapshot: Mapped[dict | None] = mapped_column(JSON, comment="开通规则配置快照")
+    resource_refs_snapshot: Mapped[list | None] = mapped_column(JSON, comment="资源引用快照")
+    quantity: Mapped[int] = mapped_column(Integer, default=1, nullable=False, comment="数量")
+    unit_price: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False, comment="单价")
+    amount: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False, comment="应收金额")
+    paid_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False, comment="已付金额")
+    refunded_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0, nullable=False, comment="已退金额")
+    entitlement_status: Mapped[str] = mapped_column(String(32), default="PENDING", nullable=False, comment="权益状态")
+    activated_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), comment="权益开通时间")
+    status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False, comment="状态")
+    snapshot_json: Mapped[dict | None] = mapped_column(JSON, comment="扩展快照")
+    owner_id: Mapped[int | None] = mapped_column(Integer, index=True, comment="负责人ID")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否删除")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+    remark: Mapped[str | None] = mapped_column(Text, comment="备注")
 
 
 class CrmBusinessEnrollmentStatistic(AuditMixin, Base):
@@ -559,6 +601,8 @@ class SystemPaymentChannelConfig(AuditMixin, Base):
     __table_args__ = (UniqueConstraint("config_code", name="uq_system_payment_channel_configs_code"),)
 
     business_subject_id: Mapped[int] = mapped_column(ForeignKey("system_business_subjects.id"), index=True, nullable=False)
+    receipt_account_id: Mapped[int | None] = mapped_column(ForeignKey("system_receipt_accounts.id"), index=True, comment="关联收款账户ID")
+    receipt_account_snapshot: Mapped[dict | None] = mapped_column(JSON, comment="关联收款账户快照")
     config_code: Mapped[str] = mapped_column(String(64), nullable=False)
     config_name: Mapped[str] = mapped_column(String(128), nullable=False)
     channel_type: Mapped[str] = mapped_column(String(32), default="CHINAUMS_BILLS_QR", nullable=False)

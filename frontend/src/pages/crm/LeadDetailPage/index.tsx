@@ -988,7 +988,7 @@ function LeadDetailPage() {
                   state: {
                     openOrder: {
                       ...result.order,
-                      paymentBusinessSubjectId: payload.dealPayMethod !== "BANK_TRANSFER" && payload.dealPayMethod !== "FREE_SERVICE" ? payload.businessSubjectId : undefined,
+                      paymentBusinessSubjectId: !["SCAN_PAY", "BANK_TRANSFER", "FREE_SERVICE"].includes(payload.dealPayMethod || "") ? payload.businessSubjectId : undefined,
                     },
                   },
                 });

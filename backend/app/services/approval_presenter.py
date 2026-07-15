@@ -25,6 +25,16 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "application_no": "退费申请单号",
     "applicationType": "申请类型编码",
     "applicationTypeLabel": "申请类型",
+    "sourceType": "来源类型",
+    "sourceTypeLabel": "来源类型",
+    "approvalType": "审批类型编码",
+    "approvalTypeLabel": "审批类型",
+    "orderCount": "订单数量",
+    "orderIds": "订单ID",
+    "orderNos": "订单编号",
+    "totalAmount": "合计金额",
+    "orderItems": "订单列表",
+    "orderId": "订单ID",
     "orderNo": "订单编号",
     "order_no": "订单编号",
     "refundSubjectName": "退费主体",
@@ -60,6 +70,8 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "refund_sku_items": "退费SKU",
     "refundReason": "退费原因",
     "refund_reason": "退费原因",
+    "applicationReason": "申请原因",
+    "serviceFirstReason": "申请原因",
     "originalInvoiceNo": "原始发票号码",
     "original_invoice_no": "原始发票号码",
     "unableRecoverRebate": "是否无法追回返费",
@@ -223,6 +235,8 @@ SNAPSHOT_FIELD_LABELS: dict[str, str] = {
     "feeDiffItems": "费用差额明细",
     "serviceFirstReason": "申请原因",
     "service_first_reason": "申请原因",
+    "serviceFirstAttachmentFiles": "申请附件",
+    "service_first_attachment_files": "申请附件",
     "dealPayMethod": "支付方式",
     "deal_pay_method": "支付方式",
     "approvalBasePrice": "审批底价",
@@ -467,11 +481,13 @@ SNAPSHOT_VALUE_LABELS: dict[str, dict[str, str]] = {
     },
     "dealPayMethod": {
         "ONLINE": "在线支付",
+        "SCAN_PAY": "扫码支付",
         "BANK_TRANSFER": "对公转账",
         "FREE_SERVICE": "免费服务",
     },
     "deal_pay_method": {
         "ONLINE": "在线支付",
+        "SCAN_PAY": "扫码支付",
         "BANK_TRANSFER": "对公转账",
         "FREE_SERVICE": "免费服务",
     },
@@ -487,7 +503,8 @@ SNAPSHOT_VALUE_LABELS: dict[str, dict[str, str]] = {
     },
     "applicationMode": {"SINGLE": "单订单开票", "BATCH": "批量开票", "UNIFIED": "统一开票"},
     "batchInvoiceMode": {"INDEPENDENT": "独立开票", "UNIFIED": "统一开票"},
-    "sourceType": {"C_ORDER": "成交订单", "C_ORDER_BATCH": "成交订单批量", "CONTRACT_UNIFIED": "合同统一开票", "CHANNEL_UNIFIED": "渠道统一开票"},
+    "sourceType": {"C_ORDER": "成交订单", "C_ORDER_BATCH": "成交订单批量", "IMPORT_BATCH": "导入批量审批", "CONTRACT_UNIFIED": "合同统一开票", "CHANNEL_UNIFIED": "渠道统一开票"},
+    "source_type": {"C_ORDER": "成交订单", "C_ORDER_BATCH": "成交订单批量", "IMPORT_BATCH": "导入批量审批", "CONTRACT_UNIFIED": "合同统一开票", "CHANNEL_UNIFIED": "渠道统一开票"},
     "titleType": {"PERSONAL": "个人", "ENTERPRISE": "企业"},
     "invoiceType": {"NORMAL": "普票", "SPECIAL": "专票"},
     "itemType": {"ORDER": "订单", "LEDGER_ALLOCATION": "流水分配", "CHANNEL_LEDGER": "渠道流水"},
@@ -523,6 +540,10 @@ CURRENCY_FIELD_KEYS = {
     "product_sale_price",
     "channelBasePrice",
     "channel_base_price",
+    "trainingFeeAmount",
+    "training_fee_amount",
+    "appraisalFeeAmount",
+    "appraisal_fee_amount",
     "basePrice",
     "base_price",
     "rebateAmount",
@@ -688,6 +709,16 @@ def _format_invoice_item(value: dict[str, Any], index: int) -> str:
     return f"{index + 1}. 订单：{order_no}，流水：{ledger_no}，学员：{student_name} / {phone}，产品：{product_name}，已收：{received_amount}，已开：{issued_amount}，审批中：{approving_amount}，本次开票：{requested_amount}，发票备注：{remark}"
 
 
+def _format_c_order_approval_item(value: dict[str, Any], index: int) -> str:
+    """Format one C-end order approval snapshot item."""
+    order_no = value.get("orderNo") or value.get("order_no") or "-"
+    student_name = value.get("studentName") or value.get("student_name") or "-"
+    product_name = value.get("productName") or value.get("product_name") or "-"
+    training_fee = _format_money(value.get("trainingFeeAmount") or value.get("training_fee_amount") or 0)
+    appraisal_fee = _format_money(value.get("appraisalFeeAmount") or value.get("appraisal_fee_amount") or 0)
+    return f"{index + 1}. 订单：{order_no}，学员：{student_name}，项目：{product_name}，培训费：{training_fee}，鉴定费：{appraisal_fee}"
+
+
 def format_snapshot_value(key: Any, value: Any) -> str:
     """Normalize one snapshot field value for display in cards and forms."""
     field_key = str(key or "")
@@ -725,7 +756,15 @@ def format_snapshot_value(key: Any, value: Any) -> str:
                 for index, item in enumerate(value)
                 if isinstance(item, dict)
             )
-        if field_key in {"attachments", "unableRecoverRebateFiles", "unable_recover_rebate_files"}:
+        if field_key in {
+            "attachments",
+            "attachmentFiles",
+            "attachment_files",
+            "serviceFirstAttachmentFiles",
+            "service_first_attachment_files",
+            "unableRecoverRebateFiles",
+            "unable_recover_rebate_files",
+        }:
             return "；".join(
                 _format_file_asset_item(item, index)
                 for index, item in enumerate(value)
@@ -764,6 +803,12 @@ def format_snapshot_value(key: Any, value: Any) -> str:
         if field_key in {"invoiceItems", "invoice_items"}:
             return "；".join(
                 _format_invoice_item(item, index)
+                for index, item in enumerate(value)
+                if isinstance(item, dict)
+            )
+        if field_key in {"orderItems", "order_items"}:
+            return "；".join(
+                _format_c_order_approval_item(item, index)
                 for index, item in enumerate(value)
                 if isinstance(item, dict)
             )

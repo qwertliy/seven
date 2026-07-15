@@ -806,7 +806,7 @@ export default function App() {
         <Card className="tool-card" size="small">
           <Form form={form} layout="vertical">
             <Form.Item label="后端地址" name="apiBaseUrl" rules={[{ required: true, message: "请输入后端地址" }]}>
-              <Input placeholder="http://127.0.0.1:8000" suffix={<Settings size={14} />} />
+              <Input placeholder="https://bns.hlxfjy.cn" suffix={<Settings size={14} />} />
             </Form.Item>
             <Button block onClick={handleSaveApiBaseUrl}>
               保存地址

@@ -13,6 +13,7 @@ from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
 from app.models.business import COrder, Student, Customer
 from app.models.certificate import Certificate, WorkType
 from app.models.education_lifecycle import EducationExamArrangement, EducationExamRule, EducationExamRuleSite, EducationExamRuleSubject, EducationExamScore, EducationSyncTask, StudentMaterialSubmission
+from app.models.product import CourseProduct
 from app.services.education_lifecycle import _derived_lifecycle_rows, create_sync_task, get_exam_rule_detail, get_exam_score_detail, lifecycle_base_query, list_exam_rules, list_sync_tasks, save_exam_rule, save_exam_scores, update_exam_arrangement
 from app.schemas.education_lifecycle import ExamArrangementUpdateRequest, ExamRuleSaveRequest, ExamScoreSaveRequest
 from app.core.config import get_settings
@@ -370,7 +371,10 @@ def _seed_order(db):
     student = Student(student_no="S0001", student_name="李四", phone="13800138000", id_card_no="510202198210134737", owner_id=1, student_status="ACTIVE", is_deleted=False, created_by=1, updated_by=1)
     db.add_all([certificate, student])
     db.flush()
-    order = COrder(order_no="O0001", customer_id=customer.id, owner_id=1, customer_name="张三", phone="13800138000", product_name="消防设施操作员", amount=1, paid_amount=1, payment_status="PAID", status="PAID", enrollment_status="REVIEWING", certificate_id=certificate.id, student_id=student.id, is_deleted=False, created_by=1, updated_by=1)
+    product = CourseProduct(product_code="CP0001", product_name="消防设施操作员", certificate_id=certificate.id, product_type="STANDARD_CLASS", sales_channel="OFFLINE", sale_price=1, status="ACTIVE", is_deleted=False, created_by=1, updated_by=1)
+    db.add(product)
+    db.flush()
+    order = COrder(order_no="O0001", customer_id=customer.id, owner_id=1, customer_name="张三", phone="13800138000", product_id=product.id, product_name="消防设施操作员", amount=1, paid_amount=1, payment_status="PAID", status="PAID", enrollment_status="REVIEWING", certificate_id=certificate.id, student_id=student.id, is_deleted=False, created_by=1, updated_by=1)
     db.add(order)
     db.flush()
     submission = StudentMaterialSubmission(order_id=order.id, student_id=student.id, field_id=1, field_code="id_card", field_name="身份证号", review_status="PENDING", created_by=1, updated_by=1)
@@ -995,7 +999,7 @@ def test_save_exam_scores_generates_fixed_full_attempt_subjects() -> None:
         }
     )
 
-    detail = save_exam_scores(db, user, order.id, payload)
+    detail = save_exam_scores(db, user, order.id, payload, operation_scope={"type": "ALL"})
     scores = {item.subject_type: item for item in db.query(EducationExamScore).filter(EducationExamScore.order_id == order.id).all()}
 
     assert set(scores) == {"THEORY", "LEARN"}
@@ -1092,10 +1096,66 @@ def test_save_exam_scores_keeps_fixed_subjects_when_payload_omits_them() -> None
         }
     )
 
-    save_exam_scores(db, user, order.id, payload)
+    save_exam_scores(db, user, order.id, payload, operation_scope={"type": "ALL"})
     normal_scores = db.query(EducationExamScore).filter(EducationExamScore.order_id == order.id, EducationExamScore.makeup_type == "NORMAL").all()
 
     assert {item.subject_type for item in normal_scores} == {"THEORY", "LEARN"}
+
+
+def test_save_exam_scores_deletes_explicit_fixed_attempt() -> None:
+    """Verify explicitly deleted fixed-subject attempts are removed."""
+    db = _make_db()
+    user = _seed_operator(db)
+    order, student = _seed_order(db)
+    certificate = db.query(Certificate).filter(Certificate.id == order.certificate_id).first()
+    rule = EducationExamRule(
+        work_type_id=certificate.work_type_id,
+        rule_name="消防设施操作员考试规则",
+        subject_mode="MULTI",
+        free_makeup_count=1,
+        status="ACTIVE",
+        is_deleted=False,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db.add(rule)
+    db.flush()
+    theory = EducationExamRuleSubject(rule_id=rule.id, subject_code="THEORY", subject_name="理论", pass_score=60, sort=1, required=True, created_by=user.id, updated_by=user.id)
+    learn = EducationExamRuleSubject(rule_id=rule.id, subject_code="LEARN", subject_name="实操", pass_score=70, sort=2, required=True, created_by=user.id, updated_by=user.id)
+    db.add_all([theory, learn])
+    db.flush()
+    arrangement = EducationExamArrangement(
+        order_id=order.id,
+        student_id=student.id,
+        round_no=1,
+        payment_no=1,
+        attempt_no=1,
+        makeup_type="NORMAL",
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db.add(arrangement)
+    db.flush()
+    db.add_all(
+        [
+            EducationExamScore(order_id=order.id, student_id=student.id, arrangement_id=arrangement.id, round_no=1, payment_no=1, attempt_no=1, makeup_type="NORMAL", rule_subject_id=theory.id, subject_type="THEORY", subject_name="理论", score=88, pass_status="PASSED", created_by=user.id, updated_by=user.id),
+            EducationExamScore(order_id=order.id, student_id=student.id, arrangement_id=arrangement.id, round_no=1, payment_no=1, attempt_no=1, makeup_type="NORMAL", rule_subject_id=learn.id, subject_type="LEARN", subject_name="实操", score=91, pass_status="PASSED", created_by=user.id, updated_by=user.id),
+        ]
+    )
+    db.commit()
+
+    payload = ExamScoreSaveRequest.model_validate(
+        {
+            "batches": [],
+            "deletedAttempts": [{"roundNo": 1, "paymentNo": 1, "attemptNo": 1}],
+        }
+    )
+
+    detail = save_exam_scores(db, user, order.id, payload, operation_scope={"type": "ALL"})
+
+    assert db.query(EducationExamScore).filter(EducationExamScore.order_id == order.id).count() == 0
+    assert db.query(EducationExamArrangement).filter(EducationExamArrangement.order_id == order.id).count() == 0
+    assert detail["batches"] == []
 
 
 def test_save_exam_scores_generates_makeup_subjects_from_previous_failures() -> None:
@@ -1142,7 +1202,7 @@ def test_save_exam_scores_generates_makeup_subjects_from_previous_failures() -> 
         }
     )
 
-    save_exam_scores(db, user, order.id, payload)
+    save_exam_scores(db, user, order.id, payload, operation_scope={"type": "ALL"})
     makeup_scores = db.query(EducationExamScore).filter(EducationExamScore.order_id == order.id, EducationExamScore.makeup_type == "MAKEUP").all()
 
     assert len(makeup_scores) == 1

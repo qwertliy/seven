@@ -21,6 +21,24 @@ def _invoice_payload(tax_no: str | None):
     )
 
 
+def _personal_invoice_payload():
+    """Build one minimal personal invoice validation payload."""
+    return SimpleNamespace(
+        invoice_title="测试个人",
+        title_type="PERSONAL",
+        tax_no=None,
+        person_id_no=None,
+        invoice_type="NORMAL",
+        buyer_email="",
+        buyer_mobile="13800138000",
+    )
+
+
+def test_personal_invoice_allows_empty_person_id_no() -> None:
+    """Allow personal invoice submission without an id card number."""
+    _validate_invoice_tax_fields(_personal_invoice_payload())
+
+
 @pytest.mark.parametrize(
     "tax_no",
     [

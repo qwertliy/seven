@@ -78,6 +78,27 @@ type ChannelProductPriceSnapshot = {
   rebateAmount?: number;
 };
 
+type COrderApprovalSnapshotItem = {
+  orderId?: number;
+  orderNo?: string;
+  studentName?: string;
+  phone?: string;
+  idCardNo?: string;
+  productName?: string;
+  amount?: number;
+  trainingFeeAmount?: number;
+  appraisalFeeAmount?: number;
+  dealPayMethod?: string;
+  channelName?: string;
+  approvalBasePrice?: number;
+  productBasePrice?: number;
+  productSalePrice?: number;
+  channelBasePrice?: number;
+  applicationReason?: string;
+  serviceFirstReason?: string;
+  serviceFirstAttachmentFiles?: FileAsset[];
+};
+
 type ContractProductSnapshotItem = {
   productName?: string;
   productNameSnapshot?: string;
@@ -280,6 +301,20 @@ function isOrderStudentReplacementApproval(
   instance?: ApprovalInstanceItem | null,
 ) {
   return instance?.bizType === "crm_c_order_student_replacement";
+}
+
+function isCOrderApprovalItemList(
+  value: unknown,
+): value is COrderApprovalSnapshotItem[] {
+  return (
+    Array.isArray(value) &&
+    value.some(
+      (item) =>
+        item &&
+        typeof item === "object" &&
+        ("orderNo" in item || "order_no" in item || "orderId" in item),
+    )
+  );
 }
 
 function isRebateItemList(value: unknown): value is RebateSnapshotOrderItem[] {
@@ -1196,6 +1231,14 @@ function ApprovalDetailDrawer({
         "fee_diff_items",
         "invoiceItems",
         "invoice_items",
+        "orderItems",
+        "order_items",
+        "orderIds",
+        "order_ids",
+        "orderNos",
+        "order_nos",
+        "serviceFirstAttachmentFiles",
+        "service_first_attachment_files",
         ...(isCrmContractApproval(instance) ? ["attachments", "products"] : []),
         "changeSummary",
         "diffItems",
@@ -1376,6 +1419,12 @@ function ApprovalDetailDrawer({
     const value = instance?.snapshotJson?.rebateItems;
     return isRebateItemList(value) ? value : [];
   }, [instance]);
+  const cOrderApprovalItems = useMemo(() => {
+    const value =
+      instance?.snapshotJson?.orderItems ||
+      instance?.snapshotJson?.order_items;
+    return isCOrderApprovalItemList(value) ? value : [];
+  }, [instance]);
   const rebateInvoiceFiles = useMemo(() => {
     const value =
       instance?.snapshotJson?.invoiceFiles ||
@@ -1414,6 +1463,14 @@ function ApprovalDetailDrawer({
       instance?.snapshotJson?.attachment_files;
     return isFileAssetList(value) ? value : [];
   }, [instance]);
+  const serviceFirstAttachmentFiles = useMemo(() => {
+    const value =
+      instance?.snapshotJson?.serviceFirstAttachmentFiles ||
+      instance?.snapshotJson?.service_first_attachment_files;
+    return isFileAssetList(value) ? value : [];
+  }, [instance]);
+  const previewBizId =
+    instance?.bizType === "crm_c_service_first" ? instance.id : instance?.bizId;
   const contractProducts = useMemo(() => {
     const value = instance?.snapshotJson?.products;
     return isContractProductList(value) ? value : [];
@@ -1452,6 +1509,13 @@ function ApprovalDetailDrawer({
   const replacementSourceSnapshot = useMemo(
     () =>
       objectValue(studentReplacementDetail?.application?.beforeSnapshot?.order),
+    [studentReplacementDetail],
+  );
+  const replacementSourceStudentSnapshot = useMemo(
+    () =>
+      objectValue(
+        studentReplacementDetail?.application?.beforeSnapshot?.student,
+      ),
     [studentReplacementDetail],
   );
   const replacementTargetSnapshot = useMemo(
@@ -1554,6 +1618,82 @@ function ApprovalDetailDrawer({
     ],
     [],
   );
+  const cOrderApprovalColumns =
+    useMemo<TableColumnsType<COrderApprovalSnapshotItem>>(
+      () => [
+        {
+          title: "订单编号",
+          dataIndex: "orderNo",
+          width: 160,
+          render: (value?: string) => value || "-",
+        },
+        {
+          title: "学员",
+          dataIndex: "studentName",
+          width: 160,
+          render: (_, record) => (
+            <StudentProfilePopover
+              name={record.studentName}
+              phone={record.phone}
+            />
+          ),
+        },
+        {
+          title: "手机号",
+          dataIndex: "phone",
+          width: 130,
+          render: (value?: string) => value || "-",
+        },
+        {
+          title: "身份证号",
+          dataIndex: "idCardNo",
+          width: 190,
+          render: (value?: string) => value || "-",
+        },
+        {
+          title: "报名项目",
+          dataIndex: "productName",
+          width: 220,
+          render: (value?: string) => value || "-",
+        },
+        {
+          title: "培训费",
+          dataIndex: "trainingFeeAmount",
+          width: 120,
+          align: "right",
+          render: (value?: number) =>
+            value === null || value === undefined ? "-" : formatCurrency(value),
+        },
+        {
+          title: "鉴定费",
+          dataIndex: "appraisalFeeAmount",
+          width: 120,
+          align: "right",
+          render: (value?: number) =>
+            value === null || value === undefined ? "-" : formatCurrency(value),
+        },
+        {
+          title: "支付方式",
+          dataIndex: "dealPayMethod",
+          width: 120,
+          render: (value?: string) => value || "-",
+        },
+        {
+          title: "成交渠道",
+          dataIndex: "channelName",
+          width: 180,
+          render: (value?: string) => value || "-",
+        },
+        {
+          title: "申请原因",
+          dataIndex: "applicationReason",
+          width: 220,
+          render: (_, record) =>
+            record.applicationReason || record.serviceFirstReason || "-",
+        },
+      ],
+      [],
+    );
   const supplierExpenseItems = useMemo(() => {
     const value = instance?.snapshotJson?.supplierExpenseItems;
     return isSupplierExpenseItemList(value) ? value : [];
@@ -2153,7 +2293,11 @@ function ApprovalDetailDrawer({
             "",
           )}
           idCardNo={textValue(
-            sourceOrderDetail?.idCardNo || replacementSourceSnapshot.idCardNo,
+            sourceOrderDetail?.idCardNo ||
+              replacementSourceSnapshot.idCardNo ||
+              replacementSourceSnapshot.id_card_no ||
+              replacementSourceStudentSnapshot.idCardNo ||
+              replacementSourceStudentSnapshot.id_card_no,
             "",
           )}
           productName={
@@ -2830,6 +2974,31 @@ function ApprovalDetailDrawer({
                       />
                     </div>
                   ) : null}
+                  {instance?.bizType === "crm_c_service_first" &&
+                  serviceFirstAttachmentFiles.length > 0 ? (
+                    <div className="rounded-[8px] border border-[#e7edf5] bg-white">
+                      <div className="flex items-center justify-between border-b border-[#e7edf5] px-4 py-3">
+                        <span className="text-sm font-semibold text-slate-900">
+                          申请附件
+                        </span>
+                        <span className="text-xs text-slate-400">
+                          {serviceFirstAttachmentFiles.length} 项
+                        </span>
+                      </div>
+                      <DataTable<ApprovalSnapshotFileItem>
+                        rowKey={(record, index) =>
+                          record.key ||
+                          record.url ||
+                          `${record.name || "service-first-file"}-${index}`
+                        }
+                        size="small"
+                        columns={approvalFileColumns}
+                        dataSource={serviceFirstAttachmentFiles}
+                        pagination={false}
+                        scroll={{ x: 900 }}
+                      />
+                    </div>
+                  ) : null}
                   {isCrmContractApproval(instance) &&
                   contractProducts.length > 0 ? (
                     <div className="rounded-[8px] border border-[#e7edf5] bg-white">
@@ -2929,6 +3098,36 @@ function ApprovalDetailDrawer({
                         dataSource={appraisalFeeItems}
                         pagination={false}
                         scroll={{ x: 1070 }}
+                      />
+                    </div>
+                  ) : null}
+                  {cOrderApprovalItems.length > 0 ? (
+                    <div className="rounded-[8px] border border-[#e7edf5] bg-white">
+                      <div className="flex items-center justify-between border-b border-[#e7edf5] px-4 py-3">
+                        <span className="text-sm font-semibold text-slate-900">
+                          审批订单列表
+                        </span>
+                        <span className="text-xs text-slate-400">
+                          {cOrderApprovalItems.length} 项
+                        </span>
+                      </div>
+                      <DataTable<COrderApprovalSnapshotItem>
+                        rowKey={(record, index) =>
+                          `${record.orderId || record.orderNo || "c-order-approval"}-${index}`
+                        }
+                        size="small"
+                        columns={cOrderApprovalColumns}
+                        dataSource={cOrderApprovalItems}
+                        pagination={
+                          cOrderApprovalItems.length > 10
+                            ? {
+                                pageSize: 10,
+                                showSizeChanger: false,
+                                showTotal: (total) => `共 ${total} 条`,
+                              }
+                            : false
+                        }
+                        scroll={{ x: 1500 }}
                       />
                     </div>
                   ) : null}
@@ -3147,7 +3346,7 @@ function ApprovalDetailDrawer({
         file={previewFile}
         files={previewFiles}
         bizType={instance?.bizType}
-        bizId={instance?.bizId}
+        bizId={previewBizId}
         onClose={() => {
           setPreviewFile(null);
           setPreviewFiles([]);
