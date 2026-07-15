@@ -94,7 +94,7 @@ type StudentFilterValues = {
   productName?: string;
   productNameKeyword?: string;
   phone?: string;
-  attendanceStatus?: TeachingPlanStudentAttendanceStatus;
+  attendanceStatus?: "ALL" | "ATTENDED" | "NOT_ATTENDED";
   attendanceTime?: "ALL" | "MORNING" | "AFTERNOON";
   academicTeacherId?: number;
 };
@@ -164,6 +164,25 @@ const ATTENDANCE_STATUS_OPTIONS = [
   { label: "缺勤", value: "ABSENT" },
   { label: "请假", value: "LEAVE" },
 ];
+
+const DETAIL_ATTENDANCE_STATUS_OPTIONS = [
+  { label: "全部", value: "ALL" },
+  { label: "已出勤", value: "ATTENDED" },
+  { label: "未出勤", value: "NOT_ATTENDED" },
+];
+
+function hasAttendanceInPeriod(
+  student: Pick<TeachingPlanStudent, "morningSignTime" | "afternoonSignTime">,
+  attendanceTime?: StudentFilterValues["attendanceTime"],
+) {
+  if (attendanceTime === "MORNING") {
+    return Boolean(student.morningSignTime);
+  }
+  if (attendanceTime === "AFTERNOON") {
+    return Boolean(student.afternoonSignTime);
+  }
+  return Boolean(student.morningSignTime || student.afternoonSignTime);
+}
 
 function OperationLogList({ loading, records }: { loading: boolean; records: OperationLogItem[] }) {
   if (loading) {
@@ -673,14 +692,11 @@ function TeachingPlanPage() {
       if (phone && !item.phone?.includes(phone)) {
         return false;
       }
-      if (attendanceStatus && item.attendanceStatus !== attendanceStatus) {
-        return false;
-      }
-      if (attendanceTime === "MORNING" && !item.morningSignTime) {
-        return false;
-      }
-      if (attendanceTime === "AFTERNOON" && !item.afternoonSignTime) {
-        return false;
+      if (attendanceStatus && attendanceStatus !== "ALL") {
+        const hasAttendance = hasAttendanceInPeriod(item, attendanceTime);
+        if (attendanceStatus === "ATTENDED" ? !hasAttendance : hasAttendance) {
+          return false;
+        }
       }
       if (values.academicTeacherId && item.academicTeacherId !== values.academicTeacherId) {
         return false;
@@ -1155,7 +1171,7 @@ function TeachingPlanPage() {
                       <Input allowClear placeholder="请输入学员电话" />
                     </Form.Item>
                     <Form.Item name="attendanceStatus" label="出勤状态" className="teaching-plan-detail-search-item mb-0">
-                      <Select allowClear options={ATTENDANCE_STATUS_OPTIONS} placeholder="全部状态" />
+                      <Select allowClear options={DETAIL_ATTENDANCE_STATUS_OPTIONS} placeholder="全部状态" />
                     </Form.Item>
                     <Form.Item name="attendanceTime" label="出勤时间" className="teaching-plan-detail-search-item mb-0">
                       <Select
