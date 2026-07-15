@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>跟进记录</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">跟进记录</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary"><i class="bi bi-download"></i> 导出</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">2,456</div>
+                <div class="stat-label">本月跟进次数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">156</div>
+                <div class="stat-label">今日跟进</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">平均3.2次</div>
+                <div class="stat-label">客户跟进频次</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">32%</div>
+                <div class="stat-label">电话接通率</div>
+            </div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item">
+                    <div class="filter-label">关键词</div>
+                    <input type="text" class="filter-input" placeholder="客户姓名/电话">
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">跟进方式</div>
+                    <select class="filter-select">
+                        <option>全部方式</option>
+                        <option>电话</option>
+                        <option>微信</option>
+                        <option>面谈</option>
+                        <option>其他</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">跟进结果</div>
+                    <select class="filter-select">
+                        <option>全部结果</option>
+                        <option>有意向</option>
+                        <option>待跟进</option>
+                        <option>无意向</option>
+                        <option>已成交</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">跟进时间</div>
+                    <input type="date" class="filter-input">
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">跟进人</div>
+                    <select class="filter-select">
+                        <option>全部人员</option>
+                        <option>王小明</option>
+                        <option>李丽</option>
+                        <option>张伟</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="data-card">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>记录ID</th>
+                        <th>客户姓名</th>
+                        <th>联系电话</th>
+                        <th>跟进方式</th>
+                        <th>跟进内容</th>
+                        <th>跟进结果</th>
+                        <th>下次跟进</th>
+                        <th>跟进人</th>
+                        <th>跟进时间</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>F20260329001</td>
+                        <td><a href="crm-customer-detail.html" class="link">张三</a></td>
+                        <td>138****5678</td>
+                        <td><i class="bi bi-telephone text-primary"></i> 电话</td>
+                        <td>客户对VIP班感兴趣，询问通过率...</td>
+                        <td><span class="status-tag status-success">有意向</span></td>
+                        <td>2026-03-30 10:00</td>
+                        <td>王小明</td>
+                        <td>2026-03-29 14:30</td>
+                        <td><button class="btn btn-sm btn-secondary">详情</button></td>
+                    </tr>
+                    <tr>
+                        <td>F20260329002</td>
+                        <td><a href="crm-customer-detail.html" class="link">李四</a></td>
+                        <td>139****1234</td>
+                        <td><i class="bi bi-wechat text-success"></i> 微信</td>
+                        <td>发送了课程资料，客户表示考虑中...</td>
+                        <td><span class="status-tag status-warning">待跟进</span></td>
+                        <td>2026-04-01 15:00</td>
+                        <td>李丽</td>
+                        <td>2026-03-29 11:20</td>
+                        <td><button class="btn btn-sm btn-secondary">详情</button></td>
+                    </tr>
+                    <tr>
+                        <td>F20260329003</td>
+                        <td><a href="crm-customer-detail.html" class="link">王五</a></td>
+                        <td>137****9876</td>
+                        <td><i class="bi bi-telephone text-primary"></i> 电话</td>
+                        <td>电话未接通，已留言...</td>
+                        <td><span class="status-tag status-info">待跟进</span></td>
+                        <td>2026-03-30 09:00</td>
+                        <td>张伟</td>
+                        <td>2026-03-29 10:00</td>
+                        <td><button class="btn btn-sm btn-secondary">详情</button></td>
+                    </tr>
+                    <tr>
+                        <td>F20260329004</td>
+                        <td><a href="crm-customer-detail.html" class="link">赵六</a></td>
+                        <td>136****5432</td>
+                        <td><i class="bi bi-people text-warning"></i> 面谈</td>
+                        <td>到访校区咨询，已报名注安冲刺班...</td>
+                        <td><span class="status-tag status-success">已成交</span></td>
+                        <td>-</td>
+                        <td>王小明</td>
+                        <td>2026-03-28 16:00</td>
+                        <td><button class="btn btn-sm btn-secondary">详情</button></td>
+                    </tr>
+                    <tr>
+                        <td>F20260329005</td>
+                        <td><a href="crm-customer-detail.html" class="link">钱七</a></td>
+                        <td>135****8765</td>
+                        <td><i class="bi bi-telephone text-primary"></i> 电话</td>
+                        <td>客户表示暂时没有培训需求...</td>
+                        <td><span class="status-tag status-danger">无意向</span></td>
+                        <td>-</td>
+                        <td>王芳</td>
+                        <td>2026-03-28 14:00</td>
+                        <td><button class="btn btn-sm btn-secondary">详情</button></td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="pagination-area">
+                <div class="pagination-info">
+                    <span>共 2,456 条记录</span>
+                    <select class="page-size-select">
+                        <option>每页20条</option>
+                        <option>每页50条</option>
+                        <option>每页100条</option>
+                    </select>
+                </div>
+                <div class="pagination-btns">
+                    <button class="page-btn" disabled>上一页</button>
+                    <button class="page-btn active">1</button>
+                    <button class="page-btn">2</button>
+                    <button class="page-btn">3</button>
+                    <button class="page-btn">...</button>
+                    <button class="page-btn">123</button>
+                    <button class="page-btn">下一页</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

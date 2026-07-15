@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 意图与知识配置</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .line-pill { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:600; }
+        .line-toc { background:#ede9fe; color:#7c3aed; }
+        .line-tob { background:#dbeafe; color:#2563eb; }
+        .line-both { background:#f1f5f9; color:#475569; }
+        .risk-tag { display:inline-block; padding:2px 8px; border-radius:6px; font-size:11px; font-weight:600; }
+        .risk-low { background:#dcfce7; color:#16a34a; }
+        .risk-mid { background:#fef3c7; color:#d97706; }
+        .risk-high { background:#fee2e2; color:#dc2626; }
+        .code-chip { display:inline-block; background:#f1f5f9; border:1px solid #e2e8f0; border-radius:5px; padding:1px 6px; font-size:11px; color:#475569; font-family:ui-monospace,Menlo,Consolas,monospace; margin:1px 2px 1px 0; }
+        .thr-badge { display:inline-block; min-width:34px; text-align:center; padding:1px 6px; border-radius:5px; font-size:12px; font-weight:600; }
+        .thr-auto { background:#dcfce7; color:#16a34a; }
+        .thr-human { background:#fef3c7; color:#d97706; }
+        .kb-scope { font-size:12px; color:#475569; line-height:1.5; }
+        .tab-pane { display:none; }
+        .tab-pane.active { display:block; }
+        .switch { position:relative; display:inline-block; width:38px; height:20px; }
+        .switch input { opacity:0; width:0; height:0; }
+        .slider { position:absolute; cursor:pointer; inset:0; background:#cbd5e1; border-radius:20px; transition:.2s; }
+        .slider::before { content:''; position:absolute; height:16px; width:16px; left:2px; bottom:2px; background:#fff; border-radius:50%; transition:.2s; }
+        .switch input:checked + .slider { background:#16a34a; }
+        .switch input:checked + .slider::before { transform:translateX(18px); }
+        .escalate-hint { font-size:12px; color:#dc2626; }
+        /* 弹窗 */
+        .modal-content.lg { max-width:760px; }
+        .form-row2 { display:grid; grid-template-columns:1fr 1fr; gap:12px 16px; }
+        .form-hint { font-size:11px; color:#94a3b8; margin-top:4px; }
+        .chk-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:6px 14px; margin-top:6px; }
+        .chk-grid label { font-size:12px; color:#334155; display:flex; align-items:center; gap:6px; margin:0; cursor:pointer; }
+        .warn-box { background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; padding:10px 12px; font-size:12px; color:#9a3412; display:flex; gap:8px; align-items:flex-start; margin-bottom:12px; }
+        .section-tip { background:#f8fafc; border:1px solid #eef2f7; border-radius:8px; padding:10px 14px; font-size:12px; color:#64748b; margin-bottom:12px; display:flex; gap:8px; align-items:flex-start; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">AI 意图与知识配置</div>
+            <div class="page-actions">
+                <button class="btn btn-primary" onclick="openIntent('new')"><i class="bi bi-plus-lg"></i> 新增意图</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">10</div>
+                <div class="stat-label">已配置意图（首批）</div>
+                <div class="stat-change up"><i class="bi bi-check-circle"></i> 全部已启用</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" style="color:#dc2626;">1</div>
+                <div class="stat-label">硬编码转人工意图</div>
+                <div class="stat-change">退款 / 费用 / 合同</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" style="color:#d97706;">17</div>
+                <div class="stat-label">动作白名单条目</div>
+                <div class="stat-change">读 6 · 草稿 1 · 写 4 · 高风险 6</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" style="color:#16a34a;">80 / 60</div>
+                <div class="stat-label">默认自动 / 转人工阈值</div>
+                <div class="stat-change">高≥80 · 中60-80 · 低&lt;60</div>
+            </div>
+        </div>
+
+        <div class="tab-nav">
+            <div class="tab-item active" onclick="switchTab(this,'intent')">意图清单 <span class="status-tag status-default" style="margin-left:4px;">11</span></div>
+            <div class="tab-item" onclick="switchTab(this,'action')">动作白名单 <span class="status-tag status-default" style="margin-left:4px;">17</span></div>
+            <div class="tab-item" onclick="switchTab(this,'kb')">知识源范围与阈值 <span class="status-tag status-default" style="margin-left:4px;">8</span></div>
+        </div>
+
+        <!-- ============ Tab1 意图清单 ============ -->
+        <div class="tab-pane active" id="pane-intent">
+            <div class="filter-card" style="border-radius:0 0 8px 8px;">
+                <div class="filter-row">
+                    <div class="filter-item">
+                        <div class="filter-label">关键词</div>
+                        <input type="text" class="filter-input" placeholder="意图码 / 意图名">
+                    </div>
+                    <div class="filter-item">
+                        <div class="filter-label">适用线</div>
+                        <select class="filter-select">
+                            <option>全部</option>
+                            <option>ToC（学员端）</option>
+                            <option>ToB（老师/后台）</option>
+                            <option>双线</option>
+                        </select>
+                    </div>
+                    <div class="filter-item">
+                        <div class="filter-label">风险等级</div>
+                        <select class="filter-select">
+                            <option>全部</option>
+                            <option>低</option>
+                            <option>中</option>
+                            <option>高</option>
+                        </select>
+                    </div>
+                    <div class="filter-item">
+                        <div class="filter-label">状态</div>
+                        <select class="filter-select">
+                            <option>全部</option>
+                            <option>已启用</option>
+                            <option>已停用</option>
+                        </select>
+                    </div>
+                    <div class="filter-item">
+                        <button class="btn btn-primary"><i class="bi bi-search"></i> 搜索</button>
+                        <button class="btn btn-secondary">重置</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="data-card">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>意图名 / 意图码</th>
+                            <th>线路</th>
+                            <th>可调接口（动作）</th>
+                            <th>风险</th>
+                            <th>需确认</th>
+                            <th>置信度阈值</th>
+                            <th>转人工规则</th>
+                            <th>知识库范围</th>
+                            <th>状态</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- 1 报名进度 ToC -->
+                        <tr>
+                            <td><div style="font-weight:500;">报名/考试进度查询</div><span class="code-chip">toc_query_progress</span></td>
+                            <td><span class="line-pill line-toc">ToC</span></td>
+                            <td><span class="code-chip">query_progress</span></td>
+                            <td><span class="risk-tag risk-low">低</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td><span class="thr-badge thr-auto">≥80</span> <span class="thr-badge thr-human">&lt;60</span></td>
+                            <td><span style="font-size:12px;">&lt;60 → 教务组(edu)</span></td>
+                            <td><span class="code-chip">进度流程</span></td>
+                            <td><span class="status-tag status-success">已启用</span></td>
+                            <td><div class="action-btns"><button class="btn btn-sm btn-secondary" onclick="openIntent('toc_query_progress')">编辑</button></div></td>
+                        </tr>
+                        <!-- 2 缺资料+补交 ToC -->
+                        <tr>
+                            <td><div style="font-weight:500;">缺哪些资料 + 资料补交</div><span class="code-chip">toc_query_material</span></td>
+                            <td><span class="line-pill line-toc">ToC</span></td>
+                            <td><span class="code-chip">query_material</span><span class="code-chip">create_material_supplement</span></td>
+                            <td><span class="risk-tag risk-mid">中</span></td>
+                            <td><span class="status-tag status-warning">写=是</span></td>
+                            <td><span class="thr-badge thr-auto">≥80</span> <span class="thr-badge thr-human">&lt;60</span></td>
+                            <td><span style="font-size:12px;">&lt;60 → 教务组(edu)</span></td>
+                            <td><span class="code-chip">报名材料</span><span class="code-chip">进度流程</span></td>
+                            <td><span class="status-tag status-success">已启用</span></td>
+                            <td><div class="action-btns"><button class="btn btn-sm btn-secondary" onclick="openIntent('toc_query_material')">编辑</button></div></td>
+                        </tr>
+                        <!-- 3 约课 ToC -->
+                        <tr>
+                            <td><div style="font-weight:500;">约课查询 + 约课请求</div><span class="code-chip">toc_booking</span></td>
+                            <td><span class="line-pill line-toc">ToC</span></td>
+                            <td><span class="code-chip">query_booking</span><span class="code-chip">create_booking</span></td>
+                            <td><span class="risk-tag risk-mid">中</span></td>
+                            <td><span class="status-tag status-warning">写=是</span></td>
+                            <td><span class="thr-badge thr-auto">≥80</span> <span class="thr-badge thr-human">&lt;60</span></td>
+                            <td><span style="font-size:12px;">&lt;60 → 教务组(edu)</span></td>
+                            <td><span class="code-chip">约课排课</span></td>
+                            <td><span class="status-tag status-success">已启用</span></td>
+                            <td><div class="action-btns"><button class="btn btn-sm btn-secondary" onclick="openIntent('toc_booking')">编辑</button></div></td>
+                        </tr>
+                        <!-- 4 发票 ToC -->
+                        <tr>
+                            <td><div style="font-weight:500;">发票怎么开 + 开票请求</div><span class="code-chip">toc_invoice</span></td>
+                            <td><span class="line-pill line-toc">ToC</span></td>
+                            <td><span class="code-chip">query_invoice</span><span class="code-chip">create_invoice_request</span></td>
+                            <td><span class="risk-tag risk-mid">中</span></td>
+                            <td><span class="status-tag status-warning">写=是</span></td>
+                            <td><span class="thr-badge thr-auto">≥80</span> <span class="thr-badge thr-human">&lt;60</span></td>
+                            <td><span style="font-size:12px;">&lt;60 → 财务组(fin)</span></td>
+                            <td><span class="code-chip">发票开票</span></td>
+                            <td><span class="status-tag status-success">已启用</span></td>
+                            <td><div class="action-btns"><button class="btn btn-sm btn-secondary" onclick="openIntent('toc_invoice')">编辑</button></div></td>
+                        </tr>
+                        <!-- 5 FAQ ToC -->
+                        <tr>
+                            <td><div style="font-weight:500;">课程/考试 FAQ</div><span class="code-chip">toc_faq</span></td>
+                            <td><span class="line-pill line-toc">ToC</span></td>
+                            <td><span style="font-size:12px;color:#94a3b8;">知识库问答（无动作）</span></td>
+                            <td><span class="risk-tag risk-low">低</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td><span class="thr-badge thr-auto">≥80</span> <span class="thr-badge thr-human">&lt;60</span></td>
+                            <td><span style="font-size:12px;">无命中/&lt;60 → 教务组(edu)</span></td>
+                            <td><span class="code-chip">课程FAQ</span><span class="code-chip">考试政策</span></td>
+                            <td><span class="status-tag status-success">已启用</span></td>
+                            <td><div class="action-btns"><button class="btn btn-sm btn-secondary" onclick="openIntent('toc_faq')">编辑</button></div></td>
+                        </tr>
+                        <!-- 6 ToB 查学员进度 -->
+                        <tr>
+                            <td><div style="font-weight:500;">查学员当前进度/待办</div><span class="code-chip">tob_query_student_progress</span></td>
+                            <td><span class="line-pill line-tob">ToB</span></td>
+                            <td><span class="code-chip">query_progress</span></td>
+                            <td><span class="risk-tag risk-low">低</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td><span class="thr-badge thr-auto">≥80</span> <span class="thr-badge thr-human">&lt;60</span></td>
+                            <td><span style="font-size:12px;">&lt;60 → 教务组(edu)</span></td>
+                            <td><span class="code-chip">进度流程</span></td>
+                            <td><span class="status-tag status-success">已启用</span></td>
+                            <td><div class="action-btns"><button class="btn btn-sm btn-secondary" onclick="openIntent('tob_query_student_progress')">编辑</button></div></td>
+                        </tr>
+                        <!-- 7 ToB 缺失材料批量催办 -->
+                        <tr>
+                            <td><div style="font-weight:500;">查缺失材料 + 生成批量催办</div><span class="code-chip">tob_query_missing_batch</span></td>
+                            <td><span class="line-pill line-tob">ToB</span></td>
+                            <td><span class="code-chip">query_material</span><span class="code-chip">batch_remind</span></td>
+                            <td><span class="risk-tag risk-mid">中</span></td>
+                            <td><span class="status-tag status-warning">写=是</span></td>
+                            <td><span class="thr-badge thr-auto">≥80</span> <span class="thr-badge thr-human">&lt;60</span></td>
+                            <td><span style="font-size:12px;">&lt;60 → 教务组(edu)</span></td>
+                            <td><span class="code-chip">报名材料</span></td>
+                            <td><span class="status-tag status-success">已启用</span></td>
+                            <td><div class="action-btns"><button class="btn btn-sm btn-secondary" onclick="openIntent('tob_query_missing_batch')">编辑</button></div></td>
+                        </tr>
+                        <!-- 8 ToB 班级签到待复核 -->
+                        <tr>
+                            <td><div style="font-weight:500;">查班级签到 / 待复核</div><span class="code-chip">tob_query_checkin</span></td>
+                            <td><span class="line-pill line-tob">ToB</span></td>
+                            <td><span class="code-chip">query_class</span></td>
+                            <td><span class="risk-tag risk-low">低</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td><span class="thr-badge thr-auto">≥80</span> <span class="thr-badge thr-human">&lt;60</span></td>
+                            <td><span style="font-size:12px;">&lt;60 → 教务组(edu)</span></td>
+                            <td><span class="code-chip">约课排课</span></td>
+                            <td><span class="status-tag status-success">已启用</span></td>
+                            <td><div class="action-btns"><button class="btn btn-sm btn-secondary" onclick="openIntent('tob_query_checkin')">编辑</button></div></td>
+                        </tr>
+                        <!-- 9 ToB 订单收款开票只读 -->
+                        <tr>
+                            <td><div style="font-weight:500;">查订单收款与开票（只读）</div><span class="code-chip">tob_query_finance</span></td>
+                            <td><span class="line-pill line-tob">ToB</span></td>
+                            <td><span class="code-chip">query_order</span><span class="code-chip">query_invoice</span></td>
+                            <td><span class="risk-tag risk-low">低</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td><span class="thr-badge thr-auto">≥80</span> <span class="thr-badge thr-human">&lt;60</span></td>
+                            <td><span style="font-size:12px;">&lt;60 → 财务组(fin)</span></td>
+                            <td><span class="code-chip">发票开票</span><span class="code-chip">订单财务</span></td>
+                            <td><span class="status-tag status-success">已启用</span></td>
+                            <td><div class="action-btns"><button class="btn btn-sm btn-secondary" onclick="openIntent('tob_query_finance')">编辑</button></div></td>
+                        </tr>
+                        <!-- 10 ToB 成交交付摘要 -->
+                        <tr>
+                            <td><div style="font-weight:500;">生成本周成交/交付摘要</div><span class="code-chip">tob_gen_summary</span></td>
+                            <td><span class="line-pill line-tob">ToB</span></td>
+                            <td><span class="code-chip">gen_summary</span></td>
+                            <td><span class="risk-tag risk-low">低</span></td>
+                            <td><span class="status-tag status-info">草稿</span></td>
+                            <td><span class="thr-badge thr-auto">≥80</span> <span class="thr-badge thr-human">&lt;60</span></td>
+                            <td><span style="font-size:12px;">&lt;60 → 教务组(edu)</span></td>
+                            <td><span class="code-chip">订单财务</span></td>
+                            <td><span class="status-tag status-success">已启用</span></td>
+                            <td><div class="action-btns"><button class="btn btn-sm btn-secondary" onclick="openIntent('tob_gen_summary')">编辑</button></div></td>
+                        </tr>
+                        <!-- 11 退款转人工 -->
+                        <tr style="background:#fff7ed;">
+                            <td><div style="font-weight:500;">退款/费用/合同/退费</div><span class="code-chip">escalate_refund_contract</span></td>
+                            <td><span class="line-pill line-both">双线</span></td>
+                            <td><span style="font-size:12px;color:#dc2626;">禁绑写动作</span></td>
+                            <td><span class="risk-tag risk-high">高</span></td>
+                            <td><span class="status-tag status-danger">硬编码转人工</span></td>
+                            <td><span style="font-size:12px;color:#94a3b8;">—（不自动执行）</span></td>
+                            <td><span class="escalate-hint">强制 → 财务组(fin) + 审批流</span></td>
+                            <td><span class="code-chip">退款政策</span><span style="font-size:11px;color:#94a3b8;">（仅引用作参考）</span></td>
+                            <td><span class="status-tag status-success">已启用</span></td>
+                            <td><div class="action-btns"><button class="btn btn-sm btn-secondary" onclick="openIntent('escalate_refund_contract')">编辑</button></div></td>
+                        </tr>
+                    </tbody>
+                </table>
+                <p style="font-size:12px;color:#94a3b8;margin:12px 14px;">
+                    <i class="bi bi-info-circle"></i> 意图码（intent_code）供内部权限/接口白名单使用；请求队列列表筛选沿用「7 类请求类型」（由意图码自动映射回填），不出现意图码。<code>force_escalate=1</code> 的意图不允许绑定写动作；阈值需满足「转人工 &lt; 自动」。
+                </p>
+            </div>
+        </div>
+
+        <!-- ============ Tab2 动作白名单 ============ -->
+        <div class="tab-pane" id="pane-action">
+            <div class="section-tip" style="border-radius:0 0 8px 8px;margin-bottom:16px;">
+                <i class="bi bi-shield-lock"></i>
+                <div>动作白名单是 AI 唯一允许触发的操作集合。<b>直接执行=是</b> 仅限只读查询/草稿类；<b>写动作</b>强制生成待确认并由对应角色确认；<b>高风险动作</b>不由 AI 落库，一律「对应组发起 + 审批流」。LLM 只输出白名单内动作码，非白名单意图一律 fallback 转人工。</div>
+            </div>
+
+            <div class="data-card">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>动作 / 动作码</th>
+                            <th>目标对象</th>
+                            <th>风险</th>
+                            <th>需确认</th>
+                            <th>直接执行</th>
+                            <th>可执行 / 确认角色</th>
+                            <th>底层接口</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><div style="font-weight:500;">查进度</div><span class="code-chip">query_progress</span></td>
+                            <td>lifecycle</td><td><span class="risk-tag risk-low">低</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td><span class="status-tag status-success">是</span></td>
+                            <td>学员本人 / edu</td>
+                            <td><span class="code-chip">/ai/query/progress</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openAction('query_progress')">编辑</button></td>
+                        </tr>
+                        <tr>
+                            <td><div style="font-weight:500;">查缺料</div><span class="code-chip">query_material</span></td>
+                            <td>material</td><td><span class="risk-tag risk-low">低</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td><span class="status-tag status-success">是</span></td>
+                            <td>学员本人 / edu</td>
+                            <td><span class="code-chip">/ai/query/material</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openAction('query_material')">编辑</button></td>
+                        </tr>
+                        <tr>
+                            <td><div style="font-weight:500;">查订单收款</div><span class="code-chip">query_order</span></td>
+                            <td>order</td><td><span class="risk-tag risk-low">低</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td><span class="status-tag status-success">是</span></td>
+                            <td>学员本人 / fin / edu(只读)</td>
+                            <td><span class="code-chip">/ai/query/order</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openAction('query_order')">编辑</button></td>
+                        </tr>
+                        <tr>
+                            <td><div style="font-weight:500;">查发票</div><span class="code-chip">query_invoice</span></td>
+                            <td>invoice</td><td><span class="risk-tag risk-low">低</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td><span class="status-tag status-success">是</span></td>
+                            <td>学员本人 / fin</td>
+                            <td><span class="code-chip">/ai/query/invoice</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openAction('query_invoice')">编辑</button></td>
+                        </tr>
+                        <tr>
+                            <td><div style="font-weight:500;">查班级签到</div><span class="code-chip">query_class</span></td>
+                            <td>class</td><td><span class="risk-tag risk-low">低</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td><span class="status-tag status-success">是</span></td>
+                            <td>edu</td>
+                            <td><span class="code-chip">/ai/query/class</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openAction('query_class')">编辑</button></td>
+                        </tr>
+                        <tr>
+                            <td><div style="font-weight:500;">查可约课节</div><span class="code-chip">query_booking</span></td>
+                            <td>booking</td><td><span class="risk-tag risk-low">低</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td><span class="status-tag status-success">是</span></td>
+                            <td>学员本人 / edu</td>
+                            <td><span class="code-chip">/ai/query/booking</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openAction('query_booking')">编辑</button></td>
+                        </tr>
+                        <tr>
+                            <td><div style="font-weight:500;">生成成交/交付摘要</div><span class="code-chip">gen_summary</span></td>
+                            <td>report</td><td><span class="risk-tag risk-low">低</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td><span class="status-tag status-info">是（草稿）</span></td>
+                            <td>edu / admin</td>
+                            <td><span class="code-chip">/ai/action/gen-draft</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openAction('gen_summary')">编辑</button></td>
+                        </tr>
+                        <tr>
+                            <td><div style="font-weight:500;">创建资料补交单</div><span class="code-chip">create_material_supplement</span></td>
+                            <td>material</td><td><span class="risk-tag risk-mid">中</span></td>
+                            <td><span class="status-tag status-warning">是</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td>edu 确认</td>
+                            <td><span class="code-chip">/ai/action/material-supplement→confirm</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openAction('create_material_supplement')">编辑</button></td>
+                        </tr>
+                        <tr>
+                            <td><div style="font-weight:500;">创建约课</div><span class="code-chip">create_booking</span></td>
+                            <td>booking</td><td><span class="risk-tag risk-mid">中</span></td>
+                            <td><span class="status-tag status-warning">是</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td>edu 确认</td>
+                            <td><span class="code-chip">/ai/action/booking-request→confirm</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openAction('create_booking')">编辑</button></td>
+                        </tr>
+                        <tr>
+                            <td><div style="font-weight:500;">创建开票申请</div><span class="code-chip">create_invoice_request</span></td>
+                            <td>invoice</td><td><span class="risk-tag risk-mid">中</span></td>
+                            <td><span class="status-tag status-warning">是</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td>fin 确认</td>
+                            <td><span class="code-chip">/ai/action/invoice-request→confirm</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openAction('create_invoice_request')">编辑</button></td>
+                        </tr>
+                        <tr>
+                            <td><div style="font-weight:500;">批量催办</div><span class="code-chip">batch_remind</span></td>
+                            <td>todo</td><td><span class="risk-tag risk-mid">中</span></td>
+                            <td><span class="status-tag status-warning">是</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td>edu 确认</td>
+                            <td><span class="code-chip">/ai/action/batch-remind→confirm</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openAction('batch_remind')">编辑</button></td>
+                        </tr>
+                        <tr style="background:#fff7ed;">
+                            <td><div style="font-weight:500;">建订单</div><span class="code-chip">create_order</span></td>
+                            <td>order</td><td><span class="risk-tag risk-high">高</span></td>
+                            <td><span class="status-tag status-warning">是</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td>sales 发起 + 人工确认</td>
+                            <td><span style="font-size:12px;color:#dc2626;">不由 AI 落库，仅建议</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openAction('create_order')">编辑</button></td>
+                        </tr>
+                        <tr style="background:#fff7ed;">
+                            <td><div style="font-weight:500;">确认收款</div><span class="code-chip">confirm_payment</span></td>
+                            <td>order</td><td><span class="risk-tag risk-high">高</span></td>
+                            <td><span class="status-tag status-warning">是</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td>fin（审批流）</td>
+                            <td><span style="font-size:12px;color:#dc2626;">不由 AI 落库</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openAction('confirm_payment')">编辑</button></td>
+                        </tr>
+                        <tr style="background:#fff7ed;">
+                            <td><div style="font-weight:500;">开票落库</div><span class="code-chip">issue_invoice</span></td>
+                            <td>invoice</td><td><span class="risk-tag risk-high">高</span></td>
+                            <td><span class="status-tag status-warning">是</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td>fin（超额进审批流）</td>
+                            <td><span style="font-size:12px;color:#dc2626;">不由 AI 落库</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openAction('issue_invoice')">编辑</button></td>
+                        </tr>
+                        <tr style="background:#fff7ed;">
+                            <td><div style="font-weight:500;">退款</div><span class="code-chip">refund</span></td>
+                            <td>order</td><td><span class="risk-tag risk-high">高</span></td>
+                            <td><span class="status-tag status-warning">是</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td>fin 发起 → 审批流</td>
+                            <td><span style="font-size:12px;color:#dc2626;">硬编码转人工</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openAction('refund')">编辑</button></td>
+                        </tr>
+                        <tr style="background:#fff7ed;">
+                            <td><div style="font-weight:500;">改学员关键字段</div><span class="code-chip">change_student_key</span></td>
+                            <td>student</td><td><span class="risk-tag risk-high">高</span></td>
+                            <td><span class="status-tag status-warning">是</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td>edu 发起 → 审批流</td>
+                            <td><span style="font-size:12px;color:#dc2626;">不由 AI 落库</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openAction('change_student_key')">编辑</button></td>
+                        </tr>
+                        <tr style="background:#fff7ed;">
+                            <td><div style="font-weight:500;">生命周期节点强制跳转</div><span class="code-chip">force_node_jump</span></td>
+                            <td>lifecycle</td><td><span class="risk-tag risk-high">高</span></td>
+                            <td><span class="status-tag status-warning">是</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td>edu 发起 → 审批流</td>
+                            <td><span style="font-size:12px;color:#dc2626;">不由 AI 落库</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openAction('force_node_jump')">编辑</button></td>
+                        </tr>
+                    </tbody>
+                </table>
+                <p style="font-size:12px;color:#94a3b8;margin:12px 14px;">
+                    <i class="bi bi-info-circle"></i> 高风险动作（建订单/确认收款/开票落库/退款/改学员关键字段/节点强制跳转）一律「对应组发起 + 审批流」，不设「财务主管/教务主管」独立角色，由 admin 或被授权成员作为审批终点。
+                </p>
+            </div>
+        </div>
+
+        <!-- ============ Tab3 知识源范围与低置信阈值 ============ -->
+        <div class="tab-pane" id="pane-kb">
+            <div class="section-tip" style="border-radius:0 0 8px 8px;margin-bottom:16px;">
+                <i class="bi bi-journal-text"></i>
+                <div>知识检索只返回 <b>status=published</b> 且未停用未过期、且 <b>所属主体∈请求人可见主体</b> 的知识（主体隔离，不做跨主体聚合）。命中硬业务规则优先于 LLM 生成；<b>match_score &lt; 60 且无硬规则命中</b> → 不作答、直接转人工（<span class="code-chip">46201 no_confident_kb</span>）。</div>
+            </div>
+
+            <!-- 全局阈值卡 -->
+            <div class="detail-card" style="margin-bottom:16px;">
+                <div class="detail-card-title" style="font-weight:600;margin-bottom:12px;"><i class="bi bi-sliders"></i> 置信度分级与低置信策略（全局默认）</div>
+                <div class="detail-grid" style="grid-template-columns:repeat(3,1fr);">
+                    <div class="detail-item">
+                        <div class="detail-label">高置信 <span class="thr-badge thr-auto">≥80</span></div>
+                        <div class="detail-value" style="font-size:13px;">自动答复 / 自动执行只读白名单动作</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-label">中置信 <span class="thr-badge thr-human">60–80</span></div>
+                        <div class="detail-value" style="font-size:13px;">执行但标注「建议复核」，写动作进待确认</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-label">低置信 <span class="risk-tag risk-high">&lt;60</span></div>
+                        <div class="detail-value" style="font-size:13px;">自动转人工，按意图域路由默认组</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-label">知识匹配下限 <span class="risk-tag risk-high">match_score &lt; 60</span></div>
+                        <div class="detail-value" style="font-size:13px;">且无硬规则命中 → 不作答、转人工（不硬答）</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-label">默认检索 top_k</div>
+                        <div class="detail-value" style="font-size:13px;">3</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-label">合规兜底</div>
+                        <div class="detail-value" style="font-size:13px;">退款/费用/政策承诺类不作答，一律转人工</div>
+                    </div>
+                </div>
+                <div style="text-align:right;margin-top:8px;">
+                    <button class="btn btn-sm btn-secondary" onclick="openThreshold()"><i class="bi bi-pencil"></i> 调整全局阈值</button>
+                </div>
+            </div>
+
+            <!-- 知识源分类范围表 -->
+            <div class="data-card">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>知识分类（biz_category）</th>
+                            <th>范围说明</th>
+                            <th>主体隔离</th>
+                            <th>硬规则优先</th>
+                            <th>低置信策略</th>
+                            <th>关联意图</th>
+                            <th>状态</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><span class="code-chip">进度流程</span></td>
+                            <td class="kb-scope">报名/考试流程节点说明、鉴定站进度口径（映射 OPT-04 17 态 → 6 段）</td>
+                            <td><span class="status-tag status-success">按主体</span></td>
+                            <td><span class="status-tag status-info">是</span></td>
+                            <td><span style="font-size:12px;">&lt;60 → 转教务组</span></td>
+                            <td><span class="code-chip">toc_query_progress</span><span class="code-chip">tob_query_student_progress</span></td>
+                            <td><span class="status-tag status-success">已启用</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openKb('进度流程')">编辑</button></td>
+                        </tr>
+                        <tr>
+                            <td><span class="code-chip">报名材料</span></td>
+                            <td class="kb-scope">消操中级/注安等工种报名材料清单、审核要点、补交规则</td>
+                            <td><span class="status-tag status-success">按主体</span></td>
+                            <td><span class="status-tag status-info">是</span></td>
+                            <td><span style="font-size:12px;">&lt;60 → 转教务组</span></td>
+                            <td><span class="code-chip">toc_query_material</span><span class="code-chip">tob_query_missing_batch</span></td>
+                            <td><span class="status-tag status-success">已启用</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openKb('报名材料')">编辑</button></td>
+                        </tr>
+                        <tr>
+                            <td><span class="code-chip">约课排课</span></td>
+                            <td class="kb-scope">可约课节规则、校区容量、签到复核口径（巴南/奥体/沙坪坝校区）</td>
+                            <td><span class="status-tag status-success">按主体</span></td>
+                            <td><span class="status-tag status-info">是</span></td>
+                            <td><span style="font-size:12px;">&lt;60 → 转教务组</span></td>
+                            <td><span class="code-chip">toc_booking</span><span class="code-chip">tob_query_checkin</span></td>
+                            <td><span class="status-tag status-success">已启用</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openKb('约课排课')">编辑</button></td>
+                        </tr>
+                        <tr>
+                            <td><span class="code-chip">发票开票</span></td>
+                            <td class="kb-scope">开票口径（可开票金额，OPT-03）、抬头/税号采集、超额进审批规则</td>
+                            <td><span class="status-tag status-success">按主体</span></td>
+                            <td><span class="status-tag status-info">是</span></td>
+                            <td><span style="font-size:12px;">&lt;60 → 转财务组</span></td>
+                            <td><span class="code-chip">toc_invoice</span><span class="code-chip">tob_query_finance</span></td>
+                            <td><span class="status-tag status-success">已启用</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openKb('发票开票')">编辑</button></td>
+                        </tr>
+                        <tr>
+                            <td><span class="code-chip">订单财务</span></td>
+                            <td class="kb-scope">订单收款状态口径、成交/交付摘要指标定义（只读）</td>
+                            <td><span class="status-tag status-success">按主体</span></td>
+                            <td><span class="status-tag status-info">是</span></td>
+                            <td><span style="font-size:12px;">&lt;60 → 转财务组</span></td>
+                            <td><span class="code-chip">tob_query_finance</span><span class="code-chip">tob_gen_summary</span></td>
+                            <td><span class="status-tag status-success">已启用</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openKb('订单财务')">编辑</button></td>
+                        </tr>
+                        <tr>
+                            <td><span class="code-chip">课程FAQ</span></td>
+                            <td class="kb-scope">课程介绍、班型权益、常见问题；无命中不硬答</td>
+                            <td><span class="status-tag status-success">按主体</span></td>
+                            <td><span class="status-tag status-default">否</span></td>
+                            <td><span style="font-size:12px;">无命中/&lt;60 → 转教务组</span></td>
+                            <td><span class="code-chip">toc_faq</span></td>
+                            <td><span class="status-tag status-success">已启用</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openKb('课程FAQ')">编辑</button></td>
+                        </tr>
+                        <tr>
+                            <td><span class="code-chip">考试政策</span></td>
+                            <td class="kb-scope">考试安排、鉴定站政策、成绩查询口径；涉承诺类引用来源版本</td>
+                            <td><span class="status-tag status-success">按主体</span></td>
+                            <td><span class="status-tag status-info">是</span></td>
+                            <td><span style="font-size:12px;">无命中/&lt;60 → 转教务组</span></td>
+                            <td><span class="code-chip">toc_faq</span></td>
+                            <td><span class="status-tag status-success">已启用</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openKb('考试政策')">编辑</button></td>
+                        </tr>
+                        <tr>
+                            <td><span class="code-chip">退款政策</span></td>
+                            <td class="kb-scope">退款/退费政策（仅供人工参考引用，AI 不据此作答）</td>
+                            <td><span class="status-tag status-success">按主体</span></td>
+                            <td><span class="status-tag status-info">是</span></td>
+                            <td><span class="escalate-hint" style="font-size:12px;">强制转人工（财务组 + 审批流）</span></td>
+                            <td><span class="code-chip">escalate_refund_contract</span></td>
+                            <td><span class="status-tag status-warning">仅人工引用</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openKb('退款政策')">编辑</button></td>
+                        </tr>
+                    </tbody>
+                </table>
+                <p style="font-size:12px;color:#94a3b8;margin:12px 14px;">
+                    <i class="bi bi-info-circle"></i> 每个意图的 <code>kb_categories</code> 限定其可检索的知识分类；检索仅命中 published + 主体可见文档，越界返回空并建议转人工。学员端固定免责声明「AI 回复仅供参考，涉及退款/费用等会转人工」。
+                </p>
+            </div>
+        </div>
+
+        <p style="font-size:12px;color:#94a3b8;margin-top:12px;">
+            <i class="bi bi-info-circle"></i> 原型说明：本页为管理员配置 AI 意图（ai_intent_config）、动作白名单（8.4）与知识源检索范围/低置信阈值的入口。首批 10 个意图与退款硬转人工为拍板数据；真实接入后编辑生效并写审计日志。
+        </p>
+    </div>
+
+    <!-- ============ 意图编辑弹窗 ============ -->
+    <div class="modal-overlay" id="intentModal" style="display:none;">
+        <div class="modal-content lg">
+            <div class="modal-header">
+                <div class="modal-title">编辑意图 · <span id="intentTitle">缺哪些资料 + 资料补交</span></div>
+                <button class="modal-close" onclick="closeModal('intentModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="warn-box" id="intentWarn" style="display:none;">
+                    <i class="bi bi-exclamation-triangle-fill"></i>
+                    <div>该意图为 <b>force_escalate=1（硬编码转人工）</b>：不允许绑定任何写动作，风险固定为高，触发即转人工进审批流。仅可调整知识引用范围与启停。</div>
+                </div>
+                <div class="form-row2">
+                    <div class="form-group">
+                        <label class="form-label">意图码 intent_code</label>
+                        <input type="text" class="form-control" id="fIntentCode" value="toc_query_material" readonly>
+                        <div class="form-hint">唯一索引，创建后不可改</div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">意图名 intent_name</label>
+                        <input type="text" class="form-control" value="缺哪些资料 + 资料补交">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">映射请求类型（7 类）</label>
+                        <select class="form-control">
+                            <option>报名/考试进度</option>
+                            <option selected>资料补交</option>
+                            <option>约课请求</option>
+                            <option>发票/订单</option>
+                            <option>退款咨询</option>
+                            <option>流程答疑（老师）</option>
+                            <option>异常处理（老师）</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">适用线 line</label>
+                        <select class="form-control">
+                            <option selected>ToC（学员端）</option>
+                            <option>ToB（老师/后台）</option>
+                            <option>双线</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">默认风险 default_risk</label>
+                        <select class="form-control">
+                            <option>低（low）</option>
+                            <option selected>中（mid）</option>
+                            <option>高（high）</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">写动作是否需确认 need_confirm</label>
+                        <select class="form-control">
+                            <option selected>是（1）</option>
+                            <option>否（0）</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">自动执行阈值 auto_threshold</label>
+                        <input type="number" class="form-control" value="80">
+                        <div class="form-hint">默认 80，须 &gt; 转人工阈值</div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">转人工阈值 human_threshold</label>
+                        <input type="number" class="form-control" value="60">
+                        <div class="form-hint">默认 60，低于此值自动转人工</div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">转人工目标组 escalate_group</label>
+                        <select class="form-control">
+                            <option selected>教务组（edu）</option>
+                            <option>财务组（fin）</option>
+                            <option>销售组（sales）</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">转人工后进审批 escalate_approval</label>
+                        <select class="form-control">
+                            <option selected>否（0）</option>
+                            <option>是（1，退款/合同）</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">绑定动作白名单 bound_actions</label>
+                    <div class="chk-grid">
+                        <label><input type="checkbox" checked> query_material（查缺料·读）</label>
+                        <label><input type="checkbox" checked> create_material_supplement（创建资料补交单·写）</label>
+                        <label><input type="checkbox"> query_progress（查进度·读）</label>
+                        <label><input type="checkbox"> batch_remind（批量催办·写）</label>
+                        <label><input type="checkbox"> query_booking（查可约课节·读）</label>
+                        <label><input type="checkbox"> create_booking（创建约课·写）</label>
+                    </div>
+                    <div class="form-hint">仅可勾选动作白名单内的动作码；force_escalate=1 时禁选写动作。</div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">知识检索分类范围 kb_categories</label>
+                    <div class="chk-grid">
+                        <label><input type="checkbox" checked> 报名材料</label>
+                        <label><input type="checkbox" checked> 进度流程</label>
+                        <label><input type="checkbox"> 约课排课</label>
+                        <label><input type="checkbox"> 发票开票</label>
+                        <label><input type="checkbox"> 课程FAQ</label>
+                        <label><input type="checkbox"> 考试政策</label>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">可用角色 allowed_roles（ToB 意图）</label>
+                    <div class="chk-grid">
+                        <label><input type="checkbox" checked> 学员本人</label>
+                        <label><input type="checkbox"> edu（教务）</label>
+                        <label><input type="checkbox"> fin（财务）</label>
+                        <label><input type="checkbox"> sales（销售）</label>
+                        <label><input type="checkbox"> admin（管理员）</label>
+                    </div>
+                </div>
+
+                <div class="form-row2">
+                    <div class="form-group">
+                        <label class="form-label">硬编码转人工 force_escalate</label>
+                        <select class="form-control" id="fForceEscalate">
+                            <option selected>否（0）</option>
+                            <option>是（1，退款/合同）</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">是否启用 enabled</label>
+                        <div style="margin-top:8px;"><label class="switch"><input type="checkbox" checked><span class="slider"></span></label> <span style="font-size:13px;color:#16a34a;margin-left:6px;">已启用</span></div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('intentModal')">取消</button>
+                <button class="btn btn-primary" onclick="toast('意图配置已保存（原型演示）');closeModal('intentModal')">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 动作白名单编辑弹窗 ============ -->
+    <div class="modal-overlay" id="actionModal" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title">编辑动作 · <span id="actionTitle">create_material_supplement</span></div>
+                <button class="modal-close" onclick="closeModal('actionModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label class="form-label">动作码 action_code</label>
+                    <input type="text" class="form-control" id="fActionCode" value="create_material_supplement" readonly>
+                </div>
+                <div class="form-row2">
+                    <div class="form-group">
+                        <label class="form-label">目标对象</label>
+                        <input type="text" class="form-control" value="material">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">风险等级</label>
+                        <select class="form-control">
+                            <option>低（low）</option>
+                            <option selected>中（mid）</option>
+                            <option>高（high）</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">是否需确认</label>
+                        <select class="form-control">
+                            <option selected>是（need_confirm=1）</option>
+                            <option>否（0）</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">直接执行 direct_exec</label>
+                        <select class="form-control">
+                            <option>是（1，仅读/草稿）</option>
+                            <option selected>否（0）</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">可执行 / 确认角色</label>
+                    <input type="text" class="form-control" value="edu 确认">
+                    <div class="form-hint">高风险动作固定为「对应组发起 + 审批流」，不设独立主管角色</div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">底层接口</label>
+                    <input type="text" class="form-control" value="/ai/action/material-supplement→confirm">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('actionModal')">取消</button>
+                <button class="btn btn-primary" onclick="toast('动作白名单已保存（原型演示）');closeModal('actionModal')">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 知识分类编辑弹窗 ============ -->
+    <div class="modal-overlay" id="kbModal" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title">编辑知识分类 · <span id="kbTitle">报名材料</span></div>
+                <button class="modal-close" onclick="closeModal('kbModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label class="form-label">知识分类 biz_category</label>
+                    <input type="text" class="form-control" id="fKbName" value="报名材料" readonly>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">范围说明</label>
+                    <textarea class="form-control form-textarea">消操中级/注安等工种报名材料清单、审核要点、补交规则</textarea>
+                </div>
+                <div class="form-row2">
+                    <div class="form-group">
+                        <label class="form-label">主体隔离</label>
+                        <select class="form-control">
+                            <option selected>按主体（仅返回请求人可见主体）</option>
+                            <option>全局（不隔离）</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">硬规则优先 hit_rule</label>
+                        <select class="form-control">
+                            <option selected>是（优先于 LLM 生成）</option>
+                            <option>否</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">低置信下限 match_score</label>
+                        <input type="number" class="form-control" value="60">
+                        <div class="form-hint">&lt;60 且无硬规则命中 → 不作答转人工</div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">检索 top_k</label>
+                        <input type="number" class="form-control" value="3">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">低置信转人工目标组</label>
+                    <select class="form-control">
+                        <option selected>教务组（edu）</option>
+                        <option>财务组（fin）</option>
+                        <option>销售组（sales）</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('kbModal')">取消</button>
+                <button class="btn btn-primary" onclick="toast('知识分类已保存（原型演示）');closeModal('kbModal')">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 全局阈值编辑弹窗 ============ -->
+    <div class="modal-overlay" id="thresholdModal" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title">调整全局置信度阈值</div>
+                <button class="modal-close" onclick="closeModal('thresholdModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="warn-box">
+                    <i class="bi bi-exclamation-triangle-fill"></i>
+                    <div>全局默认阈值影响所有未单独配置的意图；单个意图可在其编辑弹窗内覆盖。须满足「转人工阈值 &lt; 自动阈值」。</div>
+                </div>
+                <div class="form-row2">
+                    <div class="form-group">
+                        <label class="form-label">高置信 / 自动执行阈值</label>
+                        <input type="number" class="form-control" value="80">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">低置信 / 转人工阈值</label>
+                        <input type="number" class="form-control" value="60">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">知识匹配下限 match_score</label>
+                        <input type="number" class="form-control" value="60">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">检索 top_k 默认值</label>
+                        <input type="number" class="form-control" value="3">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">学员端固定免责声明</label>
+                    <textarea class="form-control form-textarea">AI 回复仅供参考，涉及退款/费用等会转人工客服处理。</textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('thresholdModal')">取消</button>
+                <button class="btn btn-primary" onclick="toast('全局阈值已保存（原型演示）');closeModal('thresholdModal')">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" style="display:none;position:fixed;bottom:32px;left:50%;transform:translateX(-50%);background:#1a1f36;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;z-index:2000;box-shadow:0 8px 24px rgba(0,0,0,0.2);"></div>
+
+    <script>
+        function switchTab(el, key){
+            document.querySelectorAll('.tab-item').forEach(t=>t.classList.remove('active'));
+            el.classList.add('active');
+            document.querySelectorAll('.tab-pane').forEach(p=>p.classList.remove('active'));
+            document.getElementById('pane-'+key).classList.add('active');
+        }
+        var intentNames = {
+            'toc_query_progress':'报名/考试进度查询',
+            'toc_query_material':'缺哪些资料 + 资料补交',
+            'toc_booking':'约课查询 + 约课请求',
+            'toc_invoice':'发票怎么开 + 开票请求',
+            'toc_faq':'课程/考试 FAQ',
+            'tob_query_student_progress':'查学员当前进度/待办',
+            'tob_query_missing_batch':'查缺失材料 + 生成批量催办',
+            'tob_query_checkin':'查班级签到 / 待复核',
+            'tob_query_finance':'查订单收款与开票（只读）',
+            'tob_gen_summary':'生成本周成交/交付摘要',
+            'escalate_refund_contract':'退款/费用/合同/退费',
+            'new':'新增意图'
+        };
+        function openIntent(code){
+            var name = intentNames[code] || code;
+            document.getElementById('intentTitle').textContent = name;
+            document.getElementById('fIntentCode').value = (code==='new') ? '' : code;
+            var isForce = (code==='escalate_refund_contract');
+            document.getElementById('intentWarn').style.display = isForce ? 'flex' : 'none';
+            document.getElementById('fForceEscalate').selectedIndex = isForce ? 1 : 0;
+            document.getElementById('intentModal').style.display = 'flex';
+        }
+        function openAction(code){
+            document.getElementById('actionTitle').textContent = code;
+            document.getElementById('fActionCode').value = code;
+            document.getElementById('actionModal').style.display = 'flex';
+        }
+        function openKb(name){
+            document.getElementById('kbTitle').textContent = name;
+            document.getElementById('fKbName').value = name;
+            document.getElementById('kbModal').style.display = 'flex';
+        }
+        function openThreshold(){ document.getElementById('thresholdModal').style.display = 'flex'; }
+        function closeModal(id){ document.getElementById(id).style.display = 'none'; }
+        var toastTimer;
+        function toast(msg){ var t=document.getElementById('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(toastTimer); toastTimer=setTimeout(function(){t.style.display='none';},1800); }
+    </script>
+</body>
+</html>

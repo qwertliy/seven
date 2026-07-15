@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>期初导入批次详情</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <link href="css/finance.css" rel="stylesheet">
+</head>
+<body style="padding:16px;">
+    <div class="page-header">
+        <div>
+            <a href="fin-initial-data-import.html" class="back-link"><i class="bi bi-arrow-left"></i> 返回期初导入</a>
+            <div class="page-title">期初导入批次详情</div>
+            <div class="page-subtitle">IMP20260517001 · 历史订单 + 收款 · 当前处于字段校验和异常清洗阶段</div>
+        </div>
+        <div class="page-actions">
+            <button class="btn btn-secondary" onclick="financeAction('initial-revalidate')"><i class="bi bi-arrow-clockwise"></i> 重新校验</button>
+            <a class="btn btn-danger" href="assets/templates/finance-initial-import-error-sample.xlsx" download><i class="bi bi-file-earmark-excel"></i> 下载异常数据 Excel</a>
+            <button class="btn btn-primary" onclick="financeAction('initial-confirm-normal')"><i class="bi bi-database-check"></i> 确认正常数据入库</button>
+        </div>
+    </div>
+
+    <div class="finance-alert" style="margin-bottom:16px;">
+        <i class="bi bi-info-circle"></i>
+        <div>本页只处理一个导入批次的解析、字段映射、逐行校验和入库确认。批次列表、模板入口和整体统计仍回到“期初导入”总览页。</div>
+    </div>
+
+    <div class="detail-card">
+        <div class="detail-header">
+            <div>
+                <div class="detail-title">导入过程</div>
+                <div class="table-note">模板：finance-initial-import-template.xlsx · 上传人：财务一组 · 解析时间：2026-05-17 15:42</div>
+            </div>
+            <span class="status-tag status-info">清洗中</span>
+        </div>
+        <div class="detail-body">
+            <div class="import-step-strip">
+                <div class="import-step done"><i class="bi bi-file-earmark-arrow-down"></i><strong>模板下载</strong><span>统一字段与枚举</span></div>
+                <div class="import-step done"><i class="bi bi-cloud-upload"></i><strong>上传解析</strong><span>4,860 行已读取</span></div>
+                <div class="import-step active"><i class="bi bi-ui-checks-grid"></i><strong>字段校验</strong><span>4,774 正常 / 86 异常</span></div>
+                <div class="import-step"><i class="bi bi-database-check"></i><strong>确认入库</strong><span>只入库正常数据</span></div>
+                <div class="import-step"><i class="bi bi-file-earmark-excel"></i><strong>异常下载</strong><span>异常单独处理</span></div>
+            </div>
+
+            <div class="import-result-grid">
+                <div class="import-result-card"><span>Excel 总行数</span><strong>4,860</strong><small>含历史订单、收款、应收、发票和鉴定费状态</small></div>
+                <div class="import-result-card ok"><span>可确认入库</span><strong>4,774</strong><small>字段完整、金额平衡、未重复导入</small></div>
+                <div class="import-result-card danger"><span>异常数据</span><strong>86</strong><small>阻断 32 条，警告 54 条</small></div>
+                <div class="import-result-card"><span>待入库金额</span><strong>¥8,612,300</strong><small>异常金额暂不进入正式财务数据</small></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="finance-layout">
+        <div>
+            <div class="detail-card">
+                <div class="detail-header">
+                    <div class="detail-title">Excel 字段映射与校验规则</div>
+                    <span class="status-tag status-info">全部字段展示</span>
+                </div>
+                <div class="detail-body" style="padding:0;">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Excel 字段</th>
+                                <th>系统字段</th>
+                                <th>必填</th>
+                                <th>校验规则</th>
+                                <th>解析状态</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>导入对象</td><td>import_object</td><td>是</td><td>订单/收款/应收/发票/鉴定费枚举</td><td><span class="status-tag status-success">通过</span></td></tr>
+                            <tr><td>原系统单据号</td><td>legacy_bill_no</td><td>是</td><td>同一导入对象下不可重复</td><td><span class="status-tag status-success">通过</span></td></tr>
+                            <tr><td>学员/企业名称</td><td>customer_name</td><td>是</td><td>匹配客户、学员或企业档案</td><td><span class="status-tag status-warning">12 条待匹配</span></td></tr>
+                            <tr><td>手机号/统一社会信用代码</td><td>customer_identifier</td><td>建议</td><td>手机号 11 位或统一社会信用代码 18 位</td><td><span class="status-tag status-warning">8 条格式异常</span></td></tr>
+                            <tr><td>产品/项目名称</td><td>product_or_project_name</td><td>是</td><td>匹配产品、项目或合同</td><td><span class="status-tag status-success">通过</span></td></tr>
+                            <tr><td>SKU/服务项</td><td>sku_service_item</td><td>是</td><td>匹配现有 SKU 或财务规则服务项</td><td><span class="status-tag status-warning">21 条未匹配</span></td></tr>
+                            <tr><td>订单日期</td><td>order_date</td><td>是</td><td>日期格式 yyyy-mm-dd，用于历史规则快照</td><td><span class="status-tag status-success">通过</span></td></tr>
+                            <tr><td>订单金额</td><td>order_amount</td><td>是</td><td>数字，必须 >= 0</td><td><span class="status-tag status-success">通过</span></td></tr>
+                            <tr><td>实收金额</td><td>paid_amount</td><td>是</td><td>订单金额 = 实收金额 + 应收余额 + 可解释差额</td><td><span class="status-tag status-danger">32 条不平</span></td></tr>
+                            <tr><td>应收余额</td><td>receivable_balance</td><td>是</td><td>欠款导入后生成应收账龄</td><td><span class="status-tag status-success">通过</span></td></tr>
+                            <tr><td>收款日期</td><td>payment_date</td><td>按对象</td><td>有收款时必填</td><td><span class="status-tag status-success">通过</span></td></tr>
+                            <tr><td>收款方式</td><td>payment_method</td><td>按对象</td><td>微信/支付宝/企业转账/现金/POS</td><td><span class="status-tag status-success">通过</span></td></tr>
+                            <tr><td>收款主体</td><td>payment_entity</td><td>是</td><td>必须匹配财务主体</td><td><span class="status-tag status-success">通过</span></td></tr>
+                            <tr><td>发票号码</td><td>invoice_no</td><td>按对象</td><td>发票历史台账必填，不可重复</td><td><span class="status-tag status-warning">17 条待关联</span></td></tr>
+                            <tr><td>发票金额</td><td>invoice_amount</td><td>按对象</td><td>数字，不得大于订单金额</td><td><span class="status-tag status-success">通过</span></td></tr>
+                            <tr><td>鉴定批次</td><td>appraisal_batch</td><td>按对象</td><td>鉴定费状态导入时必填</td><td><span class="status-tag status-success">通过</span></td></tr>
+                            <tr><td>鉴定费金额</td><td>appraisal_amount</td><td>按对象</td><td>数字，匹配鉴定费规则</td><td><span class="status-tag status-success">通过</span></td></tr>
+                            <tr><td>鉴定费状态</td><td>appraisal_status</td><td>按对象</td><td>未报名/已报名/已代付/待核对/不适用</td><td><span class="status-tag status-warning">16 条待核对</span></td></tr>
+                            <tr><td>历史备注</td><td>legacy_remark</td><td>否</td><td>文本留存，不参与金额计算</td><td><span class="status-tag status-success">通过</span></td></tr>
+                            <tr><td>处理人</td><td>owner_name</td><td>否</td><td>导入清洗责任人</td><td><span class="status-tag status-success">通过</span></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="detail-card">
+                <div class="detail-header">
+                    <div>
+                        <div class="detail-title">Excel 数据预览与异常标记</div>
+                        <div class="table-note">页面保留 Excel 原字段，正常行可确认入库；异常行不会入库，只进入异常 Excel 下载和人工处理。</div>
+                    </div>
+                    <div class="page-actions">
+                        <button class="btn btn-sm btn-primary" onclick="financeAction('initial-confirm-normal')">确认 4,774 条正常数据</button>
+                        <a class="btn btn-sm btn-danger" href="assets/templates/finance-initial-import-error-sample.xlsx" download>下载 86 条异常</a>
+                    </div>
+                </div>
+                <div class="detail-body" style="padding:0;">
+                    <div class="import-scroll-table">
+                        <table class="data-table import-preview-table">
+                            <thead>
+                                <tr>
+                                    <th>行号</th>
+                                    <th>校验</th>
+                                    <th>导入对象</th>
+                                    <th>原系统单据号</th>
+                                    <th>学员/企业名称</th>
+                                    <th>手机号/统一社会信用代码</th>
+                                    <th>产品/项目名称</th>
+                                    <th>SKU/服务项</th>
+                                    <th>订单日期</th>
+                                    <th>订单金额</th>
+                                    <th>实收金额</th>
+                                    <th>应收余额</th>
+                                    <th>收款日期</th>
+                                    <th>收款方式</th>
+                                    <th>收款主体</th>
+                                    <th>发票号码</th>
+                                    <th>发票金额</th>
+                                    <th>鉴定批次</th>
+                                    <th>鉴定费金额</th>
+                                    <th>鉴定费状态</th>
+                                    <th>异常原因</th>
+                                    <th>操作</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr class="import-row-ok">
+                                    <td>2</td><td><span class="status-tag status-success">正常</span></td><td>历史订单+收款</td><td>OLD-ORD-202405-0001</td><td>张明</td><td>13800001111</td><td>消防设施操作员中级班</td><td>培训费</td><td>2024-05-12</td><td class="money-cell">¥3,980</td><td class="money-cell">¥3,980</td><td class="money-cell">¥0</td><td>2024-05-12</td><td>微信支付</td><td>重庆瀚联教育科技有限公司</td><td>-</td><td class="money-cell">-</td><td>2024年6月第1批</td><td class="money-cell">¥300</td><td>已代付</td><td>-</td><td><button class="btn btn-sm btn-secondary" onclick="financeAction('initial-detail')">查看</button></td>
+                                </tr>
+                                <tr class="import-row-error">
+                                    <td>33</td><td><span class="status-tag status-danger">阻断</span></td><td>历史订单+收款</td><td>OLD-ORD-202405-0033</td><td>赵敏</td><td>13700004444</td><td>消防设施操作员中级班</td><td>培训费</td><td>2024-05-18</td><td class="money-cell">¥3,980</td><td class="money-cell amount-danger">¥3,680</td><td class="money-cell">¥0</td><td>2024-05-18</td><td>微信支付</td><td>重庆瀚联教育科技有限公司</td><td>-</td><td class="money-cell">-</td><td>2024年6月第1批</td><td class="money-cell">¥300</td><td>已代付</td><td><span class="cell-flag">订单金额与实收+应收不平，差额 ¥300 无来源</span></td><td><button class="btn btn-sm btn-primary" onclick="financeAction('initial-clean')">处理</button></td>
+                                </tr>
+                                <tr class="import-row-error warning">
+                                    <td>199</td><td><span class="status-tag status-warning">警告</span></td><td>发票历史台账</td><td>OLD-INV-202403-0199</td><td>重庆某物业有限公司</td><td>91500105MA6YYYYYY2</td><td>企业消防培训项目</td><td>企业培训服务</td><td>2024-03-20</td><td class="money-cell">¥56,000</td><td class="money-cell">¥42,000</td><td class="money-cell">¥14,000</td><td>2024-03-22</td><td>企业转账</td><td>重庆瀚联教育科技有限公司</td><td>50002024009128</td><td class="money-cell">¥42,000</td><td>-</td><td class="money-cell">-</td><td>不适用</td><td><span class="cell-flag warning">发票号码存在，但无法匹配订单或合同</span></td><td><button class="btn btn-sm btn-primary" onclick="financeAction('initial-clean')">匹配</button></td>
+                                </tr>
+                                <tr class="import-row-ok">
+                                    <td>321</td><td><span class="status-tag status-success">正常</span></td><td>鉴定费代付状态</td><td>OLD-EXAM-202402-0321</td><td>王强</td><td>13900003333</td><td>消防设施操作员中级班</td><td>鉴定费</td><td>2024-02-14</td><td class="money-cell">¥300</td><td class="money-cell">¥300</td><td class="money-cell">¥0</td><td>2024-02-14</td><td>微信支付</td><td>重庆瀚联教育科技有限公司</td><td>-</td><td class="money-cell">-</td><td>2024年3月第2批</td><td class="money-cell">¥300</td><td>已代付</td><td>-</td><td><button class="btn btn-sm btn-secondary" onclick="financeAction('initial-detail')">查看</button></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="side-summary">
+            <div class="workbench-card" style="margin-bottom:16px;">
+                <div class="workbench-title">批次入库边界</div>
+                <div class="rule-source">
+                    <div>正常数据：可由财务确认后进入正式期初数据。</div>
+                    <div>警告数据：需人工确认或补齐关联对象。</div>
+                    <div>阻断数据：不得入库，只能下载异常 Excel 后人工处理。</div>
+                    <div>所有入库动作保存模板版本、原文件和操作日志。</div>
+                </div>
+            </div>
+
+            <div class="workbench-card" style="margin-bottom:16px;">
+                <div class="workbench-title">异常类型汇总</div>
+                <div class="todo-item"><div class="todo-icon" style="background:#fee2e2;color:#dc2626;"><i class="bi bi-calculator"></i></div><div class="todo-main"><div class="todo-title">32 条金额不平</div><div class="todo-desc">订单金额与实收、应收、差额不一致</div></div></div>
+                <div class="todo-item"><div class="todo-icon" style="background:#fef3c7;color:#d97706;"><i class="bi bi-receipt"></i></div><div class="todo-main"><div class="todo-title">17 条发票待关联</div><div class="todo-desc">缺订单、合同或项目匹配关系</div></div></div>
+                <div class="todo-item"><div class="todo-icon" style="background:#e0f2fe;color:#0284c7;"><i class="bi bi-bank"></i></div><div class="todo-main"><div class="todo-title">16 条鉴定费待核对</div><div class="todo-desc">状态缺失或存在重复代付风险</div></div></div>
+            </div>
+
+            <div class="workbench-card">
+                <div class="workbench-title">相关入口</div>
+                <div class="d-grid gap-2">
+                    <a class="btn btn-secondary" href="assets/templates/finance-initial-import-template.xlsx" download><i class="bi bi-file-earmark-arrow-down"></i> 下载模板</a>
+                    <a class="btn btn-secondary" href="assets/templates/finance-initial-import-error-sample.xlsx" download><i class="bi bi-file-earmark-excel"></i> 下载异常 Excel</a>
+                    <button class="btn btn-secondary" onclick="go('fin-initial-data-import.html')"><i class="bi bi-list-check"></i> 批次总览</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>function go(page){ location.href = page; }</script>
+    <script src="js/finance-prototype.js"></script>
+</body>
+</html>

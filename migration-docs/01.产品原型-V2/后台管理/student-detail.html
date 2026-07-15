@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>学员详情</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .learning-course { display: flex; align-items: center; padding: 12px; background: #f8fafc; border-radius: 8px; margin-bottom: 12px; }
+        .learning-course:last-child { margin-bottom: 0; }
+        .course-cover { width: 80px; height: 60px; background: linear-gradient(135deg, #667eea, #764ba2); border-radius: 6px; margin-right: 12px; display: flex; align-items: center; justify-content: center; color: #fff; }
+        .learning-info { flex: 1; }
+        .learning-name { font-size: 14px; font-weight: 500; color: var(--text-color); }
+        .learning-meta { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+        .learning-progress { width: 120px; }
+        .learning-record { display: flex; align-items: center; padding: 10px 0; border-bottom: 1px solid #f0f0f0; }
+        .learning-record:last-child { border-bottom: none; }
+        .record-icon { width: 32px; height: 32px; border-radius: 6px; background: #dbeafe; display: flex; align-items: center; justify-content: center; margin-right: 12px; color: #2563eb; }
+        .record-info { flex: 1; }
+        .record-name { font-size: 13px; color: var(--text-color); }
+        .record-time { font-size: 12px; color: var(--text-secondary); }
+        .record-duration { font-size: 12px; color: var(--text-secondary); }
+    </style>
+</head>
+<body style="background: #f5f7fa; padding: 16px;">
+    <div class="page-header">
+        <div class="page-title">
+            <a href="student-list.html" style="color: var(--text-secondary); text-decoration: none;"><i class="bi bi-arrow-left"></i> 返回列表</a>
+            <span style="margin: 0 12px; color: #ccc;">|</span>
+            <span>学员详情</span>
+        </div>
+        <div class="page-actions">
+            <button class="btn btn-secondary"><i class="bi bi-telephone"></i> 联系学员</button>
+            <button class="btn btn-primary"><i class="bi bi-pencil"></i> 编辑信息</button>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-md-8">
+            <div class="detail-card">
+                <div class="detail-header">
+                    <div class="detail-title">基本信息</div>
+                </div>
+                <div class="detail-body">
+                    <div class="row">
+                        <div class="col-md-2" style="text-align: center;">
+                            <div class="avatar avatar-lg" style="width: 64px; height: 64px; font-size: 24px; margin: 0 auto;">张</div>
+                            <div style="margin-top: 8px; font-size: 13px; color: var(--text-secondary);">ID: STU20260315001</div>
+                        </div>
+                        <div class="col-md-10">
+                            <div class="info-grid">
+                                <div class="info-item">
+                                    <div class="info-label">学员姓名</div>
+                                    <div class="info-value">张三</div>
+                                </div>
+                                <div class="info-item">
+                                    <div class="info-label">联系电话</div>
+                                    <div class="info-value">13812345678</div>
+                                </div>
+                                <div class="info-item">
+                                    <div class="info-label">微信号</div>
+                                    <div class="info-value">zhangsan_wx</div>
+                                </div>
+                                <div class="info-item">
+                                    <div class="info-label">性别</div>
+                                    <div class="info-value">男</div>
+                                </div>
+                                <div class="info-item">
+                                    <div class="info-label">年龄</div>
+                                    <div class="info-value">28岁</div>
+                                </div>
+                                <div class="info-item">
+                                    <div class="info-label">所在地区</div>
+                                    <div class="info-value">重庆市渝北区</div>
+                                </div>
+                                <div class="info-item">
+                                    <div class="info-label">工作单位</div>
+                                    <div class="info-value">XX物业有限公司</div>
+                                </div>
+                                <div class="info-item">
+                                    <div class="info-label">职务</div>
+                                    <div class="info-value">消防控制室值班员</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="detail-card">
+                <div class="detail-header">
+                    <div class="detail-title">学习课程</div>
+                </div>
+                <div class="detail-body">
+                    <div class="learning-course">
+                        <div class="course-cover"><i class="bi bi-play-circle"></i></div>
+                        <div class="learning-info">
+                            <div class="learning-name">消防设施操作员（初级）VIP班</div>
+                            <div class="learning-meta">有效期: 2026-03-15 至 2027-03-14 | 已学习 65/86 课时</div>
+                        </div>
+                        <div class="learning-progress">
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <div class="progress-bar" style="flex: 1;"><div class="progress-fill" style="width: 75%;"></div></div>
+                                <span style="font-size: 13px; font-weight: 600;">75%</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="learning-course">
+                        <div class="course-cover" style="background: linear-gradient(135deg, #f093fb, #f5576c);"><i class="bi bi-play-circle"></i></div>
+                        <div class="learning-info">
+                            <div class="learning-name">注册安全工程师精讲班</div>
+                            <div class="learning-meta">有效期: 2026-03-10 至 2027-03-09 | 已学习 31/96 课时</div>
+                        </div>
+                        <div class="learning-progress">
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <div class="progress-bar" style="flex: 1;"><div class="progress-fill" style="width: 32%; background: #f59e0b;"></div></div>
+                                <span style="font-size: 13px; font-weight: 600;">32%</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="detail-card">
+                <div class="detail-header">
+                    <div class="detail-title">学习记录</div>
+                    <select class="filter-select" style="width: auto;">
+                        <option>全部课程</option>
+                        <option>消操初级VIP班</option>
+                        <option>注安精讲班</option>
+                    </select>
+                </div>
+                <div class="detail-body">
+                    <div class="learning-record">
+                        <div class="record-icon"><i class="bi bi-play-fill"></i></div>
+                        <div class="record-info">
+                            <div class="record-name">消防设施操作员 - 3.2 火灾自动报警系统</div>
+                            <div class="record-time">2026-03-29 14:30</div>
+                        </div>
+                        <div class="record-duration">学习时长: 25分钟</div>
+                    </div>
+                    <div class="learning-record">
+                        <div class="record-icon"><i class="bi bi-play-fill"></i></div>
+                        <div class="record-info">
+                            <div class="record-name">消防设施操作员 - 3.1 消防给水系统</div>
+                            <div class="record-time">2026-03-28 20:15</div>
+                        </div>
+                        <div class="record-duration">学习时长: 32分钟</div>
+                    </div>
+                    <div class="learning-record">
+                        <div class="record-icon"><i class="bi bi-check-circle"></i></div>
+                        <div class="record-info">
+                            <div class="record-name">消防设施操作员 - 第二章测验</div>
+                            <div class="record-time">2026-03-27 19:00</div>
+                        </div>
+                        <div class="record-duration">得分: 85分</div>
+                    </div>
+                    <div class="learning-record">
+                        <div class="record-icon"><i class="bi bi-play-fill"></i></div>
+                        <div class="record-info">
+                            <div class="record-name">注册安全工程师 - 2.1 安全生产管理</div>
+                            <div class="record-time">2026-03-26 21:00</div>
+                        </div>
+                        <div class="record-duration">学习时长: 18分钟</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <div class="detail-card">
+                <div class="detail-header">
+                    <div class="detail-title">学习统计</div>
+                </div>
+                <div class="detail-body">
+                    <div class="info-grid" style="grid-template-columns: repeat(2, 1fr);">
+                        <div class="info-item" style="text-align: center; padding: 12px; background: #f8fafc; border-radius: 8px;">
+                            <div style="font-size: 24px; font-weight: 700; color: var(--primary-color);">68</div>
+                            <div style="font-size: 12px; color: var(--text-secondary);">学习天数</div>
+                        </div>
+                        <div class="info-item" style="text-align: center; padding: 12px; background: #f8fafc; border-radius: 8px;">
+                            <div style="font-size: 24px; font-weight: 700; color: #16a34a;">96</div>
+                            <div style="font-size: 12px; color: var(--text-secondary);">学习课时</div>
+                        </div>
+                        <div class="info-item" style="text-align: center; padding: 12px; background: #f8fafc; border-radius: 8px;">
+                            <div style="font-size: 24px; font-weight: 700; color: #f59e0b;">45h</div>
+                            <div style="font-size: 12px; color: var(--text-secondary);">学习时长</div>
+                        </div>
+                        <div class="info-item" style="text-align: center; padding: 12px; background: #f8fafc; border-radius: 8px;">
+                            <div style="font-size: 24px; font-weight: 700; color: #8b5cf6;">82</div>
+                            <div style="font-size: 12px; color: var(--text-secondary);">测验平均分</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="detail-card">
+                <div class="detail-header">
+                    <div class="detail-title">订单记录</div>
+                </div>
+                <div class="detail-body">
+                    <div style="margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid #f0f0f0;">
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <span style="font-size: 13px;">消操初级VIP班</span>
+                            <span style="font-size: 13px; font-weight: 600; color: #16a34a;">¥2,800</span>
+                        </div>
+                        <div style="font-size: 12px; color: var(--text-secondary); margin-top: 4px;">2026-03-15 | 已支付</div>
+                    </div>
+                    <div>
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <span style="font-size: 13px;">注安精讲班</span>
+                            <span style="font-size: 13px; font-weight: 600; color: #16a34a;">¥4,200</span>
+                        </div>
+                        <div style="font-size: 12px; color: var(--text-secondary); margin-top: 4px;">2026-03-10 | 已支付</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="detail-card">
+                <div class="detail-header">
+                    <div class="detail-title">证书信息</div>
+                </div>
+                <div class="detail-body">
+                    <div style="text-align: center; padding: 20px; color: var(--text-secondary);">
+                        <i class="bi bi-award" style="font-size: 32px; color: #d1d5db;"></i>
+                        <div style="margin-top: 8px; font-size: 13px;">暂无证书</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="detail-card">
+                <div class="detail-header">
+                    <div class="detail-title">账号信息</div>
+                </div>
+                <div class="detail-body">
+                    <div class="info-grid" style="grid-template-columns: repeat(1, 1fr);">
+                        <div class="info-item">
+                            <div class="info-label">注册时间</div>
+                            <div class="info-value">2026-03-15 10:30</div>
+                        </div>
+                        <div class="info-item">
+                            <div class="info-label">注册来源</div>
+                            <div class="info-value">抖音直播间</div>
+                        </div>
+                        <div class="info-item">
+                            <div class="info-label">最近登录</div>
+                            <div class="info-value">2026-03-29 14:00</div>
+                        </div>
+                        <div class="info-item">
+                            <div class="info-label">推荐人</div>
+                            <div class="info-value">-</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

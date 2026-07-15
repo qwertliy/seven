@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>瀚联教育 · 原型导航</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        :root { --primary:#4A90E2; }
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background:#f5f7fa; color:#1a1f36; padding:32px 20px 60px; }
+        .wrap { max-width:1080px; margin:0 auto; }
+        .top { text-align:center; margin-bottom:28px; }
+        .top h1 { font-size:24px; font-weight:700; }
+        .top p { color:#64748b; font-size:14px; margin-top:6px; }
+        .entries { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:32px; }
+        .entry { border-radius:14px; padding:22px; color:#fff; text-decoration:none; display:flex; align-items:center; gap:16px; box-shadow:0 8px 24px rgba(0,0,0,.08); transition:transform .15s; }
+        .entry:hover { transform:translateY(-3px); }
+        .entry.back { background:linear-gradient(135deg,#1a1f36,#2d3555); }
+        .entry.h5 { background:linear-gradient(135deg,#4A90E2,#357abd); }
+        .entry .ic { width:52px; height:52px; border-radius:12px; background:rgba(255,255,255,.18); display:flex; align-items:center; justify-content:center; font-size:26px; flex-shrink:0; }
+        .entry .et { font-size:17px; font-weight:600; }
+        .entry .es { font-size:12px; opacity:.85; margin-top:3px; }
+        .section { margin-bottom:24px; }
+        .sec-head { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+        .sec-no { width:26px; height:26px; border-radius:8px; background:var(--primary); color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700; }
+        .sec-title { font-size:16px; font-weight:600; }
+        .sec-tag { font-size:11px; color:#64748b; background:#eef2f7; border-radius:8px; padding:2px 8px; }
+        .cards { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+        .card { background:#fff; border:1px solid #eef2f7; border-radius:10px; padding:14px; text-decoration:none; color:#1a1f36; display:block; transition:border-color .15s, box-shadow .15s; position:relative; }
+        .card:hover { border-color:var(--primary); box-shadow:0 4px 14px rgba(74,144,226,.14); }
+        .card .ct { font-size:14px; font-weight:600; display:flex; align-items:center; gap:7px; }
+        .card .cd { font-size:12px; color:#94a3b8; margin-top:5px; line-height:1.4; }
+        .flag { position:absolute; top:10px; right:10px; font-size:10px; font-weight:600; padding:2px 7px; border-radius:7px; }
+        .flag.new { background:#dcfce7; color:#16a34a; }
+        .flag.up { background:#fef3c7; color:#d97706; }
+        .flag.base { background:#f1f5f9; color:#94a3b8; }
+        .note { background:#eff6ff; border:1px solid #dbeafe; border-radius:10px; padding:12px 16px; font-size:12px; color:#1e40af; line-height:1.6; margin-top:8px; }
+        @media (max-width:780px){ .entries,.cards{ grid-template-columns:1fr; } }
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <div class="top">
+            <h1><i class="bi bi-mortarboard-fill" style="color:var(--primary);"></i> 瀚联教育 · 原型导航</h1>
+            <p>四大功能原型入口 · 教务整体管理 / 线上 AI 助理 / 题库与老师PAD智能模考 / 数据统计 BI</p>
+        </div>
+
+        <div class="entries">
+            <a class="entry back" href="后台管理/index.html" target="_blank">
+                <div class="ic"><i class="bi bi-display"></i></div>
+                <div>
+                    <div class="et">后台管理系统（完整菜单）</div>
+                    <div class="es">含左侧菜单、全局悬浮 AI 助理，推荐从这里进入</div>
+                </div>
+            </a>
+            <a class="entry h5" href="小程序-H5/index.html" target="_blank">
+                <div class="ic"><i class="bi bi-phone"></i></div>
+                <div>
+                    <div class="et">学员端 H5（小程序）</div>
+                    <div class="es">学员侧：课程、题库练习、普通模考、结果查看</div>
+                </div>
+            </a>
+        </div>
+
+        <!-- 1 教务 -->
+        <div class="section">
+            <div class="sec-head"><div class="sec-no">1</div><div class="sec-title">教务整体管理</div><span class="sec-tag">第一优先级</span></div>
+            <div class="cards">
+                <a class="card" href="后台管理/edu-lifecycle.html" target="_blank"><span class="flag up">增强</span><div class="ct"><i class="bi bi-arrow-repeat"></i> 工种生命周期</div><div class="cd">节点推进、停留预警、班级/批次、处理弹窗</div></a>
+                <a class="card" href="后台管理/class-list.html" target="_blank"><span class="flag new">新增</span><div class="ct"><i class="bi bi-people"></i> 班级管理</div><div class="cd">分班、阶段、容量、班级排课与待办</div></a>
+                <a class="card" href="后台管理/schedule-list.html" target="_blank"><span class="flag up">重做</span><div class="ct"><i class="bi bi-calendar3"></i> 排课管理</div><div class="cd">日历 + 课节列表、讲师/场地、冲突校验</div></a>
+                <a class="card" href="后台管理/booking-list.html" target="_blank"><span class="flag up">增强</span><div class="ct"><i class="bi bi-calendar-check"></i> 预约记录</div><div class="cd">权益/容量/场地核对、确认/改约弹窗</div></a>
+                <a class="card" href="后台管理/checkin-list.html" target="_blank"><span class="flag up">增强</span><div class="ct"><i class="bi bi-check2-square"></i> 签到记录</div><div class="cd">迟到/请假/补签处理弹窗</div></a>
+                <a class="card" href="后台管理/course-delivery-list.html" target="_blank"><span class="flag base">基线</span><div class="ct"><i class="bi bi-box-seam"></i> 服务交付</div><div class="cd">交付项、资料服务、异常预警</div></a>
+            </div>
+        </div>
+
+        <!-- 2 AI 助理 -->
+        <div class="section">
+            <div class="sec-head"><div class="sec-no">2</div><div class="sec-title">线上 AI 助理</div><span class="sec-tag">第二优先级</span></div>
+            <div class="cards">
+                <a class="card" href="后台管理/index.html" target="_blank"><span class="flag base">已落</span><div class="ct"><i class="bi bi-headset"></i> 后台全局悬浮助理</div><div class="cd">进后台后点右下角图标，老师随时问流程/答疑</div></a>
+                <a class="card" href="后台管理/ai-request-list.html" target="_blank"><span class="flag new">新增</span><div class="ct"><i class="bi bi-robot"></i> AI 请求处理队列</div><div class="cd">AI 理解+建议+置信度，低置信度转人工</div></a>
+                <a class="card" href="小程序-H5/student-ai-assistant.html" target="_blank"><span class="flag new">新增</span><div class="ct"><i class="bi bi-chat-dots"></i> 学员端 AI 助理</div><div class="cd">报名进度、资料补交、约课、发票、退款</div></a>
+            </div>
+        </div>
+
+        <!-- 3 题库与老师PAD智能模考 -->
+        <div class="section">
+            <div class="sec-head"><div class="sec-no">3</div><div class="sec-title">题库与老师PAD智能模考</div><span class="sec-tag">第三优先级</span></div>
+            <div class="cards">
+                <a class="card" href="后台管理/question-bank-list.html" target="_blank"><span class="flag new">新增</span><div class="ct"><i class="bi bi-collection"></i> 题库资源</div><div class="cd">基础题库、冲刺题库、专项题库与 SKU 权限</div></a>
+                <a class="card" href="后台管理/question-list.html" target="_blank"><span class="flag up">重做</span><div class="ct"><i class="bi bi-journal-check"></i> 题目列表</div><div class="cd">复合题、口述题、图片热点、2D 面板题</div></a>
+                <a class="card" href="后台管理/practice-exam-pad.html" target="_blank"><span class="flag new">主链路</span><div class="ct"><i class="bi bi-tablet-landscape"></i> 老师PAD智能模考</div><div class="cd">2D 场景、考生指认、老师勾选、AI 初评</div></a>
+                <a class="card" href="后台管理/mock-exam-review.html" target="_blank"><span class="flag new">新增</span><div class="ct"><i class="bi bi-clipboard-check"></i> AI 评分复核工作台</div><div class="cd">转写、AI 分项、扣分点、教师调分、样本回流</div></a>
+                <a class="card" href="后台管理/mock-exam-score.html" target="_blank"><span class="flag up">增强</span><div class="ct"><i class="bi bi-trophy"></i> 成绩管理</div><div class="cd">AI 置信度、复核状态、薄弱项分布</div></a>
+                <a class="card" href="后台管理/mock-exam-list.html" target="_blank"><span class="flag up">重做</span><div class="ct"><i class="bi bi-list-check"></i> 模考任务</div><div class="cd">区分普通理论模考与老师/PAD智能模考</div></a>
+                <a class="card" href="后台管理/mock-exam-scene.html" target="_blank"><span class="flag up">重做</span><div class="ct"><i class="bi bi-image"></i> 2D场景素材</div><div class="cd">场景图、热点点位、步骤与扣分规则</div></a>
+                <a class="card" href="小程序-H5/mock-exam.html" target="_blank"><span class="flag up">调整</span><div class="ct"><i class="bi bi-phone"></i> 学员端普通模考</div><div class="cd">理论模考、老师现场模考状态、结果查看</div></a>
+                <a class="card" href="小程序-H5/question-practice.html" target="_blank"><span class="flag base">基线</span><div class="ct"><i class="bi bi-journal-text"></i> 学员端题库练习</div><div class="cd">章节练习、错题、收藏、解析</div></a>
+            </div>
+        </div>
+
+        <!-- 4 BI -->
+        <div class="section">
+            <div class="sec-head"><div class="sec-no">4</div><div class="sec-title">数据统计 BI</div><span class="sec-tag">横向能力</span></div>
+            <div class="cards">
+                <a class="card" href="后台管理/report.html" target="_blank"><span class="flag up">重做</span><div class="ct"><i class="bi bi-graph-up-arrow"></i> 业务统计</div><div class="cd">经营总览/线索/销售/交付/取证/财务</div></a>
+                <a class="card" href="后台管理/dashboard.html" target="_blank"><span class="flag base">基线</span><div class="ct"><i class="bi bi-grid-1x2"></i> 数据看板</div><div class="cd">首页总览看板</div></a>
+            </div>
+        </div>
+
+        <div class="note">
+            <i class="bi bi-info-circle"></i> 提示：后台页面建议从「后台管理系统（完整菜单）」进入，左侧菜单、页面跳转、全局 AI 助理都在那里联动；上面各卡片是单页快速预览的直达入口。所有页面均为可点击的高保真原型，数据为演示用示例数据。
+        </div>
+    </div>
+</body>
+</html>

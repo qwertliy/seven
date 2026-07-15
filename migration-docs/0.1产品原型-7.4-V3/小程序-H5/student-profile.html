@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>学员端 - 我的</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; max-width: 414px; margin: 0 auto; min-height: 100vh; }
+        .phone-frame { background: #f5f5f5; min-height: 100vh; position: relative; padding-bottom: 70px; }
+
+        /* 顶部用户卡 */
+        .user-header { background: linear-gradient(135deg, #4A90E2, #357abd); padding: 44px 16px 44px; color: #fff; position: relative; }
+        .header-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+        .header-title { font-size: 16px; font-weight: 600; }
+        .header-icons { display: flex; gap: 16px; font-size: 20px; }
+        .header-icons i { position: relative; }
+        .icon-badge { position: absolute; top: -4px; right: -6px; background: #e74c3c; color: #fff; font-size: 9px; min-width: 15px; height: 15px; line-height: 15px; text-align: center; border-radius: 8px; padding: 0 3px; }
+        .user-info { display: flex; align-items: center; gap: 14px; }
+        .user-avatar { width: 60px; height: 60px; border-radius: 50%; background: #fff; display: flex; align-items: center; justify-content: center; font-size: 28px; color: #4A90E2; flex-shrink: 0; }
+        .user-detail { flex: 1; min-width: 0; }
+        .user-name-row { display: flex; align-items: center; gap: 8px; }
+        .user-name { font-size: 19px; font-weight: 600; }
+        .user-vip { display: inline-flex; align-items: center; gap: 3px; background: rgba(255,255,255,0.22); padding: 2px 8px; border-radius: 10px; font-size: 10px; }
+        .user-phone { font-size: 13px; opacity: 0.85; margin-top: 5px; }
+
+        /* 当前身份/服务条 */
+        .identity-bar { background: rgba(255,255,255,0.15); border-radius: 12px; margin: 14px 16px -22px; padding: 12px 14px; display: flex; align-items: center; gap: 10px; position: relative; z-index: 2; }
+        .identity-icon { width: 34px; height: 34px; border-radius: 8px; background: rgba(255,255,255,0.25); display: flex; align-items: center; justify-content: center; font-size: 17px; color: #fff; flex-shrink: 0; }
+        .identity-info { flex: 1; color: #fff; min-width: 0; }
+        .identity-label { font-size: 10px; opacity: 0.8; }
+        .identity-name { font-size: 14px; font-weight: 600; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .identity-meta { font-size: 11px; opacity: 0.85; margin-top: 2px; }
+        .identity-switch { background: #fff; color: #4A90E2; font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 16px; white-space: nowrap; flex-shrink: 0; }
+
+        /* 统计卡 */
+        .stats-row { display: flex; justify-content: space-around; background: #fff; margin: 34px 16px 16px; border-radius: 12px; padding: 16px; box-shadow: 0 2px 12px rgba(0,0,0,0.06); position: relative; z-index: 1; }
+        .stat-item { text-align: center; flex: 1; }
+        .stat-item + .stat-item { border-left: 1px solid #f0f0f0; }
+        .stat-value { font-size: 20px; font-weight: 600; color: #333; }
+        .stat-label { font-size: 12px; color: #666; margin-top: 4px; }
+
+        /* 菜单分组 */
+        .menu-section { background: #fff; margin: 0 16px 16px; border-radius: 12px; overflow: hidden; }
+        .menu-title { font-size: 13px; font-weight: 600; color: #999; padding: 14px 16px 8px; }
+        .menu-item { display: flex; align-items: center; padding: 13px 16px; border-top: 1px solid #f5f5f5; }
+        .menu-item.disabled { opacity: 0.5; }
+        .menu-icon { width: 34px; height: 34px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 17px; margin-right: 12px; flex-shrink: 0; }
+        .menu-text { flex: 1; font-size: 14px; color: #333; }
+        .menu-desc { font-size: 11px; color: #bbb; margin-right: 8px; }
+        .menu-arrow { color: #ccc; font-size: 14px; }
+        .menu-badge { background: #e74c3c; color: #fff; font-size: 10px; min-width: 16px; height: 16px; line-height: 16px; text-align: center; padding: 0 5px; border-radius: 8px; margin-right: 8px; }
+        .menu-tag { font-size: 10px; color: #b8860b; background: #fff8e1; padding: 2px 7px; border-radius: 8px; margin-right: 8px; }
+
+        /* 退出登录 */
+        .logout-btn { background: #fff; margin: 0 16px 16px; border-radius: 12px; text-align: center; padding: 14px; font-size: 14px; color: #e74c3c; font-weight: 500; }
+        .footer-hint { text-align: center; font-size: 11px; color: #bbb; padding: 4px 0 12px; }
+
+        /* 身份切换弹层 */
+        .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 200; display: none; }
+        .overlay.show { display: block; }
+        .sheet { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 414px; background: #fff; border-radius: 16px 16px 0 0; z-index: 201; padding: 0 16px 24px; transform: translate(-50%, 100%); transition: transform 0.28s ease; }
+        .sheet.show { transform: translate(-50%, 0); }
+        .sheet-handle { width: 36px; height: 4px; background: #e0e0e0; border-radius: 2px; margin: 10px auto 6px; }
+        .sheet-header { text-align: center; padding: 6px 0 4px; }
+        .sheet-title { font-size: 16px; font-weight: 600; color: #333; }
+        .sheet-sub { font-size: 12px; color: #999; margin-top: 4px; }
+        .sheet-list { max-height: 52vh; overflow-y: auto; margin-top: 12px; }
+        .id-card { display: flex; align-items: center; gap: 12px; border: 1px solid #eee; border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+        .id-card.active { border-color: #4A90E2; background: #f0f6ff; }
+        .id-card-icon { width: 42px; height: 42px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px; flex-shrink: 0; }
+        .id-card-info { flex: 1; min-width: 0; }
+        .id-card-name { font-size: 14px; font-weight: 600; color: #333; }
+        .id-card-meta { font-size: 12px; color: #888; margin-top: 3px; }
+        .id-card-stage { display: inline-block; font-size: 10px; color: #4A90E2; background: #e8f1fd; padding: 2px 7px; border-radius: 8px; margin-top: 5px; }
+        .id-card-check { color: #4A90E2; font-size: 20px; }
+        .id-tag-default { font-size: 10px; color: #388e3c; background: #e8f5e9; padding: 1px 6px; border-radius: 6px; margin-left: 6px; vertical-align: middle; }
+
+        /* toast */
+        .toast-tip { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); background: rgba(0,0,0,0.8); color: #fff; font-size: 13px; padding: 10px 18px; border-radius: 8px; z-index: 300; opacity: 0; transition: opacity 0.25s; pointer-events: none; }
+        .toast-tip.show { opacity: 1; }
+
+        /* 底部 tab */
+        .tab-bar { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 414px; background: #fff; display: flex; justify-content: space-around; padding: 8px 0; border-top: 1px solid #eee; z-index: 100; }
+        .tab-item { text-align: center; flex: 1; }
+        .tab-icon { font-size: 22px; color: #999; }
+        .tab-label { font-size: 10px; color: #999; margin-top: 2px; }
+        .tab-item.active .tab-icon, .tab-item.active .tab-label { color: #4A90E2; }
+    </style>
+</head>
+<body>
+    <div class="phone-frame">
+        <!-- 顶部用户卡 -->
+        <div class="user-header">
+            <div class="header-top">
+                <div class="header-title">我的</div>
+                <div class="header-icons">
+                    <i class="bi bi-bell" onclick="location.href='student-message.html'"><span class="icon-badge">5</span></i>
+                    <i class="bi bi-gear" onclick="showToast('设置（原型演示）')"></i>
+                </div>
+            </div>
+            <div class="user-info">
+                <div class="user-avatar"><i class="bi bi-person-fill"></i></div>
+                <div class="user-detail">
+                    <div class="user-name-row">
+                        <span class="user-name">张三</span>
+                        <span class="user-vip"><i class="bi bi-patch-check-fill"></i> 正式学员</span>
+                    </div>
+                    <div class="user-phone"><i class="bi bi-telephone"></i> 138****5678</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 当前身份/服务 + 切换入口（一号多档案） -->
+        <div class="identity-bar" onclick="openSwitch()">
+            <div class="identity-icon"><i class="bi bi-fire"></i></div>
+            <div class="identity-info">
+                <div class="identity-label">当前身份 · 服务</div>
+                <div class="identity-name" id="curIdentityName">消防设施操作员（中级·监控）</div>
+                <div class="identity-meta" id="curIdentityMeta">冲刺班 · 待安排考试 · 有效期至 2026-12-31</div>
+            </div>
+            <div class="identity-switch"><i class="bi bi-arrow-left-right"></i> 切换</div>
+        </div>
+
+        <!-- 统计 -->
+        <div class="stats-row">
+            <div class="stat-item">
+                <div class="stat-value">2</div>
+                <div class="stat-label">在学课程</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value">156</div>
+                <div class="stat-label">学习时长(h)</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value">1</div>
+                <div class="stat-label">获得证书</div>
+            </div>
+        </div>
+
+        <!-- 我的服务 -->
+        <div class="menu-section">
+            <div class="menu-title">我的服务</div>
+            <div class="menu-item" onclick="location.href='student-service.html'">
+                <div class="menu-icon" style="background: #e3f2fd; color: #1976d2;"><i class="bi bi-grid-1x2"></i></div>
+                <div class="menu-text">我的服务</div>
+                <span class="menu-desc">权益 · 课程 · 约课剩 4/10 次</span>
+                <i class="bi bi-chevron-right menu-arrow"></i>
+            </div>
+            <div class="menu-item" onclick="location.href='student-doc.html'">
+                <div class="menu-icon" style="background: #fff3e0; color: #f57c00;"><i class="bi bi-folder2-open"></i></div>
+                <div class="menu-text">资料收集</div>
+                <span class="menu-desc">共 7 项 · 已通过 5</span>
+                <span class="menu-badge">2</span>
+                <i class="bi bi-chevron-right menu-arrow"></i>
+            </div>
+            <div class="menu-item" onclick="location.href='student-booking.html'">
+                <div class="menu-icon" style="background: #e8f5e9; color: #388e3c;"><i class="bi bi-calendar-check"></i></div>
+                <div class="menu-text">我的约课</div>
+                <span class="menu-desc">待签到 1</span>
+                <i class="bi bi-chevron-right menu-arrow"></i>
+            </div>
+            <div class="menu-item" onclick="location.href='student-progress.html'">
+                <div class="menu-icon" style="background: #ede7f6; color: #5e35b1;"><i class="bi bi-signpost-split"></i></div>
+                <div class="menu-text">学习报考进度</div>
+                <span class="menu-desc">第 4/8 段 · 待安排考试</span>
+                <i class="bi bi-chevron-right menu-arrow"></i>
+            </div>
+            <div class="menu-item" onclick="location.href='student-finance.html'">
+                <div class="menu-icon" style="background: #e0f7fa; color: #00838f;"><i class="bi bi-receipt"></i></div>
+                <div class="menu-text">我的发票</div>
+                <span class="menu-desc">剩余可开 ¥2,700</span>
+                <i class="bi bi-chevron-right menu-arrow"></i>
+            </div>
+            <div class="menu-item" onclick="location.href='student-message.html'">
+                <div class="menu-icon" style="background: #fce4ec; color: #c2185b;"><i class="bi bi-chat-left-dots"></i></div>
+                <div class="menu-text">消息通知</div>
+                <span class="menu-badge">5</span>
+                <i class="bi bi-chevron-right menu-arrow"></i>
+            </div>
+            <div class="menu-item disabled" onclick="showToast('推荐有礼即将上线，敬请期待')">
+                <div class="menu-icon" style="background: #f3e5f5; color: #8e24aa;"><i class="bi bi-gift"></i></div>
+                <div class="menu-text">推荐有礼</div>
+                <span class="menu-tag">待商务开放</span>
+                <i class="bi bi-chevron-right menu-arrow"></i>
+            </div>
+            <div class="menu-item" onclick="showToast('证书查询（原型演示）')">
+                <div class="menu-icon" style="background: #fff8e1; color: #f9a825;"><i class="bi bi-award"></i></div>
+                <div class="menu-text">证书查询</div>
+                <span class="menu-desc">1 本可查</span>
+                <i class="bi bi-chevron-right menu-arrow"></i>
+            </div>
+            <div class="menu-item" onclick="location.href='student-ai-assistant.html'">
+                <div class="menu-icon" style="background: #e8f0fe; color: #4A90E2;"><i class="bi bi-robot"></i></div>
+                <div class="menu-text">在线客服 / AI 助理</div>
+                <span class="menu-desc">7×24 在线</span>
+                <i class="bi bi-chevron-right menu-arrow"></i>
+            </div>
+        </div>
+
+        <!-- 其他 -->
+        <div class="menu-section">
+            <div class="menu-title">其他</div>
+            <div class="menu-item" onclick="showToast('设置（原型演示）')">
+                <div class="menu-icon" style="background: #eceff1; color: #546e7a;"><i class="bi bi-sliders"></i></div>
+                <div class="menu-text">设置</div>
+                <i class="bi bi-chevron-right menu-arrow"></i>
+            </div>
+            <div class="menu-item" onclick="showToast('隐私与授权（原型演示）')">
+                <div class="menu-icon" style="background: #e0f2f1; color: #00695c;"><i class="bi bi-shield-lock"></i></div>
+                <div class="menu-text">隐私与授权</div>
+                <i class="bi bi-chevron-right menu-arrow"></i>
+            </div>
+            <div class="menu-item" onclick="showToast('关于瀚联教育（原型演示）')">
+                <div class="menu-icon" style="background: #efebe9; color: #6d4c41;"><i class="bi bi-info-circle"></i></div>
+                <div class="menu-text">关于我们</div>
+                <span class="menu-desc">v1.0.0</span>
+                <i class="bi bi-chevron-right menu-arrow"></i>
+            </div>
+        </div>
+
+        <!-- 退出登录 -->
+        <div class="logout-btn" onclick="showToast('已退出登录（原型演示）')">退出登录</div>
+        <div class="footer-hint">重庆瀚联教育 · 消防考证服务平台</div>
+
+        <!-- 身份切换弹层（一号多档案） -->
+        <div class="overlay" id="switchOverlay" onclick="closeSwitch()"></div>
+        <div class="sheet" id="switchSheet">
+            <div class="sheet-handle"></div>
+            <div class="sheet-header">
+                <div class="sheet-title">切换身份 / 服务</div>
+                <div class="sheet-sub">同一手机号下检测到多个报名档案，请选择要办理的身份</div>
+            </div>
+            <!-- 档案集与 student-home.html 弹层完全一致；阶段标签统一取 8 段段名，交付状态另行小字标注 -->
+            <div class="sheet-list">
+                <div class="id-card active" onclick="selectIdentity(this, '消防设施操作员（中级·监控）', '冲刺班 · 待安排考试 · 有效期至 2026-12-31')">
+                    <div class="id-card-icon" style="background: #e3f2fd; color: #1976d2;"><i class="bi bi-fire"></i></div>
+                    <div class="id-card-info">
+                        <div class="id-card-name">张* · 消防设施操作员（中级·监控）<span class="id-tag-default">默认</span></div>
+                        <div class="id-card-meta">冲刺班 · 有效期至 2026-12-31</div>
+                        <span class="id-card-stage">待安排考试</span>
+                    </div>
+                    <i class="bi bi-check-circle-fill id-card-check"></i>
+                </div>
+                <div class="id-card" onclick="selectIdentity(this, '消防设施操作员（中级·维保）', '基础班 · 资料审核 · 有效期至 2027-06-30')">
+                    <div class="id-card-icon" style="background: #fff3e0; color: #f57c00;"><i class="bi bi-fire"></i></div>
+                    <div class="id-card-info">
+                        <div class="id-card-name">张* · 消防设施操作员（中级·维保）</div>
+                        <div class="id-card-meta">基础班 · 有效期至 2027-06-30</div>
+                        <span class="id-card-stage">资料审核</span>
+                        <span class="id-card-stage" style="background:#f1f5f9;color:#64748b;margin-left:4px;">交付状态：培训中（来源：教务排课）</span>
+                    </div>
+                    <i class="bi bi-circle id-card-check" style="color:#ddd;"></i>
+                </div>
+                <div class="id-card" onclick="selectIdentity(this, '注册安全工程师', '强化班 · 取证 · 有效期至 2026-09-30')">
+                    <div class="id-card-icon" style="background: #e8f5e9; color: #388e3c;"><i class="bi bi-shield-check"></i></div>
+                    <div class="id-card-info">
+                        <div class="id-card-name">张* · 注册安全工程师</div>
+                        <div class="id-card-meta">强化班 · 有效期至 2026-09-30</div>
+                        <span class="id-card-stage">取证</span>
+                    </div>
+                    <i class="bi bi-circle id-card-check" style="color:#ddd;"></i>
+                </div>
+            </div>
+        </div>
+
+        <!-- toast -->
+        <div class="toast-tip" id="toast"></div>
+
+        <!-- 底部 tab -->
+        <div class="tab-bar">
+            <div class="tab-item" onclick="location.href='student-home.html'"><i class="bi bi-house tab-icon"></i><div class="tab-label">首页</div></div>
+            <div class="tab-item" onclick="location.href='course-learn.html'"><i class="bi bi-book tab-icon"></i><div class="tab-label">课程</div></div>
+            <div class="tab-item" onclick="location.href='student-quiz-home.html'"><i class="bi bi-journal-check tab-icon"></i><div class="tab-label">题库</div></div>
+            <div class="tab-item" onclick="location.href='student-service.html'"><i class="bi bi-clipboard-check tab-icon"></i><div class="tab-label">服务</div></div>
+            <div class="tab-item active" onclick="location.href='student-profile.html'"><i class="bi bi-person tab-icon"></i><div class="tab-label">我的</div></div>
+        </div>
+    </div>
+
+    <script>
+        // 身份切换弹层
+        function openSwitch() {
+            document.getElementById('switchOverlay').classList.add('show');
+            setTimeout(function () { document.getElementById('switchSheet').classList.add('show'); }, 10);
+        }
+        function closeSwitch() {
+            document.getElementById('switchSheet').classList.remove('show');
+            setTimeout(function () { document.getElementById('switchOverlay').classList.remove('show'); }, 260);
+        }
+        function selectIdentity(el, name, meta) {
+            // 更新选中态
+            document.querySelectorAll('.id-card').forEach(function (c) {
+                c.classList.remove('active');
+                var ic = c.querySelector('.id-card-check');
+                ic.className = 'bi bi-circle id-card-check';
+                ic.style.color = '#ddd';
+            });
+            el.classList.add('active');
+            var checked = el.querySelector('.id-card-check');
+            checked.className = 'bi bi-check-circle-fill id-card-check';
+            checked.style.color = '#4A90E2';
+            // 更新顶部当前身份条
+            document.getElementById('curIdentityName').textContent = name;
+            document.getElementById('curIdentityMeta').textContent = meta;
+            closeSwitch();
+            showToast('已切换身份：' + name);
+        }
+        // toast
+        var toastTimer = null;
+        function showToast(text) {
+            var t = document.getElementById('toast');
+            t.textContent = text;
+            t.classList.add('show');
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(function () { t.classList.remove('show'); }, 1800);
+        }
+    </script>
+</body>
+</html>

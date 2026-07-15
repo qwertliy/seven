@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>优惠券管理</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+</head>
+<body style="background: #f5f7fa; padding: 16px;">
+    <div class="page-header">
+        <div class="page-title">优惠券管理</div>
+        <div class="page-actions">
+            <button class="btn btn-primary"><i class="bi bi-plus-lg"></i> 新增优惠券</button>
+        </div>
+    </div>
+
+    <div class="stats-row">
+        <div class="stat-card">
+            <div class="stat-value">25</div>
+            <div class="stat-label">优惠券总数</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">12</div>
+            <div class="stat-label">进行中</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">8</div>
+            <div class="stat-label">已发放</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">5</div>
+            <div class="stat-label">已过期</div>
+        </div>
+    </div>
+
+    <div class="filter-card">
+        <div class="filter-row">
+            <div class="filter-item">
+                <div class="filter-label">关键词</div>
+                <input type="text" class="filter-input" placeholder="优惠券名称">
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">优惠类型</div>
+                <select class="filter-select">
+                    <option value="">全部类型</option>
+                    <option>满减券</option>
+                    <option>折扣券</option>
+                    <option>代金券</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">状态</div>
+                <select class="filter-select">
+                    <option value="">全部状态</option>
+                    <option>进行中</option>
+                    <option>已过期</option>
+                    <option>已停用</option>
+                </select>
+            </div>
+            <div class="filter-item" style="flex-direction: row; gap: 8px; align-items: flex-end;">
+                <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                <button class="btn btn-secondary">重置</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="data-card">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th style="width: 40px;"><input type="checkbox" class="checkbox"></th>
+                    <th style="width: 150px;">优惠券名称</th>
+                    <th style="width: 100px;">优惠类型</th>
+                    <th style="width: 100px;">优惠金额</th>
+                    <th style="width: 100px;">使用门槛</th>
+                    <th style="width: 100px;">发放数量</th>
+                    <th style="width: 100px;">已使用</th>
+                    <th style="width: 80px;">状态</th>
+                    <th style="width: 140px;">有效期</th>
+                    <th style="width: 120px;">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>新用户专享券</td>
+                    <td><span class="status-tag status-info">满减券</span></td>
+                    <td style="color: #e74c3c; font-weight: 600;">¥100</td>
+                    <td>满¥1000可用</td>
+                    <td>500</td>
+                    <td>328</td>
+                    <td><span class="status-tag status-success">进行中</span></td>
+                    <td>2026-01-01 至 2026-06-30</td>
+                    <td>
+                        <button class="action-btn action-btn-secondary">编辑</button>
+                        <button class="action-btn action-btn-secondary">停用</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>消操课程专享</td>
+                    <td><span class="status-tag status-warning">折扣券</span></td>
+                    <td style="color: #e74c3c; font-weight: 600;">9折</td>
+                    <td>无门槛</td>
+                    <td>200</td>
+                    <td>156</td>
+                    <td><span class="status-tag status-success">进行中</span></td>
+                    <td>2026-03-01 至 2026-04-30</td>
+                    <td>
+                        <button class="action-btn action-btn-secondary">编辑</button>
+                        <button class="action-btn action-btn-secondary">停用</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>春节特惠券</td>
+                    <td><span class="status-tag status-success">代金券</span></td>
+                    <td style="color: #e74c3c; font-weight: 600;">¥200</td>
+                    <td>满¥2000可用</td>
+                    <td>100</td>
+                    <td>100</td>
+                    <td><span class="status-tag status-default">已过期</span></td>
+                    <td>2026-01-20 至 2026-02-20</td>
+                    <td>
+                        <button class="action-btn action-btn-secondary">详情</button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+        <div class="pagination-area">
+            <div class="pagination-info">共 <strong>25</strong> 条记录</div>
+            <div class="pagination-btns">
+                <button class="page-btn" disabled>上一页</button>
+                <button class="page-btn active">1</button>
+                <button class="page-btn">2</button>
+                <button class="page-btn">下一页</button>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

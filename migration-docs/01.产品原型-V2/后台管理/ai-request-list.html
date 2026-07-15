@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 请求处理队列</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .source-pill { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:10px; font-size:11px; }
+        .source-toc { background:#ede9fe; color:#7c3aed; }
+        .source-tob { background:#dbeafe; color:#2563eb; }
+        .conf-wrap { display:flex; align-items:center; gap:8px; }
+        .conf-bar { width:54px; height:6px; background:#e5e7eb; border-radius:3px; overflow:hidden; }
+        .conf-fill { height:100%; border-radius:3px; }
+        .ai-suggest { font-size:12px; color:#475569; line-height:1.4; }
+        .ai-suggest .ai-tag { color:#2563eb; font-weight:600; }
+        .req-summary { font-size:13px; }
+        .req-summary .req-meta { font-size:11px; color:#94a3b8; margin-top:2px; }
+        /* 处理弹窗 */
+        .modal-content.lg { max-width:720px; }
+        .panel-box { background:#f8fafc; border:1px solid #eef2f7; border-radius:8px; padding:12px 14px; margin-bottom:12px; }
+        .panel-box h6 { font-size:12px; color:#64748b; margin-bottom:8px; font-weight:600; display:flex; align-items:center; gap:6px; }
+        .ai-reason { background:#eff6ff; border:1px solid #dbeafe; border-radius:8px; padding:12px 14px; margin-bottom:12px; }
+        .ai-reason .label { font-size:11px; color:#2563eb; font-weight:600; margin-bottom:4px; display:flex; align-items:center; gap:6px; }
+        .suggest-action { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+        .kv { display:grid; grid-template-columns:repeat(2,1fr); gap:8px 16px; }
+        .kv .k { font-size:11px; color:#94a3b8; }
+        .kv .v { font-size:13px; color:#1a1f36; }
+        .tl { position:relative; padding-left:18px; }
+        .tl::before { content:''; position:absolute; left:5px; top:2px; bottom:2px; width:2px; background:#e5e7eb; }
+        .tl-item { position:relative; margin-bottom:10px; font-size:12px; }
+        .tl-item::before { content:''; position:absolute; left:-16px; top:3px; width:9px; height:9px; border-radius:50%; background:var(--primary-color); border:2px solid #fff; }
+        .tl-item .t { color:#94a3b8; font-size:11px; }
+        .warn-row { background:#fff7ed !important; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">AI 请求处理队列</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary" onclick="toast('已导出当前队列')"><i class="bi bi-download"></i> 导出</button>
+                <button class="btn btn-secondary" onclick="toast('知识源配置为原型占位')"><i class="bi bi-journal-text"></i> 知识源配置</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">62</div>
+                <div class="stat-label">今日新增请求</div>
+                <div class="stat-change up"><i class="bi bi-arrow-up"></i> 较昨日 +9</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" style="color:#d97706;">18</div>
+                <div class="stat-label">待处理</div>
+                <div class="stat-change down">其中超时 4 条</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" style="color:#dc2626;">7</div>
+                <div class="stat-label">AI 低置信度 / 已转人工</div>
+                <div class="stat-change">需人工确认</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" style="color:#16a34a;">71%</div>
+                <div class="stat-label">AI 自动解决率</div>
+                <div class="stat-change up"><i class="bi bi-arrow-up"></i> 较上周 +5%</div>
+            </div>
+        </div>
+
+        <div class="tab-nav">
+            <div class="tab-item active" onclick="switchTab(this,'all')">全部 <span class="status-tag status-default" style="margin-left:4px;">62</span></div>
+            <div class="tab-item" onclick="switchTab(this,'pending')">待处理 <span class="status-tag status-warning" style="margin-left:4px;">18</span></div>
+            <div class="tab-item" onclick="switchTab(this,'doing')">处理中 <span class="status-tag status-info" style="margin-left:4px;">9</span></div>
+            <div class="tab-item" onclick="switchTab(this,'human')">已转人工 <span class="status-tag status-danger" style="margin-left:4px;">7</span></div>
+            <div class="tab-item" onclick="switchTab(this,'done')">已完成 <span class="status-tag status-success" style="margin-left:4px;">28</span></div>
+        </div>
+
+        <div class="filter-card" style="border-radius:0 0 8px 8px;">
+            <div class="filter-row">
+                <div class="filter-item">
+                    <div class="filter-label">关键词</div>
+                    <input type="text" class="filter-input" placeholder="请求编号/学员/老师">
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">请求类型</div>
+                    <select class="filter-select">
+                        <option>全部类型</option>
+                        <option>报名/考试进度</option>
+                        <option>资料补交</option>
+                        <option>约课请求</option>
+                        <option>发票/订单</option>
+                        <option>退款咨询</option>
+                        <option>流程答疑（老师）</option>
+                        <option>异常处理（老师）</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">来源</div>
+                    <select class="filter-select">
+                        <option>全部来源</option>
+                        <option>学员端 AI（ToC）</option>
+                        <option>老师/后台 AI（ToB）</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">AI 置信度</div>
+                    <select class="filter-select">
+                        <option>全部</option>
+                        <option>高（≥80%）</option>
+                        <option>中（60-80%）</option>
+                        <option>低（&lt;60%，建议转人工）</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">负责人</div>
+                    <select class="filter-select">
+                        <option>全部</option>
+                        <option>未分配</option>
+                        <option>教务-王老师</option>
+                        <option>教务-李老师</option>
+                        <option>财务-赵老师</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-primary"><i class="bi bi-search"></i> 搜索</button>
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-secondary" onclick="toast('已重置筛选条件')">重置</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="data-card">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" class="checkbox"></th>
+                        <th>请求编号</th>
+                        <th>类型 / 来源</th>
+                        <th>发起人</th>
+                        <th>请求摘要</th>
+                        <th>AI 理解与建议</th>
+                        <th>AI 置信度</th>
+                        <th>状态</th>
+                        <th>负责人</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>AIR2606150018</td>
+                        <td>
+                            <div><span class="status-tag status-warning">资料补交</span></div>
+                            <span class="source-pill source-toc"><i class="bi bi-person"></i> 学员端</span>
+                        </td>
+                        <td><div style="font-weight:500;">张三</div><div style="font-size:12px;color:#666;">消操中级</div></td>
+                        <td><div class="req-summary">上传了身份证照片，问还差什么材料<div class="req-meta">关联订单 SO2606**021</div></div></td>
+                        <td><div class="ai-suggest"><span class="ai-tag">建议：</span>识别为报名材料补交，缺「学历证明」「2寸白底照」，可生成资料补交单并提醒。</div></td>
+                        <td><div class="conf-wrap"><div class="conf-bar"><div class="conf-fill" style="width:88%;background:#16a34a;"></div></div><span style="color:#16a34a;font-weight:600;">88%</span></div></td>
+                        <td><span class="status-tag status-warning">待处理</span></td>
+                        <td>未分配</td>
+                        <td><button class="btn btn-sm btn-primary" onclick="openHandle('AIR2606150018')">处理</button> <button class="btn btn-sm btn-secondary" onclick="parent.loadPage('ai-request-detail.html','AI 请求详情')">详情</button></td>
+                    </tr>
+                    <tr class="warn-row">
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>AIR2606150015</td>
+                        <td>
+                            <div><span class="status-tag status-danger">退款咨询</span></div>
+                            <span class="source-pill source-toc"><i class="bi bi-person"></i> 学员端</span>
+                        </td>
+                        <td><div style="font-weight:500;">李四</div><div style="font-size:12px;color:#666;">注安</div></td>
+                        <td><div class="req-summary">报名失败想退全款，情绪较激动<div class="req-meta">涉及金额 ¥3,500 · 敏感</div></div></td>
+                        <td><div class="ai-suggest"><span class="ai-tag" style="color:#dc2626;">低置信：</span>涉及退款与费用规则，已自动转人工，AI 仅提供退款政策摘要参考。</div></td>
+                        <td><div class="conf-wrap"><div class="conf-bar"><div class="conf-fill" style="width:42%;background:#ef4444;"></div></div><span style="color:#ef4444;font-weight:600;">42%</span></div></td>
+                        <td><span class="status-tag status-danger">已转人工</span></td>
+                        <td>财务-赵老师</td>
+                        <td><button class="btn btn-sm btn-secondary" onclick="openHandle('AIR2606150015')">查看</button> <button class="btn btn-sm btn-secondary" onclick="parent.loadPage('ai-request-detail.html','AI 请求详情')">详情</button></td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>AIR2606150012</td>
+                        <td>
+                            <div><span class="status-tag status-info">约课请求</span></div>
+                            <span class="source-pill source-toc"><i class="bi bi-person"></i> 学员端</span>
+                        </td>
+                        <td><div style="font-weight:500;">王五</div><div style="font-size:12px;color:#666;">消操中级维保</div></td>
+                        <td><div class="req-summary">想约本周六的线下实操课<div class="req-meta">剩余实操权益 2 次</div></div></td>
+                        <td><div class="ai-suggest"><span class="ai-tag">建议：</span>权益充足且周六巴南校区有名额，可直接生成预约待确认。</div></td>
+                        <td><div class="conf-wrap"><div class="conf-bar"><div class="conf-fill" style="width:91%;background:#16a34a;"></div></div><span style="color:#16a34a;font-weight:600;">91%</span></div></td>
+                        <td><span class="status-tag status-info">处理中</span></td>
+                        <td>教务-王老师</td>
+                        <td><button class="btn btn-sm btn-primary" onclick="openHandle('AIR2606150012')">处理</button> <button class="btn btn-sm btn-secondary" onclick="parent.loadPage('ai-request-detail.html','AI 请求详情')">详情</button></td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>AIR2606150009</td>
+                        <td>
+                            <div><span class="status-tag status-default">流程答疑</span></div>
+                            <span class="source-pill source-tob"><i class="bi bi-mortarboard"></i> 老师端</span>
+                        </td>
+                        <td><div style="font-weight:500;">王老师</div><div style="font-size:12px;color:#666;">教务</div></td>
+                        <td><div class="req-summary">消操中级报名材料怎么核对？<div class="req-meta">知识库问答</div></div></td>
+                        <td><div class="ai-suggest"><span class="ai-tag">已回答：</span>引用《消操中级报名材料清单 v3》，列出 6 项必交材料与审核要点。</div></td>
+                        <td><div class="conf-wrap"><div class="conf-bar"><div class="conf-fill" style="width:95%;background:#16a34a;"></div></div><span style="color:#16a34a;font-weight:600;">95%</span></div></td>
+                        <td><span class="status-tag status-success">已完成</span></td>
+                        <td>AI 自动</td>
+                        <td><button class="btn btn-sm btn-secondary" onclick="openHandle('AIR2606150009')">查看</button> <button class="btn btn-sm btn-secondary" onclick="parent.loadPage('ai-request-detail.html','AI 请求详情')">详情</button></td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>AIR2606150007</td>
+                        <td>
+                            <div><span class="status-tag status-default">异常处理</span></div>
+                            <span class="source-pill source-tob"><i class="bi bi-mortarboard"></i> 老师端</span>
+                        </td>
+                        <td><div style="font-weight:500;">李老师</div><div style="font-size:12px;color:#666;">教务</div></td>
+                        <td><div class="req-summary">这批 9 个学员资料退回怎么批量催办？<div class="req-meta">同节点学员</div></div></td>
+                        <td><div class="ai-suggest"><span class="ai-tag">建议：</span>生成批量催办（9 人），并给出每人缺失材料明细，可一键发送提醒。</div></td>
+                        <td><div class="conf-wrap"><div class="conf-bar"><div class="conf-fill" style="width:84%;background:#16a34a;"></div></div><span style="color:#16a34a;font-weight:600;">84%</span></div></td>
+                        <td><span class="status-tag status-warning">待处理</span></td>
+                        <td>李老师</td>
+                        <td><button class="btn btn-sm btn-primary" onclick="openHandle('AIR2606150007')">处理</button> <button class="btn btn-sm btn-secondary" onclick="parent.loadPage('ai-request-detail.html','AI 请求详情')">详情</button></td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>AIR2606150003</td>
+                        <td>
+                            <div><span class="status-tag status-success">报名/考试进度</span></div>
+                            <span class="source-pill source-toc"><i class="bi bi-person"></i> 学员端</span>
+                        </td>
+                        <td><div style="font-weight:500;">钱七</div><div style="font-size:12px;color:#666;">消操中级</div></td>
+                        <td><div class="req-summary">我现在到哪一步了？什么时候考试？<div class="req-meta">进度查询</div></div></td>
+                        <td><div class="ai-suggest"><span class="ai-tag">已回答：</span>当前「入围确认」节点，考试预计 7 月中旬，待鉴定站名单下达后通知。</div></td>
+                        <td><div class="conf-wrap"><div class="conf-bar"><div class="conf-fill" style="width:93%;background:#16a34a;"></div></div><span style="color:#16a34a;font-weight:600;">93%</span></div></td>
+                        <td><span class="status-tag status-success">已完成</span></td>
+                        <td>AI 自动</td>
+                        <td><button class="btn btn-sm btn-secondary" onclick="openHandle('AIR2606150003')">查看</button> <button class="btn btn-sm btn-secondary" onclick="parent.loadPage('ai-request-detail.html','AI 请求详情')">详情</button></td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="pagination-area">
+                <div class="pagination-info"><span>共 62 条记录</span><select class="page-size-select"><option>每页20条</option><option>每页50条</option></select></div>
+                <div class="pagination-btns">
+                    <button class="page-btn" disabled>上一页</button>
+                    <button class="page-btn active">1</button>
+                    <button class="page-btn">2</button>
+                    <button class="page-btn">3</button>
+                    <button class="page-btn">下一页</button>
+                </div>
+            </div>
+        </div>
+        <p style="font-size:12px;color:#94a3b8;margin-top:12px;">
+            <i class="bi bi-info-circle"></i> 原型说明：本页是 AI 助理产生的「请求 / 资料 / 待办」统一处理队列。AI 负责理解请求、给出建议动作并标注置信度；低置信度、退款、费用、节点强制跳转等敏感动作自动转人工。真实接入需配置知识源（教务流程 / 财务规则 / 产品SKU / FAQ / 历史处理记录）与可执行动作白名单。
+        </p>
+    </div>
+
+    <!-- 处理弹窗 -->
+    <div class="modal-overlay" id="handleModal" style="display:none;">
+        <div class="modal-content lg">
+            <div class="modal-header">
+                <div class="modal-title">处理 AI 请求 · <span id="reqId">AIR2606150018</span></div>
+                <button class="modal-close" onclick="closeHandle()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="panel-box">
+                    <h6><i class="bi bi-chat-left-quote"></i> 原始请求</h6>
+                    <div style="font-size:13px;">学员「张三」上传了一张身份证照片，并提问：<b>"我还差什么材料？"</b></div>
+                    <div class="kv" style="margin-top:10px;">
+                        <div><div class="k">来源</div><div class="v">学员端 AI（ToC）</div></div>
+                        <div><div class="k">关联订单</div><div class="v">SO2606**021 · 消操中级冲刺班</div></div>
+                        <div><div class="k">所属工种</div><div class="v">消防设施操作员（中级）</div></div>
+                        <div><div class="k">当前生命周期节点</div><div class="v">资料收集</div></div>
+                    </div>
+                </div>
+
+                <div class="ai-reason">
+                    <div class="label"><i class="bi bi-robot"></i> AI 理解与建议（置信度 88%）</div>
+                    <div style="font-size:13px;line-height:1.6;">
+                        识别为<b>报名资料补交</b>请求。比对《消操中级报名材料清单》，该学员已交：身份证、报名表；
+                        仍缺：<b>学历证明</b>、<b>2寸白底证件照</b>。建议生成资料补交单并向学员发送缺失材料提醒。
+                    </div>
+                    <div class="suggest-action">
+                        <button class="btn btn-sm btn-primary" onclick="toast('已生成资料补交单并提醒学员')"><i class="bi bi-check2-circle"></i> 采纳并执行</button>
+                        <button class="btn btn-sm btn-secondary" onclick="toast('已转人工，分配给教务-王老师')"><i class="bi bi-person-up"></i> 转人工处理</button>
+                        <button class="btn btn-sm btn-secondary" onclick="toast('已忽略该建议')"><i class="bi bi-x-circle"></i> 拒绝建议</button>
+                    </div>
+                </div>
+
+                <div class="panel-box">
+                    <h6><i class="bi bi-paperclip"></i> 附件与材料核对</h6>
+                    <div class="kv">
+                        <div><div class="k">身份证</div><div class="v" style="color:#16a34a;">已上传 · 已识别</div></div>
+                        <div><div class="k">报名表</div><div class="v" style="color:#16a34a;">已交</div></div>
+                        <div><div class="k">学历证明</div><div class="v" style="color:#dc2626;">缺失</div></div>
+                        <div><div class="k">2寸白底照</div><div class="v" style="color:#dc2626;">缺失</div></div>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">处理备注</label>
+                    <textarea class="form-control form-textarea" placeholder="补充说明、与学员沟通要点等（采纳 AI 建议时可留空）"></textarea>
+                </div>
+
+                <div class="panel-box" style="margin-bottom:0;">
+                    <h6><i class="bi bi-clock-history"></i> 处理 / 审计日志</h6>
+                    <div class="tl">
+                        <div class="tl-item"><div>学员通过学员端 AI 发起资料咨询并上传身份证</div><div class="t">今天 09:12</div></div>
+                        <div class="tl-item"><div>AI 识别请求类型=资料补交，比对材料清单，置信度 88%</div><div class="t">今天 09:12</div></div>
+                        <div class="tl-item"><div>进入待处理队列，等待教务采纳或转人工</div><div class="t">今天 09:12</div></div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <a style="margin-right:auto; align-self:center; font-size:13px; color:var(--primary-color); cursor:pointer;" onclick="closeHandle();parent.loadPage('ai-request-detail.html','AI 请求详情')"><i class="bi bi-box-arrow-up-right"></i> 查看完整详情</a>
+                <button class="btn btn-secondary" onclick="closeHandle()">关闭</button>
+                <button class="btn btn-primary" onclick="toast('已保存处理结果');closeHandle()">保存处理结果</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" style="display:none;position:fixed;bottom:32px;left:50%;transform:translateX(-50%);background:#1a1f36;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;z-index:2000;box-shadow:0 8px 24px rgba(0,0,0,0.2);"></div>
+
+    <script>
+        function switchTab(el, key){ document.querySelectorAll('.tab-item').forEach(t=>t.classList.remove('active')); el.classList.add('active'); }
+        function openHandle(id){ document.getElementById('reqId').textContent=id; document.getElementById('handleModal').style.display='flex'; }
+        function closeHandle(){ document.getElementById('handleModal').style.display='none'; }
+        let toastTimer;
+        function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.style.display='none',1800); }
+    </script>
+</body>
+</html>

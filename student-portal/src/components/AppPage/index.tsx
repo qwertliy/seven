@@ -1,30 +1,31 @@
-import { ChevronLeft } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Button, Text, View } from "@tarojs/components";
+import { navigateBack } from "@/utils/platform";
 
 type AppPageProps = {
   children: React.ReactNode;
   className?: string;
   showBack?: boolean;
   title?: string;
+  backFallbackUrl?: string;
 };
 
-function AppPage({ children, className = "", showBack = true, title }: AppPageProps) {
-  const navigate = useNavigate();
+/** Render the shared mobile page frame across H5 and WeChat mini program. */
+function AppPage({ children, className = "", showBack = true, title, backFallbackUrl }: AppPageProps) {
   return (
-    <div className={`app-shell ${className}`}>
-      <main className="phone-frame">
+    <View className={`app-shell ${className}`}>
+      <View className="phone-frame">
         {showBack ? (
-          <header className="mobile-nav">
-            <button className="icon-button" type="button" onClick={() => navigate(-1)} aria-label="返回">
-              <ChevronLeft size={24} strokeWidth={2.2} />
-            </button>
-            {title ? <strong>{title}</strong> : null}
-            <span aria-hidden="true" />
-          </header>
+          <View className="mobile-nav">
+            <Button className="icon-button" onClick={() => navigateBack(backFallbackUrl)} aria-label="返回">
+              <Text className="icon-text">‹</Text>
+            </Button>
+            {title ? <Text className="mobile-nav-title">{title}</Text> : <Text />}
+            <View className="mobile-nav-spacer" />
+          </View>
         ) : null}
         {children}
-      </main>
-    </div>
+      </View>
+    </View>
   );
 }
 

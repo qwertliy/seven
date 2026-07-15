@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>试卷详情/组卷</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        /* 面包屑 + 返回（对齐全局标准一） */
+        .breadcrumb-bar { display:flex; align-items:center; gap:10px; font-size:13px; color:#94a3b8; margin-bottom:12px; }
+        .breadcrumb-bar .bc-link { color:#64748b; cursor:pointer; }
+        .breadcrumb-bar .bc-link:hover { color:var(--primary-color); }
+        .breadcrumb-bar .bc-cur { color:#1a1f36; font-weight:600; }
+        .back-btn { display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border:1px solid var(--border-color); background:#fff; border-radius:6px; font-size:13px; color:#475569; cursor:pointer; }
+        .back-btn:hover { border-color:var(--primary-color); color:var(--primary-color); }
+        /* 组卷区 tab 面板 */
+        .assemble-pane { display:none; }
+        .assemble-pane.active { display:block; }
+        /* 手动选题表格：材料题父/子题 */
+        .row-material-parent { background:#f8fafc; }
+        .row-material-child td { background:#fbfdff; }
+        .child-indent { display:inline-flex; align-items:center; gap:6px; color:#64748b; }
+        .child-indent .arrow { color:#94a3b8; font-size:12px; }
+        .material-badge { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:10px; font-size:11px; background:#ede9fe; color:#7c3aed; white-space:nowrap; }
+        /* 知识点多选 chips */
+        .kp-chips { display:flex; flex-wrap:wrap; gap:8px; }
+        .kp-chip { display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border:1px solid var(--border-color); border-radius:16px; font-size:13px; color:#475569; cursor:pointer; background:#fff; }
+        .kp-chip.selected { border-color:var(--primary-color); background:#eef2ff; color:var(--primary-color); font-weight:500; }
+        /* 比例输入行 */
+        .ratio-row { display:flex; flex-wrap:wrap; gap:12px; }
+        .ratio-item { display:flex; align-items:center; gap:6px; font-size:13px; color:#475569; }
+        .ratio-item input { width:64px; padding:6px 8px; border:1px solid var(--border-color); border-radius:6px; font-size:13px; text-align:right; }
+        /* 底部总分校验条 */
+        .score-check-bar { background:#fff; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,0.05); padding:14px 20px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-top:16px; }
+        .score-check-error { display:flex; align-items:flex-start; gap:8px; font-size:13px; color:#dc2626; line-height:1.6; flex:1; min-width:280px; }
+        .score-check-error .err-code { font-family:monospace; font-weight:700; background:#fee2e2; padding:1px 6px; border-radius:4px; }
+        .publish-hint { font-size:12px; color:#94a3b8; margin-top:6px; }
+        /* toast */
+        .toast-tip { display:none; position:fixed; top:20px; left:50%; transform:translateX(-50%); background:#1a1f36; color:#fff; padding:10px 18px; border-radius:8px; font-size:13px; z-index:2000; }
+        /* 开关 */
+        .switch-row { display:flex; align-items:center; gap:10px; font-size:13px; color:#475569; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+
+        <!-- 面包屑（全局标准一：可点回溯） -->
+        <div class="breadcrumb-bar">
+            <span class="bc-link" onclick="parent.loadPage('exam-paper-list.html','试卷管理')">试卷管理</span>
+            <i class="bi bi-chevron-right" style="font-size:11px;"></i>
+            <span class="bc-cur">试卷详情/组卷</span>
+        </div>
+
+        <!-- 页面头部：返回 + 标题 -->
+        <div class="page-header">
+            <div style="display:flex; align-items:center; gap:14px;">
+                <button class="back-btn" onclick="parent.loadPage('exam-paper-list.html','试卷管理')"><i class="bi bi-arrow-left"></i> 返回</button>
+                <div>
+                    <div class="page-title" style="margin-bottom:2px;">试卷详情 · 消操中级监控·综合模考卷二</div>
+                    <div style="font-size:12px; color:#94a3b8; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <span>P20260329006</span>
+                        <span class="status-tag status-default" style="padding:2px 8px; font-size:11px;">草稿</span>
+                        <span>组卷方式：手动选题</span>
+                        <span>·</span>
+                        <span>版本：—（发布后 v1）</span>
+                        <span>·</span>
+                        <span>状态流转：草稿 → 待发布 → 已发布 → 已下架</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 区块一：试卷基本信息 -->
+        <div class="detail-card">
+            <div class="detail-header">
+                <div class="detail-title"><i class="bi bi-file-earmark-text"></i> 试卷基本信息</div>
+            </div>
+            <div class="detail-body">
+                <div class="row g-3">
+                    <div class="col-lg-4">
+                        <div class="form-group">
+                            <label class="form-label">试卷名称 <span class="required">*</span></label>
+                            <input type="text" class="form-control" value="消操中级监控·综合模考卷二">
+                        </div>
+                    </div>
+                    <div class="col-lg-4">
+                        <div class="form-group">
+                            <label class="form-label">试卷类型 <span class="required">*</span></label>
+                            <select class="form-control">
+                                <option>章节测验</option>
+                                <option>专项练习</option>
+                                <option>真题模拟</option>
+                                <option selected>综合模考</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-lg-4">
+                        <div class="form-group">
+                            <label class="form-label">适用证书方向 <span class="required">*</span></label>
+                            <select class="form-control">
+                                <option selected>消防设施操作员（中级·监控方向）</option>
+                                <option>消防设施操作员（中级·维保方向）</option>
+                                <option>注册安全工程师</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-lg-3">
+                        <div class="form-group">
+                            <label class="form-label">总分 <span class="required">*</span></label>
+                            <input type="number" class="form-control" value="100">
+                        </div>
+                    </div>
+                    <div class="col-lg-3">
+                        <div class="form-group">
+                            <label class="form-label">及格分 <span class="required">*</span></label>
+                            <input type="number" class="form-control" value="70">
+                            <div class="publish-hint">须 ≤ 总分</div>
+                        </div>
+                    </div>
+                    <div class="col-lg-2">
+                        <div class="form-group">
+                            <label class="form-label">时长（分钟）<span class="required">*</span></label>
+                            <input type="number" class="form-control" value="120">
+                        </div>
+                    </div>
+                    <div class="col-lg-2">
+                        <div class="form-group">
+                            <label class="form-label">版本</label>
+                            <input type="text" class="form-control" value="—（发布后 v1）" readonly style="background:#f8fafc;">
+                        </div>
+                    </div>
+                    <div class="col-lg-2">
+                        <div class="form-group">
+                            <label class="form-label">状态</label>
+                            <input type="text" class="form-control" value="草稿" readonly style="background:#f8fafc;">
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 区块二：组卷（手动选题 / 规则组卷 双模式） -->
+        <div class="tab-nav">
+            <div class="tab-item active" id="tabManual" onclick="switchAssemble('manual')"><i class="bi bi-hand-index"></i> 手动选题</div>
+            <div class="tab-item" id="tabRule" onclick="switchAssemble('rule')"><i class="bi bi-sliders"></i> 规则组卷</div>
+        </div>
+
+        <!-- 模式A：手动选题 -->
+        <div class="assemble-pane active" id="paneManual">
+            <div class="data-card" style="border-radius:0 0 8px 8px;">
+                <div style="padding:14px 20px; border-bottom:1px solid #f0f0f0; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+                    <div style="font-size:13px; color:#475569;">
+                        从题库勾选题目组卷；<b>材料题（复合题）勾选父题后自动展开「父题占位 + 子题」入卷</b>，父题占位 0 分、仅承载共享材料，子题逐条计分。
+                    </div>
+                    <div style="display:flex; gap:8px;">
+                        <select class="filter-select" style="width:auto;">
+                            <option selected>中级监控冲刺题库</option>
+                            <option>中级监控基础题库</option>
+                            <option>中级维保基础题库</option>
+                        </select>
+                        <button class="btn btn-sm btn-secondary" onclick="toast('已从题库筛选题目（示意）')"><i class="bi bi-funnel"></i> 筛选题目</button>
+                    </div>
+                </div>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th style="width:40px;"><input type="checkbox" class="checkbox" checked></th>
+                            <th>题目ID</th>
+                            <th>题型</th>
+                            <th>题干摘要</th>
+                            <th>知识点</th>
+                            <th>难度</th>
+                            <th>本卷分值</th>
+                            <th>题目版本</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><input type="checkbox" class="checkbox" checked></td>
+                            <td>Q-SC-1024</td>
+                            <td><span class="status-tag status-info">单选</span></td>
+                            <td>火灾自动报警系统由触发装置、火灾报警装置……组成，下列说法正确的是</td>
+                            <td>火灾自动报警系统</td>
+                            <td>易</td>
+                            <td>1分</td>
+                            <td>v2</td>
+                        </tr>
+                        <tr>
+                            <td><input type="checkbox" class="checkbox" checked></td>
+                            <td>Q-MC-0311</td>
+                            <td><span class="status-tag status-info">多选</span></td>
+                            <td>消防联动控制器实现自动喷水灭火系统联动时，需满足的条件包括</td>
+                            <td>消防联动控制</td>
+                            <td>中</td>
+                            <td>2分</td>
+                            <td>v1</td>
+                        </tr>
+                        <tr>
+                            <td><input type="checkbox" class="checkbox" checked></td>
+                            <td>Q-TF-0208</td>
+                            <td><span class="status-tag status-default">判断</span></td>
+                            <td>末端试水装置试水时，压力表读数应不小于 0.05MPa</td>
+                            <td>自动喷水灭火系统</td>
+                            <td>易</td>
+                            <td>2分</td>
+                            <td>v1</td>
+                        </tr>
+                        <tr>
+                            <td><input type="checkbox" class="checkbox" checked></td>
+                            <td>Q-OR-0031</td>
+                            <td><span class="status-tag status-warning">口述</span></td>
+                            <td>报警阀组识别（口述模拟）：说出湿式报警阀组各组件名称与作用</td>
+                            <td>自动喷水灭火系统</td>
+                            <td>中</td>
+                            <td>10分</td>
+                            <td>v3</td>
+                        </tr>
+                        <tr class="row-material-parent">
+                            <td><input type="checkbox" class="checkbox" checked></td>
+                            <td>Q-MA-0007</td>
+                            <td><span class="material-badge"><i class="bi bi-diagram-3"></i> 材料题·父题</span></td>
+                            <td>【共享材料】某高层建筑湿式自动喷水灭火系统联动调试记录（图纸 + 调试数据）<span class="material-badge" style="margin-left:8px;">父题占位 0 分 · 自动展开 2 子题</span></td>
+                            <td>自动喷水灭火系统</td>
+                            <td>中</td>
+                            <td>0分（占位）</td>
+                            <td>v2</td>
+                        </tr>
+                        <tr class="row-material-child">
+                            <td></td>
+                            <td><span class="child-indent"><span class="arrow">↳</span>Q-MA-0007-1</span></td>
+                            <td><span class="status-tag status-default">子题·简答</span></td>
+                            <td>依据材料指出湿式报警阀组的组件构成，并说明水力警铃动作条件</td>
+                            <td>自动喷水灭火系统</td>
+                            <td>中</td>
+                            <td>8分</td>
+                            <td>v2</td>
+                        </tr>
+                        <tr class="row-material-child">
+                            <td></td>
+                            <td><span class="child-indent"><span class="arrow">↳</span>Q-MA-0007-2</span></td>
+                            <td><span class="status-tag status-default">子题·简答</span></td>
+                            <td>依据材料写出末端试水阀试水与复位的操作要点及注意事项</td>
+                            <td>自动喷水灭火系统</td>
+                            <td>难</td>
+                            <td>8分</td>
+                            <td>v2</td>
+                        </tr>
+                        <tr>
+                            <td><input type="checkbox" class="checkbox"></td>
+                            <td>Q-SC-1188</td>
+                            <td><span class="status-tag status-info">单选</span></td>
+                            <td>消防控制室值班人员发现火灾报警信号后，首先应当</td>
+                            <td>消防控制室管理</td>
+                            <td>易</td>
+                            <td>1分</td>
+                            <td>v1</td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div style="padding:12px 20px; border-top:1px solid #f0f0f0; font-size:13px; color:#475569; display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+                    <span>已选 <b>48</b> 题（单选30 · 多选10 · 判断5 · 口述2 · 材料题1，材料题自动展开 2 子题），上表为部分示意</span>
+                    <span>Σ子题/独立题分值 = <b style="color:#dc2626;">96 分</b>（材料题父题占位 0 分不计）</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 模式B：规则组卷 -->
+        <div class="assemble-pane" id="paneRule">
+            <div class="detail-card" style="border-radius:0 0 8px 8px; margin-bottom:0;">
+                <div class="detail-body">
+                    <div class="row g-3">
+                        <div class="col-lg-4">
+                            <div class="form-group">
+                                <label class="form-label">题库范围 <span class="required">*</span></label>
+                                <select class="form-control">
+                                    <option selected>中级监控冲刺题库</option>
+                                    <option>中级监控基础题库</option>
+                                    <option>中级维保基础题库</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-lg-8">
+                            <div class="form-group">
+                                <label class="form-label">知识点范围（多选）<span class="required">*</span></label>
+                                <div class="kp-chips">
+                                    <span class="kp-chip selected"><i class="bi bi-check-lg"></i> 火灾自动报警系统</span>
+                                    <span class="kp-chip selected"><i class="bi bi-check-lg"></i> 自动喷水灭火系统</span>
+                                    <span class="kp-chip selected"><i class="bi bi-check-lg"></i> 消防联动控制</span>
+                                    <span class="kp-chip">防排烟系统</span>
+                                    <span class="kp-chip">气体灭火系统</span>
+                                    <span class="kp-chip">消防控制室管理</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-lg-6">
+                            <div class="form-group">
+                                <label class="form-label">题型比例（%）<span class="required">*</span></label>
+                                <div class="ratio-row">
+                                    <span class="ratio-item">单选 <input type="number" value="60"></span>
+                                    <span class="ratio-item">多选 <input type="number" value="20"></span>
+                                    <span class="ratio-item">判断 <input type="number" value="10"></span>
+                                    <span class="ratio-item">口述 <input type="number" value="10"></span>
+                                </div>
+                                <div class="publish-hint">合计须 = 100%</div>
+                            </div>
+                        </div>
+                        <div class="col-lg-4">
+                            <div class="form-group">
+                                <label class="form-label">难度比例（%）<span class="required">*</span></label>
+                                <div class="ratio-row">
+                                    <span class="ratio-item">易 <input type="number" value="30"></span>
+                                    <span class="ratio-item">中 <input type="number" value="50"></span>
+                                    <span class="ratio-item">难 <input type="number" value="20"></span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-lg-2">
+                            <div class="form-group">
+                                <label class="form-label">题量 <span class="required">*</span></label>
+                                <input type="number" class="form-control" value="50">
+                            </div>
+                        </div>
+                        <div class="col-lg-6">
+                            <div class="form-group">
+                                <label class="form-label">排除近期已做</label>
+                                <div class="switch-row">
+                                    <div class="form-check form-switch m-0">
+                                        <input class="form-check-input" type="checkbox" checked>
+                                    </div>
+                                    <span>开启后，抽题时排除该方向学员近 30 天已做过的题目</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-lg-6" style="display:flex; align-items:flex-end; justify-content:flex-end;">
+                            <button class="btn btn-primary" onclick="toast('已按规则抽题生成预览（示意）')"><i class="bi bi-magic"></i> 按规则抽题预览</button>
+                        </div>
+                    </div>
+                    <div style="margin-top:8px; padding:10px 14px; background:#f8fafc; border:1px solid #eef2f7; border-radius:8px; font-size:12px; color:#64748b; line-height:1.7;">
+                        说明：规则组卷为<b>一次性抽题</b>——按上述条件抽定题目清单后即固定，不做逐次随机；规则抽中材料题时按一个整体单元占用题量并自动展开父占位 + 子题。若符合条件的可抽题不足，将给出提示并建议放宽知识点/难度条件。
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 底部：总分校验条 + 保存草稿/发布 -->
+        <div class="score-check-bar">
+            <div class="score-check-error">
+                <i class="bi bi-exclamation-triangle-fill" style="margin-top:2px;"></i>
+                <div>
+                    总分校验未通过 <span class="err-code">E_SCORE_SUM_MISMATCH</span>：试卷总分 <b>100 分</b> ≠ Σ子题/独立题分值 <b>96 分</b>（材料题父题占位 0 分不计）。请调整题目分值，或将总分改为 96 分后再提交发布。
+                </div>
+            </div>
+            <div style="text-align:right;">
+                <button class="btn btn-secondary" onclick="toast('草稿已保存')"><i class="bi bi-save"></i> 保存草稿</button>
+                <button class="btn btn-primary" onclick="toast('发布失败：总分校验未通过（E_SCORE_SUM_MISMATCH）')"><i class="bi bi-send-check"></i> 发布</button>
+                <div class="publish-hint">发布时将锁定当前题目版本快照（paper_question.question_version），版本号 +1；已发布卷不随题库后续改动变化</div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="toast-tip" id="toast"></div>
+
+    <script>
+        function switchAssemble(mode){
+            document.getElementById('tabManual').classList.toggle('active', mode==='manual');
+            document.getElementById('tabRule').classList.toggle('active', mode==='rule');
+            document.getElementById('paneManual').classList.toggle('active', mode==='manual');
+            document.getElementById('paneRule').classList.toggle('active', mode==='rule');
+        }
+        var toastTimer;
+        function toast(msg){
+            var t = document.getElementById('toast');
+            t.textContent = msg;
+            t.style.display = 'block';
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(function(){ t.style.display = 'none'; }, 1800);
+        }
+    </script>
+</body>
+</html>

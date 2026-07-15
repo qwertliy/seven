@@ -132,6 +132,12 @@ function DataTable<RecordType extends object = object>({
   const resolvedColumns = useMemo(() => resolveColumns(columns), [columns]);
   const resolvedScroll =
     scroll?.x === undefined ? { ...scroll, x: "max-content" } : scroll;
+  const resolvedRowSelection = props.rowSelection
+    ? {
+        preserveSelectedRowKeys: true,
+        ...props.rowSelection,
+      }
+    : undefined;
   const resolvedPagination =
     props.pagination === false
       ? false
@@ -147,6 +153,7 @@ function DataTable<RecordType extends object = object>({
       className={resolveClassName(className)}
       columns={resolvedColumns}
       pagination={resolvedPagination}
+      rowSelection={resolvedRowSelection}
       scroll={resolvedScroll}
     />
   );

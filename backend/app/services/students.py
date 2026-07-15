@@ -26,6 +26,7 @@ from app.models.certificate import Certificate
 from app.models.product import CourseProduct, EducationCourse, EducationCourseChapter, EducationCourseLesson, EducationCourseStudyRecord
 from app.schemas.students import StudentOrderSupplierAssignRequest, StudentSaveRequest, StudentUpdateRequest
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map
+from app.services.storage import create_private_access_url
 
 
 STUDENT_SCOPE_MODULE = "education:student:menu"
@@ -275,6 +276,22 @@ def _file_asset_payload(value: object | None) -> dict | None:
             data["uploadedBy"] = uploaded_by
         else:
             data.pop("uploadedBy", None)
+    return data
+
+
+def _file_asset_view_payload(value: object | None, *, expires_seconds: int = 600) -> dict | None:
+    """Convert one stored file asset into a response payload with an accessible URL."""
+    data = _file_asset_payload(value)
+    if not data:
+        return None
+    if not data.get("url"):
+        data["url"] = create_private_access_url(
+            key=str(data["key"]),
+            visibility=str(data.get("visibility") or "PRIVATE"),
+            expires_seconds=expires_seconds,
+        )["url"]
+    if not data.get("previewUrl"):
+        data["previewUrl"] = data["url"]
     return data
 
 
@@ -571,6 +588,7 @@ def serialize_student_order_preview(item: COrder, teacher_name_map: dict[int, st
         "refundStatus": item.refund_status,
         "teacherId": item.teacher_id,
         "teacherName": (teacher_name_map or {}).get(item.teacher_id or -1),
+        "expireAt": _serialize_timestamp(item.expire_at),
         "createdAt": _serialize_timestamp(item.created_at),
     }
 
@@ -1500,14 +1518,14 @@ def serialize_student_detail(
         "nation": item.nation,
         "householdRegion": item.household_region,
         "idCardAddress": item.id_card_address,
-        "idCardFrontFile": item.id_card_front_file,
-        "idCardBackFile": item.id_card_back_file,
+        "idCardFrontFile": _file_asset_view_payload(item.id_card_front_file),
+        "idCardBackFile": _file_asset_view_payload(item.id_card_back_file),
         "idCardOcrStatus": item.id_card_ocr_status,
         "idCardOcrRaw": item.id_card_ocr_raw,
         "idCardOcrAt": _serialize_timestamp(item.id_card_ocr_at),
         "schoolName": item.school_name,
         "graduationDate": item.graduation_date,
-        "educationCertificateFile": item.education_certificate_file,
+        "educationCertificateFile": _file_asset_view_payload(item.education_certificate_file),
         "educationCertificateOcrStatus": item.education_certificate_ocr_status,
         "educationCertificateOcrRaw": item.education_certificate_ocr_raw,
         "educationCertificateOcrAt": _serialize_timestamp(item.education_certificate_ocr_at),
@@ -1563,12 +1581,12 @@ def serialize_student_list_item(
         "nation": item.nation,
         "householdRegion": item.household_region,
         "idCardAddress": item.id_card_address,
-        "idCardFrontFile": item.id_card_front_file,
-        "idCardBackFile": item.id_card_back_file,
+        "idCardFrontFile": _file_asset_view_payload(item.id_card_front_file),
+        "idCardBackFile": _file_asset_view_payload(item.id_card_back_file),
         "idCardOcrStatus": item.id_card_ocr_status,
         "schoolName": item.school_name,
         "graduationDate": item.graduation_date,
-        "educationCertificateFile": item.education_certificate_file,
+        "educationCertificateFile": _file_asset_view_payload(item.education_certificate_file),
         "educationCertificateOcrStatus": item.education_certificate_ocr_status,
         "isEmployed": item.is_employed,
         "studentStatus": item.student_status,

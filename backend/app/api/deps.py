@@ -99,7 +99,7 @@ def get_current_student(
         raise AppError("STUDENT-PORTAL-UNAUTHORIZED", "登录已失效，请重新登录", 401) from exc
 
     student = db.query(Student).filter(Student.id == student_id, Student.is_deleted.is_(False)).first()
-    if student is None or student.student_status != "ACTIVE":
+    if student is None:
         raise AppError("STUDENT-PORTAL-UNAUTHORIZED", "登录已失效，请重新登录", 401)
 
     return student

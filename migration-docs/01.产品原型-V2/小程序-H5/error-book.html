@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>错题本</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; max-width: 414px; margin: 0 auto; min-height: 100vh; color: #1a1f36; }
+        .phone-frame { background: #fff; min-height: 100vh; position: relative; padding-bottom: 70px; }
+
+        /* 返回栏 */
+        .nav-bar { background: linear-gradient(135deg, #4A90E2, #357abd); color: #fff; padding: 40px 16px 14px; display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 20; }
+        .nav-bar .back { font-size: 22px; cursor: pointer; }
+        .nav-bar .nav-title { font-size: 17px; font-weight: 600; flex: 1; }
+        .nav-bar .nav-sub { font-size: 11px; opacity: 0.85; }
+
+        /* 汇总条 */
+        .summary-strip { background: linear-gradient(135deg, #4A90E2, #357abd); color: #fff; padding: 0 16px 16px; }
+        .summary-card { background: rgba(255,255,255,0.15); border-radius: 12px; padding: 12px; display: flex; }
+        .summary-item { flex: 1; text-align: center; }
+        .summary-value { font-size: 18px; font-weight: 700; }
+        .summary-label { font-size: 11px; opacity: 0.85; margin-top: 2px; }
+
+        .content { padding: 14px 16px; }
+
+        /* 筛选 chips */
+        .chip-group { margin-bottom: 10px; }
+        .chip-group-label { font-size: 11px; color: #94a3b8; margin-bottom: 6px; }
+        .chip-row { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+        .chip { flex-shrink: 0; font-size: 12px; color: #475569; background: #f1f5f9; border: 1px solid transparent; border-radius: 14px; padding: 5px 12px; cursor: pointer; white-space: nowrap; }
+        .chip.active { color: #4A90E2; background: #eff6ff; border-color: #4A90E2; font-weight: 600; }
+
+        /* 错题卡 */
+        .err-card { background: #fff; border: 1px solid #eef2f7; border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; box-shadow: 0 1px 4px rgba(0,0,0,0.03); }
+        .err-tags { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+        .err-tag { font-size: 10px; padding: 2px 7px; border-radius: 9px; }
+        .tag-chapter { color: #4A90E2; background: #eff6ff; }
+        .tag-type { color: #9333ea; background: #f3e8ff; }
+        .tag-times { color: #dc2626; background: #fee2e2; }
+        .tag-status-todo { color: #d97706; background: #fef3c7; margin-left: auto; }
+        .tag-status-done { color: #16a34a; background: #e8f7ee; margin-left: auto; }
+        .err-stem { font-size: 13px; line-height: 1.5; color: #1a1f36; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+        .err-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+        .err-time { font-size: 11px; color: #b6bdc7; flex: 1; }
+        .err-btn { border: none; border-radius: 8px; font-size: 12px; padding: 6px 12px; }
+        .err-btn.retry { background: #4A90E2; color: #fff; }
+        .err-btn.master { background: #f1f5f9; color: #475569; }
+        .err-btn.mastered { background: #e8f7ee; color: #16a34a; }
+
+        /* 加载更多提示 */
+        .load-more { text-align: center; font-size: 11px; color: #b6bdc7; padding: 6px 0 10px; }
+
+        /* 空态 */
+        .empty-state { display: none; padding: 50px 30px; text-align: center; }
+        .empty-state.show { display: block; }
+        .empty-state .es-ic { width: 72px; height: 72px; border-radius: 50%; background: #f1f5f9; color: #94a3b8; display: flex; align-items: center; justify-content: center; font-size: 32px; margin: 0 auto 16px; }
+        .empty-state .es-title { font-size: 15px; font-weight: 600; color: #475569; }
+        .empty-state .es-desc { font-size: 12px; color: #94a3b8; margin-top: 6px; line-height: 1.6; }
+        .empty-state .es-btn { margin-top: 16px; border: none; background: #eff6ff; color: #4A90E2; font-size: 13px; padding: 9px 22px; border-radius: 10px; }
+
+        /* 底部 tab */
+        .tab-bar { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 414px; background: #fff; display: flex; justify-content: space-around; padding: 8px 0; border-top: 1px solid #eee; z-index: 100; }
+        .tab-item { text-align: center; flex: 1; cursor: pointer; }
+        .tab-icon { font-size: 22px; color: #999; }
+        .tab-label { font-size: 10px; color: #999; margin-top: 2px; }
+        .tab-item.active .tab-icon, .tab-item.active .tab-label { color: #4A90E2; }
+
+        /* toast */
+        .toast-tip { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,0.78); color: #fff; padding: 10px 18px; border-radius: 10px; font-size: 13px; z-index: 300; display: none; }
+        .toast-tip.show { display: block; }
+    </style>
+</head>
+<body>
+    <div class="phone-frame">
+        <!-- 返回栏：写死跳题库首页 -->
+        <div class="nav-bar">
+            <i class="bi bi-chevron-left back" onclick="location.href='student-quiz-home.html'"></i>
+            <div class="nav-title">错题本</div>
+            <div class="nav-sub">消防设施操作员（中级·监控）</div>
+        </div>
+        <div class="summary-strip">
+            <div class="summary-card">
+                <div class="summary-item"><div class="summary-value" id="cntTotal">15</div><div class="summary-label">错题总数</div></div>
+                <div class="summary-item"><div class="summary-value" id="cntTodo" style="color:#fde68a;">12</div><div class="summary-label">待重练</div></div>
+                <div class="summary-item"><div class="summary-value" id="cntDone" style="color:#bbf7d0;">3</div><div class="summary-label">已掌握</div></div>
+            </div>
+        </div>
+
+        <div class="content">
+            <!-- 章节筛选 -->
+            <div class="chip-group">
+                <div class="chip-group-label">按章节</div>
+                <div class="chip-row" id="chapterChips">
+                    <span class="chip active" data-v="all" onclick="pickChip(this,'chapter')">全部章节</span>
+                    <span class="chip" data-v="monitor" onclick="pickChip(this,'chapter')">消防设施监控</span>
+                    <span class="chip" data-v="water" onclick="pickChip(this,'chapter')">水灭火系统</span>
+                    <span class="chip" data-v="alarm" onclick="pickChip(this,'chapter')">火灾自动报警</span>
+                    <span class="chip" data-v="other" onclick="pickChip(this,'chapter')">其他设施</span>
+                </div>
+            </div>
+            <!-- 题型筛选 -->
+            <div class="chip-group">
+                <div class="chip-group-label">按题型</div>
+                <div class="chip-row" id="typeChips">
+                    <span class="chip active" data-v="all" onclick="pickChip(this,'type')">全部题型</span>
+                    <span class="chip" data-v="single" onclick="pickChip(this,'type')">单选题</span>
+                    <span class="chip" data-v="multi" onclick="pickChip(this,'type')">多选题</span>
+                    <span class="chip" data-v="judge" onclick="pickChip(this,'type')">判断题</span>
+                </div>
+            </div>
+
+            <!-- 错题列表 -->
+            <div id="errList">
+                <div class="err-card" data-chapter="water" data-type="single" data-status="todo">
+                    <div class="err-tags">
+                        <span class="err-tag tag-chapter">水灭火系统</span>
+                        <span class="err-tag tag-type">单选题</span>
+                        <span class="err-tag tag-times">错 3 次</span>
+                        <span class="err-tag tag-status-todo st-tag">待重练</span>
+                    </div>
+                    <div class="err-stem">湿式自动喷水灭火系统报警阀组进行末端试水试验时，水力警铃应在开启末端试水装置后多长时间内发出报警铃声？</div>
+                    <div class="err-foot">
+                        <span class="err-time">最近答错 06-30</span>
+                        <button class="err-btn master" onclick="markMastered(this)">标记已掌握</button>
+                        <button class="err-btn retry" onclick="location.href='question-practice.html'">重练</button>
+                    </div>
+                </div>
+                <div class="err-card" data-chapter="water" data-type="single" data-status="todo">
+                    <div class="err-tags">
+                        <span class="err-tag tag-chapter">水灭火系统</span>
+                        <span class="err-tag tag-type">单选题</span>
+                        <span class="err-tag tag-times">错 2 次</span>
+                        <span class="err-tag tag-status-todo st-tag">待重练</span>
+                    </div>
+                    <div class="err-stem">末端试水装置的出水压力不应低于 0.05MPa，设置末端试水装置的主要作用是检验系统的哪项性能？</div>
+                    <div class="err-foot">
+                        <span class="err-time">最近答错 06-29</span>
+                        <button class="err-btn master" onclick="markMastered(this)">标记已掌握</button>
+                        <button class="err-btn retry" onclick="location.href='question-practice.html'">重练</button>
+                    </div>
+                </div>
+                <div class="err-card" data-chapter="monitor" data-type="multi" data-status="todo">
+                    <div class="err-tags">
+                        <span class="err-tag tag-chapter">消防设施监控</span>
+                        <span class="err-tag tag-type">多选题</span>
+                        <span class="err-tag tag-times">错 2 次</span>
+                        <span class="err-tag tag-status-todo st-tag">待重练</span>
+                    </div>
+                    <div class="err-stem">消防水泵控制柜处于自动状态时，下列哪些情形下备用泵应自动投入运行？（主泵故障断电／主泵出水压力低于设定值……）</div>
+                    <div class="err-foot">
+                        <span class="err-time">最近答错 06-28</span>
+                        <button class="err-btn master" onclick="markMastered(this)">标记已掌握</button>
+                        <button class="err-btn retry" onclick="location.href='question-practice.html'">重练</button>
+                    </div>
+                </div>
+                <div class="err-card" data-chapter="alarm" data-type="judge" data-status="todo">
+                    <div class="err-tags">
+                        <span class="err-tag tag-chapter">火灾自动报警</span>
+                        <span class="err-tag tag-type">判断题</span>
+                        <span class="err-tag tag-times">错 1 次</span>
+                        <span class="err-tag tag-status-todo st-tag">待重练</span>
+                    </div>
+                    <div class="err-stem">火灾报警控制器的故障声信号可手动消除，光信号在故障排除前应予保持。（判断对错）</div>
+                    <div class="err-foot">
+                        <span class="err-time">最近答错 06-27</span>
+                        <button class="err-btn master" onclick="markMastered(this)">标记已掌握</button>
+                        <button class="err-btn retry" onclick="location.href='question-practice.html'">重练</button>
+                    </div>
+                </div>
+                <div class="err-card" data-chapter="monitor" data-type="single" data-status="done">
+                    <div class="err-tags">
+                        <span class="err-tag tag-chapter">消防设施监控</span>
+                        <span class="err-tag tag-type">单选题</span>
+                        <span class="err-tag tag-times">错 2 次</span>
+                        <span class="err-tag tag-status-done st-tag">已掌握</span>
+                    </div>
+                    <div class="err-stem">消防控制室图形显示装置应在接收到火灾报警信号后几秒内显示报警部位等信息？</div>
+                    <div class="err-foot">
+                        <span class="err-time">06-25 标记已掌握</span>
+                        <button class="err-btn mastered" disabled><i class="bi bi-check"></i> 已掌握</button>
+                        <button class="err-btn retry" onclick="location.href='question-practice.html'">重练</button>
+                    </div>
+                </div>
+                <div class="err-card" data-chapter="other" data-type="judge" data-status="done">
+                    <div class="err-tags">
+                        <span class="err-tag tag-chapter">其他设施</span>
+                        <span class="err-tag tag-type">判断题</span>
+                        <span class="err-tag tag-times">错 1 次</span>
+                        <span class="err-tag tag-status-done st-tag">已掌握</span>
+                    </div>
+                    <div class="err-stem">气体灭火控制器接收到两个独立的火灾报警信号后，方可发出联动启动指令，启动延时不应大于 30s。（判断对错）</div>
+                    <div class="err-foot">
+                        <span class="err-time">06-22 标记已掌握</span>
+                        <button class="err-btn mastered" disabled><i class="bi bi-check"></i> 已掌握</button>
+                        <button class="err-btn retry" onclick="location.href='question-practice.html'">重练</button>
+                    </div>
+                </div>
+            </div>
+            <div class="load-more" id="loadMore">已显示 6 / 15 条 · 上拉加载更多（原型示意）</div>
+
+            <!-- 空态：筛选无结果时展示 -->
+            <div class="empty-state" id="emptyState">
+                <div class="es-ic"><i class="bi bi-journal-check"></i></div>
+                <div class="es-title">该筛选条件下暂无错题</div>
+                <div class="es-desc">换个章节或题型看看，<br>坚持每日重练，错题清零指日可待</div>
+                <button class="es-btn" onclick="resetFilter()">重置筛选</button>
+            </div>
+        </div>
+
+        <!-- 底部 5-tab -->
+        <div class="tab-bar">
+            <div class="tab-item" onclick="location.href='student-home.html'"><i class="bi bi-house tab-icon"></i><div class="tab-label">首页</div></div>
+            <div class="tab-item" onclick="location.href='course-learn.html'"><i class="bi bi-book tab-icon"></i><div class="tab-label">课程</div></div>
+            <div class="tab-item active" onclick="location.href='student-quiz-home.html'"><i class="bi bi-journal-check tab-icon"></i><div class="tab-label">题库</div></div>
+            <div class="tab-item" onclick="location.href='student-service.html'"><i class="bi bi-clipboard-check tab-icon"></i><div class="tab-label">服务</div></div>
+            <div class="tab-item" onclick="location.href='student-profile.html'"><i class="bi bi-person tab-icon"></i><div class="tab-label">我的</div></div>
+        </div>
+    </div>
+
+    <div class="toast-tip" id="toast"></div>
+
+    <script>
+        var filter = { chapter: 'all', type: 'all' };
+
+        function pickChip(el, dim) {
+            var row = el.parentElement;
+            row.querySelectorAll('.chip').forEach(function (c) { c.classList.remove('active'); });
+            el.classList.add('active');
+            filter[dim] = el.getAttribute('data-v');
+            applyFilter();
+        }
+
+        function applyFilter() {
+            var cards = document.querySelectorAll('#errList .err-card');
+            var visible = 0;
+            cards.forEach(function (card) {
+                var ok = (filter.chapter === 'all' || card.getAttribute('data-chapter') === filter.chapter)
+                      && (filter.type === 'all' || card.getAttribute('data-type') === filter.type);
+                card.style.display = ok ? '' : 'none';
+                if (ok) visible++;
+            });
+            document.getElementById('emptyState').classList.toggle('show', visible === 0);
+            var isAll = filter.chapter === 'all' && filter.type === 'all';
+            document.getElementById('loadMore').style.display = (isAll && visible > 0) ? '' : 'none';
+        }
+
+        function resetFilter() {
+            filter = { chapter: 'all', type: 'all' };
+            document.querySelectorAll('#chapterChips .chip, #typeChips .chip').forEach(function (c) {
+                c.classList.toggle('active', c.getAttribute('data-v') === 'all');
+            });
+            applyFilter();
+        }
+
+        function markMastered(btn) {
+            var card = btn.closest('.err-card');
+            card.setAttribute('data-status', 'done');
+            var st = card.querySelector('.st-tag');
+            st.textContent = '已掌握';
+            st.className = 'err-tag tag-status-done st-tag';
+            btn.outerHTML = '<button class="err-btn mastered" disabled><i class="bi bi-check"></i> 已掌握</button>';
+            var todo = document.getElementById('cntTodo');
+            var done = document.getElementById('cntDone');
+            todo.textContent = parseInt(todo.textContent, 10) - 1;
+            done.textContent = parseInt(done.textContent, 10) + 1;
+            toast('已标记为已掌握');
+        }
+
+        function toast(msg) {
+            var t = document.getElementById('toast');
+            t.textContent = msg;
+            t.classList.add('show');
+            setTimeout(function () { t.classList.remove('show'); }, 1600);
+        }
+    </script>
+</body>
+</html>

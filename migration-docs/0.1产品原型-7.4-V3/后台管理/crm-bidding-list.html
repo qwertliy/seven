@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>招投标管理</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">招投标管理</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary"><i class="bi bi-download"></i> 导出</button>
+                <button class="btn btn-primary"><i class="bi bi-plus-lg"></i> 新增投标</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">28</div>
+                <div class="stat-label">投标项目</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">15</div>
+                <div class="stat-label">进行中</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">8</div>
+                <div class="stat-label">已中标</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">57%</div>
+                <div class="stat-label">中标率</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">3</div>
+                <div class="stat-label">流失标</div>
+            </div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item">
+                    <div class="filter-label">关键词</div>
+                    <input type="text" class="filter-input" placeholder="项目名称/招标单位">
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">投标状态</div>
+                    <select class="filter-select">
+                        <option>全部状态</option>
+                        <option>准备中</option>
+                        <option>已投标</option>
+                        <option>已中标</option>
+                        <option>已落标</option>
+                        <option>流失标</option>
+                        <option>已放弃</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">项目类型</div>
+                    <select class="filter-select">
+                        <option>全部类型</option>
+                        <option>公开招标</option>
+                        <option>邀请招标</option>
+                        <option>竞争性谈判</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">投标截止</div>
+                    <input type="date" class="filter-input">
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="data-card">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" class="checkbox"></th>
+                        <th>项目编号</th>
+                        <th>项目名称</th>
+                        <th>招标单位</th>
+                        <th>项目类型</th>
+                        <th>预算金额</th>
+                        <th>投标金额</th>
+                        <th>投标状态</th>
+                        <th>投标截止</th>
+                        <th>负责人</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>ZB20260329001</td>
+                        <td><a href="crm-bidding-detail.html" class="link">2026年度消防培训服务采购</a></td>
+                        <td>重庆XX物业有限公司</td>
+                        <td>公开招标</td>
+                        <td>¥500,000</td>
+                        <td style="font-weight: 600;">¥480,000</td>
+                        <td><span class="status-tag status-warning">准备中</span></td>
+                        <td>2026-04-05 17:00</td>
+                        <td>张伟</td>
+                        <td>
+                            <button class="btn btn-sm btn-primary">编辑</button>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>ZB20260329002</td>
+                        <td><a href="crm-bidding-detail.html" class="link">消操人员培训项目</a></td>
+                        <td>四川XX消防工程公司</td>
+                        <td>邀请招标</td>
+                        <td>¥320,000</td>
+                        <td style="font-weight: 600;">¥305,000</td>
+                        <td><span class="status-tag status-info">已投标</span></td>
+                        <td>2026-03-25 17:00</td>
+                        <td>李丽</td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>ZB20260329003</td>
+                        <td><a href="crm-bidding-detail.html" class="link">注安工程师培训服务</a></td>
+                        <td>重庆XX建筑公司</td>
+                        <td>竞争性谈判</td>
+                        <td>¥180,000</td>
+                        <td style="font-weight: 600;">¥175,000</td>
+                        <td><span class="status-tag status-success">已中标</span></td>
+                        <td>2026-03-20 17:00</td>
+                        <td>王小明</td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                            <button class="btn btn-sm btn-success">签合同</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>ZB20260329004</td>
+                        <td><a href="crm-bidding-detail.html" class="link">应急救援员培训项目</a></td>
+                        <td>贵州XX安保公司</td>
+                        <td>公开招标</td>
+                        <td>¥250,000</td>
+                        <td style="font-weight: 600;">¥245,000</td>
+                        <td><span class="status-tag status-danger">未中标</span></td>
+                        <td>2026-03-15 17:00</td>
+                        <td>张伟</td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>ZB20260329005</td>
+                        <td><a href="crm-bidding-detail.html" class="link">XX集团年度安全培训采购</a></td>
+                        <td>成都XX物业集团</td>
+                        <td>公开招标</td>
+                        <td>¥400,000</td>
+                        <td style="font-weight: 600;">¥385,000</td>
+                        <td><span class="status-tag" style="background: #fce4ec; color: #c62828;">流失标</span></td>
+                        <td>2026-03-10</td>
+                        <td>李丽</td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                            <button class="btn btn-sm btn-secondary">竞对分析</button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="pagination-area">
+                <div class="pagination-info">
+                    <span>共 28 条记录</span>
+                    <select class="page-size-select">
+                        <option>每页20条</option>
+                        <option>每页50条</option>
+                    </select>
+                </div>
+                <div class="pagination-btns">
+                    <button class="page-btn" disabled>上一页</button>
+                    <button class="page-btn active">1</button>
+                    <button class="page-btn">2</button>
+                    <button class="page-btn">下一页</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, get_current_student
@@ -7,7 +7,7 @@ from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.business import Student
 from app.schemas.student_portal import StudentLoginRequest, StudentRefreshTokenRequest, StudentSmsCodeRequest
-from app.services.student_portal import login_student, refresh_student_login, send_student_sms_code
+from app.services.student_portal import get_student_login_choices, login_student, refresh_student_login, send_student_sms_code
 
 router = APIRouter(prefix="/auth")
 
@@ -40,6 +40,15 @@ def send_sms_code_route(payload: StudentSmsCodeRequest, db: Session = Depends(db
 def login_route(payload: StudentLoginRequest, db: Session = Depends(db_dependency)):
     """Login a student with phone and verification code."""
     return success_response(login_student(db, payload.phone, payload.code), get_request_id())
+
+
+@router.get("/login-choices")
+def login_choices_route(phone: str = Query(min_length=1, max_length=32), db: Session = Depends(db_dependency)):
+    """Return login choices and matched archive previews for one student phone."""
+    from app.services.student_portal import _find_student_by_phone
+
+    student = _find_student_by_phone(db, phone)
+    return success_response(get_student_login_choices(db, student), get_request_id())
 
 
 @router.post("/refresh")

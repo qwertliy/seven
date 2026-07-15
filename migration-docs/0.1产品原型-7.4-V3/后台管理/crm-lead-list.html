@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>线索列表</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+</head>
+<body style="background: #f5f7fa; padding: 16px;">
+    <div class="page-header">
+        <div class="page-title">线索列表</div>
+        <div class="page-actions">
+            <button class="btn btn-secondary"><i class="bi bi-download"></i> 导出</button>
+            <button class="btn btn-primary"><i class="bi bi-plus-lg"></i> 新增线索</button>
+        </div>
+    </div>
+
+    <div class="stats-row">
+        <div class="stat-card">
+            <div class="stat-value">1,256</div>
+            <div class="stat-label">全部线索</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">156</div>
+            <div class="stat-label">今日新增</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">86</div>
+            <div class="stat-label">待跟进</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">234</div>
+            <div class="stat-label">公海池</div>
+        </div>
+    </div>
+
+    <!-- 渠道 Tab 栏 -->
+    <div class="tab-nav" style="margin-bottom: 16px; border-bottom: 1px solid #e5e7eb; border-radius: 0; padding: 0 16px;">
+        <div class="tab-item active" onclick="switchTab(this, 'all')">全部</div>
+        <div class="tab-item" onclick="switchTab(this, 'douyin')">抖音 <span style="background: #e74c3c; color: #fff; font-size: 11px; padding: 1px 6px; border-radius: 10px; margin-left: 4px; font-weight: 500; line-height: 1;">89</span></div>
+        <div class="tab-item" onclick="switchTab(this, 'xiaohongshu')">小红书</div>
+        <div class="tab-item" onclick="switchTab(this, 'shipinhao')">视频号</div>
+        <div class="tab-item" onclick="switchTab(this, 'weixin')">微信</div>
+        <div class="tab-item" onclick="switchTab(this, 'zhuanjieshao')">转介绍</div>
+        <div class="tab-item" onclick="switchTab(this, 'xianxia')">线下</div>
+    </div>
+
+    <!-- 渠道数据概览卡片（非"全部"时显示） -->
+    <div id="channelStats" class="stats-row" style="display: none;">
+        <div class="stat-card" style="border-left: 3px solid #4A90E2;">
+            <div class="stat-value" id="channelTodayNew">89</div>
+            <div class="stat-label">今日新增</div>
+        </div>
+        <div class="stat-card" style="border-left: 3px solid #7B68EE;">
+            <div class="stat-value" id="channelWeekNew">523</div>
+            <div class="stat-label">本周新增</div>
+        </div>
+        <div class="stat-card" style="border-left: 3px solid #F5A623;">
+            <div class="stat-value" id="channelPending">156</div>
+            <div class="stat-label">待分配</div>
+        </div>
+        <div class="stat-card" style="border-left: 3px solid #50C878;">
+            <div class="stat-value" id="channelAssigned">367</div>
+            <div class="stat-label">已分配</div>
+        </div>
+        <div class="stat-card" style="border-left: 3px solid #E74C3C;">
+            <div class="stat-value" id="channelConversion">28.5%</div>
+            <div class="stat-label">转化率</div>
+        </div>
+    </div>
+
+    <div class="filter-card">
+        <div class="filter-row">
+            <div class="filter-item">
+                <div class="filter-label">关键词</div>
+                <input type="text" class="filter-input" placeholder="姓名/电话/微信">
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">来源渠道</div>
+                <select class="filter-select">
+                    <option value="">全部渠道</option>
+                    <option>抖音</option>
+                    <option>小红书</option>
+                    <option>微信</option>
+                    <option>视频号</option>
+                    <option>转介绍</option>
+                    <option>线下</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">意向度</div>
+                <select class="filter-select">
+                    <option value="">全部</option>
+                    <option>高意向</option>
+                    <option>中意向</option>
+                    <option>低意向</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">跟进状态</div>
+                <select class="filter-select">
+                    <option value="">全部状态</option>
+                    <option>待首次联系</option>
+                    <option>跟进中</option>
+                    <option>待成交</option>
+                    <option>已成交</option>
+                    <option>已流失</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">归属销售</div>
+                <select class="filter-select">
+                    <option value="">全部销售</option>
+                    <option>王小明</option>
+                    <option>李丽</option>
+                    <option>张伟</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">创建时间</div>
+                <input type="date" class="filter-input">
+            </div>
+            <div class="filter-item" style="flex-direction: row; gap: 8px; align-items: flex-end;">
+                <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                <button class="btn btn-secondary">重置</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="data-card">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th style="width: 40px;"><input type="checkbox" class="checkbox"></th>
+                    <th style="width: 120px;">线索ID</th>
+                    <th style="width: 100px;">客户姓名</th>
+                    <th style="width: 110px;">联系电话</th>
+                    <th style="width: 80px;">来源渠道</th>
+                    <th style="width: 120px;">意向证书</th>
+                    <th style="width: 80px;">意向度</th>
+                    <th style="width: 90px;">跟进状态</th>
+                    <th style="width: 80px;">归属销售</th>
+                    <th style="width: 140px;">创建时间</th>
+                    <th style="width: 140px;">下次跟进</th>
+                    <th style="width: 150px;">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>X20260329001</td>
+                    <td><a class="link" href="crm-lead-detail.html?id=1">张三</a></td>
+                    <td>138****5678</td>
+                    <td><span class="status-tag status-info">抖音</span></td>
+                    <td>消操、注安</td>
+                    <td><span class="status-tag status-danger">高意向</span></td>
+                    <td><span class="status-tag status-warning">跟进中</span></td>
+                    <td>王小明</td>
+                    <td>2026-03-29 10:30</td>
+                    <td>2026-03-30 10:00</td>
+                    <td>
+                        <button class="action-btn action-btn-primary" onclick="location.href='crm-lead-detail.html'">跟进</button>
+                        <button class="action-btn action-btn-secondary" onclick="location.href='crm-lead-detail.html'">详情</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>X20260329002</td>
+                    <td><a class="link" href="crm-lead-detail.html?id=2">李四</a></td>
+                    <td>139****1234</td>
+                    <td><span class="status-tag status-success">微信</span></td>
+                    <td>一消</td>
+                    <td><span class="status-tag status-warning">中意向</span></td>
+                    <td><span class="status-tag status-info">待首次联系</span></td>
+                    <td>李丽</td>
+                    <td>2026-03-29 09:15</td>
+                    <td>-</td>
+                    <td>
+                        <button class="action-btn action-btn-primary">跟进</button>
+                        <button class="action-btn action-btn-secondary">详情</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>X20260329003</td>
+                    <td><a class="link" href="crm-lead-detail.html?id=3">王五</a></td>
+                    <td>137****9876</td>
+                    <td><span class="status-tag status-info">视频号</span></td>
+                    <td>应急救援员</td>
+                    <td><span class="status-tag status-default">低意向</span></td>
+                    <td><span class="status-tag status-warning">跟进中</span></td>
+                    <td>张伟</td>
+                    <td>2026-03-28 16:45</td>
+                    <td>2026-03-30 14:00</td>
+                    <td>
+                        <button class="action-btn action-btn-primary">跟进</button>
+                        <button class="action-btn action-btn-secondary">详情</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>X20260329004</td>
+                    <td><a class="link" href="crm-lead-detail.html?id=4">赵六</a></td>
+                    <td>136****5432</td>
+                    <td><span class="status-tag status-success">转介绍</span></td>
+                    <td>消操</td>
+                    <td><span class="status-tag status-danger">高意向</span></td>
+                    <td><span class="status-tag status-success">已成交</span></td>
+                    <td>王小明</td>
+                    <td>2026-03-27 14:20</td>
+                    <td>-</td>
+                    <td>
+                        <button class="action-btn action-btn-secondary">详情</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>X20260329005</td>
+                    <td><a class="link" href="crm-lead-detail.html?id=5">孙七</a></td>
+                    <td>135****8765</td>
+                    <td><span class="status-tag status-info">抖音</span></td>
+                    <td>注安</td>
+                    <td><span class="status-tag status-warning">中意向</span></td>
+                    <td><span class="status-tag status-default">已流失</span></td>
+                    <td>刘芳</td>
+                    <td>2026-03-26 11:30</td>
+                    <td>-</td>
+                    <td>
+                        <button class="action-btn action-btn-secondary">详情</button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+        <div class="pagination-area">
+            <div class="pagination-info">
+                共 <strong>1,256</strong> 条记录，每页显示
+                <select class="page-size-select">
+                    <option>20</option>
+                    <option>50</option>
+                    <option>100</option>
+                </select> 条
+            </div>
+            <div class="pagination-btns">
+                <button class="page-btn" disabled>上一页</button>
+                <button class="page-btn active">1</button>
+                <button class="page-btn">2</button>
+                <button class="page-btn">3</button>
+                <button class="page-btn">...</button>
+                <button class="page-btn">63</button>
+                <button class="page-btn">下一页</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 各渠道模拟数据
+        var channelData = {
+            douyin:       { todayNew: 89,  weekNew: 523, pending: 156, assigned: 367, conversion: '28.5%' },
+            xiaohongshu:  { todayNew: 45,  weekNew: 312, pending: 78,  assigned: 234, conversion: '32.1%' },
+            shipinhao:    { todayNew: 32,  weekNew: 198, pending: 45,  assigned: 153, conversion: '24.8%' },
+            weixin:       { todayNew: 56,  weekNew: 387, pending: 92,  assigned: 295, conversion: '35.2%' },
+            zhuanjieshao: { todayNew: 23,  weekNew: 156, pending: 34,  assigned: 122, conversion: '42.3%' },
+            xianxia:      { todayNew: 12,  weekNew: 87,  pending: 18,  assigned: 69,  conversion: '38.7%' }
+        };
+
+        function switchTab(el, channel) {
+            // 更新 tab 激活状态
+            var tabs = document.querySelectorAll('.tab-nav .tab-item');
+            tabs.forEach(function(tab) { tab.classList.remove('active'); });
+            el.classList.add('active');
+
+            var statsEl = document.getElementById('channelStats');
+
+            if (channel === 'all') {
+                statsEl.style.display = 'none';
+            } else {
+                var data = channelData[channel];
+                if (data) {
+                    document.getElementById('channelTodayNew').textContent = data.todayNew;
+                    document.getElementById('channelWeekNew').textContent = data.weekNew;
+                    document.getElementById('channelPending').textContent = data.pending;
+                    document.getElementById('channelAssigned').textContent = data.assigned;
+                    document.getElementById('channelConversion').textContent = data.conversion;
+                }
+                statsEl.style.display = '';
+            }
+        }
+    </script>
+</body>
+</html>

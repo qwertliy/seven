@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>分配管理</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        body { background: #f5f7fa; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        .page-title { font-size: 20px; font-weight: 600; color: #1a1f36; }
+        .btn-primary-custom { background: #4A90E2; color: #fff; border: none; padding: 8px 20px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+        .btn-secondary-custom { background: #fff; color: #666; border: 1px solid #e5e7eb; padding: 8px 20px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+        .card { background: #fff; border-radius: 12px; padding: 24px; box-shadow: 0 2px 12px rgba(0,0,0,0.04); margin-bottom: 20px; }
+        .card-title { font-size: 16px; font-weight: 600; color: #1a1f36; margin-bottom: 16px; }
+        .assign-section { display: flex; gap: 24px; }
+        .source-panel, .target-panel {
+            flex: 1;
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        .panel-header {
+            background: #f8fafc;
+            padding: 12px 16px;
+            font-size: 14px;
+            font-weight: 600;
+            color: #1a1f36;
+            border-bottom: 1px solid #e5e7eb;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .panel-body { max-height: 400px; overflow-y: auto; }
+        .lead-item {
+            padding: 12px 16px;
+            border-bottom: 1px solid #f0f0f0;
+            display: flex;
+            align-items: center;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .lead-item:hover { background: #f8fafc; }
+        .lead-item.selected { background: #eff6ff; }
+        .lead-item input[type="checkbox"] { margin-right: 12px; }
+        .lead-info { flex: 1; }
+        .lead-name { font-weight: 500; color: #1a1f36; }
+        .lead-phone { font-size: 12px; color: #666; }
+        .sales-item {
+            padding: 12px 16px;
+            border-bottom: 1px solid #f0f0f0;
+            display: flex;
+            align-items: center;
+            cursor: pointer;
+        }
+        .sales-item:hover { background: #f8fafc; }
+        .sales-item.selected { background: #eff6ff; }
+        .sales-avatar {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: #4A90E2;
+            color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-right: 12px;
+            font-weight: 600;
+        }
+        .sales-info { flex: 1; }
+        .sales-name { font-weight: 500; color: #1a1f36; }
+        .sales-count { font-size: 12px; color: #666; }
+        .action-panel {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            gap: 12px;
+            padding: 0 12px;
+        }
+        .transfer-btn {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            border: 1px solid #e5e7eb;
+            background: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .transfer-btn:hover { background: #4A90E2; color: #fff; border-color: #4A90E2; }
+        .history-table { width: 100%; border-collapse: collapse; }
+        .history-table th { background: #f8fafc; padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #666; border-bottom: 1px solid #e5e7eb; }
+        .history-table td { padding: 12px 16px; border-bottom: 1px solid #f0f0f0; font-size: 13px; color: #1a1f36; }
+        .filter-row { display: flex; gap: 16px; margin-bottom: 16px; }
+        .filter-input { padding: 8px 12px; border: 1px solid #e5e7eb; border-radius: 6px; font-size: 13px; min-width: 160px; }
+        .tab-nav { display: flex; gap: 0; margin-bottom: 20px; border-bottom: 1px solid #e5e7eb; }
+        .tab-item { padding: 12px 24px; font-size: 14px; color: #666; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+        .tab-item.active { color: #4A90E2; border-bottom-color: #4A90E2; font-weight: 600; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">线索分配管理</div>
+            <div>
+                <button class="btn-secondary-custom me-2"><i class="bi bi-download"></i> 导出记录</button>
+                <button class="btn-primary-custom"><i class="bi bi-arrow-repeat"></i> 执行自动分配</button>
+            </div>
+        </div>
+
+        <div class="tab-nav">
+            <div class="tab-item active">手动分配</div>
+            <div class="tab-item">转移分配</div>
+            <div class="tab-item">分配记录</div>
+        </div>
+
+        <div class="card">
+            <div class="card-title">手动分配线索</div>
+            <div class="assign-section">
+                <div class="source-panel">
+                    <div class="panel-header">
+                        <span>待分配线索</span>
+                        <span style="font-size: 12px; color: #666;">已选: <span id="selectedLeads">0</span> 条</span>
+                    </div>
+                    <div class="panel-body">
+                        <div class="lead-item">
+                            <input type="checkbox">
+                            <div class="lead-info">
+                                <div class="lead-name">张三</div>
+                                <div class="lead-phone">138****5678 | 抖音 | 消操</div>
+                            </div>
+                        </div>
+                        <div class="lead-item">
+                            <input type="checkbox">
+                            <div class="lead-info">
+                                <div class="lead-name">李四</div>
+                                <div class="lead-phone">139****1234 | 微信 | 注安</div>
+                            </div>
+                        </div>
+                        <div class="lead-item">
+                            <input type="checkbox">
+                            <div class="lead-info">
+                                <div class="lead-name">王五</div>
+                                <div class="lead-phone">137****9876 | 视频号 | 一消</div>
+                            </div>
+                        </div>
+                        <div class="lead-item">
+                            <input type="checkbox">
+                            <div class="lead-info">
+                                <div class="lead-name">赵六</div>
+                                <div class="lead-phone">136****5432 | 转介绍 | 消操</div>
+                            </div>
+                        </div>
+                        <div class="lead-item">
+                            <input type="checkbox">
+                            <div class="lead-info">
+                                <div class="lead-name">孙七</div>
+                                <div class="lead-phone">135****8765 | 抖音 | 应急救援员</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="action-panel">
+                    <div class="transfer-btn"><i class="bi bi-arrow-right"></i></div>
+                    <div class="transfer-btn"><i class="bi bi-arrow-left-right"></i></div>
+                </div>
+                <div class="target-panel">
+                    <div class="panel-header">
+                        <span>销售人员</span>
+                        <span style="font-size: 12px; color: #666;">当前持有量/上限</span>
+                    </div>
+                    <div class="panel-body">
+                        <div class="sales-item">
+                            <div class="sales-avatar">王</div>
+                            <div class="sales-info">
+                                <div class="sales-name">王小明</div>
+                                <div class="sales-count">35/50 | 转化率 32%</div>
+                            </div>
+                            <input type="radio" name="sales">
+                        </div>
+                        <div class="sales-item">
+                            <div class="sales-avatar">李</div>
+                            <div class="sales-info">
+                                <div class="sales-name">李丽</div>
+                                <div class="sales-count">42/50 | 转化率 35%</div>
+                            </div>
+                            <input type="radio" name="sales">
+                        </div>
+                        <div class="sales-item">
+                            <div class="sales-avatar">张</div>
+                            <div class="sales-info">
+                                <div class="sales-name">张伟</div>
+                                <div class="sales-count">28/50 | 转化率 28%</div>
+                            </div>
+                            <input type="radio" name="sales">
+                        </div>
+                        <div class="sales-item">
+                            <div class="sales-avatar">刘</div>
+                            <div class="sales-info">
+                                <div class="sales-name">刘芳</div>
+                                <div class="sales-count">45/50 | 转化率 30%</div>
+                            </div>
+                            <input type="radio" name="sales">
+                        </div>
+                        <div class="sales-item">
+                            <div class="sales-avatar">陈</div>
+                            <div class="sales-info">
+                                <div class="sales-name">陈强</div>
+                                <div class="sales-count">38/50 | 转化率 25%</div>
+                            </div>
+                            <input type="radio" name="sales">
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div style="text-align: center; margin-top: 24px;">
+                <button class="btn-primary-custom" style="padding: 12px 48px;"><i class="bi bi-check-lg"></i> 确认分配</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-title">分配记录</div>
+            <div class="filter-row">
+                <input type="text" class="filter-input" placeholder="线索ID/客户姓名">
+                <select class="filter-input">
+                    <option>全部销售</option>
+                    <option>王小明</option>
+                    <option>李丽</option>
+                </select>
+                <input type="date" class="filter-input">
+                <button class="btn-primary-custom">查询</button>
+            </div>
+            <table class="history-table">
+                <thead>
+                    <tr>
+                        <th>分配时间</th>
+                        <th>线索ID</th>
+                        <th>客户姓名</th>
+                        <th>来源渠道</th>
+                        <th>分配给</th>
+                        <th>分配方式</th>
+                        <th>操作人</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>2026-03-29 10:30</td>
+                        <td>X20260329001</td>
+                        <td>张三</td>
+                        <td>抖音</td>
+                        <td>王小明</td>
+                        <td><span style="color: #4A90E2;">手动分配</span></td>
+                        <td>张经理</td>
+                    </tr>
+                    <tr>
+                        <td>2026-03-29 09:15</td>
+                        <td>X20260329002</td>
+                        <td>李四</td>
+                        <td>微信</td>
+                        <td>李丽</td>
+                        <td><span style="color: #10b981;">自动分配</span></td>
+                        <td>系统</td>
+                    </tr>
+                    <tr>
+                        <td>2026-03-28 16:45</td>
+                        <td>X20260328003</td>
+                        <td>王五</td>
+                        <td>视频号</td>
+                        <td>张伟</td>
+                        <td><span style="color: #f59e0b;">主动领取</span></td>
+                        <td>张伟</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</body>
+</html>

@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>约课 - 学员端</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; max-width: 414px; margin: 0 auto; min-height: 100vh; }
+        .phone-frame { background: #fff; min-height: 100vh; position: relative; padding-bottom: 70px; }
+
+        /* 返回栏 header */
+        .header { background: linear-gradient(135deg, #4A90E2, #357abd); color: #fff; padding: 40px 16px 14px; display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 20; }
+        .header .back { font-size: 20px; cursor: pointer; }
+        .header .h-title { font-size: 17px; font-weight: 600; flex: 1; }
+        .header .h-right { font-size: 13px; opacity: .9; cursor: pointer; }
+
+        /* 权益条 */
+        .right-bar { background: #eef6ff; border-bottom: 1px solid #e0edfb; padding: 10px 16px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: #357abd; }
+        .right-bar .rb-strong { font-weight: 600; color: #1f6fc0; }
+        .right-bar .rb-tag { margin-left: auto; background: #4A90E2; color: #fff; border-radius: 10px; padding: 2px 8px; font-size: 11px; }
+
+        /* Tab 切换 */
+        .top-tabs { display: flex; background: #fff; position: sticky; top: 68px; z-index: 15; border-bottom: 1px solid #eee; }
+        .top-tab { flex: 1; text-align: center; padding: 12px 0; font-size: 15px; color: #666; position: relative; cursor: pointer; }
+        .top-tab.active { color: #4A90E2; font-weight: 600; }
+        .top-tab.active::after { content: ''; position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: 32px; height: 3px; border-radius: 2px; background: #4A90E2; }
+        .top-tab .badge-dot { position: absolute; top: 8px; margin-left: 2px; background: #e74c3c; color: #fff; font-size: 10px; border-radius: 8px; padding: 0 5px; }
+
+        .pane { display: none; }
+        .pane.active { display: block; }
+
+        /* 筛选区 */
+        .filter-wrap { background: #fff; padding: 10px 12px; border-bottom: 1px solid #f0f0f0; }
+        .filter-scroll { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+        .filter-scroll::-webkit-scrollbar { display: none; }
+        .fchip { white-space: nowrap; background: #f2f4f7; color: #555; border: 1px solid #f2f4f7; border-radius: 16px; padding: 6px 14px; font-size: 13px; cursor: pointer; }
+        .fchip.active { background: #eaf3fe; color: #2f7fd6; border-color: #bcdcfa; font-weight: 600; }
+        .filter-label { font-size: 11px; color: #999; margin: 8px 2px 4px; }
+
+        /* 课节卡 */
+        .list-wrap { padding: 12px; }
+        .lesson-card { background: #fff; border: 1px solid #eef0f3; border-radius: 12px; padding: 13px 14px; margin-bottom: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.04); }
+        .lc-top { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+        .lc-type { flex-shrink: 0; font-size: 11px; padding: 2px 8px; border-radius: 6px; margin-top: 2px; }
+        .type-theory { background: #e3f2fd; color: #1976d2; }
+        .type-prac { background: #fff3e0; color: #ef6c00; }
+        .type-camp { background: #ede7f6; color: #6a3fb5; }
+        .type-review { background: #e8f5e9; color: #388e3c; }
+        .lc-title { font-size: 15px; font-weight: 600; color: #222; line-height: 1.4; }
+        .lc-meta { font-size: 12.5px; color: #666; line-height: 1.9; }
+        .lc-meta i { color: #9aa4b2; width: 16px; }
+        .lc-bottom { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; padding-top: 10px; border-top: 1px dashed #eef2f7; }
+        .lc-cap { font-size: 12px; color: #666; }
+        .lc-cap .cap-num { font-weight: 600; }
+        .cap-few { color: #e67e22; }
+        .cap-full { color: #e74c3c; }
+        .lc-right-check { font-size: 11px; margin-top: 2px; }
+        .chk-ok { color: #16a34a; }
+        .chk-bad { color: #e74c3c; }
+        .btn-book { border: none; border-radius: 8px; padding: 8px 18px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+        .btn-book.enabled { background: #4A90E2; color: #fff; }
+        .btn-book.disabled { background: #f0f0f0; color: #aaa; cursor: not-allowed; }
+
+        /* 我的预约卡 */
+        .book-card { background: #fff; border: 1px solid #eef0f3; border-radius: 12px; padding: 13px 14px; margin-bottom: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.04); }
+        .bk-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+        .bk-title { font-size: 15px; font-weight: 600; color: #222; }
+        .status-pill { font-size: 11px; padding: 3px 9px; border-radius: 10px; font-weight: 600; white-space: nowrap; }
+        .st-booked { background: #eaf3fe; color: #2f7fd6; }
+        .st-canceled { background: #f2f4f7; color: #999; }
+        .st-expired { background: #fdecea; color: #c0392b; }
+        .st-checked { background: #e8f7ee; color: #1e9e57; }
+        .st-absent { background: #fff3e0; color: #e67e22; }
+        .bk-actions { display: flex; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed #eef2f7; }
+        .bk-btn { flex: 1; text-align: center; padding: 8px 0; border-radius: 8px; font-size: 13px; border: none; cursor: pointer; }
+        .bk-btn.primary { background: #4A90E2; color: #fff; }
+        .bk-btn.ghost { background: #f1f5f9; color: #556; }
+        .bk-btn.warn { background: #fff5f5; color: #e74c3c; border: 1px solid #f8d7da; }
+        .bk-btn:disabled { background: #f5f5f5; color: #bbb; cursor: not-allowed; }
+        .bk-note { font-size: 11.5px; color: #999; margin-top: 8px; display: flex; align-items: center; gap: 5px; }
+        .makeup-box { background: #fff8ec; border: 1px dashed #f0c674; border-radius: 8px; padding: 9px 11px; margin-top: 10px; font-size: 12px; color: #b7791f; display: flex; align-items: center; gap: 7px; }
+
+        /* 空态 */
+        .empty { text-align: center; padding: 60px 20px; color: #b0b6bf; }
+        .empty i { font-size: 46px; display: block; margin-bottom: 12px; }
+        .empty .e-txt { font-size: 14px; }
+
+        /* 弹层通用 */
+        .mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 200; display: none; align-items: flex-end; justify-content: center; }
+        .mask.show { display: flex; }
+        .sheet { background: #fff; width: 100%; max-width: 414px; border-radius: 16px 16px 0 0; max-height: 86vh; overflow-y: auto; animation: up .22s ease; }
+        @keyframes up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+        .sheet-head { position: sticky; top: 0; background: #fff; display: flex; align-items: center; justify-content: space-between; padding: 15px 16px; border-bottom: 1px solid #f0f0f0; }
+        .sheet-head .sh-title { font-size: 16px; font-weight: 600; }
+        .sheet-head .sh-close { font-size: 20px; color: #999; cursor: pointer; }
+        .sheet-body { padding: 16px; }
+        .detail-row { display: flex; font-size: 13.5px; padding: 8px 0; border-bottom: 1px dashed #f0f2f5; }
+        .detail-row .dr-k { width: 78px; color: #999; flex-shrink: 0; }
+        .detail-row .dr-v { color: #333; flex: 1; }
+        .rule-box { background: #f7f9fc; border-radius: 10px; padding: 12px; margin-top: 14px; font-size: 12.5px; color: #556; line-height: 1.9; }
+        .rule-box .rb-h { font-weight: 600; color: #333; margin-bottom: 4px; }
+        .conflict-warn { background: #fff5f5; border: 1px solid #f8d7da; color: #c0392b; border-radius: 10px; padding: 10px 12px; margin-top: 12px; font-size: 12.5px; display: flex; gap: 7px; align-items: flex-start; }
+        .cap-bar { height: 8px; border-radius: 4px; background: #eef0f3; overflow: hidden; margin-top: 6px; }
+        .cap-bar > i { display: block; height: 100%; background: linear-gradient(90deg, #4A90E2, #357abd); border-radius: 4px; }
+        .sheet-foot { position: sticky; bottom: 0; background: #fff; padding: 12px 16px; border-top: 1px solid #f0f0f0; }
+        .btn-submit { width: 100%; border: none; border-radius: 10px; padding: 13px; font-size: 15px; font-weight: 600; }
+        .btn-submit.on { background: #4A90E2; color: #fff; }
+        .btn-submit.off { background: #f0f0f0; color: #aaa; }
+
+        /* 签到二维码弹层 */
+        .qr-wrap { text-align: center; padding: 6px 0 4px; }
+        .qr-box { width: 190px; height: 190px; margin: 8px auto 14px; border: 1px solid #eee; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: repeating-linear-gradient(45deg, #fff, #fff 6px, #f4f4f4 6px, #f4f4f4 12px); position: relative; }
+        .qr-box .bi-qr-code-scan { font-size: 130px; color: #2a2f3a; }
+        .qr-window { font-size: 12.5px; color: #666; margin-bottom: 4px; }
+        .qr-window b { color: #16a34a; }
+        .checkin-ok { text-align: center; padding: 26px 16px 10px; }
+        .checkin-ok .ci-icon { width: 72px; height: 72px; border-radius: 50%; background: #e8f7ee; color: #1e9e57; font-size: 40px; display: flex; align-items: center; justify-content: center; margin: 0 auto 14px; }
+        .checkin-ok .ci-title { font-size: 18px; font-weight: 600; color: #1e9e57; }
+        .checkin-ok .ci-sub { font-size: 13px; color: #666; margin-top: 6px; }
+        .scan-btn { width: 100%; margin-top: 8px; border: none; border-radius: 10px; padding: 12px; font-size: 14px; font-weight: 600; background: #4A90E2; color: #fff; }
+        .scan-tips { font-size: 11.5px; color: #999; margin-top: 12px; line-height: 1.8; text-align: left; background: #f7f9fc; border-radius: 8px; padding: 10px 12px; }
+
+        /* toast */
+        .toast { position: fixed; left: 50%; top: 42%; transform: translateX(-50%); background: rgba(0,0,0,.82); color: #fff; padding: 11px 18px; border-radius: 10px; font-size: 13.5px; z-index: 500; display: none; max-width: 78%; text-align: center; line-height: 1.5; }
+        .toast.show { display: block; }
+
+        /* 底部 tab */
+        .tab-bar { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 414px; background: #fff; display: flex; justify-content: space-around; padding: 8px 0; border-top: 1px solid #eee; z-index: 100; }
+        .tab-item { text-align: center; flex: 1; cursor: pointer; }
+        .tab-icon { font-size: 22px; color: #999; }
+        .tab-label { font-size: 10px; color: #999; margin-top: 2px; }
+        .tab-item.active .tab-icon, .tab-item.active .tab-label { color: #4A90E2; }
+    </style>
+</head>
+<body>
+<div class="phone-frame">
+
+    <!-- 返回栏 -->
+    <div class="header">
+        <i class="bi bi-chevron-left back" onclick="goBack()"></i>
+        <div class="h-title">约课</div>
+        <div class="h-right" onclick="toast('本页仅展示您本人（张三）名下的课程')"><i class="bi bi-person-check"></i> 张三</div>
+    </div>
+
+    <!-- 权益条 -->
+    <div class="right-bar">
+        <i class="bi bi-ticket-perforated"></i>
+        <span>消防设施操作员(中级·监控)约课权益</span>
+        <span class="rb-tag">剩余 <span class="rb-strong" style="color:#fff">4</span> / 10 次</span>
+    </div>
+
+    <!-- 顶部 Tab -->
+    <div class="top-tabs">
+        <div class="top-tab active" data-pane="pane-available" onclick="switchPane(this)">可约课程</div>
+        <div class="top-tab" data-pane="pane-mine" onclick="switchPane(this)">我的预约 <span class="badge-dot">2</span></div>
+    </div>
+
+    <!-- ============ 可约课程 ============ -->
+    <div class="pane active" id="pane-available">
+        <div class="filter-wrap">
+            <div class="filter-label">日期</div>
+            <div class="filter-scroll" data-group="date">
+                <div class="fchip active" onclick="pickFilter(this)">全部</div>
+                <div class="fchip" onclick="pickFilter(this)">今天 07-02</div>
+                <div class="fchip" onclick="pickFilter(this)">明天 07-03</div>
+                <div class="fchip" onclick="pickFilter(this)">周五 07-04</div>
+                <div class="fchip" onclick="pickFilter(this)">本周末</div>
+            </div>
+            <div class="filter-label">校区</div>
+            <div class="filter-scroll" data-group="campus">
+                <div class="fchip active" onclick="pickFilter(this)">全部校区</div>
+                <div class="fchip" onclick="pickFilter(this)">江北校区</div>
+                <div class="fchip" onclick="pickFilter(this)">沙坪坝校区</div>
+                <div class="fchip" onclick="pickFilter(this)">南岸实训基地</div>
+            </div>
+            <div class="filter-label">课程类型</div>
+            <div class="filter-scroll" data-group="type">
+                <div class="fchip active" onclick="pickFilter(this)">全部</div>
+                <div class="fchip" onclick="pickFilter(this)">理论</div>
+                <div class="fchip" onclick="pickFilter(this)">实操</div>
+                <div class="fchip" onclick="pickFilter(this)">集训</div>
+                <div class="fchip" onclick="pickFilter(this)">复习</div>
+            </div>
+        </div>
+
+        <div class="list-wrap">
+            <!-- 可约 -->
+            <div class="lesson-card">
+                <div class="lc-top">
+                    <span class="lc-type type-prac">实操</span>
+                    <div class="lc-title">消防控制室实操 · 火灾报警联动</div>
+                </div>
+                <div class="lc-meta">
+                    <div><i class="bi bi-calendar-event"></i> 07-03（周四） 09:00–11:30</div>
+                    <div><i class="bi bi-geo-alt"></i> 南岸实训基地 · 3 号实操室</div>
+                    <div><i class="bi bi-person-badge"></i> 李建国 老师 · 消操中级三班</div>
+                </div>
+                <div class="lc-bottom">
+                    <div>
+                        <div class="lc-cap">剩余名额 <span class="cap-num cap-few">3</span> / 20</div>
+                        <div class="lc-right-check chk-ok"><i class="bi bi-check-circle-fill"></i> 权益充足 · 可预约</div>
+                    </div>
+                    <button class="btn-book enabled" onclick='openDetail("l1")'>预约</button>
+                </div>
+            </div>
+
+            <!-- 可约 理论 -->
+            <div class="lesson-card">
+                <div class="lc-top">
+                    <span class="lc-type type-theory">理论</span>
+                    <div class="lc-title">消防基础理论 · 燃烧与灭火原理</div>
+                </div>
+                <div class="lc-meta">
+                    <div><i class="bi bi-calendar-event"></i> 07-04（周五） 14:00–16:00</div>
+                    <div><i class="bi bi-geo-alt"></i> 江北校区 · 201 教室</div>
+                    <div><i class="bi bi-person-badge"></i> 王敏 老师 · 消操中级三班</div>
+                </div>
+                <div class="lc-bottom">
+                    <div>
+                        <div class="lc-cap">剩余名额 <span class="cap-num">12</span> / 30</div>
+                        <div class="lc-right-check chk-ok"><i class="bi bi-check-circle-fill"></i> 权益充足 · 可预约</div>
+                    </div>
+                    <button class="btn-book enabled" onclick='openDetail("l2")'>预约</button>
+                </div>
+            </div>
+
+            <!-- 已满 -->
+            <div class="lesson-card">
+                <div class="lc-top">
+                    <span class="lc-type type-camp">集训</span>
+                    <div class="lc-title">考前实操集训 · 设施维保综合演练</div>
+                </div>
+                <div class="lc-meta">
+                    <div><i class="bi bi-calendar-event"></i> 07-05（周六） 09:00–17:00</div>
+                    <div><i class="bi bi-geo-alt"></i> 南岸实训基地 · 综合演练场</div>
+                    <div><i class="bi bi-person-badge"></i> 李建国 老师 · 消操中级三班</div>
+                </div>
+                <div class="lc-bottom">
+                    <div>
+                        <div class="lc-cap">剩余名额 <span class="cap-num cap-full">0</span> / 24</div>
+                        <div class="lc-right-check chk-bad"><i class="bi bi-x-circle-fill"></i> 该课节已约满</div>
+                    </div>
+                    <button class="btn-book disabled" onclick="toast('该课程已约满，暂无候补名额')">已满</button>
+                </div>
+            </div>
+
+            <!-- 权益不足 -->
+            <div class="lesson-card">
+                <div class="lc-top">
+                    <span class="lc-type type-theory">理论</span>
+                    <div class="lc-title">注安专题 · 安全生产法（跨班课节）</div>
+                </div>
+                <div class="lc-meta">
+                    <div><i class="bi bi-calendar-event"></i> 07-06（周日） 10:00–12:00</div>
+                    <div><i class="bi bi-geo-alt"></i> 沙坪坝校区 · 305 教室</div>
+                    <div><i class="bi bi-person-badge"></i> 陈涛 老师 · 注安冲刺班</div>
+                </div>
+                <div class="lc-bottom">
+                    <div>
+                        <div class="lc-cap">剩余名额 <span class="cap-num">8</span> / 30</div>
+                        <div class="lc-right-check chk-bad"><i class="bi bi-x-circle-fill"></i> 无此课程约课权益</div>
+                    </div>
+                    <button class="btn-book disabled" onclick="toast('当前无可用约课权益，如需可联系教务升班')">权益不足</button>
+                </div>
+            </div>
+
+            <!-- 超截止 -->
+            <div class="lesson-card">
+                <div class="lc-top">
+                    <span class="lc-type type-review">复习</span>
+                    <div class="lc-title">串讲答疑 · 综合能力冲刺</div>
+                </div>
+                <div class="lc-meta">
+                    <div><i class="bi bi-calendar-event"></i> 今天 07-02 19:00–21:00</div>
+                    <div><i class="bi bi-geo-alt"></i> 江北校区 · 202 教室</div>
+                    <div><i class="bi bi-person-badge"></i> 王敏 老师 · 消操中级三班</div>
+                </div>
+                <div class="lc-bottom">
+                    <div>
+                        <div class="lc-cap">剩余名额 <span class="cap-num">5</span> / 30</div>
+                        <div class="lc-right-check chk-bad"><i class="bi bi-clock-history"></i> 已超预约截止（开课前 24h）</div>
+                    </div>
+                    <button class="btn-book disabled" onclick="toast('距开课不足 24 小时，已超预约截止时间')">超截止</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 我的预约 ============ -->
+    <div class="pane" id="pane-mine">
+        <div class="list-wrap">
+
+            <!-- 已预约 · 未到签到窗口 -->
+            <div class="book-card">
+                <div class="bk-head">
+                    <div class="bk-title">消防控制室实操 · 火灾报警联动</div>
+                    <span class="status-pill st-booked">已预约</span>
+                </div>
+                <div class="lc-meta">
+                    <div><i class="bi bi-calendar-event"></i> 07-03（周四） 09:00–11:30</div>
+                    <div><i class="bi bi-geo-alt"></i> 南岸实训基地 · 3 号实操室</div>
+                    <div><i class="bi bi-person-badge"></i> 李建国 老师</div>
+                </div>
+                <div class="bk-actions">
+                    <button class="bk-btn ghost" onclick='openDetail("l1")'>课节详情</button>
+                    <button class="bk-btn warn" onclick="cancelBooking(true)">取消预约</button>
+                    <button class="bk-btn primary" onclick="openCheckin(false)">扫码签到</button>
+                </div>
+                <div class="bk-note"><i class="bi bi-info-circle"></i> 签到通道将于开课前 30 分钟开放，请到店后点扫码签到</div>
+            </div>
+
+            <!-- 已预约 · 签到窗口内（今天开课） -->
+            <div class="book-card">
+                <div class="bk-head">
+                    <div class="bk-title">串讲答疑 · 综合能力冲刺</div>
+                    <span class="status-pill st-booked">已预约</span>
+                </div>
+                <div class="lc-meta">
+                    <div><i class="bi bi-calendar-event"></i> 今天 07-02 19:00–21:00</div>
+                    <div><i class="bi bi-geo-alt"></i> 江北校区 · 202 教室</div>
+                    <div><i class="bi bi-person-badge"></i> 王敏 老师</div>
+                </div>
+                <div class="bk-actions">
+                    <button class="bk-btn ghost" onclick="cancelBooking(false)">取消预约</button>
+                    <button class="bk-btn primary" onclick="openCheckin(true)"><i class="bi bi-qr-code-scan"></i> 扫码签到</button>
+                </div>
+                <div class="bk-note" style="color:#1e9e57"><i class="bi bi-broadcast"></i> 签到通道已开放（18:30–19:15），请到店扫描老师二维码</div>
+            </div>
+
+            <!-- 已签到 -->
+            <div class="book-card">
+                <div class="bk-head">
+                    <div class="bk-title">消防基础理论 · 灭火器材使用</div>
+                    <span class="status-pill st-checked">已签到</span>
+                </div>
+                <div class="lc-meta">
+                    <div><i class="bi bi-calendar-event"></i> 07-01（周二） 14:00–16:00</div>
+                    <div><i class="bi bi-geo-alt"></i> 江北校区 · 201 教室</div>
+                    <div><i class="bi bi-person-badge"></i> 王敏 老师</div>
+                </div>
+                <div class="bk-note" style="color:#1e9e57"><i class="bi bi-check-circle-fill"></i> 已于 07-01 13:52 二维码签到成功（准时）</div>
+            </div>
+
+            <!-- 缺课 · 待补课占位 -->
+            <div class="book-card">
+                <div class="bk-head">
+                    <div class="bk-title">消防控制室实操 · 手动报警按钮</div>
+                    <span class="status-pill st-absent">缺课</span>
+                </div>
+                <div class="lc-meta">
+                    <div><i class="bi bi-calendar-event"></i> 06-28（周六） 09:00–11:30</div>
+                    <div><i class="bi bi-geo-alt"></i> 南岸实训基地 · 3 号实操室</div>
+                    <div><i class="bi bi-person-badge"></i> 李建国 老师</div>
+                </div>
+                <div class="makeup-box">
+                    <i class="bi bi-hourglass-split"></i>
+                    <span>待补课：本节缺课，补课由教务统一安排，安排后将通知您。<b>无需自助约补课。</b></span>
+                </div>
+            </div>
+
+            <!-- 已取消 -->
+            <div class="book-card">
+                <div class="bk-head">
+                    <div class="bk-title">消防基础理论 · 燃烧与灭火原理</div>
+                    <span class="status-pill st-canceled">已取消</span>
+                </div>
+                <div class="lc-meta">
+                    <div><i class="bi bi-calendar-event"></i> 06-25（周三） 14:00–16:00</div>
+                    <div><i class="bi bi-geo-alt"></i> 江北校区 · 201 教室</div>
+                </div>
+                <div class="bk-note"><i class="bi bi-arrow-counterclockwise"></i> 06-23 开课前取消 · 已释放约课权益 1 次</div>
+            </div>
+
+            <!-- 已过期 -->
+            <div class="book-card">
+                <div class="bk-head">
+                    <div class="bk-title">考前实操集训 · 综合演练</div>
+                    <span class="status-pill st-expired">已过期</span>
+                </div>
+                <div class="lc-meta">
+                    <div><i class="bi bi-calendar-event"></i> 06-20（周五） 09:00–17:00</div>
+                    <div><i class="bi bi-geo-alt"></i> 南岸实训基地 · 综合演练场</div>
+                </div>
+                <div class="bk-note"><i class="bi bi-clock-history"></i> 超可取消时限未签到未取消，已按缺课扣次规则处理（占位失效）</div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- 课节详情 + 提交预约 弹层 -->
+    <div class="mask" id="detailMask">
+        <div class="sheet">
+            <div class="sheet-head">
+                <div class="sh-title">课节详情</div>
+                <i class="bi bi-x-lg sh-close" onclick="closeMask('detailMask')"></i>
+            </div>
+            <div class="sheet-body">
+                <div class="lc-top" style="margin-bottom:6px">
+                    <span class="lc-type type-prac" id="d-type">实操</span>
+                    <div class="lc-title" id="d-title">消防控制室实操 · 火灾报警联动</div>
+                </div>
+                <div class="detail-row"><div class="dr-k">上课时间</div><div class="dr-v" id="d-time">07-03（周四） 09:00–11:30</div></div>
+                <div class="detail-row"><div class="dr-k">校区地点</div><div class="dr-v" id="d-place">南岸实训基地 · 3 号实操室</div></div>
+                <div class="detail-row"><div class="dr-k">授课老师</div><div class="dr-v" id="d-teacher">李建国</div></div>
+                <div class="detail-row"><div class="dr-k">所属班级</div><div class="dr-v">消操中级三班（消防设施操作员 · 中级 · 监控方向）</div></div>
+                <div class="detail-row"><div class="dr-k">课节类型</div><div class="dr-v" id="d-lesson">实操课</div></div>
+
+                <div style="margin-top:14px">
+                    <div style="display:flex;justify-content:space-between;font-size:13px;color:#333">
+                        <span>课节容量</span>
+                        <span id="d-cap">已约 17 / 20，剩余 <b class="cap-few">3</b></span>
+                    </div>
+                    <div class="cap-bar"><i id="d-capbar" style="width:85%"></i></div>
+                </div>
+
+                <div class="rule-box">
+                    <div class="rb-h"><i class="bi bi-shield-check"></i> 约课规则</div>
+                    <div>· 可预约 / 可取消截止：开课前 <b>24 小时</b>（暂定，取自后台配置）</div>
+                    <div>· 开课前 &lt;24h 取消或缺课，按后台规则可能扣减约课次数</div>
+                    <div>· 每人同一课节仅可预约 1 次，同时段不可重复占用</div>
+                    <div>· 到店后需扫描老师签到二维码完成签到</div>
+                </div>
+
+                <div class="rule-box" style="background:#eef6ff">
+                    <div class="rb-h" style="color:#2f7fd6"><i class="bi bi-ticket-perforated"></i> 权益校验</div>
+                    <div class="chk-ok"><i class="bi bi-check-circle-fill"></i> 课程权益匹配（消操中级·监控）</div>
+                    <div class="chk-ok"><i class="bi bi-check-circle-fill"></i> 约课次数余量 4 / 10，本次占用 1 次</div>
+                    <div class="chk-ok"><i class="bi bi-check-circle-fill"></i> 在可约窗口内（距开课 &gt;24h）</div>
+                </div>
+
+                <!-- 时间冲突提示（示例展示） -->
+                <div class="conflict-warn" id="d-conflict" style="display:none">
+                    <i class="bi bi-exclamation-triangle-fill"></i>
+                    <span>时间冲突：您在 07-03 09:00–11:00 已预约「消防基础理论」，与本课节时段重叠，无法同时预约。</span>
+                </div>
+            </div>
+            <div class="sheet-foot">
+                <button class="btn-submit on" id="d-submit" onclick="submitBooking()">确认预约（占用 1 次约课）</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 扫码签到 弹层 -->
+    <div class="mask" id="checkinMask">
+        <div class="sheet">
+            <div class="sheet-head">
+                <div class="sh-title">到店签到</div>
+                <i class="bi bi-x-lg sh-close" onclick="closeMask('checkinMask')"></i>
+            </div>
+            <div class="sheet-body" id="checkinBody">
+                <!-- 动态注入 -->
+            </div>
+        </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <!-- 底部 tab -->
+    <div class="tab-bar">
+        <div class="tab-item" onclick="location.href='student-home.html'"><i class="bi bi-house tab-icon"></i><div class="tab-label">首页</div></div>
+        <div class="tab-item" onclick="location.href='course-learn.html'"><i class="bi bi-book tab-icon"></i><div class="tab-label">课程</div></div>
+        <div class="tab-item" onclick="location.href='student-quiz-home.html'"><i class="bi bi-journal-check tab-icon"></i><div class="tab-label">题库</div></div>
+        <div class="tab-item active" onclick="location.href='student-service.html'"><i class="bi bi-clipboard-check tab-icon"></i><div class="tab-label">服务</div></div>
+        <div class="tab-item" onclick="location.href='student-profile.html'"><i class="bi bi-person tab-icon"></i><div class="tab-label">我的</div></div>
+    </div>
+</div>
+
+<script>
+    // 确定性返回：写死跳指定上级页，不依赖 history.back()/referrer（外链/刷新进入也能正确回溯）
+    function goBack() {
+        location.href = 'student-home.html';
+    }
+
+    // toast
+    let toastTimer = null;
+    function toast(msg) {
+        const t = document.getElementById('toast');
+        t.textContent = msg;
+        t.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+    }
+
+    // 顶部 Tab 切换
+    function switchPane(el) {
+        document.querySelectorAll('.top-tab').forEach(t => t.classList.remove('active'));
+        el.classList.add('active');
+        document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
+        document.getElementById(el.dataset.pane).classList.add('active');
+    }
+
+    // 筛选 chip（同组单选）
+    function pickFilter(el) {
+        const group = el.parentElement;
+        group.querySelectorAll('.fchip').forEach(c => c.classList.remove('active'));
+        el.classList.add('active');
+    }
+
+    // 课节详情数据（示例）
+    const lessons = {
+        l1: { type: '实操', typeClass: 'type-prac', title: '消防控制室实操 · 火灾报警联动', time: '07-03（周四） 09:00–11:30',
+              place: '南岸实训基地 · 3 号实操室', teacher: '李建国', lesson: '实操课', cap: '已约 17 / 20，剩余 <b class="cap-few">3</b>', capPct: 85, conflict: false },
+        l2: { type: '理论', typeClass: 'type-theory', title: '消防基础理论 · 燃烧与灭火原理', time: '07-04（周五） 14:00–16:00',
+              place: '江北校区 · 201 教室', teacher: '王敏', lesson: '理论课', cap: '已约 18 / 30，剩余 <b>12</b>', capPct: 60, conflict: false }
+    };
+
+    function openDetail(id) {
+        const d = lessons[id];
+        const typeEl = document.getElementById('d-type');
+        typeEl.textContent = d.type;
+        typeEl.className = 'lc-type ' + d.typeClass;
+        document.getElementById('d-title').textContent = d.title;
+        document.getElementById('d-time').textContent = d.time;
+        document.getElementById('d-place').textContent = d.place;
+        document.getElementById('d-teacher').textContent = d.teacher;
+        document.getElementById('d-lesson').textContent = d.lesson;
+        document.getElementById('d-cap').innerHTML = d.cap;
+        document.getElementById('d-capbar').style.width = d.capPct + '%';
+        document.getElementById('d-conflict').style.display = d.conflict ? 'flex' : 'none';
+        openMask('detailMask');
+    }
+
+    function submitBooking() {
+        closeMask('detailMask');
+        toast('预约成功！已占用约课次数 1 次，可在「我的预约」查看');
+    }
+
+    // 取消预约：hoursBefore24 = 是否距开课 ≥24h
+    function cancelBooking(canFree) {
+        if (canFree) {
+            if (confirm('确认取消该预约？\n当前距开课 ≥24 小时，取消后将释放约课权益 1 次。')) {
+                toast('已取消预约，约课权益已释放 1 次');
+            }
+        } else {
+            if (confirm('距开课不足 24 小时！\n此时取消将按后台规则扣减本次约课次数（不释放权益）。确定取消？')) {
+                toast('已取消预约（<24h，按规则本次约课次数不予释放）');
+            }
+        }
+    }
+
+    // 扫码签到弹层
+    function openCheckin(inWindow) {
+        const body = document.getElementById('checkinBody');
+        if (!inWindow) {
+            body.innerHTML = `
+                <div class="qr-wrap">
+                    <div class="qr-window" style="color:#e67e22"><i class="bi bi-clock"></i> 签到通道未开放</div>
+                </div>
+                <div class="scan-tips" style="color:#b7791f;background:#fff8ec">
+                    签到通道于<b>开课前 30 分钟</b>开放。<br>本课节 07-03 09:00 开课，请于 <b>08:30 后</b>到店签到。
+                </div>`;
+            openMask('checkinMask');
+            return;
+        }
+        body.innerHTML = `
+            <div class="qr-wrap">
+                <div class="qr-window">签到时间窗：<b>18:30 – 19:15</b>（开课前 30 分钟至开课后 15 分钟）</div>
+                <div class="qr-box"><i class="bi bi-qr-code-scan"></i></div>
+                <div style="font-size:12.5px;color:#666">请扫描现场老师出示的动态签到二维码</div>
+                <button class="scan-btn" onclick="doScan()"><i class="bi bi-camera"></i> 打开扫一扫</button>
+                <div class="scan-tips">
+                    · 开课前 30 分钟至开课后 15 分钟可扫码签到；开课 15 分钟后到场记「迟到」，需走补签。<br>
+                    · 请在教室现场完成扫码，后台如启用定位需在场馆 200m 内。<br>
+                    · 二维码失效或超时间窗，请联系老师现场补签。（时间窗与迟到阈值为暂定值，待 OPT-05 拍板）
+                </div>
+            </div>`;
+        openMask('checkinMask');
+    }
+
+    // 模拟扫码结果：这里演示成功态（准时）
+    function doScan() {
+        const body = document.getElementById('checkinBody');
+        body.innerHTML = `
+            <div class="checkin-ok">
+                <div class="ci-icon"><i class="bi bi-check-lg"></i></div>
+                <div class="ci-title">签到成功</div>
+                <div class="ci-sub">串讲答疑 · 综合能力冲刺</div>
+                <div class="ci-sub">07-02 18:56 · 二维码签到 · 准时</div>
+            </div>
+            <div style="padding:0 16px 20px">
+                <button class="scan-btn" onclick="closeMask('checkinMask');toast('签到状态已更新为「已签到」')">完成</button>
+            </div>`;
+    }
+
+    // 弹层开关
+    function openMask(id) { document.getElementById(id).classList.add('show'); document.body.style.overflow = 'hidden'; }
+    function closeMask(id) { document.getElementById(id).classList.remove('show'); document.body.style.overflow = ''; }
+    document.querySelectorAll('.mask').forEach(m => m.addEventListener('click', e => { if (e.target === m) closeMask(m.id); }));
+</script>
+</body>
+</html>

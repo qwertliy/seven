@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>财务异常</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <link href="css/finance.css" rel="stylesheet">
+</head>
+<body style="padding: 16px;">
+    <div class="page-header">
+        <div>
+            <div class="page-title">财务异常</div>
+            <div class="page-subtitle">统一处理退款、补缴、转班差价、错绑流水和历史补录等人工兜底场景</div>
+        </div>
+        <div class="page-actions">
+            <button class="btn btn-secondary" onclick="financeAction('export')"><i class="bi bi-download"></i> 导出异常</button>
+            <button class="btn btn-primary" onclick="financeAction('adjustment-create')"><i class="bi bi-plus-lg"></i> 新增异常单</button>
+        </div>
+    </div>
+
+    <div class="stats-row">
+        <div class="stat-card">
+            <div class="stat-value">36</div>
+            <div class="stat-label">待处理异常</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">¥42,600</div>
+            <div class="stat-label">待退款金额</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">¥18,400</div>
+            <div class="stat-label">待补缴金额</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">9</div>
+            <div class="stat-label">待审批单据</div>
+        </div>
+    </div>
+
+    <div class="tab-nav">
+        <div class="tab-item active" onclick="financeTab(this,'adjustment-list-section')">全部异常</div>
+        <div class="tab-item" onclick="financeTab(this,'adjustment-list-section')">退款处理</div>
+        <div class="tab-item" onclick="financeTab(this,'adjustment-list-section')">补缴处理</div>
+        <div class="tab-item" onclick="financeTab(this,'adjustment-list-section')">转班差价</div>
+        <div class="tab-item" onclick="financeTab(this,'adjustment-list-section')">流水重绑</div>
+        <div class="tab-item" onclick="financeTab(this,'adjustment-log-section')">处理日志</div>
+    </div>
+
+    <div class="tab-panel-card" style="padding:16px; margin-bottom:16px;">
+        <div class="filter-row">
+            <div class="filter-item">
+                <div class="filter-label">关键词</div>
+                <input class="filter-input" style="min-width:220px;" placeholder="异常单号/订单号/合同号/学员/企业">
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">处理类型</div>
+                <select class="filter-select">
+                    <option>全部类型</option>
+                    <option>退款</option>
+                    <option>补缴</option>
+                    <option>转班差价</option>
+                    <option>流水重绑</option>
+                    <option>历史补录</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">审批状态</div>
+                <select class="filter-select">
+                    <option>全部状态</option>
+                    <option>待处理</option>
+                    <option>审批中</option>
+                    <option>已通过</option>
+                    <option>已完成</option>
+                    <option>已驳回</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">来源对象</div>
+                <select class="filter-select">
+                    <option>全部对象</option>
+                    <option>C 端订单</option>
+                    <option>B 端合同</option>
+                    <option>应收账单</option>
+                    <option>收款流水</option>
+                </select>
+            </div>
+            <div class="filter-item" style="flex-direction:row; gap:8px; align-items:flex-end;">
+                <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                <button class="btn btn-secondary">重置</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="finance-alert" style="margin-bottom:16px;">
+        <i class="bi bi-info-circle"></i>
+        <div>财务异常不替代上游业务单据。订单、合同、应收、流水仍是来源对象；异常单只负责记录差异、审批、金额回写和审计闭环。</div>
+    </div>
+
+    <div class="finance-layout">
+        <div>
+            <div class="data-card" id="adjustment-list-section">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>异常单号</th>
+                            <th>类型</th>
+                            <th>来源对象</th>
+                            <th>业务对象</th>
+                            <th>影响金额</th>
+                            <th>处理影响</th>
+                            <th>状态</th>
+                            <th>负责人</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>
+                                <div style="font-weight:600;">ADJ20260517001</div>
+                                <div class="table-note">学员申请退费</div>
+                            </td>
+                            <td><span class="status-tag status-pink">退款</span></td>
+                            <td><a class="object-link" onclick="go('fin-order-detail.html','订单财务详情')">D20260512009</a></td>
+                            <td>王五 / 消防设施操作员VIP班</td>
+                            <td class="money-cell amount-danger">-¥800</td>
+                            <td>
+                                <div>生成退款流水</div>
+                                <div class="table-note">冲销已确收 ¥300</div>
+                            </td>
+                            <td><span class="status-tag status-warning">审批中</span></td>
+                            <td>王小明</td>
+                            <td>
+                                <button class="btn btn-sm btn-secondary" onclick="financeAction('adjustment-detail')">详情</button>
+                                <button class="btn btn-sm btn-secondary" onclick="financeAction('adjustment-approve')">审批</button>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>
+                                <div style="font-weight:600;">ADJ20260516008</div>
+                                <div class="table-note">升班补差价</div>
+                            </td>
+                            <td><span class="status-tag status-info">补缴</span></td>
+                            <td><a class="object-link" onclick="go('fin-order-detail.html','订单财务详情')">D20260517001</a></td>
+                            <td>张三 / 升级线下面授包</td>
+                            <td class="money-cell amount-warning">¥1,200</td>
+                            <td>
+                                <div>生成补缴应收</div>
+                                <div class="table-note">补缴完成后开通新增权益</div>
+                            </td>
+                            <td><span class="status-tag status-warning">待处理</span></td>
+                            <td>李丽</td>
+                            <td>
+                                <button class="btn btn-sm btn-primary" onclick="financeAction('receivable-create')">生成应收</button>
+                                <button class="btn btn-sm btn-secondary" onclick="financeAction('adjustment-detail')">详情</button>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>
+                                <div style="font-weight:600;">ADJ20260515012</div>
+                                <div class="table-note">转产品差价</div>
+                            </td>
+                            <td><span class="status-tag status-purple">转班差价</span></td>
+                            <td><a class="object-link" onclick="go('fin-order-detail.html','订单财务详情')">D20260509021</a></td>
+                            <td>赵二 / 消操中级转初级</td>
+                            <td class="money-cell amount-danger">-¥600</td>
+                            <td>
+                                <div>退差价并调整权益</div>
+                                <div class="table-note">原课程已核销 2 次课</div>
+                            </td>
+                            <td><span class="status-tag status-info">审批中</span></td>
+                            <td>陈静</td>
+                            <td>
+                                <button class="btn btn-sm btn-secondary" onclick="financeAction('adjustment-detail')">详情</button>
+                                <button class="btn btn-sm btn-secondary" onclick="financeAction('adjustment-approve')">审批</button>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>
+                                <div style="font-weight:600;">ADJ20260514005</div>
+                                <div class="table-note">个人支付错合同</div>
+                            </td>
+                            <td><span class="status-tag status-danger">流水重绑</span></td>
+                            <td><a class="object-link" onclick="go('fin-payment-ledger.html','收款流水')">SK20260516022</a></td>
+                            <td>周三 / HT-2026-001</td>
+                            <td class="money-cell amount-positive">¥1,200</td>
+                            <td>
+                                <div>从 HT-2026-999 重绑到 HT-2026-001</div>
+                                <div class="table-note">重绑后再进入合同归集</div>
+                            </td>
+                            <td><span class="status-tag status-success">已完成</span></td>
+                            <td>财务一组</td>
+                            <td>
+                                <button class="btn btn-sm btn-secondary" onclick="financeAction('adjustment-detail')">详情</button>
+                                <button class="btn btn-sm btn-secondary" onclick="financeAction('payment-rebind')">重绑记录</button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div class="pagination-area">
+                    <div class="pagination-info">共 36 条记录，第 1/2 页</div>
+                    <div class="pagination-btns">
+                        <button class="page-btn" disabled>上一页</button>
+                        <button class="page-btn active">1</button>
+                        <button class="page-btn">2</button>
+                        <button class="page-btn">下一页</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="detail-card" id="adjustment-log-section">
+                <div class="detail-header">
+                    <div class="detail-title">处理日志</div>
+                </div>
+                <div class="detail-body">
+                    <div class="timeline-compact">
+                        <div class="timeline-item">
+                            <div class="timeline-dot" style="background:#f59e0b;"></div>
+                            <div class="timeline-content">
+                                <div style="font-weight:600;">ADJ20260517001 已提交退款审批</div>
+                                <div class="rule-source">2026-05-17 14:20 王小明提交，等待财务主管审批。</div>
+                            </div>
+                        </div>
+                        <div class="timeline-item">
+                            <div class="timeline-dot" style="background:#4A90E2;"></div>
+                            <div class="timeline-content">
+                                <div style="font-weight:600;">ADJ20260516008 生成补缴应收</div>
+                                <div class="rule-source">补缴金额 ¥1,200，已同步应收账款，待学员支付。</div>
+                            </div>
+                        </div>
+                        <div class="timeline-item">
+                            <div class="timeline-dot" style="background:#16a34a;"></div>
+                            <div class="timeline-content">
+                                <div style="font-weight:600;">ADJ20260514005 完成流水重绑</div>
+                                <div class="rule-source">原合同 HT-2026-999，新合同 HT-2026-001，操作原因已留痕。</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="side-summary">
+            <div class="workbench-card" style="margin-bottom:16px;">
+                <div class="workbench-title">处理原则</div>
+                <div class="rule-source">
+                    <div>1. 先定位来源对象：订单、合同、应收或收款流水。</div>
+                    <div>2. 再确认金额影响：新增应收、退款、负向确收或流水重绑。</div>
+                    <div>3. 涉及退款、关闭应收、负向确收的动作必须保留审批和日志。</div>
+                    <div>4. 不在异常单里重建业务主数据，只做财务侧兜底和回写。</div>
+                </div>
+            </div>
+
+            <div class="workbench-card" style="margin-bottom:16px;">
+                <div class="workbench-title">异常类型分布</div>
+                <div style="margin-bottom:12px;">
+                    <div class="d-flex justify-content-between mb-1"><span>退款处理</span><strong>14</strong></div>
+                    <div class="progress-bar"><div class="progress-fill" style="width:72%;background:#db2777;"></div></div>
+                </div>
+                <div style="margin-bottom:12px;">
+                    <div class="d-flex justify-content-between mb-1"><span>补缴处理</span><strong>9</strong></div>
+                    <div class="progress-bar"><div class="progress-fill" style="width:46%;background:#0891b2;"></div></div>
+                </div>
+                <div style="margin-bottom:12px;">
+                    <div class="d-flex justify-content-between mb-1"><span>转班差价</span><strong>8</strong></div>
+                    <div class="progress-bar"><div class="progress-fill" style="width:40%;background:#7c3aed;"></div></div>
+                </div>
+                <div>
+                    <div class="d-flex justify-content-between mb-1"><span>流水重绑</span><strong>5</strong></div>
+                    <div class="progress-bar"><div class="progress-fill" style="width:24%;background:#ef4444;"></div></div>
+                </div>
+            </div>
+
+            <div class="workbench-card">
+                <div class="workbench-title">关联入口</div>
+                <div class="d-grid gap-2">
+                    <button class="btn btn-secondary" onclick="go('fin-order-detail.html','订单财务详情')"><i class="bi bi-file-text"></i> 订单财务详情</button>
+                    <button class="btn btn-secondary" onclick="go('fin-payment-ledger.html','收款流水')"><i class="bi bi-wallet2"></i> 收款流水</button>
+                    <button class="btn btn-secondary" onclick="go('fin-receivables.html','应收账款')"><i class="bi bi-hourglass-split"></i> 应收账款</button>
+                    <button class="btn btn-secondary" onclick="go('fin-revenue-confirmation.html','收入确认')"><i class="bi bi-check2-circle"></i> 收入确认</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function go(page, name) {
+            location.href = page;
+        }
+    </script>
+    <script src="js/finance-prototype.js"></script>
+</body>
+</html>

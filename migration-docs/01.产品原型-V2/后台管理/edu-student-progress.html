@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>学员教务详情</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        body { background: #f5f7fa; padding: 16px; }
+        .detail-top { background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); padding: 18px; margin-bottom: 16px; }
+        .student-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+        .student-main { display: flex; align-items: center; gap: 14px; min-width: 0; }
+        .student-avatar { width: 48px; height: 48px; border-radius: 50%; background: #4A90E2; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px; }
+        .student-name { font-size: 18px; font-weight: 700; color: #1a1f36; }
+        .student-meta { font-size: 12px; color: #667085; margin-top: 4px; display: flex; gap: 12px; flex-wrap: wrap; }
+        .summary-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+        .summary-item { background: #f8fafc; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; }
+        .summary-label { font-size: 12px; color: #667085; }
+        .summary-value { font-size: 14px; color: #1a1f36; font-weight: 600; margin-top: 5px; }
+        .detail-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+        .panel-card { background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-bottom: 16px; overflow: hidden; }
+        .panel-header { padding: 14px 16px; border-bottom: 1px solid #f0f0f0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        .panel-title { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+        .panel-title i { color: #4A90E2; }
+        .panel-body { padding: 16px; }
+        .stage-track { display: grid; grid-template-columns: repeat(7, minmax(120px, 1fr)); gap: 8px; overflow-x: auto; }
+        .stage-step { border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; background: #f8fafc; min-height: 112px; position: relative; }
+        .stage-step.done { background: #f0fdf4; border-color: #bbf7d0; }
+        .stage-step.active { background: #eff6ff; border-color: #bfdbfe; }
+        .stage-step.warn { background: #fffbeb; border-color: #fde68a; }
+        .stage-name { font-size: 13px; font-weight: 600; color: #1a1f36; }
+        .stage-time { font-size: 12px; color: #667085; margin-top: 6px; }
+        .stage-action { font-size: 12px; color: #475569; margin-top: 8px; line-height: 1.4; }
+        .side-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid #f0f0f0; }
+        .side-row:last-child { border-bottom: 0; padding-bottom: 0; }
+        .side-title { font-size: 13px; font-weight: 600; color: #1a1f36; }
+        .side-meta { font-size: 12px; color: #667085; margin-top: 3px; line-height: 1.4; }
+        .timeline-log { position: relative; padding-left: 22px; }
+        .timeline-log::before { content: ''; position: absolute; top: 4px; bottom: 4px; left: 7px; width: 2px; background: #e5e7eb; }
+        .log-item { position: relative; padding-bottom: 14px; }
+        .log-item:last-child { padding-bottom: 0; }
+        .log-dot { position: absolute; left: -20px; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: #4A90E2; border: 2px solid #fff; }
+        .log-title { font-size: 13px; font-weight: 600; color: #1a1f36; }
+        .log-meta { font-size: 12px; color: #667085; margin-top: 3px; }
+        .modal-content { max-width: 720px; }
+        .toast-note { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #1a1f36; color: #fff; padding: 10px 14px; border-radius: 8px; font-size: 13px; display: none; z-index: 1200; box-shadow: 0 8px 24px rgba(15,23,42,0.25); }
+        @media (max-width: 1180px) {
+            .detail-layout { grid-template-columns: 1fr; }
+            .summary-grid { grid-template-columns: repeat(3, 1fr); }
+        }
+        @media (max-width: 720px) {
+            .summary-grid { grid-template-columns: 1fr; }
+            .student-head { flex-direction: column; align-items: flex-start; }
+        }
+    </style>
+</head>
+<body>
+    <div class="page-header">
+        <div class="page-title">学员教务详情</div>
+        <div class="page-actions">
+            <button class="btn btn-secondary" onclick="go('edu-workbench.html','教务工作台')"><i class="bi bi-arrow-left"></i> 返回工作台</button>
+            <button class="btn btn-primary" onclick="openActionModal('推进节点')"><i class="bi bi-arrow-repeat"></i> 推进节点</button>
+        </div>
+    </div>
+
+    <div class="detail-top">
+        <div class="student-head">
+            <div class="student-main">
+                <div class="student-avatar">李</div>
+                <div>
+                    <div class="student-name">李四 <span class="status-tag status-danger" style="vertical-align:middle;">资料待补</span></div>
+                    <div class="student-meta">
+                        <span>139****1234</span>
+                        <span>消防设施操作员初级</span>
+                        <span>订单 O20260429008</span>
+                        <span>归属教务：王老师</span>
+                    </div>
+                </div>
+            </div>
+            <div class="page-actions">
+                <button class="btn btn-secondary" onclick="openActionModal('发送提醒')"><i class="bi bi-bell"></i> 发送提醒</button>
+                <button class="btn btn-secondary" onclick="openActionModal('添加备注')"><i class="bi bi-pencil"></i> 添加备注</button>
+            </div>
+        </div>
+        <div class="summary-grid">
+            <div class="summary-item">
+                <div class="summary-label">当前节点</div>
+                <div class="summary-value">资料收集</div>
+            </div>
+            <div class="summary-item">
+                <div class="summary-label">停留时间</div>
+                <div class="summary-value">5 天</div>
+            </div>
+            <div class="summary-item">
+                <div class="summary-label">班级</div>
+                <div class="summary-value">待分班</div>
+            </div>
+            <div class="summary-item">
+                <div class="summary-label">考试批次</div>
+                <div class="summary-value">7月第4批</div>
+            </div>
+            <div class="summary-item">
+                <div class="summary-label">到课率</div>
+                <div class="summary-value">-</div>
+            </div>
+            <div class="summary-item">
+                <div class="summary-label">下一步</div>
+                <div class="summary-value">补身份证反面</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="detail-layout">
+        <div>
+            <div class="panel-card">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="bi bi-diagram-3"></i> 生命周期轨迹</div>
+                    <button class="btn btn-sm btn-secondary" onclick="go('edu-lifecycle.html','生命周期管理')">生命周期列表</button>
+                </div>
+                <div class="panel-body">
+                    <div class="stage-track">
+                        <div class="stage-step done">
+                            <div class="stage-name">订单支付</div>
+                            <div class="stage-time">2026-04-29</div>
+                            <div class="stage-action">产品权益生成</div>
+                        </div>
+                        <div class="stage-step active">
+                            <div class="stage-name">资料收集</div>
+                            <div class="stage-time">停留 5 天</div>
+                            <div class="stage-action">身份证反面缺失，照片需重传</div>
+                        </div>
+                        <div class="stage-step warn">
+                            <div class="stage-name">分班</div>
+                            <div class="stage-time">待进入</div>
+                            <div class="stage-action">资料通过后按 7月第4批分班</div>
+                        </div>
+                        <div class="stage-step">
+                            <div class="stage-name">授课/约课</div>
+                            <div class="stage-time">未开始</div>
+                            <div class="stage-action">线下实操 2 次权益</div>
+                        </div>
+                        <div class="stage-step">
+                            <div class="stage-name">报名提交</div>
+                            <div class="stage-time">未开始</div>
+                            <div class="stage-action">资料齐全后提交</div>
+                        </div>
+                        <div class="stage-step">
+                            <div class="stage-name">考试安排</div>
+                            <div class="stage-time">未开始</div>
+                            <div class="stage-action">待鉴定站回填</div>
+                        </div>
+                        <div class="stage-step">
+                            <div class="stage-name">取证</div>
+                            <div class="stage-time">未开始</div>
+                            <div class="stage-action">成绩通过后发放</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel-card">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="bi bi-file-earmark-check"></i> 资料清单</div>
+                    <button class="btn btn-sm btn-secondary" onclick="go('edu-material-list.html','资料审核')">资料审核</button>
+                </div>
+                <div class="panel-body" style="padding:0;">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>资料项</th>
+                                <th>状态</th>
+                                <th>来源</th>
+                                <th>问题/依据</th>
+                                <th style="width: 130px;">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>身份证正面</td>
+                                <td><span class="status-tag status-success">已通过</span></td>
+                                <td>学员上传</td>
+                                <td>清晰，信息一致</td>
+                                <td><button class="action-btn action-btn-secondary" onclick="openActionModal('查看资料')">查看</button></td>
+                            </tr>
+                            <tr>
+                                <td>身份证反面</td>
+                                <td><span class="status-tag status-danger">缺失</span></td>
+                                <td>-</td>
+                                <td>报名必需材料缺失</td>
+                                <td><button class="action-btn action-btn-warning" onclick="openActionModal('催补资料')">催补</button></td>
+                            </tr>
+                            <tr>
+                                <td>学历证明</td>
+                                <td><span class="status-tag status-success">已通过</span></td>
+                                <td>学员上传</td>
+                                <td>证件号匹配</td>
+                                <td><button class="action-btn action-btn-secondary" onclick="openActionModal('查看资料')">查看</button></td>
+                            </tr>
+                            <tr>
+                                <td>证件照片</td>
+                                <td><span class="status-tag status-warning">需重传</span></td>
+                                <td>学员上传</td>
+                                <td>照片底色不符合报名要求</td>
+                                <td><button class="action-btn action-btn-warning" onclick="openActionModal('退回重传')">退回</button></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="panel-card">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="bi bi-bag-check"></i> 交付项与权益</div>
+                    <button class="btn btn-sm btn-secondary" onclick="go('course-delivery-list.html','服务交付')">服务交付</button>
+                </div>
+                <div class="panel-body" style="padding:0;">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>交付项</th>
+                                <th>权益</th>
+                                <th>状态</th>
+                                <th>进度</th>
+                                <th>下一步</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>线上视频课</td>
+                                <td>48 课时</td>
+                                <td><span class="status-tag status-success">已开通</span></td>
+                                <td>已学习 12/48</td>
+                                <td>继续学习</td>
+                            </tr>
+                            <tr>
+                                <td>线下实操</td>
+                                <td>2 次预约</td>
+                                <td><span class="status-tag status-default">待分班</span></td>
+                                <td>-</td>
+                                <td>资料通过后分班</td>
+                            </tr>
+                            <tr>
+                                <td>报名服务</td>
+                                <td>1 次考试报名</td>
+                                <td><span class="status-tag status-warning">资料待补</span></td>
+                                <td>资料 3/5</td>
+                                <td>补齐资料后提交</td>
+                            </tr>
+                            <tr>
+                                <td>冲刺题库</td>
+                                <td>考前 10 天开通</td>
+                                <td><span class="status-tag status-default">待考试日期</span></td>
+                                <td>-</td>
+                                <td>回填考试时间</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div>
+            <div class="panel-card">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="bi bi-person-badge"></i> 班级与约课</div>
+                </div>
+                <div class="panel-body">
+                    <div class="side-row">
+                        <div>
+                            <div class="side-title">目标班级</div>
+                            <div class="side-meta">消操初级 6月晚间班 · 7月第4批</div>
+                        </div>
+                        <span class="status-tag status-warning">待分班</span>
+                    </div>
+                    <div class="side-row">
+                        <div>
+                            <div class="side-title">可预约权益</div>
+                            <div class="side-meta">线下实操 2 次，直播课不限次</div>
+                        </div>
+                        <button class="action-btn action-btn-secondary" onclick="go('booking-list.html','预约记录')">预约</button>
+                    </div>
+                    <div class="side-row">
+                        <div>
+                            <div class="side-title">签到记录</div>
+                            <div class="side-meta">暂无线下签到</div>
+                        </div>
+                        <button class="action-btn action-btn-secondary" onclick="go('checkin-list.html','签到记录')">查看</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel-card">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="bi bi-journal-check"></i> 考试与证书</div>
+                </div>
+                <div class="panel-body">
+                    <div class="side-row">
+                        <div>
+                            <div class="side-title">报名状态</div>
+                            <div class="side-meta">待资料齐全后提交鉴定站</div>
+                        </div>
+                        <span class="status-tag status-default">未提交</span>
+                    </div>
+                    <div class="side-row">
+                        <div>
+                            <div class="side-title">成绩状态</div>
+                            <div class="side-meta">暂无考试成绩</div>
+                        </div>
+                        <button class="action-btn action-btn-secondary" onclick="go('exam-score-list.html','成绩管理')">查看</button>
+                    </div>
+                    <div class="side-row">
+                        <div>
+                            <div class="side-title">证书状态</div>
+                            <div class="side-meta">未取证</div>
+                        </div>
+                        <button class="action-btn action-btn-secondary" onclick="go('certificate-list.html','证书管理')">查看</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel-card">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="bi bi-clock-history"></i> 处理记录</div>
+                </div>
+                <div class="panel-body">
+                    <div class="timeline-log">
+                        <div class="log-item">
+                            <div class="log-dot" style="background:#ef4444;"></div>
+                            <div class="log-title">资料审核退回</div>
+                            <div class="log-meta">王老师 · 2026-06-13 10:20 · 身份证反面缺失，照片需重传</div>
+                        </div>
+                        <div class="log-item">
+                            <div class="log-dot" style="background:#f59e0b;"></div>
+                            <div class="log-title">发送补充提醒</div>
+                            <div class="log-meta">系统 · 2026-06-12 15:42 · 微信服务通知 + 短信</div>
+                        </div>
+                        <div class="log-item">
+                            <div class="log-dot" style="background:#10b981;"></div>
+                            <div class="log-title">订单支付成功</div>
+                            <div class="log-meta">系统 · 2026-04-29 10:20 · 生成交付权益</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="actionModal" class="modal-overlay" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title" id="actionModalTitle">处理</div>
+                <button class="modal-close" onclick="closeModal('actionModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="detail-grid" style="grid-template-columns: repeat(3, 1fr); margin-bottom: 16px;">
+                    <div class="detail-item">
+                        <div class="detail-item-label">学员</div>
+                        <div class="detail-item-value">李四</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-item-label">当前节点</div>
+                        <div class="detail-item-value">资料收集</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-item-label">负责人</div>
+                        <div class="detail-item-value">王老师</div>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">处理方式</label>
+                    <select class="form-control">
+                        <option>发送资料补充提醒</option>
+                        <option>审核通过并推进分班</option>
+                        <option>退回重传</option>
+                        <option>添加内部备注</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">处理备注</label>
+                    <textarea class="form-control form-textarea">身份证反面缺失，证件照片需更换为白底。</textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('actionModal')">取消</button>
+                <button class="btn btn-primary" onclick="closeModal('actionModal'); showToast('处理记录已保存')">确认处理</button>
+            </div>
+        </div>
+    </div>
+    <div id="toastNote" class="toast-note"></div>
+
+    <script>
+        function openActionModal(title) {
+            document.getElementById('actionModalTitle').textContent = title;
+            document.getElementById('actionModal').style.display = 'flex';
+        }
+        function closeModal(id) {
+            document.getElementById(id).style.display = 'none';
+        }
+        function go(page, title) {
+            if (window.parent && window.parent !== window && typeof window.parent.loadPage === 'function') {
+                window.parent.loadPage(page, title);
+            } else {
+                location.href = page;
+            }
+        }
+        function showToast(text) {
+            const toast = document.getElementById('toastNote');
+            toast.textContent = text;
+            toast.style.display = 'block';
+            clearTimeout(window.toastTimer);
+            window.toastTimer = setTimeout(() => toast.style.display = 'none', 1800);
+        }
+    </script>
+</body>
+</html>

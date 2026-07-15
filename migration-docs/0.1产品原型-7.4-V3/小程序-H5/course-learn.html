@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>课程学习 - 学员端</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; max-width: 414px; margin: 0 auto; min-height: 100vh; color: #1a1f36; }
+        .phone-frame { background: #fff; min-height: 100vh; position: relative; padding-bottom: 130px; }
+
+        /* 顶部返回栏（确定性返回上级页，不依赖历史栈） */
+        .nav-bar { background: linear-gradient(135deg, #4A90E2, #357abd); color: #fff; padding: 40px 16px 14px; display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 20; }
+        .nav-bar .back { font-size: 22px; cursor: pointer; }
+        .nav-bar .nav-title { font-size: 16px; font-weight: 600; flex: 1; }
+
+        .video-area { background: #000; aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center; color: #fff; position: relative; }
+        .video-placeholder { text-align: center; }
+        .video-placeholder i { font-size: 48px; opacity: 0.5; }
+        .video-controls { position: absolute; bottom: 0; left: 0; right: 0; padding: 12px; background: linear-gradient(transparent, rgba(0,0,0,0.8)); }
+        .progress-bar { height: 3px; background: rgba(255,255,255,0.3); border-radius: 2px; margin-bottom: 8px; }
+        .progress-fill { height: 100%; background: #4A90E2; border-radius: 2px; width: 35%; }
+        .control-row { display: flex; align-items: center; gap: 12px; font-size: 12px; }
+        .control-btn { background: none; border: none; color: #fff; font-size: 16px; cursor: pointer; }
+        .time-info { flex: 1; }
+        .content { padding: 16px; }
+        .course-badge { display: inline-block; font-size: 11px; color: #4A90E2; background: #e8f2fd; border-radius: 4px; padding: 2px 8px; margin-bottom: 8px; }
+        .course-title { font-size: 18px; font-weight: 600; margin-bottom: 8px; }
+        .course-meta { display: flex; gap: 16px; font-size: 13px; color: #666; margin-bottom: 16px; }
+        .tab-nav { display: flex; border-bottom: 1px solid #e5e7eb; margin-bottom: 16px; }
+        .tab-nav-item { padding: 12px 16px; font-size: 14px; color: #666; border-bottom: 2px solid transparent; cursor: pointer; }
+        .tab-nav-item.active { color: #4A90E2; border-bottom-color: #4A90E2; font-weight: 500; }
+        .chapter-list { background: #fff; border: 1px solid #eef0f3; border-radius: 12px; overflow: hidden; }
+        .chapter-item { border-bottom: 1px solid #f0f0f0; }
+        .chapter-header { padding: 12px 16px; display: flex; align-items: center; gap: 12px; background: #f8fafc; }
+        .chapter-icon { color: #4A90E2; }
+        .chapter-name { flex: 1; font-size: 14px; font-weight: 500; }
+        .lesson-item { padding: 12px 16px 12px 40px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #f5f5f5; }
+        .lesson-item:last-child { border-bottom: none; }
+        .lesson-status { width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; }
+        .lesson-status.done { background: #dcfce7; color: #16a34a; }
+        .lesson-status.current { background: #4A90E2; color: #fff; }
+        .lesson-status.pending { background: #f3f4f6; color: #9ca3af; }
+        .lesson-info { flex: 1; }
+        .lesson-name { font-size: 14px; margin-bottom: 2px; }
+        .lesson-duration { font-size: 12px; color: #888; }
+        .lesson-item.active { background: #f0f9ff; }
+        .lesson-item.active .lesson-name { color: #4A90E2; font-weight: 500; }
+
+        /* 上一节/下一节 操作条（位于底部 tab 之上） */
+        .bottom-bar { position: fixed; bottom: 55px; left: 50%; transform: translateX(-50%); width: 100%; max-width: 414px; background: #fff; padding: 10px 16px; display: flex; align-items: center; gap: 12px; border-top: 1px solid #e5e7eb; z-index: 99; }
+        .bottom-btn { flex: 1; padding: 10px; border-radius: 8px; border: none; font-size: 14px; cursor: pointer; }
+        .btn-prev { background: #f3f4f6; color: #333; }
+        .btn-next { background: #4A90E2; color: #fff; }
+
+        /* 底部 5-tab（全站统一） */
+        .tab-bar { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 414px; background: #fff; display: flex; justify-content: space-around; padding: 8px 0; border-top: 1px solid #eee; z-index: 100; }
+        .tab-item { text-align: center; flex: 1; cursor: pointer; }
+        .tab-icon { font-size: 22px; color: #999; }
+        .tab-label { font-size: 10px; color: #999; margin-top: 2px; }
+        .tab-item.active .tab-icon, .tab-item.active .tab-label { color: #4A90E2; }
+
+        /* toast */
+        .toast-tip { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,0.78); color: #fff; padding: 10px 18px; border-radius: 10px; font-size: 13px; z-index: 300; display: none; }
+        .toast-tip.show { display: block; }
+    </style>
+</head>
+<body>
+    <div class="phone-frame">
+        <!-- 返回栏：确定性返回首页（课程 tab 上级） -->
+        <div class="nav-bar">
+            <i class="bi bi-chevron-left back" onclick="location.href='student-home.html'"></i>
+            <div class="nav-title">课程学习</div>
+        </div>
+
+        <div class="video-area">
+            <div class="video-placeholder">
+                <i class="bi bi-play-circle"></i>
+                <div style="font-size: 14px; margin-top: 8px;">点击播放视频</div>
+            </div>
+            <div class="video-controls">
+                <div class="progress-bar"><div class="progress-fill"></div></div>
+                <div class="control-row">
+                    <button class="control-btn"><i class="bi bi-play-fill"></i></button>
+                    <div class="time-info">12:35 / 35:20</div>
+                    <button class="control-btn"><i class="bi bi-speedometer2"></i></button>
+                    <button class="control-btn"><i class="bi bi-fullscreen"></i></button>
+                </div>
+            </div>
+        </div>
+
+        <div class="content">
+            <span class="course-badge">消防设施操作员（中级·监控方向）· 冲刺班</span>
+            <div class="course-title">2.2 消防设施基础知识</div>
+            <div class="course-meta">
+                <span><i class="bi bi-clock"></i> 35分钟</span>
+                <span><i class="bi bi-eye"></i> 2,580次学习</span>
+            </div>
+
+            <div class="tab-nav">
+                <div class="tab-nav-item active">目录</div>
+                <div class="tab-nav-item" onclick="toast('笔记（原型占位）')">笔记</div>
+                <div class="tab-nav-item" onclick="toast('问答（原型占位）')">问答</div>
+                <div class="tab-nav-item" onclick="toast('资料（原型占位）')">资料</div>
+            </div>
+
+            <div class="chapter-list">
+                <div class="chapter-item">
+                    <div class="chapter-header">
+                        <i class="bi bi-folder chapter-icon"></i>
+                        <span class="chapter-name">第一章 消防基础知识</span>
+                        <span style="font-size: 12px; color: #888;">2/2</span>
+                    </div>
+                    <div class="lesson-item">
+                        <div class="lesson-status done"><i class="bi bi-check"></i></div>
+                        <div class="lesson-info">
+                            <div class="lesson-name">1.1 火灾的定义与分类</div>
+                            <div class="lesson-duration">28:30</div>
+                        </div>
+                    </div>
+                    <div class="lesson-item">
+                        <div class="lesson-status done"><i class="bi bi-check"></i></div>
+                        <div class="lesson-info">
+                            <div class="lesson-name">1.2 燃烧基础知识</div>
+                            <div class="lesson-duration">32:15</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="chapter-item">
+                    <div class="chapter-header">
+                        <i class="bi bi-folder-open chapter-icon"></i>
+                        <span class="chapter-name">第二章 消防设施概述</span>
+                        <span style="font-size: 12px; color: #888;">1/3</span>
+                    </div>
+                    <div class="lesson-item">
+                        <div class="lesson-status done"><i class="bi bi-check"></i></div>
+                        <div class="lesson-info">
+                            <div class="lesson-name">2.1 消防设施分类</div>
+                            <div class="lesson-duration">25:40</div>
+                        </div>
+                    </div>
+                    <div class="lesson-item active">
+                        <div class="lesson-status current"><i class="bi bi-play-fill"></i></div>
+                        <div class="lesson-info">
+                            <div class="lesson-name">2.2 消防设施基础知识</div>
+                            <div class="lesson-duration">35:20</div>
+                        </div>
+                    </div>
+                    <div class="lesson-item">
+                        <div class="lesson-status pending"><i class="bi bi-lock"></i></div>
+                        <div class="lesson-info">
+                            <div class="lesson-name">2.3 消防设施设置要求</div>
+                            <div class="lesson-duration">28:00</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="chapter-item">
+                    <div class="chapter-header">
+                        <i class="bi bi-folder chapter-icon"></i>
+                        <span class="chapter-name">第三章 火灾自动报警系统</span>
+                        <span style="font-size: 12px; color: #888;">0/6</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="bottom-bar">
+            <button class="bottom-btn btn-prev" onclick="toast('已切换到上一节：2.1 消防设施分类（原型示意）')"><i class="bi bi-chevron-left"></i> 上一节</button>
+            <button class="bottom-btn btn-next" onclick="toast('下一节尚未解锁，请先完成本节学习（原型示意）')">下一节 <i class="bi bi-chevron-right"></i></button>
+        </div>
+
+        <!-- 底部 5-tab：当前页 = 课程 -->
+        <div class="tab-bar">
+            <div class="tab-item" onclick="location.href='student-home.html'"><i class="bi bi-house tab-icon"></i><div class="tab-label">首页</div></div>
+            <div class="tab-item active" onclick="location.href='course-learn.html'"><i class="bi bi-book tab-icon"></i><div class="tab-label">课程</div></div>
+            <div class="tab-item" onclick="location.href='student-quiz-home.html'"><i class="bi bi-journal-check tab-icon"></i><div class="tab-label">题库</div></div>
+            <div class="tab-item" onclick="location.href='student-service.html'"><i class="bi bi-clipboard-check tab-icon"></i><div class="tab-label">服务</div></div>
+            <div class="tab-item" onclick="location.href='student-profile.html'"><i class="bi bi-person tab-icon"></i><div class="tab-label">我的</div></div>
+        </div>
+    </div>
+
+    <div class="toast-tip" id="toast"></div>
+    <script>
+        function toast(msg) {
+            var t = document.getElementById('toast');
+            t.textContent = msg;
+            t.classList.add('show');
+            setTimeout(function () { t.classList.remove('show'); }, 1600);
+        }
+    </script>
+</body>
+</html>

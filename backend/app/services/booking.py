@@ -11,6 +11,7 @@ from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
 from app.core.config import get_settings
 from app.models.auth import (
+    SystemConfig,
     SystemLog,
     UnifiedCompany,
     UnifiedDepartment,
@@ -26,6 +27,7 @@ from app.models.booking import (
     EducationAutoScheduleRule,
     EducationAutoScheduleRuleSite,
     EducationAutoScheduleRuleTeacher,
+    EducationBookingRecord,
     EducationClass,
     EducationClassAssignmentRecord,
     EducationClassRule,
@@ -35,6 +37,8 @@ from app.models.booking import (
     EducationSchedule,
     EducationScheduleStudent,
     EducationSite,
+    StudentBookingEntitlement,
+    StudentBookingEntitlementLog,
     EducationTeacher,
     EducationTeacherSite,
 )
@@ -42,6 +46,7 @@ from app.models.business import COrder, Student
 from app.models.certificate import Certificate
 from app.models.education_lifecycle import EducationExamScore
 from app.models.product import CourseProduct
+from app.models.product import CourseProductSku, CourseSku
 from app.services.operation_logs import serialize_operation_log
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map
 from app.services.students import (
@@ -56,6 +61,9 @@ from app.schemas.booking import (
     EducationAutoScheduleGenerateRequest,
     EducationAutoScheduleRuleCreateRequest,
     EducationAutoScheduleRuleUpdateRequest,
+    EducationBookingBatchConfirmRequest,
+    EducationBookingCreateRequest,
+    EducationBookingHandleRequest,
     EducationClassCreateRequest,
     EducationClassAssignmentBatchAssignRequest,
     EducationClassAssignmentBatchConfirmRequest,
@@ -96,11 +104,16 @@ AUTO_SCHEDULE_RULE_PERMISSIONS = [
     ("education:teaching:group", "教学管理", "MENU", None, None, "product:menu", 16),
     ("education:teaching-plan:menu", "教学计划", "MENU", "/education/teaching-plans", "EducationTeachingPlanList", "education:teaching:group", 3),
     ("education:checkin:menu", "签到记录", "MENU", "/education/checkins", "EducationCheckinList", "education:teaching:group", 4),
+    ("education:booking-record:menu", "预约记录", "MENU", "/education/bookings", "EducationBookingRecordList", "education:teaching:group", 5),
     ("education:teaching-plan:pull-students", "拉取上课学员", "BUTTON", None, None, "education:teaching-plan:menu", 1),
     ("education:teaching-plan:import-students", "导入上课学员", "BUTTON", None, None, "education:teaching-plan:menu", 2),
     ("education:teaching-plan:attendance", "登记出勤", "BUTTON", None, None, "education:teaching-plan:menu", 3),
     ("education:teaching-plan:upload-sheet", "上传纸质签到表", "BUTTON", None, None, "education:teaching-plan:menu", 4),
     ("education:teaching-plan:print", "打印签到表", "BUTTON", None, None, "education:teaching-plan:menu", 5),
+    ("education:booking-record:create", "学员预约", "BUTTON", None, None, "education:booking-record:menu", 1),
+    ("education:booking-record:confirm", "确认预约", "BUTTON", None, None, "education:booking-record:menu", 2),
+    ("education:booking-record:cancel", "取消预约", "BUTTON", None, None, "education:booking-record:menu", 3),
+    ("education:booking-record:reschedule-notice", "发送改约通知", "BUTTON", None, None, "education:booking-record:menu", 4),
     ("education:teaching-service:group", "教学服务", "MENU", None, None, "education:menu", 16),
     ("education:teaching-service-plan:menu", "教学计划", "MENU", "/education/teaching-service/teaching-plans", "EducationTeachingPlanList", "education:teaching-service:group", 1),
     ("education:teaching-service-checkin:menu", "签到记录", "MENU", "/education/teaching-service/checkins", "EducationCheckinList", "education:teaching-service:group", 2),
@@ -142,6 +155,27 @@ CLASS_RULE_STATUSES = {"ACTIVE", "DISABLED"}
 CLASS_ASSIGNMENT_STATUSES = {"SUCCESS", "FAILED", "IGNORED", "PENDING_CONFIRM"}
 CLASS_STUDENT_IMPORT_HEADERS = ["学员名称", "身份证号", "证书名称"]
 EDUCATION_CLASS_SCOPE_MODULE = "education:class:view"
+OFFLINE_BOOKING_CATEGORY = "OFFLINE_BOOKING"
+BOOKING_FREE_CANCEL_CONFIG_KEY = "education.booking.free_cancel_before_hours"
+BOOKING_ACTIVE_ENTITLEMENT_STATUSES = {"ACTIVE"}
+
+
+def is_offline_booking_sku(sku: CourseSku) -> bool:
+    """Return whether one SKU grants offline booking entitlement."""
+    return (
+        sku.category == OFFLINE_BOOKING_CATEGORY
+        or sku.delivery_template == OFFLINE_BOOKING_CATEGORY
+        or sku.activation_rule_type == OFFLINE_BOOKING_CATEGORY
+    )
+
+
+def offline_booking_sku_filter() -> Any:
+    """Return SQL conditions matching offline booking entitlement SKUs."""
+    return or_(
+        CourseSku.category == OFFLINE_BOOKING_CATEGORY,
+        CourseSku.delivery_template == OFFLINE_BOOKING_CATEGORY,
+        CourseSku.activation_rule_type == OFFLINE_BOOKING_CATEGORY,
+    )
 
 def _normalize_text(value: str | None) -> str | None:
     """Return trimmed text or None."""
@@ -436,6 +470,86 @@ def serialize_checkin_record(item: EducationScheduleStudent, schedule: Education
         "startTime": _serialize_time(schedule.start_time),
         "endTime": _serialize_time(schedule.end_time),
         "scheduleStatus": schedule.status,
+    }
+
+
+def serialize_booking_record(item: EducationBookingRecord, schedule: EducationSchedule | None = None) -> dict[str, Any]:
+    """Serialize one education booking record row."""
+    capacity_status = _booking_capacity_status(schedule) if schedule is not None else item.capacity_status
+    return {
+        "id": item.id,
+        "scheduleId": item.schedule_id,
+        "studentId": item.student_id,
+        "studentName": item.student_name,
+        "phone": item.phone,
+        "studentNo": item.student_no,
+        "courseName": item.course_name,
+        "certificateShortName": item.certificate_short_name,
+        "courseType": item.course_type,
+        "teacherId": item.teacher_id,
+        "teacherName": item.teacher_name,
+        "teacherIds": item.teacher_ids or ([item.teacher_id] if item.teacher_id is not None else []),
+        "teacherNames": item.teacher_names or ([item.teacher_name] if item.teacher_name else []),
+        "siteId": item.site_id,
+        "siteName": item.site_name,
+        "startTime": _serialize_time(item.start_time),
+        "endTime": _serialize_time(item.end_time),
+        "status": item.status,
+        "entitlementId": item.entitlement_id,
+        "freezeLogId": item.freeze_log_id,
+        "consumeLogId": item.consume_log_id,
+        "releaseLogId": item.release_log_id,
+        "bookingCostCount": item.booking_cost_count,
+        "cancelDeadlineAt": _serialize_time(item.cancel_deadline_at),
+        "cancelPolicySnapshot": item.cancel_policy_snapshot,
+        "approvalMode": item.approval_mode,
+        "entitlementStatus": item.entitlement_status,
+        "capacityStatus": capacity_status,
+        "siteStatus": item.site_status,
+        "submittedAt": _serialize_time(item.submitted_at),
+        "confirmedAt": _serialize_time(item.confirmed_at),
+        "canceledAt": _serialize_time(item.canceled_at),
+        "rejectedAt": _serialize_time(item.rejected_at),
+        "rejectedBy": item.rejected_by,
+        "rejectReason": item.reject_reason,
+        "handledBy": item.handled_by,
+        "handledAt": _serialize_time(item.handled_at),
+        "rescheduleNoticeSentAt": _serialize_time(item.reschedule_notice_sent_at),
+        "rescheduleSnapshot": item.reschedule_snapshot,
+        "handleRemark": item.handle_remark,
+        "remark": item.remark,
+        "createdAt": _serialize_time(item.created_at),
+        "updatedAt": _serialize_time(item.updated_at),
+    }
+
+
+def _build_booking_reschedule_snapshot(
+    item: EducationBookingRecord,
+    target_schedule: EducationSchedule,
+    rescheduled_at: datetime,
+    handle_remark: str | None,
+) -> dict[str, Any]:
+    """Build a JSON snapshot of booking information before rescheduling."""
+    return {
+        "before": {
+            "scheduleId": item.schedule_id,
+            "courseName": item.course_name,
+            "certificateShortName": item.certificate_short_name,
+            "courseType": item.course_type,
+            "teacherId": item.teacher_id,
+            "teacherName": item.teacher_name,
+            "teacherIds": item.teacher_ids or ([item.teacher_id] if item.teacher_id is not None else []),
+            "teacherNames": item.teacher_names or ([item.teacher_name] if item.teacher_name else []),
+            "siteId": item.site_id,
+            "siteName": item.site_name,
+            "startTime": _serialize_time(item.start_time),
+            "endTime": _serialize_time(item.end_time),
+            "capacityStatus": item.capacity_status,
+            "siteStatus": item.site_status,
+        },
+        "targetScheduleId": target_schedule.id,
+        "rescheduledAt": _serialize_time(rescheduled_at),
+        "handleRemark": handle_remark,
     }
 
 
@@ -921,6 +1035,18 @@ def _get_schedule_or_404(db: Session, schedule_id: int) -> EducationSchedule:
     )
     if item is None:
         raise AppError("EDU-SCHEDULE-NOT-FOUND-001", "排课不存在", 404)
+    return item
+
+
+def _get_booking_record_or_404(db: Session, booking_id: int) -> EducationBookingRecord:
+    """Return one booking record by ID or raise an error."""
+    item = (
+        db.query(EducationBookingRecord)
+        .filter(EducationBookingRecord.id == booking_id, EducationBookingRecord.is_deleted.is_(False))
+        .first()
+    )
+    if item is None:
+        raise AppError("EDU-BOOKING-RECORD-NOT-FOUND-001", "预约记录不存在", 404)
     return item
 
 
@@ -2636,6 +2762,882 @@ def list_checkin_records(
         "qrcodeCount": source_counts.get("QRCODE", 0),
         "manualCount": source_counts.get("MANUAL", 0),
     }
+
+
+def list_booking_records(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    course_type: str | None = None,
+    teacher_name: str | None = None,
+    site_id: int | None = None,
+    status: str | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    submitted_start_date: str | None = None,
+    submitted_end_date: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
+    """List education booking records with pagination and summary stats."""
+    query = db.query(EducationBookingRecord).filter(EducationBookingRecord.is_deleted.is_(False))
+    normalized_keyword = _normalize_text(keyword)
+    if normalized_keyword:
+        like = f"%{normalized_keyword}%"
+        query = query.filter(
+            or_(
+                EducationBookingRecord.student_name.ilike(like),
+                EducationBookingRecord.phone.ilike(like),
+                EducationBookingRecord.student_no.ilike(like),
+                EducationBookingRecord.course_name.ilike(like),
+                EducationBookingRecord.teacher_name.ilike(like),
+                cast(EducationBookingRecord.teacher_names, String).ilike(like),
+                EducationBookingRecord.site_name.ilike(like),
+            )
+        )
+    if course_type:
+        query = query.filter(EducationBookingRecord.course_type == course_type)
+    normalized_teacher_name = _normalize_text(teacher_name)
+    if normalized_teacher_name:
+        like = f"%{normalized_teacher_name}%"
+        query = query.filter(or_(EducationBookingRecord.teacher_name.ilike(like), cast(EducationBookingRecord.teacher_names, String).ilike(like)))
+    if site_id is not None:
+        query = query.filter(EducationBookingRecord.site_id == site_id)
+    if status:
+        query = query.filter(EducationBookingRecord.status == status)
+    if start_date:
+        query = query.filter(EducationBookingRecord.start_time >= datetime.combine(datetime.fromisoformat(start_date).date(), time.min))
+    if end_date:
+        query = query.filter(EducationBookingRecord.start_time <= datetime.combine(datetime.fromisoformat(end_date).date(), time.max))
+    if submitted_start_date:
+        query = query.filter(EducationBookingRecord.submitted_at >= datetime.combine(datetime.fromisoformat(submitted_start_date).date(), time.min))
+    if submitted_end_date:
+        query = query.filter(EducationBookingRecord.submitted_at <= datetime.combine(datetime.fromisoformat(submitted_end_date).date(), time.max))
+
+    total = query.count()
+    status_counts = {
+        row_status: count
+        for row_status, count in query.with_entities(EducationBookingRecord.status, func.count(EducationBookingRecord.id))
+        .group_by(EducationBookingRecord.status)
+        .all()
+    }
+    today_start = datetime.combine(date.today(), time.min)
+    today_end = datetime.combine(date.today(), time.max)
+    rows = (
+        query.order_by(EducationBookingRecord.created_at.desc(), EducationBookingRecord.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    schedule_ids = [item.schedule_id for item in rows if item.schedule_id is not None]
+    schedules = (
+        db.query(EducationSchedule)
+        .filter(EducationSchedule.id.in_(schedule_ids), EducationSchedule.is_deleted.is_(False))
+        .all()
+        if schedule_ids
+        else []
+    )
+    schedule_map = {item.id: item for item in schedules}
+    return [serialize_booking_record(item, schedule_map.get(item.schedule_id)) for item in rows], total, {
+        "todayCount": query.filter(EducationBookingRecord.start_time >= today_start, EducationBookingRecord.start_time <= today_end).count(),
+        "pendingCount": status_counts.get("PENDING", 0),
+        "confirmedCount": status_counts.get("CONFIRMED", 0),
+        "completedCount": status_counts.get("COMPLETED", 0),
+        "cancelledCount": status_counts.get("CANCELLED", 0),
+    }
+
+
+def list_booking_student_options(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    page_size: int = 10,
+) -> list[dict[str, Any]]:
+    """Return student options for manual booking."""
+    query = db.query(Student).filter(Student.is_deleted.is_(False))
+    normalized_keyword = _normalize_text(keyword)
+    if normalized_keyword:
+        like = f"%{normalized_keyword}%"
+        query = query.filter(
+            or_(
+                Student.student_name.ilike(like),
+                Student.phone.ilike(like),
+                Student.student_no.ilike(like),
+            )
+        )
+    rows = query.order_by(Student.created_at.desc(), Student.id.desc()).limit(page_size).all()
+    return [
+        {
+            "id": item.id,
+            "studentNo": item.student_no,
+            "studentName": item.student_name,
+            "phone": item.phone,
+        }
+        for item in rows
+    ]
+
+
+def list_booking_schedule_options(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    course_name: str | None = None,
+    course_type: str | None = None,
+    site_id: int | None = None,
+    page_size: int = 10,
+) -> list[dict[str, Any]]:
+    """Return schedule options for manual booking."""
+    _auto_complete_past_confirmed_schedules(db)
+    query = db.query(EducationSchedule).filter(
+        EducationSchedule.is_deleted.is_(False),
+        EducationSchedule.status.in_(["PENDING", "CONFIRMED"]),
+    )
+    normalized_keyword = _normalize_text(keyword)
+    normalized_course_name = _normalize_text(course_name)
+    if normalized_course_name:
+        query = query.filter(EducationSchedule.course_name == normalized_course_name)
+    if normalized_keyword:
+        like = f"%{normalized_keyword}%"
+        query = query.filter(
+            or_(
+                EducationSchedule.course_name.ilike(like),
+                EducationSchedule.teacher_name.ilike(like),
+                cast(EducationSchedule.teacher_names, String).ilike(like),
+                EducationSchedule.site_name.ilike(like),
+            )
+        )
+    if course_type:
+        query = query.filter(EducationSchedule.course_type == course_type)
+    if site_id is not None:
+        query = query.filter(EducationSchedule.site_id == site_id)
+    rows = query.order_by(EducationSchedule.start_time.asc(), EducationSchedule.id.asc()).limit(page_size).all()
+    return [serialize_schedule(item) for item in rows]
+
+
+def get_booking_record_detail(db: Session, booking_id: int) -> dict[str, Any]:
+    """Return one education booking record detail."""
+    item = _get_booking_record_or_404(db, booking_id)
+    schedule = db.query(EducationSchedule).filter(EducationSchedule.id == item.schedule_id, EducationSchedule.is_deleted.is_(False)).first()
+    return serialize_booking_record(item, schedule)
+
+
+def get_booking_record_stats(db: Session) -> dict[str, int]:
+    """Return education booking summary counters."""
+    today_start = datetime.combine(date.today(), time.min)
+    today_end = datetime.combine(date.today(), time.max)
+    base = db.query(EducationBookingRecord).filter(EducationBookingRecord.is_deleted.is_(False))
+    return {
+        "todayCount": base.filter(EducationBookingRecord.start_time >= today_start, EducationBookingRecord.start_time <= today_end).count(),
+        "pendingCount": base.filter(EducationBookingRecord.status == "PENDING").count(),
+        "confirmedCount": base.filter(EducationBookingRecord.status == "CONFIRMED").count(),
+        "cancelledCount": base.filter(EducationBookingRecord.status == "CANCELLED").count(),
+        "completedCount": base.filter(EducationBookingRecord.status == "COMPLETED").count(),
+    }
+
+
+def _refresh_schedule_booked_count(db: Session, schedule_id: int) -> None:
+    """Refresh the confirmed booking count on one schedule."""
+    count = (
+        db.query(EducationBookingRecord)
+        .filter(
+            EducationBookingRecord.schedule_id == schedule_id,
+            EducationBookingRecord.is_deleted.is_(False),
+            EducationBookingRecord.status.in_(["PENDING", "CONFIRMED", "COMPLETED"]),
+        )
+        .count()
+    )
+    schedule = db.query(EducationSchedule).filter(EducationSchedule.id == schedule_id, EducationSchedule.is_deleted.is_(False)).first()
+    if schedule is not None:
+        schedule.booked_count = count
+        db.add(schedule)
+
+
+def _booking_capacity_status(schedule: EducationSchedule) -> str:
+    """Return a readable current capacity status for one schedule."""
+    if schedule.capacity is None:
+        return "未设置容量"
+    active_count = schedule.booked_count or 0
+    return f"{active_count}/{schedule.capacity}" if active_count < schedule.capacity else f"{active_count}/{schedule.capacity} 已满"
+
+
+def booking_free_cancel_before_hours(db: Session) -> int:
+    """Return configured free-cancel hours for student bookings."""
+    row = (
+        db.query(SystemConfig)
+        .filter(SystemConfig.config_key == BOOKING_FREE_CANCEL_CONFIG_KEY, SystemConfig.status == "ACTIVE")
+        .first()
+    )
+    try:
+        value = int((row.config_value if row else "24") or 24)
+    except (TypeError, ValueError):
+        value = 24
+    return max(0, min(value, 720))
+
+
+def _booking_cancel_deadline(db: Session, schedule: EducationSchedule) -> tuple[datetime, dict[str, Any]]:
+    """Return the free-cancel deadline and policy snapshot for one schedule."""
+    hours = booking_free_cancel_before_hours(db)
+    deadline = schedule.start_time - timedelta(hours=hours)
+    return deadline, {"freeCancelBeforeHours": hours, "consumeWhenCancelWithinHours": True}
+
+
+def _entitlement_remaining(item: StudentBookingEntitlement) -> int | None:
+    """Return remaining count for a booking entitlement, or None for unlimited."""
+    if item.total_count is None:
+        return None
+    return max(0, int(item.total_count or 0) - int(item.used_count or 0) - int(item.frozen_count or 0))
+
+
+def serialize_booking_entitlement(item: StudentBookingEntitlement | None) -> dict[str, Any]:
+    """Serialize one booking entitlement account."""
+    if item is None:
+        return {
+            "hasBookingRight": False,
+            "isUnlimited": False,
+            "totalCount": 0,
+            "usedCount": 0,
+            "frozenCount": 0,
+            "remainingCount": 0,
+            "emptyReason": "当前服务暂未开通自主约课权益",
+        }
+    remaining = _entitlement_remaining(item)
+    return {
+        "id": item.id,
+        "hasBookingRight": True,
+        "isUnlimited": item.total_count is None,
+        "totalCount": item.total_count,
+        "usedCount": item.used_count or 0,
+        "frozenCount": item.frozen_count or 0,
+        "remainingCount": remaining,
+        "validFrom": _serialize_time(item.valid_from),
+        "validUntil": _serialize_time(item.valid_until),
+        "status": item.status,
+        "emptyReason": None,
+    }
+
+
+def _booking_sku_count(row: CourseProductSku, sku: CourseSku) -> tuple[int | None, bool]:
+    """Return booking count from one product SKU row and whether it is unlimited."""
+    config: dict[str, Any] = {}
+    if isinstance(sku.activation_rule_config, dict):
+        config.update(sku.activation_rule_config)
+    if isinstance(row.rule_override, dict):
+        config.update(row.rule_override)
+    limit_type = str(config.get("bookingLimitType") or "").upper()
+    if limit_type == "UNLIMITED":
+        return None, True
+    raw_count = row.limit_count or config.get("bookingLimitCount") or 1
+    try:
+        count = int(raw_count)
+    except (TypeError, ValueError):
+        count = 1
+    try:
+        quantity = int(row.quantity or 1)
+    except (TypeError, ValueError):
+        quantity = 1
+    return max(1, count) * max(1, quantity), False
+
+
+def _order_booking_entitlement_total(db: Session, order: COrder) -> tuple[int | None, bool]:
+    """Return total booking entitlement count configured by one order product."""
+    if order.product_id is None:
+        return 0, False
+    rows = (
+        db.query(CourseProductSku, CourseSku)
+        .join(CourseSku, CourseSku.id == CourseProductSku.sku_id)
+        .filter(
+            CourseProductSku.product_id == order.product_id,
+            CourseProductSku.status == "ACTIVE",
+            CourseSku.is_deleted.is_(False),
+            CourseSku.status.in_(["ACTIVE", "PUBLISHED", "ENABLED", "ON_SALE"]),
+            offline_booking_sku_filter(),
+        )
+        .all()
+    )
+    total = 0
+    has_unlimited = False
+    for row, sku in rows:
+        count, unlimited = _booking_sku_count(row, sku)
+        if unlimited:
+            has_unlimited = True
+        elif count is not None:
+            total += count
+    if has_unlimited:
+        return None, True
+    return total, False
+
+
+def ensure_order_booking_entitlement(db: Session, order: COrder, operator_id: int | None = None) -> StudentBookingEntitlement | None:
+    """Ensure an active booking entitlement account exists for one effective order."""
+    if order.student_id is None:
+        return None
+    total_count, is_unlimited = _order_booking_entitlement_total(db, order)
+    if not is_unlimited and int(total_count or 0) <= 0:
+        return None
+    row = (
+        db.query(StudentBookingEntitlement)
+        .filter(
+            StudentBookingEntitlement.order_id == order.id,
+            StudentBookingEntitlement.student_id == order.student_id,
+            StudentBookingEntitlement.source_type == "ORDER_PURCHASE",
+            StudentBookingEntitlement.is_deleted.is_(False),
+        )
+        .first()
+    )
+    now = datetime.now()
+    if row is None:
+        row = StudentBookingEntitlement(
+            student_id=order.student_id,
+            order_id=order.id,
+            product_id=order.product_id,
+            source_type="ORDER_PURCHASE",
+            source_id=order.id,
+            certificate_name=order.certificate_name,
+            total_count=None if is_unlimited else int(total_count or 0),
+            used_count=0,
+            frozen_count=0,
+            valid_from=order.paid_at or order.created_at or now,
+            valid_until=order.expire_at,
+            status="ACTIVE",
+            created_by=operator_id,
+            updated_by=operator_id,
+            remark=f"订单生效生成约课权益，订单号：{order.order_no}",
+        )
+        db.add(row)
+        db.flush()
+        _write_entitlement_log(
+            db,
+            row,
+            "GRANT",
+            row.total_count or 0,
+            reason="订单购买生成约课权益",
+            operator_type="SYSTEM",
+            operator_id=operator_id,
+        )
+        return row
+    next_total = None if is_unlimited else int(total_count or 0)
+    changed = row.total_count != next_total or row.product_id != order.product_id or row.valid_until != order.expire_at
+    if changed:
+        before_total = row.total_count
+        row.total_count = next_total
+        row.product_id = order.product_id
+        row.certificate_name = order.certificate_name
+        row.valid_until = order.expire_at
+        row.updated_by = operator_id
+        db.add(row)
+        _write_entitlement_log(
+            db,
+            row,
+            "ADJUST_ADD" if (next_total or 0) >= (before_total or 0) else "ADJUST_DEDUCT",
+            abs((next_total or 0) - (before_total or 0)),
+            reason="订单权益配置变更同步",
+            operator_type="SYSTEM",
+            operator_id=operator_id,
+        )
+    return row
+
+
+def _active_booking_entitlement_for_order(db: Session, order: COrder) -> StudentBookingEntitlement | None:
+    """Return the active booking entitlement account for one order."""
+    row = ensure_order_booking_entitlement(db, order, order.updated_by or order.created_by)
+    if row is None:
+        return None
+    if row.status not in BOOKING_ACTIVE_ENTITLEMENT_STATUSES or row.is_deleted:
+        return None
+    now = datetime.now(row.valid_until.tzinfo) if row.valid_until and row.valid_until.tzinfo else datetime.now()
+    if row.valid_until and row.valid_until < now:
+        return None
+    return row
+
+
+def _write_entitlement_log(
+    db: Session,
+    entitlement: StudentBookingEntitlement,
+    change_type: str,
+    change_count: int,
+    *,
+    booking_id: int | None = None,
+    schedule_id: int | None = None,
+    reason: str | None = None,
+    operator_type: str = "SYSTEM",
+    operator_id: int | None = None,
+    before: tuple[int | None, int, int, int | None] | None = None,
+) -> StudentBookingEntitlementLog:
+    """Write one booking entitlement change log."""
+    if before is None:
+        before = (
+            entitlement.total_count,
+            int(entitlement.used_count or 0),
+            int(entitlement.frozen_count or 0),
+            _entitlement_remaining(entitlement),
+        )
+    log = StudentBookingEntitlementLog(
+        entitlement_id=entitlement.id,
+        student_id=entitlement.student_id,
+        order_id=entitlement.order_id,
+        booking_id=booking_id,
+        schedule_id=schedule_id,
+        change_type=change_type,
+        change_count=change_count,
+        before_total=before[0],
+        before_used=before[1],
+        before_frozen=before[2],
+        before_remaining=before[3],
+        after_total=entitlement.total_count,
+        after_used=int(entitlement.used_count or 0),
+        after_frozen=int(entitlement.frozen_count or 0),
+        after_remaining=_entitlement_remaining(entitlement),
+        reason=reason,
+        operator_type=operator_type,
+        operator_id=operator_id,
+    )
+    db.add(log)
+    db.flush()
+    return log
+
+
+def freeze_booking_entitlement(
+    db: Session,
+    entitlement: StudentBookingEntitlement,
+    *,
+    booking_id: int,
+    schedule_id: int,
+    count: int = 1,
+    operator_type: str = "SYSTEM",
+    operator_id: int | None = None,
+) -> StudentBookingEntitlementLog:
+    """Freeze booking entitlement count for one pending booking."""
+    before = (entitlement.total_count, int(entitlement.used_count or 0), int(entitlement.frozen_count or 0), _entitlement_remaining(entitlement))
+    remaining = before[3]
+    if remaining is not None and remaining < count:
+        raise AppError("EDU-BOOKING-ENTITLEMENT-NOT-ENOUGH", "约课权益次数不足", 400)
+    entitlement.frozen_count = int(entitlement.frozen_count or 0) + count
+    entitlement.updated_by = operator_id
+    db.add(entitlement)
+    return _write_entitlement_log(
+        db,
+        entitlement,
+        "FREEZE",
+        count,
+        booking_id=booking_id,
+        schedule_id=schedule_id,
+        reason="提交预约冻结约课权益",
+        operator_type=operator_type,
+        operator_id=operator_id,
+        before=before,
+    )
+
+
+def release_booking_entitlement(
+    db: Session,
+    item: EducationBookingRecord,
+    *,
+    reason: str,
+    operator_type: str = "SYSTEM",
+    operator_id: int | None = None,
+) -> StudentBookingEntitlementLog | None:
+    """Release frozen entitlement count for one booking."""
+    if item.entitlement_id is None or item.release_log_id is not None or item.consume_log_id is not None:
+        return None
+    entitlement = db.query(StudentBookingEntitlement).filter(StudentBookingEntitlement.id == item.entitlement_id).with_for_update().first()
+    if entitlement is None:
+        return None
+    count = int(item.booking_cost_count or 1)
+    before = (entitlement.total_count, int(entitlement.used_count or 0), int(entitlement.frozen_count or 0), _entitlement_remaining(entitlement))
+    entitlement.frozen_count = max(0, int(entitlement.frozen_count or 0) - count)
+    entitlement.updated_by = None if operator_type == "STUDENT" else operator_id
+    db.add(entitlement)
+    log = _write_entitlement_log(
+        db,
+        entitlement,
+        "RELEASE",
+        count,
+        booking_id=item.id,
+        schedule_id=item.schedule_id,
+        reason=reason,
+        operator_type=operator_type,
+        operator_id=operator_id,
+        before=before,
+    )
+    item.release_log_id = log.id
+    item.entitlement_status = "已释放"
+    return log
+
+
+def consume_booking_entitlement(
+    db: Session,
+    item: EducationBookingRecord,
+    *,
+    reason: str,
+    change_type: str = "CONSUME",
+    operator_type: str = "SYSTEM",
+    operator_id: int | None = None,
+) -> StudentBookingEntitlementLog | None:
+    """Convert frozen entitlement count to consumed count for one booking."""
+    if item.entitlement_id is None or item.consume_log_id is not None or item.release_log_id is not None:
+        return None
+    entitlement = db.query(StudentBookingEntitlement).filter(StudentBookingEntitlement.id == item.entitlement_id).with_for_update().first()
+    if entitlement is None:
+        return None
+    count = int(item.booking_cost_count or 1)
+    before = (entitlement.total_count, int(entitlement.used_count or 0), int(entitlement.frozen_count or 0), _entitlement_remaining(entitlement))
+    entitlement.frozen_count = max(0, int(entitlement.frozen_count or 0) - count)
+    entitlement.used_count = int(entitlement.used_count or 0) + count
+    entitlement.updated_by = None if operator_type == "STUDENT" else operator_id
+    db.add(entitlement)
+    log = _write_entitlement_log(
+        db,
+        entitlement,
+        change_type,
+        count,
+        booking_id=item.id,
+        schedule_id=item.schedule_id,
+        reason=reason,
+        operator_type=operator_type,
+        operator_id=operator_id,
+        before=before,
+    )
+    item.consume_log_id = log.id
+    item.entitlement_status = "已消耗"
+    return log
+
+
+def _ensure_booking_available(db: Session, student_id: int, schedule: EducationSchedule) -> None:
+    """Validate duplicate and time conflict rules for a student booking."""
+    active_statuses = ["PENDING", "CONFIRMED"]
+    duplicate = (
+        db.query(EducationBookingRecord.id)
+        .filter(
+            EducationBookingRecord.student_id == student_id,
+            EducationBookingRecord.schedule_id == schedule.id,
+            EducationBookingRecord.status.in_(active_statuses),
+            EducationBookingRecord.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if duplicate is not None:
+        raise AppError("EDU-BOOKING-CREATE-DUPLICATE-001", "该学员已预约当前课节", 400)
+    conflict = (
+        db.query(EducationBookingRecord)
+        .filter(
+            EducationBookingRecord.student_id == student_id,
+            EducationBookingRecord.status.in_(active_statuses),
+            EducationBookingRecord.is_deleted.is_(False),
+            EducationBookingRecord.start_time < schedule.end_time,
+            EducationBookingRecord.end_time > schedule.start_time,
+        )
+        .first()
+    )
+    if conflict is not None:
+        raise AppError("EDU-BOOKING-CREATE-TIME-CONFLICT-001", f"该学员已预约同时间段课程【{conflict.course_name}】", 400)
+    if schedule.capacity is not None and schedule.booked_count >= schedule.capacity:
+        raise AppError("EDU-BOOKING-CREATE-CAPACITY-001", "当前课节容量已满", 400)
+
+
+def _bind_booking_to_schedule_student(db: Session, item: EducationBookingRecord, operator_id: int) -> int | None:
+    """Bind one confirmed booking record to the teaching plan student list."""
+    if item.student_id is None:
+        return None
+    row = (
+        db.query(EducationScheduleStudent)
+        .filter(
+            EducationScheduleStudent.schedule_id == item.schedule_id,
+            EducationScheduleStudent.student_id == item.student_id,
+        )
+        .first()
+    )
+    if row is None:
+        row = EducationScheduleStudent(
+            schedule_id=item.schedule_id,
+            student_id=item.student_id,
+            student_name=item.student_name,
+            phone=item.phone,
+            student_no=item.student_no,
+            attendance_status="PENDING",
+            created_by=operator_id,
+            updated_by=operator_id,
+            remark=f"预约确认自动加入，预约记录ID：{item.id}",
+        )
+        db.add(row)
+        db.flush()
+        return row.id
+    if row.is_deleted:
+        row.is_deleted = False
+        row.student_name = item.student_name
+        row.phone = item.phone
+        row.student_no = item.student_no
+        row.attendance_status = row.attendance_status or "PENDING"
+        row.updated_by = operator_id
+        row.remark = f"预约确认自动恢复，预约记录ID：{item.id}"
+        db.add(row)
+        return row.id
+    row.student_name = item.student_name
+    row.phone = item.phone
+    row.student_no = item.student_no
+    row.updated_by = operator_id
+    db.add(row)
+    return row.id
+
+
+def create_booking_record(
+    db: Session,
+    payload: EducationBookingCreateRequest,
+    operator_id: int,
+    *,
+    order: COrder | None = None,
+    operator_type: str = "ADMIN",
+) -> dict[str, Any]:
+    """Create one manual student booking record."""
+    student = db.query(Student).filter(Student.id == payload.student_id, Student.is_deleted.is_(False)).first()
+    if student is None:
+        raise AppError("EDU-BOOKING-CREATE-STUDENT-NOT-FOUND-001", "学员不存在", 404)
+    schedule = _get_schedule_or_404(db, payload.schedule_id)
+    if schedule.status not in {"PENDING", "CONFIRMED"}:
+        raise AppError("EDU-BOOKING-CREATE-SCHEDULE-STATUS-001", "当前课节状态不可预约", 400)
+    _ensure_booking_available(db, student.id, schedule)
+    entitlement = _active_booking_entitlement_for_order(db, order) if order is not None else None
+    if order is not None and entitlement is None:
+        raise AppError("EDU-BOOKING-ENTITLEMENT-MISSING", "当前服务暂无可用约课权益", 403)
+    cancel_deadline_at, cancel_policy_snapshot = _booking_cancel_deadline(db, schedule)
+    now = datetime.now()
+    item = EducationBookingRecord(
+        schedule_id=schedule.id,
+        student_id=student.id,
+        student_name=student.student_name,
+        phone=student.phone,
+        student_no=student.student_no,
+        course_name=schedule.course_name,
+        certificate_short_name=schedule.certificate_short_name or _certificate_short_name_from_course(schedule.course_name),
+        course_type=schedule.course_type,
+        teacher_id=schedule.teacher_id,
+        teacher_name=schedule.teacher_name,
+        teacher_ids=schedule.teacher_ids,
+        teacher_names=schedule.teacher_names,
+        site_id=schedule.site_id,
+        site_name=schedule.site_name,
+        start_time=schedule.start_time,
+        end_time=schedule.end_time,
+        status="PENDING",
+        entitlement_id=entitlement.id if entitlement else None,
+        booking_cost_count=1,
+        cancel_deadline_at=cancel_deadline_at,
+        cancel_policy_snapshot=cancel_policy_snapshot,
+        approval_mode="MANUAL",
+        entitlement_status="已冻结" if entitlement else "待核对",
+        capacity_status=_booking_capacity_status(schedule),
+        site_status="待核对",
+        submitted_at=now,
+        created_by=operator_id,
+        updated_by=operator_id,
+        remark=_normalize_text(payload.remark),
+    )
+    db.add(item)
+    db.flush()
+    if entitlement is not None:
+        log = freeze_booking_entitlement(
+            db,
+            entitlement,
+            booking_id=item.id,
+            schedule_id=schedule.id,
+            count=item.booking_cost_count,
+            operator_type=operator_type,
+            operator_id=operator_id,
+        )
+        item.freeze_log_id = log.id
+        db.add(item)
+    _refresh_schedule_booked_count(db, schedule.id)
+    db.commit()
+    db.refresh(item)
+    result = serialize_booking_record(item)
+    set_audit_target("education_booking_record", item.id, item.student_name)
+    set_audit_content(f"为学员【{item.student_name}】预约课程【{item.course_name}】")
+    set_audit_diff({"after": result})
+    return result
+
+
+def confirm_booking_record(db: Session, booking_id: int, payload: EducationBookingHandleRequest, operator_id: int) -> dict[str, Any]:
+    """Confirm one education booking record."""
+    item = _get_booking_record_or_404(db, booking_id)
+    if item.status in {"CANCELLED", "COMPLETED", "REJECTED", "SCHEDULE_CANCELLED"}:
+        raise AppError("EDU-BOOKING-CONFIRM-STATUS-001", "当前预约状态不可确认", 400)
+    before = serialize_booking_record(item)
+    now = datetime.now()
+    item.status = "CONFIRMED"
+    item.confirmed_at = item.confirmed_at or now
+    item.handled_at = now
+    item.handled_by = operator_id
+    item.handle_remark = payload.handle_remark
+    item.updated_by = operator_id
+    db.add(item)
+    schedule_student_id = _bind_booking_to_schedule_student(db, item, operator_id)
+    _refresh_schedule_booked_count(db, item.schedule_id)
+    db.commit()
+    db.refresh(item)
+    after = serialize_booking_record(item)
+    set_audit_target("education_booking_record", item.id, item.student_name)
+    set_audit_content(f"确认学员【{item.student_name}】预约【{item.course_name}】")
+    set_audit_diff({"before": before, "after": after, "scheduleStudentId": schedule_student_id})
+    return after
+
+
+def cancel_booking_record(
+    db: Session,
+    booking_id: int,
+    payload: EducationBookingHandleRequest,
+    operator_id: int,
+    *,
+    operator_type: str = "ADMIN",
+) -> dict[str, Any]:
+    """Cancel one education booking record."""
+    item = _get_booking_record_or_404(db, booking_id)
+    if item.status in {"CANCELLED", "COMPLETED", "REJECTED", "SCHEDULE_CANCELLED"}:
+        raise AppError("EDU-BOOKING-CANCEL-STATUS-001", "当前预约状态不可取消", 400)
+    before = serialize_booking_record(item)
+    now = datetime.now()
+    item.status = "CANCELLED"
+    item.canceled_at = item.canceled_at or now
+    item.handled_at = now
+    item.handled_by = None if operator_type == "STUDENT" else operator_id
+    item.handle_remark = payload.handle_remark
+    item.updated_by = operator_id
+    if item.entitlement_id is not None:
+        deadline = item.cancel_deadline_at or (item.start_time - timedelta(hours=booking_free_cancel_before_hours(db)))
+        comparison_now = datetime.now(deadline.tzinfo) if deadline.tzinfo else now
+        if comparison_now <= deadline:
+            release_booking_entitlement(db, item, reason="开课前免费取消释放约课权益", operator_type=operator_type, operator_id=operator_id)
+        else:
+            consume_booking_entitlement(db, item, reason="开课前不足免费取消时间取消，按规则消耗约课权益", operator_type=operator_type, operator_id=operator_id)
+    db.add(item)
+    _refresh_schedule_booked_count(db, item.schedule_id)
+    db.commit()
+    db.refresh(item)
+    after = serialize_booking_record(item)
+    set_audit_target("education_booking_record", item.id, item.student_name)
+    set_audit_content(f"取消学员【{item.student_name}】预约【{item.course_name}】")
+    set_audit_diff({"before": before, "after": after})
+    return after
+
+
+def reject_booking_record(db: Session, booking_id: int, payload: EducationBookingHandleRequest, operator_id: int) -> dict[str, Any]:
+    """Reject one pending booking record and release frozen entitlement."""
+    item = _get_booking_record_or_404(db, booking_id)
+    if item.status != "PENDING":
+        raise AppError("EDU-BOOKING-REJECT-STATUS-001", "只能拒绝待确认预约", 400)
+    if not payload.handle_remark:
+        raise AppError("EDU-BOOKING-REJECT-REASON-001", "请填写拒绝原因", 400)
+    before = serialize_booking_record(item)
+    now = datetime.now()
+    item.status = "REJECTED"
+    item.rejected_at = now
+    item.rejected_by = operator_id
+    item.reject_reason = payload.handle_remark
+    item.handled_at = now
+    item.handled_by = operator_id
+    item.handle_remark = payload.handle_remark
+    item.updated_by = operator_id
+    release_booking_entitlement(db, item, reason="后台拒绝预约释放约课权益", operator_type="ADMIN", operator_id=operator_id)
+    db.add(item)
+    _refresh_schedule_booked_count(db, item.schedule_id)
+    db.commit()
+    db.refresh(item)
+    after = serialize_booking_record(item)
+    set_audit_target("education_booking_record", item.id, item.student_name)
+    set_audit_content(f"拒绝学员【{item.student_name}】预约【{item.course_name}】，原因：{payload.handle_remark}")
+    set_audit_diff({"before": before, "after": after})
+    return after
+
+
+def batch_confirm_booking_records(db: Session, payload: EducationBookingBatchConfirmRequest, operator_id: int) -> dict[str, Any]:
+    """Confirm multiple education booking records."""
+    rows = (
+        db.query(EducationBookingRecord)
+        .filter(EducationBookingRecord.id.in_(payload.booking_ids), EducationBookingRecord.is_deleted.is_(False))
+        .all()
+    )
+    row_map = {item.id: item for item in rows}
+    missing_ids = [item_id for item_id in payload.booking_ids if item_id not in row_map]
+    if missing_ids:
+        raise AppError("EDU-BOOKING-BATCH-CONFIRM-MISSING-001", f"预约记录不存在：{missing_ids[:5]}", 404)
+    now = datetime.now()
+    changed: list[dict[str, Any]] = []
+    schedule_ids: set[int] = set()
+    for item_id in payload.booking_ids:
+        item = row_map[item_id]
+        if item.status not in {"PENDING", "CONFIRMED"}:
+            continue
+        before = serialize_booking_record(item)
+        item.status = "CONFIRMED"
+        item.confirmed_at = item.confirmed_at or now
+        item.handled_at = now
+        item.handled_by = operator_id
+        item.handle_remark = payload.handle_remark
+        item.updated_by = operator_id
+        db.add(item)
+        schedule_student_id = _bind_booking_to_schedule_student(db, item, operator_id)
+        schedule_ids.add(item.schedule_id)
+        changed.append({"before": before, "afterId": item.id, "scheduleStudentId": schedule_student_id})
+    for schedule_id in schedule_ids:
+        _refresh_schedule_booked_count(db, schedule_id)
+    db.commit()
+    set_audit_target("education_booking_record", payload.booking_ids[0], f"批量确认预约{len(changed)}条")
+    set_audit_content(f"批量确认预约{len(changed)}条")
+    set_audit_diff({"bookingIds": payload.booking_ids, "changed": changed})
+    return {"confirmedCount": len(changed), "bookingIds": payload.booking_ids}
+
+
+def send_booking_reschedule_notice(db: Session, booking_id: int, payload: EducationBookingHandleRequest, operator_id: int) -> dict[str, Any]:
+    """Record one booking reschedule notice or move booking to another schedule."""
+    item = _get_booking_record_or_404(db, booking_id)
+    before = serialize_booking_record(item)
+    old_schedule_id = item.schedule_id
+    target_schedule: EducationSchedule | None = None
+    handled_at = datetime.now()
+    if payload.target_schedule_id is not None:
+        if item.status != "PENDING":
+            raise AppError("EDU-BOOKING-RESCHEDULE-STATUS-001", "只能改约待确认预约", 400)
+        if payload.target_schedule_id == item.schedule_id:
+            raise AppError("EDU-BOOKING-RESCHEDULE-SAME-SCHEDULE-001", "目标课程不能和当前课程相同", 400)
+        target_schedule = _get_schedule_or_404(db, payload.target_schedule_id)
+        if _normalize_text(target_schedule.course_name) != _normalize_text(item.course_name):
+            raise AppError("EDU-BOOKING-RESCHEDULE-COURSE-001", "改约课程必须和当前预约课程一致", 400)
+        if target_schedule.status not in {"PENDING", "CONFIRMED"}:
+            raise AppError("EDU-BOOKING-RESCHEDULE-SCHEDULE-STATUS-001", "目标课程状态不可预约", 400)
+        if target_schedule.start_time <= item.start_time:
+            raise AppError("EDU-BOOKING-RESCHEDULE-TIME-001", "请选择当前课程之后的目标课程", 400)
+        if item.student_id is not None:
+            _ensure_booking_available(db, item.student_id, target_schedule)
+        item.reschedule_snapshot = _build_booking_reschedule_snapshot(item, target_schedule, handled_at, payload.handle_remark)
+        item.schedule_id = target_schedule.id
+        item.course_name = target_schedule.course_name
+        item.certificate_short_name = target_schedule.certificate_short_name or _certificate_short_name_from_course(target_schedule.course_name)
+        item.course_type = target_schedule.course_type
+        item.teacher_id = target_schedule.teacher_id
+        item.teacher_name = target_schedule.teacher_name
+        item.teacher_ids = target_schedule.teacher_ids
+        item.teacher_names = target_schedule.teacher_names
+        item.site_id = target_schedule.site_id
+        item.site_name = target_schedule.site_name
+        item.start_time = target_schedule.start_time
+        item.end_time = target_schedule.end_time
+        item.capacity_status = _booking_capacity_status(target_schedule)
+        item.site_status = "待核对"
+    item.reschedule_notice_sent_at = handled_at
+    item.handled_at = handled_at
+    item.handled_by = operator_id
+    item.handle_remark = payload.handle_remark
+    item.updated_by = operator_id
+    db.add(item)
+    if payload.target_schedule_id is not None:
+        _refresh_schedule_booked_count(db, old_schedule_id)
+        _refresh_schedule_booked_count(db, item.schedule_id)
+    db.commit()
+    db.refresh(item)
+    after = serialize_booking_record(item, target_schedule)
+    set_audit_target("education_booking_record", item.id, item.student_name)
+    action_text = f"将学员【{item.student_name}】预约改到课程【{item.course_name}】" if payload.target_schedule_id is not None else f"向学员【{item.student_name}】发送预约【{item.course_name}】改约通知"
+    set_audit_content(action_text)
+    set_audit_diff({"before": before, "after": after, "oldScheduleId": old_schedule_id, "targetScheduleId": payload.target_schedule_id})
+    return after
 
 
 def list_teachers(
@@ -5037,13 +6039,33 @@ def delete_schedule(db: Session, schedule_id: int, operator_id: int) -> None:
     """Soft delete one education schedule."""
     item = _get_schedule_or_404(db, schedule_id)
     before = serialize_schedule(item)
+    booking_rows = (
+        db.query(EducationBookingRecord)
+        .filter(
+            EducationBookingRecord.schedule_id == item.id,
+            EducationBookingRecord.status.in_(["PENDING", "CONFIRMED"]),
+            EducationBookingRecord.is_deleted.is_(False),
+        )
+        .all()
+    )
+    cancelled_booking_ids: list[int] = []
+    for booking in booking_rows:
+        booking.status = "SCHEDULE_CANCELLED"
+        booking.handled_at = datetime.now()
+        booking.handled_by = operator_id
+        booking.handle_remark = "排课删除，预约自动取消"
+        booking.updated_by = operator_id
+        release_booking_entitlement(db, booking, reason="排课取消释放约课权益", operator_type="ADMIN", operator_id=operator_id)
+        db.add(booking)
+        cancelled_booking_ids.append(booking.id)
     item.is_deleted = True
     item.updated_by = operator_id
     db.add(item)
+    _refresh_schedule_booked_count(db, item.id)
     db.commit()
     set_audit_target("education_schedule", item.id, item.course_name)
     set_audit_content(f"删除排课【{item.course_name}】")
-    set_audit_diff({"before": before})
+    set_audit_diff({"before": before, "scheduleCancelledBookingIds": cancelled_booking_ids})
 
 
 def delete_teacher(db: Session, teacher_id: int, operator_id: int) -> None:

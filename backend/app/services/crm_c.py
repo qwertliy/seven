@@ -1986,6 +1986,9 @@ def ensure_c_order_effective_side_effects(
     from app.services.booking import trigger_auto_class_assignment_for_order
 
     trigger_auto_class_assignment_for_order(db, order, current_user, source=source)
+    from app.services.booking import ensure_order_booking_entitlement
+
+    ensure_order_booking_entitlement(db, order, current_user.id if current_user else (order.updated_by or order.created_by or 1))
     db.flush()
     return student
 

@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>转介绍管理</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        body { background: #f5f7fa; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        .page-title { font-size: 20px; font-weight: 600; color: #1a1f36; }
+        .filter-card { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 20px; box-shadow: 0 2px 12px rgba(0,0,0,0.04); }
+        .filter-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-end; }
+        .filter-item { display: flex; flex-direction: column; gap: 6px; }
+        .filter-label { font-size: 12px; color: #666; }
+        .filter-input { padding: 8px 12px; border: 1px solid #e5e7eb; border-radius: 6px; font-size: 13px; min-width: 140px; }
+        .btn-primary-custom { background: #4A90E2; color: #fff; border: none; padding: 8px 20px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+        .btn-secondary-custom { background: #fff; color: #666; border: 1px solid #e5e7eb; padding: 8px 20px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+        .stats-row { display: flex; gap: 16px; margin-bottom: 20px; }
+        .stat-card { background: #fff; border-radius: 8px; padding: 16px 24px; flex: 1; box-shadow: 0 2px 8px rgba(0,0,0,0.04); }
+        .stat-value { font-size: 24px; font-weight: 700; color: #1a1f36; }
+        .stat-label { font-size: 13px; color: #666; }
+        .referral-tree { background: #fff; border-radius: 12px; padding: 24px; box-shadow: 0 2px 12px rgba(0,0,0,0.04); margin-bottom: 20px; }
+        .tree-title { font-size: 16px; font-weight: 600; color: #1a1f36; margin-bottom: 20px; }
+        .tree-node { display: flex; align-items: center; padding: 16px; border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 12px; }
+        .tree-node.root { background: #eff6ff; border-color: #4A90E2; }
+        .tree-children { margin-left: 40px; padding-left: 20px; border-left: 2px dashed #e5e7eb; }
+        .node-avatar { width: 40px; height: 40px; border-radius: 50%; background: #4A90E2; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 600; margin-right: 12px; }
+        .node-info { flex: 1; }
+        .node-name { font-weight: 600; color: #1a1f36; }
+        .node-meta { font-size: 12px; color: #666; margin-top: 2px; }
+        .node-stats { display: flex; gap: 16px; }
+        .node-stat { text-align: right; }
+        .node-stat-value { font-weight: 600; color: #1a1f36; }
+        .node-stat-label { font-size: 11px; color: #666; }
+        .data-card { background: #fff; border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.04); overflow: hidden; }
+        .data-table { width: 100%; border-collapse: collapse; }
+        .data-table th { background: #f8fafc; padding: 14px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #666; border-bottom: 1px solid #e5e7eb; }
+        .data-table td { padding: 16px; border-bottom: 1px solid #f0f0f0; font-size: 13px; color: #1a1f36; }
+        .data-table tr:hover { background: #f8fafc; }
+        .status-badge { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 20px; font-size: 12px; }
+        .status-success { background: #dcfce7; color: #16a34a; }
+        .status-pending { background: #fef3c7; color: #d97706; }
+        .action-btn { padding: 6px 12px; border: none; border-radius: 4px; font-size: 12px; cursor: pointer; }
+        .action-btn-primary { background: #4A90E2; color: #fff; }
+        .action-btn-secondary { background: #f3f4f6; color: #666; }
+        .incentive-card { background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 2px 12px rgba(0,0,0,0.04); margin-bottom: 20px; }
+        .incentive-item { display: flex; align-items: center; padding: 12px 0; border-bottom: 1px solid #f0f0f0; }
+        .incentive-item:last-child { border-bottom: none; }
+        .incentive-icon { width: 40px; height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; margin-right: 12px; font-size: 20px; }
+        .incentive-info { flex: 1; }
+        .incentive-name { font-weight: 500; color: #1a1f36; }
+        .incentive-desc { font-size: 12px; color: #666; margin-top: 2px; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">转介绍管理</div>
+            <button class="btn-primary-custom"><i class="bi bi-plus-lg"></i> 手动绑定关系</button>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">156</div>
+                <div class="stat-label">本月转介绍学员</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">¥45,200</div>
+                <div class="stat-label">本月转介绍成交额</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">89</div>
+                <div class="stat-label">参与转介绍老学员</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">¥12,800</div>
+                <div class="stat-label">本月激励发放</div>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-md-8">
+                <div class="referral-tree">
+                    <div class="tree-title"><i class="bi bi-diagram-3"></i> 转介绍关系图</div>
+                    <div class="tree-node root">
+                        <div class="node-avatar">张</div>
+                        <div class="node-info">
+                            <div class="node-name">张三 <span style="font-size: 11px; color: #4A90E2; background: #dbeafe; padding: 2px 6px; border-radius: 4px;">推荐人</span></div>
+                            <div class="node-meta">138****5678 | 已成交 | 消操VIP班</div>
+                        </div>
+                        <div class="node-stats">
+                            <div class="node-stat">
+                                <div class="node-stat-value">5</div>
+                                <div class="node-stat-label">推荐人数</div>
+                            </div>
+                            <div class="node-stat">
+                                <div class="node-stat-value">¥1,200</div>
+                                <div class="node-stat-label">获得奖励</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="tree-children">
+                        <div class="tree-node">
+                            <div class="node-avatar" style="background: #10b981;">李</div>
+                            <div class="node-info">
+                                <div class="node-name">李四</div>
+                                <div class="node-meta">139****1234 | 已成交 | 注安强化班</div>
+                            </div>
+                            <div class="node-stats">
+                                <div class="node-stat">
+                                    <div class="node-stat-value">¥4,000</div>
+                                    <div class="node-stat-label">成交金额</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="tree-node">
+                            <div class="node-avatar" style="background: #f59e0b;">王</div>
+                            <div class="node-info">
+                                <div class="node-name">王五</div>
+                                <div class="node-meta">137****9876 | 跟进中 | 一消</div>
+                            </div>
+                            <div class="node-stats">
+                                <div class="node-stat">
+                                    <div class="node-stat-value">-</div>
+                                    <div class="node-stat-label">待成交</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="tree-node">
+                            <div class="node-avatar" style="background: #8b5cf6;">赵</div>
+                            <div class="node-info">
+                                <div class="node-name">赵六</div>
+                                <div class="node-meta">136****5432 | 已成交 | 消操基础班</div>
+                            </div>
+                            <div class="node-stats">
+                                <div class="node-stat">
+                                    <div class="node-stat-value">¥2,800</div>
+                                    <div class="node-stat-label">成交金额</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="data-card">
+                    <div style="padding: 16px 20px; border-bottom: 1px solid #f0f0f0; font-weight: 600;">转介绍记录</div>
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>被介绍人</th>
+                                <th>推荐人</th>
+                                <th>绑定方式</th>
+                                <th>成交状态</th>
+                                <th>成交金额</th>
+                                <th>激励发放</th>
+                                <th>绑定时间</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>
+                                    <div style="font-weight: 500;">李四</div>
+                                    <div style="font-size: 12px; color: #666;">139****1234</div>
+                                </td>
+                                <td>张三</td>
+                                <td><span style="color: #4A90E2;">推荐码绑定</span></td>
+                                <td><span class="status-badge status-success">已成交</span></td>
+                                <td style="font-weight: 600; color: #16a34a;">¥4,000</td>
+                                <td style="color: #16a34a;">¥200积分+¥100</td>
+                                <td>2026-03-25</td>
+                                <td><button class="action-btn action-btn-secondary">详情</button></td>
+                            </tr>
+                            <tr>
+                                <td>
+                                    <div style="font-weight: 500;">王五</div>
+                                    <div style="font-size: 12px; color: #666;">137****9876</div>
+                                </td>
+                                <td>张三</td>
+                                <td><span style="color: #10b981;">链接绑定</span></td>
+                                <td><span class="status-badge status-pending">跟进中</span></td>
+                                <td>-</td>
+                                <td>-</td>
+                                <td>2026-03-28</td>
+                                <td><button class="action-btn action-btn-secondary">详情</button></td>
+                            </tr>
+                            <tr>
+                                <td>
+                                    <div style="font-weight: 500;">周八</div>
+                                    <div style="font-size: 12px; color: #666;">135****5555</div>
+                                </td>
+                                <td>刘经理</td>
+                                <td><span style="color: #f59e0b;">合伙人推广码</span></td>
+                                <td><span class="status-badge status-success">已成交</span></td>
+                                <td style="font-weight: 600; color: #16a34a;">¥5,600</td>
+                                <td style="color: #16a34a;">¥672(合伙人返利)</td>
+                                <td>2026-03-29</td>
+                                <td><button class="action-btn action-btn-secondary">详情</button></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="incentive-card">
+                    <div class="tree-title"><i class="bi bi-gift"></i> 转介绍激励规则</div>
+                    <div class="incentive-item">
+                        <div class="incentive-icon" style="background: #fef3c7; color: #d97706;">
+                            <i class="bi bi-star"></i>
+                        </div>
+                        <div class="incentive-info">
+                            <div class="incentive-name">积分奖励</div>
+                            <div class="incentive-desc">被介绍人报名成功，推荐人获得200积分</div>
+                        </div>
+                    </div>
+                    <div class="incentive-item">
+                        <div class="incentive-icon" style="background: #dcfce7; color: #16a34a;">
+                            <i class="bi bi-currency-yen"></i>
+                        </div>
+                        <div class="incentive-info">
+                            <div class="incentive-name">现金奖励</div>
+                            <div class="incentive-desc">被介绍人缴费完成，推荐人获得100元返利</div>
+                        </div>
+                    </div>
+                    <div class="incentive-item">
+                        <div class="incentive-icon" style="background: #dbeafe; color: #2563eb;">
+                            <i class="bi bi-ticket-perforated"></i>
+                        </div>
+                        <div class="incentive-info">
+                            <div class="incentive-name">课程优惠</div>
+                            <div class="incentive-desc">被介绍人缴费完成，推荐人获得课程折扣券</div>
+                        </div>
+                    </div>
+                    <div class="incentive-item">
+                        <div class="incentive-icon" style="background: #fce7f3; color: #db2777;">
+                            <i class="bi bi-arrow-up-circle"></i>
+                        </div>
+                        <div class="incentive-info">
+                            <div class="incentive-name">升班优惠</div>
+                            <div class="incentive-desc">多次转介绍，可获得免费升班权益</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="incentive-card">
+                    <div class="tree-title"><i class="bi bi-bar-chart"></i> 转介绍排行</div>
+                    <div class="incentive-item">
+                        <div style="width: 24px; height: 24px; background: #fef3c7; color: #d97706; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; margin-right: 12px;">1</div>
+                        <div class="incentive-info">
+                            <div class="incentive-name">张三</div>
+                            <div class="incentive-desc">推荐 5 人 | 奖励 ¥1,200</div>
+                        </div>
+                    </div>
+                    <div class="incentive-item">
+                        <div style="width: 24px; height: 24px; background: #e5e7eb; color: #6b7280; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; margin-right: 12px;">2</div>
+                        <div class="incentive-info">
+                            <div class="incentive-name">李丽</div>
+                            <div class="incentive-desc">推荐 4 人 | 奖励 ¥960</div>
+                        </div>
+                    </div>
+                    <div class="incentive-item">
+                        <div style="width: 24px; height: 24px; background: #fed7aa; color: #ea580c; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; margin-right: 12px;">3</div>
+                        <div class="incentive-info">
+                            <div class="incentive-name">王伟</div>
+                            <div class="incentive-desc">推荐 3 人 | 奖励 ¥720</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

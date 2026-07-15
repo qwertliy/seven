@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>期初导入</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <link href="css/finance.css" rel="stylesheet">
+</head>
+<body style="padding:16px;">
+    <div class="page-header">
+        <div>
+            <div class="page-title">期初导入</div>
+            <div class="page-subtitle">上线前导入历史订单、收款、欠款、发票、鉴定费状态，并完成校验清洗</div>
+        </div>
+        <div class="page-actions">
+            <a class="btn btn-secondary" href="assets/templates/finance-initial-import-template.xlsx" download><i class="bi bi-file-earmark-arrow-down"></i> 下载模板</a>
+            <button class="btn btn-primary" onclick="financeAction('initial-import')"><i class="bi bi-upload"></i> 新建导入批次</button>
+        </div>
+    </div>
+
+    <div class="stats-row">
+        <div class="stat-card"><div class="stat-value">8</div><div class="stat-label">导入批次</div></div>
+        <div class="stat-card"><div class="stat-value">12,486</div><div class="stat-label">历史订单</div></div>
+        <div class="stat-card"><div class="stat-value">¥1,286,400</div><div class="stat-label">待确认欠款</div></div>
+        <div class="stat-card"><div class="stat-value">214</div><div class="stat-label">待清洗异常</div></div>
+    </div>
+
+    <div class="finance-alert" style="margin-bottom:16px;">
+        <i class="bi bi-exclamation-triangle"></i>
+        <div>期初导入不直接覆盖正式财务数据。必须经过上传、字段映射、规则试算、异常清洗、财务确认、上线锁定六步。</div>
+    </div>
+
+    <div class="finance-layout">
+        <div>
+            <div class="data-card">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>批次号</th>
+                            <th>导入对象</th>
+                            <th>数据量</th>
+                            <th>金额</th>
+                            <th>校验结果</th>
+                            <th>状态</th>
+                            <th>负责人</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>IMP20260517001</td>
+                            <td>历史订单 + 收款</td>
+                            <td>4,860 条</td>
+                            <td class="money-cell">¥8,920,600</td>
+                            <td><span class="status-tag status-warning">86 条异常</span></td>
+                            <td><span class="status-tag status-info">清洗中</span></td>
+                            <td>财务一组</td>
+                            <td>
+                                <button class="btn btn-sm btn-primary" onclick="go('fin-initial-import-detail.html')">清洗</button>
+                                <button class="btn btn-sm btn-secondary" onclick="go('fin-initial-import-detail.html')">详情</button>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>IMP20260516003</td>
+                            <td>历史欠款/应收</td>
+                            <td>326 条</td>
+                            <td class="money-cell amount-warning">¥1,286,400</td>
+                            <td><span class="status-tag status-success">通过</span></td>
+                            <td><span class="status-tag status-warning">待确认</span></td>
+                            <td>张伟</td>
+                            <td>
+                                <button class="btn btn-sm btn-primary" onclick="go('fin-initial-import-detail.html')">确认</button>
+                                <button class="btn btn-sm btn-secondary" onclick="go('fin-initial-import-detail.html')">详情</button>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>IMP20260515002</td>
+                            <td>发票历史台账</td>
+                            <td>1,208 条</td>
+                            <td class="money-cell">¥3,660,200</td>
+                            <td><span class="status-tag status-success">通过</span></td>
+                            <td><span class="status-tag status-success">已锁定</span></td>
+                            <td>李丽</td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="go('fin-initial-import-detail.html')">详情</button></td>
+                        </tr>
+                        <tr>
+                            <td>IMP20260514001</td>
+                            <td>鉴定费代付状态</td>
+                            <td>2,016 条</td>
+                            <td class="money-cell">¥604,800</td>
+                            <td><span class="status-tag status-danger">128 条异常</span></td>
+                            <td><span class="status-tag status-danger">待处理</span></td>
+                            <td>教务+财务</td>
+                            <td>
+                                <button class="btn btn-sm btn-primary" onclick="go('fin-initial-import-detail.html')">处理</button>
+                                <button class="btn btn-sm btn-secondary" onclick="go('fin-appraisal-payment.html')">代付台账</button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="detail-card">
+                <div class="detail-header"><div class="detail-title">异常清洗队列</div></div>
+                <div class="detail-body" style="padding:0;">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>异常类型</th>
+                                <th>示例</th>
+                                <th>影响</th>
+                                <th>处理建议</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><span class="status-tag status-danger">订单金额不平</span></td>
+                                <td>D20240118033</td>
+                                <td>费用明细合计与历史实收差 ¥300</td>
+                                <td>补录鉴定费或优惠分摊</td>
+                                <td><button class="btn btn-sm btn-primary" onclick="go('fin-initial-import-detail.html')">处理</button></td>
+                            </tr>
+                            <tr>
+                                <td><span class="status-tag status-warning">发票缺关联对象</span></td>
+                                <td>50002024009128</td>
+                                <td>无法回写订单/合同开票状态</td>
+                                <td>按抬头和金额匹配合同</td>
+                                <td><button class="btn btn-sm btn-primary" onclick="go('fin-initial-import-detail.html')">匹配</button></td>
+                            </tr>
+                            <tr>
+                                <td><span class="status-tag status-info">鉴定费状态缺失</span></td>
+                                <td>张三 / 2024年5月批次</td>
+                                <td>可能重复代付</td>
+                                <td>与考试报名名单核对</td>
+                                <td><button class="btn btn-sm btn-primary" onclick="go('fin-initial-import-detail.html')">核对</button></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="side-summary">
+            <div class="workbench-card" style="margin-bottom:16px;">
+                <div class="workbench-title">导入流程</div>
+                <div class="timeline-compact">
+                    <div class="timeline-item"><div class="timeline-dot" style="background:#16a34a;"></div><div class="timeline-content"><strong>1 上传模板</strong><div class="rule-source">订单、收款、欠款、发票、鉴定费分模板上传。</div></div></div>
+                    <div class="timeline-item"><div class="timeline-dot" style="background:#16a34a;"></div><div class="timeline-content"><strong>2 字段映射</strong><div class="rule-source">映射到现有订单、合同、应收、发票字段。</div></div></div>
+                    <div class="timeline-item"><div class="timeline-dot" style="background:#f59e0b;"></div><div class="timeline-content"><strong>3 规则试算</strong><div class="rule-source">按当前 MD 规则生成模拟费用明细和快照。</div></div></div>
+                    <div class="timeline-item"><div class="timeline-dot" style="background:#6b7280;"></div><div class="timeline-content"><strong>4 财务锁定</strong><div class="rule-source">确认后生成期初快照，不可直接覆盖。</div></div></div>
+                </div>
+            </div>
+
+            <div class="workbench-card">
+                <div class="workbench-title">上线锁定口径</div>
+                <div class="rule-source">
+                    <div>锁定后的历史订单保存期初规则快照。</div>
+                    <div>欠款导入后生成应收账单，进入应收账龄。</div>
+                    <div>已开发票回写发票台账，不重复开票。</div>
+                    <div>已代付鉴定费进入代付历史，防止重复付款。</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>function go(page){ location.href = page; }</script>
+    <script src="js/finance-prototype.js"></script>
+</body>
+</html>

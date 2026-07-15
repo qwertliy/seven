@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>学习与报考进度 - 学员端</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background:#f5f5f5; max-width:414px; margin:0 auto; }
+        .phone-frame { background:#f5f5f5; min-height:100vh; position:relative; padding-bottom:70px; }
+
+        /* 返回栏 */
+        .nav-bar { background:linear-gradient(135deg,#4A90E2,#357abd); color:#fff; padding:40px 16px 14px; display:flex; align-items:center; gap:10px; position:sticky; top:0; z-index:20; }
+        .nav-bar .back { font-size:20px; cursor:pointer; }
+        .nav-bar .nav-title { font-size:16px; font-weight:600; }
+        .nav-bar .nav-sub { font-size:11px; opacity:.85; margin-top:1px; }
+
+        /* 当前段大卡 */
+        .cur-card { background:linear-gradient(135deg,#4A90E2,#357abd); color:#fff; margin:0 0 12px; padding:16px 16px 20px; }
+        .cur-top { display:flex; align-items:center; gap:8px; font-size:12px; opacity:.9; margin-bottom:8px; }
+        .cur-badge { background:rgba(255,255,255,.22); border-radius:10px; padding:2px 8px; font-size:11px; }
+        .cur-stage-name { font-size:20px; font-weight:700; margin-bottom:4px; }
+        .cur-stage-desc { font-size:13px; opacity:.92; line-height:1.5; margin-bottom:14px; }
+        .progress-wrap { }
+        .progress-meta { display:flex; justify-content:space-between; font-size:11px; opacity:.9; margin-bottom:6px; }
+        .progress-track { height:8px; background:rgba(255,255,255,.25); border-radius:6px; overflow:hidden; }
+        .progress-fill { height:100%; background:#fff; border-radius:6px; }
+        .cur-action { margin-top:14px; display:flex; gap:10px; }
+        .cur-btn { flex:1; text-align:center; padding:11px; border-radius:10px; font-size:14px; font-weight:600; border:none; text-decoration:none; }
+        .cur-btn.primary { background:#fff; color:#357abd; }
+        .cur-btn.ghost { background:rgba(255,255,255,.18); color:#fff; }
+
+        /* 卡片通用 */
+        .card { background:#fff; border-radius:12px; margin:12px 16px; padding:14px 16px; box-shadow:0 1px 6px rgba(0,0,0,.05); }
+        .card-title { font-size:15px; font-weight:600; color:#1a1f36; display:flex; align-items:center; gap:7px; margin-bottom:4px; }
+        .card-title .src-tag { margin-left:auto; font-size:10px; font-weight:400; color:#94a3b8; background:#f1f5f9; border-radius:8px; padding:2px 7px; }
+
+        /* 补考提示条 */
+        .retake-tip { margin:12px 16px; background:#fff7ed; border:1px solid #fed7aa; border-radius:12px; padding:12px 14px; }
+        .retake-tip .rt-head { display:flex; align-items:center; gap:7px; font-size:13px; font-weight:600; color:#c2410c; margin-bottom:6px; }
+        .retake-tip .rt-body { font-size:12px; color:#9a3412; line-height:1.6; }
+        .retake-tip .rt-list { margin-top:6px; }
+        .retake-tip .rt-row { display:flex; align-items:center; gap:6px; padding:2px 0; }
+        .retake-tip .rt-row i { color:#ea580c; font-size:13px; }
+
+        /* 竖向时间轴 */
+        .timeline-card { background:#fff; border-radius:12px; margin:12px 16px; padding:16px 16px 6px; box-shadow:0 1px 6px rgba(0,0,0,.05); }
+        .tl-head { font-size:15px; font-weight:600; color:#1a1f36; margin-bottom:14px; display:flex; align-items:center; gap:7px; }
+        .tl-head .tl-toggle { margin-left:auto; font-size:12px; font-weight:400; color:#4A90E2; }
+        .tl-item { position:relative; padding-left:34px; padding-bottom:18px; }
+        .tl-item:last-child { padding-bottom:6px; }
+        /* 竖线 */
+        .tl-item::before { content:''; position:absolute; left:11px; top:22px; bottom:-2px; width:2px; background:#e5e7eb; }
+        .tl-item:last-child::before { display:none; }
+        .tl-item.done::before { background:#22c55e; }
+        .tl-node { position:absolute; left:2px; top:1px; width:20px; height:20px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:11px; color:#fff; background:#cbd5e1; z-index:1; }
+        .tl-item.done .tl-node { background:#22c55e; }
+        .tl-item.doing .tl-node { background:#4A90E2; box-shadow:0 0 0 3px rgba(74,144,226,.2); }
+        .tl-item.todo .tl-node { background:#f59e0b; box-shadow:0 0 0 3px rgba(245,158,11,.2); }
+        .tl-item.error .tl-node { background:#ef4444; box-shadow:0 0 0 3px rgba(239,68,68,.2); }
+        .tl-item.giveup .tl-node { background:#cbd5e1; }
+
+        .tl-row1 { display:flex; align-items:center; gap:8px; }
+        .tl-stage { font-size:14px; font-weight:600; color:#1a1f36; }
+        .tl-item.giveup .tl-stage { color:#94a3b8; }
+        .st-badge { font-size:10px; padding:2px 8px; border-radius:9px; font-weight:500; }
+        .st-badge.done { background:#dcfce7; color:#15803d; }
+        .st-badge.doing { background:#e0edff; color:#2563eb; }
+        .st-badge.todo { background:#fef3c7; color:#b45309; }
+        .st-badge.error { background:#fee2e2; color:#dc2626; }
+        .st-badge.giveup { background:#f1f5f9; color:#94a3b8; }
+        .tl-time { margin-left:auto; font-size:11px; color:#94a3b8; }
+        .tl-desc { font-size:12px; color:#64748b; line-height:1.6; margin-top:5px; }
+        .tl-item.error .tl-desc { color:#dc2626; }
+
+        .tl-action { margin-top:9px; display:inline-flex; align-items:center; gap:5px; background:#4A90E2; color:#fff; border:none; border-radius:8px; padding:7px 14px; font-size:12px; font-weight:600; text-decoration:none; }
+        .tl-action.warn { background:#f59e0b; }
+        .tl-action.danger { background:#ef4444; }
+        .tl-contact { margin-top:9px; display:flex; align-items:center; gap:6px; font-size:11px; color:#64748b; background:#f8fafc; border-radius:8px; padding:7px 10px; }
+        .tl-contact i { color:#4A90E2; }
+        .tl-contact .c-name { font-weight:600; color:#475569; }
+        .tl-contact .c-call { margin-left:auto; color:#4A90E2; font-weight:600; }
+
+        /* 交付进度卡（约课/上课） */
+        .deliver-item { display:flex; align-items:center; gap:10px; padding:10px 0; border-bottom:1px dashed #eef2f7; }
+        .deliver-item:last-child { border-bottom:none; }
+        .deliver-icon { width:34px; height:34px; border-radius:9px; display:flex; align-items:center; justify-content:center; font-size:17px; flex-shrink:0; }
+        .deliver-main { flex:1; min-width:0; }
+        .deliver-name { font-size:13px; font-weight:600; color:#1a1f36; }
+        .deliver-sub { font-size:11px; color:#94a3b8; margin-top:2px; }
+        .deliver-val { text-align:right; font-size:12px; color:#475569; }
+        .deliver-val b { color:#4A90E2; font-size:14px; }
+        .deliver-bar-track { height:6px; background:#eef2f7; border-radius:5px; overflow:hidden; margin-top:8px; }
+        .deliver-bar-fill { height:100%; background:linear-gradient(90deg,#4A90E2,#66a6ff); border-radius:5px; }
+        .deliver-go { display:block; text-align:center; margin-top:12px; color:#4A90E2; font-size:13px; font-weight:600; text-decoration:none; }
+
+        /* 底部脱敏身份条 */
+        .who-bar { margin:12px 16px 0; font-size:11px; color:#94a3b8; text-align:center; line-height:1.7; }
+
+        /* tab */
+        .tab-bar { position:fixed; bottom:0; left:50%; transform:translateX(-50%); width:100%; max-width:414px; background:#fff; display:flex; justify-content:space-around; padding:8px 0; border-top:1px solid #eee; z-index:100; }
+        .tab-item { text-align:center; flex:1; cursor:pointer; }
+        .tab-icon { font-size:22px; color:#999; }
+        .tab-label { font-size:10px; color:#999; margin-top:2px; }
+        .tab-item.active .tab-icon, .tab-item.active .tab-label { color:#4A90E2; }
+
+        /* toast */
+        .toast-box { position:fixed; bottom:120px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,.8); color:#fff; font-size:13px; padding:10px 18px; border-radius:20px; z-index:300; opacity:0; transition:opacity .25s; pointer-events:none; white-space:nowrap; }
+        .toast-box.show { opacity:1; }
+    </style>
+</head>
+<body>
+    <div class="phone-frame">
+        <!-- 返回栏 -->
+        <div class="nav-bar">
+            <i class="bi bi-chevron-left back" onclick="goBack()"></i>
+            <div>
+                <div class="nav-title">学习与报考进度</div>
+                <div class="nav-sub">消防设施操作员（中级 · 监控方向）</div>
+            </div>
+        </div>
+
+        <!-- 当前段大卡 + 整体进度条 -->
+        <div class="cur-card">
+            <div class="cur-top">
+                <i class="bi bi-flag-fill"></i>
+                <span>当前进度</span>
+                <span class="cur-badge">第 4 / 8 段</span>
+            </div>
+            <div class="cur-stage-name">待安排考试</div>
+            <div class="cur-stage-desc">鉴定站已排期，请在 07-08 前确认你的考试时间，确认后可查看准考证信息。</div>
+            <div class="progress-wrap">
+                <div class="progress-meta">
+                    <span>整体报考进度</span>
+                    <span>约 45%</span>
+                </div>
+                <div class="progress-track"><div class="progress-fill" style="width:45%;"></div></div>
+            </div>
+            <div class="cur-action">
+                <a href="#tl-stage4" class="cur-btn primary" onclick="toast('请在下方确认考试时间')"><i class="bi bi-calendar-check"></i> 确认考试时间</a>
+                <a href="student-ai-assistant.html" class="cur-btn ghost"><i class="bi bi-robot"></i> 问 AI</a>
+            </div>
+        </div>
+
+        <!-- 另一场景示例（补考旁支，backend_status=补考中 时才展示）。
+             当前演示场景为段4「待安排考试」，与补考态互斥，故默认隐藏，仅注释留档：
+        <div class="retake-tip">
+            <div class="rt-head"><i class="bi bi-arrow-repeat"></i> 补考提示（单科未过）</div>
+            <div class="rt-body">
+                你本次<b>实操科目未通过</b>，理论科目已合格，需参加实操补考。教务将为你安排补课与补考批次，请留意消息通知。
+                <div class="rt-list">
+                    <div class="rt-row"><i class="bi bi-easel"></i> 待补课：实操强化集训（1 次，教务安排中）</div>
+                    <div class="rt-row"><i class="bi bi-clipboard-check"></i> 待补考：实操科目，预计下一批次（约 2026-09）</div>
+                </div>
+            </div>
+        </div>
+        -->
+
+
+        <!-- 竖向时间轴：8 段 -->
+        <div class="timeline-card">
+            <div class="tl-head">
+                <i class="bi bi-list-ol" style="color:#4A90E2;"></i> 报考全流程
+                <span class="tl-toggle" onclick="toggleGiveup()"><i class="bi bi-eye-slash" id="giveupIcon"></i> 旁支</span>
+            </div>
+
+            <!-- 段1 已报名·待完善资料 -->
+            <div class="tl-item done">
+                <div class="tl-node"><i class="bi bi-check"></i></div>
+                <div class="tl-row1">
+                    <span class="tl-stage">1. 已报名·待完善资料</span>
+                    <span class="st-badge done">已完成</span>
+                    <span class="tl-time">06-10</span>
+                </div>
+                <div class="tl-desc">报名资料已全部上传并提交。</div>
+            </div>
+
+            <!-- 段2 资料审核 -->
+            <div class="tl-item done">
+                <div class="tl-node"><i class="bi bi-check"></i></div>
+                <div class="tl-row1">
+                    <span class="tl-stage">2. 资料审核</span>
+                    <span class="st-badge done">已完成</span>
+                    <span class="tl-time">06-14</span>
+                </div>
+                <div class="tl-desc">教务复核通过，已提交鉴定站。</div>
+            </div>
+
+            <!-- 段3 报名审核（鉴定站） -->
+            <div class="tl-item done">
+                <div class="tl-node"><i class="bi bi-check"></i></div>
+                <div class="tl-row1">
+                    <span class="tl-stage">3. 报名审核（鉴定站）</span>
+                    <span class="st-badge done">已完成</span>
+                    <span class="tl-time">06-22</span>
+                </div>
+                <div class="tl-desc">鉴定站审核通过，已获预报名编号 <b>YB2026******0837</b>。</div>
+                <div class="tl-contact">
+                    <i class="bi bi-headset"></i>
+                    <span class="c-name">李老师（报名教务）</span>
+                    <a href="tel:13800005678" class="c-call" onclick="toast('拨打 138****5678')">138****5678</a>
+                </div>
+            </div>
+
+            <!-- 段4 待安排考试（当前 · 需你处理） -->
+            <div class="tl-item todo" id="tl-stage4">
+                <div class="tl-node"><i class="bi bi-exclamation"></i></div>
+                <div class="tl-row1">
+                    <span class="tl-stage">4. 待安排考试</span>
+                    <span class="st-badge todo">需你处理</span>
+                    <span class="tl-time">预计 07-中旬</span>
+                </div>
+                <div class="tl-desc">鉴定站已排期，请在 07-08 前确认你的考试时间（可选 07-18 上午 / 07-19 下午）。确认后进入准考证环节。</div>
+                <a href="javascript:;" class="tl-action warn" onclick="toast('已提交：选择 07-18 上午场，等待鉴定站确认')"><i class="bi bi-calendar-check"></i> 确认考试时间</a>
+                <div class="tl-contact">
+                    <i class="bi bi-headset"></i>
+                    <span class="c-name">王老师（考务教务）</span>
+                    <a href="tel:13800001234" class="c-call" onclick="toast('拨打 138****1234')">138****1234</a>
+                </div>
+            </div>
+
+            <!-- 段5 准考证（未开始） -->
+            <div class="tl-item">
+                <div class="tl-node"><i class="bi bi-5-circle"></i></div>
+                <div class="tl-row1">
+                    <span class="tl-stage">5. 准考证</span>
+                    <span class="st-badge doing">未开始</span>
+                    <span class="tl-time">预计 07-下旬</span>
+                </div>
+                <div class="tl-desc">准考证出证后可在此查看/下载，注明考场、座位与考试时间。</div>
+                <a href="javascript:;" class="tl-action" style="background:#cbd5e1;pointer-events:none;"><i class="bi bi-card-text"></i> 查看准考证（待出证）</a>
+            </div>
+
+            <!-- 段6 成绩（未开始） -->
+            <div class="tl-item">
+                <div class="tl-node"><i class="bi bi-6-circle"></i></div>
+                <div class="tl-row1">
+                    <span class="tl-stage">6. 成绩</span>
+                    <span class="st-badge doing">未开始</span>
+                    <span class="tl-time">—</span>
+                </div>
+                <div class="tl-desc">考试结束后成绩由鉴定站同步，理论/实操均合格进入取证环节。</div>
+                <a href="javascript:;" class="tl-action" style="background:#cbd5e1;pointer-events:none;"><i class="bi bi-bar-chart"></i> 查看成绩（待出分）</a>
+            </div>
+
+            <!-- 段7 取证（未开始） -->
+            <div class="tl-item">
+                <div class="tl-node"><i class="bi bi-7-circle"></i></div>
+                <div class="tl-row1">
+                    <span class="tl-stage">7. 取证</span>
+                    <span class="st-badge doing">未开始</span>
+                    <span class="tl-time">—</span>
+                </div>
+                <div class="tl-desc">全部科目通过后证书出证，可在此查看电子证书。</div>
+                <a href="javascript:;" class="tl-action" style="background:#cbd5e1;pointer-events:none;"><i class="bi bi-award"></i> 查看证书（待出证）</a>
+            </div>
+
+            <!-- 段8 已放弃（旁支，默认隐藏） -->
+            <div class="tl-item giveup" id="tl-giveup" style="display:none;">
+                <div class="tl-node"><i class="bi bi-x"></i></div>
+                <div class="tl-row1">
+                    <span class="tl-stage">8. 已放弃（旁支）</span>
+                    <span class="st-badge giveup">旁支</span>
+                    <span class="tl-time">—</span>
+                </div>
+                <div class="tl-desc">若中途放弃报考或服务终止，将进入此状态，灰态留档。你当前未处于此状态。</div>
+            </div>
+        </div>
+
+        <!-- 学习交付进度卡（约课/上课，来源 OPT-05） -->
+        <div class="card">
+            <div class="card-title">
+                <i class="bi bi-mortarboard-fill" style="color:#4A90E2;"></i> 学习交付进度
+                <span class="src-tag">来源：教务排课系统</span>
+            </div>
+            <div style="font-size:11px;color:#94a3b8;margin-bottom:6px;">线下集训 / 约课上课进度，独立于报考流程展示。</div>
+
+            <div class="deliver-item">
+                <div class="deliver-icon" style="background:#e0edff;color:#2563eb;"><i class="bi bi-people"></i></div>
+                <div class="deliver-main">
+                    <div class="deliver-name">分班</div>
+                    <div class="deliver-sub">已分班 · 监控操作中级 3 班（沙坪坝校区）</div>
+                </div>
+                <div class="deliver-val"><i class="bi bi-check-circle-fill" style="color:#22c55e;"></i></div>
+            </div>
+
+            <div class="deliver-item">
+                <div class="deliver-icon" style="background:#e8f5e9;color:#16a34a;"><i class="bi bi-calendar-check"></i></div>
+                <div class="deliver-main">
+                    <div class="deliver-name">约课次数</div>
+                    <div class="deliver-sub">已用 6 / 共 10 次</div>
+                    <div class="deliver-bar-track"><div class="deliver-bar-fill" style="width:60%;"></div></div>
+                </div>
+                <div class="deliver-val"><b>4</b><br>剩余</div>
+            </div>
+
+            <div class="deliver-item">
+                <div class="deliver-icon" style="background:#fff3e0;color:#f57c00;"><i class="bi bi-easel2"></i></div>
+                <div class="deliver-main">
+                    <div class="deliver-name">上课签到</div>
+                    <div class="deliver-sub">已上 6 节（理论 4 · 实操 2）· 下一节 07-05 09:00 实操</div>
+                </div>
+                <div class="deliver-val" style="color:#f59e0b;font-weight:600;">进行中</div>
+            </div>
+
+            <a href="student-booking.html" class="deliver-go">去约课 / 查看课表 <i class="bi bi-chevron-right"></i></a>
+        </div>
+
+        <!-- 脱敏身份条 -->
+        <div class="who-bar">
+            当前身份：张三 · 身份证 110***********1234 · 手机 138****5678<br>
+            仅展示本人报考数据，敏感信息已脱敏
+        </div>
+
+        <!-- 底部 5 tab -->
+        <div class="tab-bar">
+            <div class="tab-item" onclick="location.href='student-home.html'"><i class="bi bi-house tab-icon"></i><div class="tab-label">首页</div></div>
+            <div class="tab-item" onclick="location.href='course-learn.html'"><i class="bi bi-book tab-icon"></i><div class="tab-label">课程</div></div>
+            <div class="tab-item" onclick="location.href='student-quiz-home.html'"><i class="bi bi-journal-check tab-icon"></i><div class="tab-label">题库</div></div>
+            <div class="tab-item active" onclick="location.href='student-service.html'"><i class="bi bi-clipboard-check tab-icon"></i><div class="tab-label">服务</div></div>
+            <div class="tab-item" onclick="location.href='student-profile.html'"><i class="bi bi-person tab-icon"></i><div class="tab-label">我的</div></div>
+        </div>
+    </div>
+
+    <div class="toast-box" id="toast"></div>
+
+    <script>
+        // 确定性返回：写死跳上级页，不依赖浏览器历史栈
+        function goBack(){
+            location.href = 'student-home.html';
+        }
+        var toastTimer;
+        function toast(msg){
+            var t = document.getElementById('toast');
+            t.textContent = msg;
+            t.classList.add('show');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(function(){ t.classList.remove('show'); }, 2000);
+        }
+        var giveupShown = false;
+        function toggleGiveup(){
+            giveupShown = !giveupShown;
+            document.getElementById('tl-giveup').style.display = giveupShown ? 'block' : 'none';
+            document.getElementById('giveupIcon').className = giveupShown ? 'bi bi-eye' : 'bi bi-eye-slash';
+        }
+    </script>
+</body>
+</html>

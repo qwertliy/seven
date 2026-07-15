@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>发票管理</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <link href="css/finance.css" rel="stylesheet">
+</head>
+<body style="padding: 16px;">
+    <div class="page-header">
+        <div>
+            <div class="page-title">发票管理</div>
+            <div class="page-subtitle">建立订单、合同、应收账单的开票申请和发票台账，一期先人工录入发票号</div>
+        </div>
+        <div class="page-actions">
+            <button class="btn btn-secondary" onclick="financeAction('export')"><i class="bi bi-download"></i> 导出台账</button>
+            <button class="btn btn-primary" onclick="openModal('invoiceModal')"><i class="bi bi-plus-lg"></i> 新增开票申请</button>
+        </div>
+    </div>
+
+    <div class="stats-row">
+        <div class="stat-card">
+            <div class="stat-value">¥212,500</div>
+            <div class="stat-label">待开票金额</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">¥486,000</div>
+            <div class="stat-label">本月已开票</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">4</div>
+            <div class="stat-label">提前开票审批</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">2</div>
+            <div class="stat-label">红冲/作废待处理</div>
+        </div>
+    </div>
+
+    <div class="tab-nav">
+        <div class="tab-item active">待提交</div>
+        <div class="tab-item">审批中</div>
+        <div class="tab-item">待开票</div>
+        <div class="tab-item">已开票</div>
+        <div class="tab-item">红冲/作废</div>
+        <div class="tab-item">异常</div>
+    </div>
+    <div class="tab-panel-card" style="padding:16px; margin-bottom:16px;">
+        <div class="filter-row">
+            <div class="filter-item">
+                <div class="filter-label">来源类型</div>
+                <select class="filter-select">
+                    <option>全部来源</option>
+                    <option>订单</option>
+                    <option>合同</option>
+                    <option>应收账单</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">开票主体</div>
+                <select class="filter-select">
+                    <option>全部主体</option>
+                    <option>重庆瀚联职业培训学校</option>
+                    <option>重庆瀚联教育科技有限公司</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">发票抬头</div>
+                <input class="filter-input" placeholder="企业/个人抬头">
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">发票类型</div>
+                <select class="filter-select">
+                    <option>全部类型</option>
+                    <option>电子普票</option>
+                    <option>电子专票</option>
+                    <option>纸质专票</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">是否提前</div>
+                <select class="filter-select">
+                    <option>全部</option>
+                    <option>是</option>
+                    <option>否</option>
+                </select>
+            </div>
+            <div class="filter-item" style="flex-direction:row; gap:8px; align-items:flex-end;">
+                <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                <button class="btn btn-secondary">重置</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="data-card">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th><input type="checkbox" class="checkbox"></th>
+                    <th>申请号</th>
+                    <th>来源对象</th>
+                    <th>申请人</th>
+                    <th>发票抬头</th>
+                    <th>税号</th>
+                    <th>开票金额</th>
+                    <th>已收金额</th>
+                    <th>是否提前</th>
+                    <th>状态</th>
+                    <th>发票号码</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>INV2026050012</td>
+                    <td>
+                        <a class="object-link" onclick="go('fin-contract-finance.html','B端合同财务页')">HT-2026-001</a>
+                        <div class="table-note">B端合同</div>
+                    </td>
+                    <td>张伟</td>
+                    <td>重庆XX物业有限公司</td>
+                    <td>9150****8821</td>
+                    <td class="money-cell amount-warning">¥145,000</td>
+                    <td class="money-cell amount-positive">¥145,000</td>
+                    <td><span class="status-tag status-warning">是</span></td>
+                    <td><span class="status-tag status-info">审批中</span></td>
+                    <td>-</td>
+                    <td>
+                        <button class="btn btn-sm btn-secondary" onclick="financeAction('invoice-approve')">审批</button>
+                        <button class="btn btn-sm btn-secondary" onclick="financeAction('invoice-detail')">详情</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>INV2026050011</td>
+                    <td>
+                        <a class="object-link" onclick="go('fin-order-detail.html','订单财务详情')">D20260517001</a>
+                        <div class="table-note">C端订单</div>
+                    </td>
+                    <td>学员自助</td>
+                    <td>张三</td>
+                    <td>-</td>
+                    <td class="money-cell">¥5,300</td>
+                    <td class="money-cell amount-positive">¥5,600</td>
+                    <td>否</td>
+                    <td><span class="status-tag status-warning">待开票</span></td>
+                    <td>-</td>
+                    <td>
+                        <button class="btn btn-sm btn-primary" onclick="financeAction('invoice-issue')">开票</button>
+                        <button class="btn btn-sm btn-secondary" onclick="financeAction('invoice-detail')">详情</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>INV2026020003</td>
+                    <td>
+                        HT-2026-001
+                        <div class="table-note">B端合同</div>
+                    </td>
+                    <td>财务 王会计</td>
+                    <td>重庆XX物业有限公司</td>
+                    <td>9150****8821</td>
+                    <td class="money-cell">¥145,000</td>
+                    <td class="money-cell amount-positive">¥290,000</td>
+                    <td>否</td>
+                    <td><span class="status-tag status-success">已开票</span></td>
+                    <td>50002026000031</td>
+                    <td>
+                        <button class="btn btn-sm btn-secondary" onclick="financeAction('invoice-red')">红冲</button>
+                        <button class="btn btn-sm btn-secondary" onclick="financeAction('invoice-detail')">详情</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>INV2026050008</td>
+                    <td>
+                        AR2026050012
+                        <div class="table-note">应收账单</div>
+                    </td>
+                    <td>李丽</td>
+                    <td>重庆某保安服务公司</td>
+                    <td><span class="amount-danger">缺失</span></td>
+                    <td class="money-cell">¥18,600</td>
+                    <td class="money-cell amount-muted">¥0</td>
+                    <td><span class="status-tag status-warning">是</span></td>
+                    <td><span class="status-tag status-danger">抬头异常</span></td>
+                    <td>-</td>
+                    <td>
+                        <button class="btn btn-sm btn-danger" onclick="financeAction('invoice-exception')">处理</button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+        <div class="pagination-area">
+            <div class="pagination-info">
+                <span>共 164 条记录</span>
+                <select class="page-size-select">
+                    <option>每页20条</option>
+                    <option>每页50条</option>
+                </select>
+            </div>
+            <div class="pagination-btns">
+                <button class="page-btn" disabled>上一页</button>
+                <button class="page-btn active">1</button>
+                <button class="page-btn">2</button>
+                <button class="page-btn">3</button>
+                <button class="page-btn">...</button>
+                <button class="page-btn">9</button>
+                <button class="page-btn">下一页</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="invoiceModal" class="modal-overlay" style="display:none;">
+        <div class="modal-content" style="max-width:780px;">
+            <div class="modal-header">
+                <div class="modal-title">开票申请</div>
+                <button class="modal-close" onclick="closeModal('invoiceModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            <label class="form-label">来源对象 <span class="required">*</span></label>
+                            <input class="form-control" value="HT-2026-001 2026年度消防培训框架合同">
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="form-group">
+                            <label class="form-label">可开票金额</label>
+                            <input class="form-control" value="¥145,000" disabled>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="form-group">
+                            <label class="form-label">本次开票金额 <span class="required">*</span></label>
+                            <input class="form-control" value="145000">
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label class="form-label">发票类型</label>
+                            <select class="form-control">
+                                <option>电子普票</option>
+                                <option>电子专票</option>
+                                <option>纸质专票</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label class="form-label">抬头类型</label>
+                            <select class="form-control">
+                                <option>企业</option>
+                                <option>个人</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label class="form-label">是否提前开票</label>
+                            <select class="form-control">
+                                <option>否</option>
+                                <option selected>是，提交审批</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-8">
+                        <div class="form-group">
+                            <label class="form-label">发票抬头 <span class="required">*</span></label>
+                            <input class="form-control" value="重庆XX物业有限公司">
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label class="form-label">税号</label>
+                            <input class="form-control" value="9150****8821">
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            <label class="form-label">邮箱</label>
+                            <input class="form-control" value="finance@example.com">
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            <label class="form-label">开票主体</label>
+                            <select class="form-control">
+                                <option>重庆瀚联职业培训学校</option>
+                                <option>重庆瀚联教育科技有限公司</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <div class="form-group">
+                            <label class="form-label">提前开票原因</label>
+                            <textarea class="form-control form-textarea">企业要求先开尾款发票后安排内部付款，需财务主管审批。</textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="finance-alert">
+                    <i class="bi bi-exclamation-triangle"></i>
+                    <div>本次开票金额超过当前可开票余额时必须提交审批；累计开票金额不能超过合同允许开票金额，红冲后可重新开票。</div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('invoiceModal')">取消</button>
+                <button class="btn btn-secondary" onclick="closeModal('invoiceModal'); financeAction('invoice-detail')">保存草稿</button>
+                <button class="btn btn-primary" onclick="closeModal('invoiceModal'); financeAction('invoice-approve')">提交申请</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function go(page, name) {
+            location.href = page;
+        }
+        function openModal(id) {
+            document.getElementById(id).style.display = 'flex';
+        }
+        function closeModal(id) {
+            document.getElementById(id).style.display = 'none';
+        }
+    </script>
+    <script src="js/finance-prototype.js"></script>
+</body>
+</html>

@@ -133,6 +133,55 @@ class EducationTeachingPlanPaperSheetRequest(BaseModel):
     paper_sign_sheet_files: list[dict] = Field(default_factory=list, alias="paperSignSheetFiles", max_length=20)
 
 
+class EducationBookingHandleRequest(BaseModel):
+    handle_remark: str | None = Field(default=None, alias="handleRemark", max_length=1000)
+    target_schedule_id: int | None = Field(default=None, alias="targetScheduleId", gt=0)
+
+    @field_validator("handle_remark")
+    @classmethod
+    def strip_handle_remark(cls, value: str | None) -> str | None:
+        """Normalize booking handling remark."""
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
+
+class EducationBookingCreateRequest(BaseModel):
+    student_id: int = Field(alias="studentId", gt=0)
+    schedule_id: int = Field(alias="scheduleId", gt=0)
+    remark: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("remark")
+    @classmethod
+    def strip_booking_remark(cls, value: str | None) -> str | None:
+        """Normalize booking creation remark."""
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
+
+class EducationBookingBatchConfirmRequest(BaseModel):
+    booking_ids: list[int] = Field(alias="bookingIds", min_length=1, max_length=500)
+    handle_remark: str | None = Field(default=None, alias="handleRemark", max_length=1000)
+
+    @field_validator("booking_ids")
+    @classmethod
+    def normalize_booking_ids(cls, value: list[int]) -> list[int]:
+        """Normalize selected booking IDs."""
+        return list(dict.fromkeys(value))
+
+    @field_validator("handle_remark")
+    @classmethod
+    def strip_batch_remark(cls, value: str | None) -> str | None:
+        """Normalize batch booking handling remark."""
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
+
 class EducationPublicScheduleSignRequest(BaseModel):
     phone: str = Field(min_length=1, max_length=32)
 

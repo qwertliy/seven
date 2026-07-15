@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>瀚联教育 - 登录/首屏</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; max-width: 414px; margin: 0 auto; min-height: 100vh; }
+        .phone-frame { background: #fff; min-height: 100vh; position: relative; padding-bottom: 70px; }
+        .header { background: linear-gradient(135deg, #4A90E2, #357abd); color: #fff; padding: 28px 16px 56px; padding-top: 48px; text-align: center; }
+        .logo { font-size: 22px; font-weight: 600; }
+        .slogan { font-size: 13px; margin-top: 8px; opacity: 0.85; }
+        /* 登录卡 */
+        .login-card { background: #fff; border-radius: 14px; margin: -32px 16px 0; position: relative; z-index: 1; box-shadow: 0 4px 16px rgba(0,0,0,0.08); padding: 20px 16px; }
+        .login-title { font-size: 16px; font-weight: 600; color: #333; margin-bottom: 4px; }
+        .login-sub { font-size: 12px; color: #999; margin-bottom: 16px; }
+        .field { display: flex; align-items: center; gap: 8px; border: 1px solid #e5e7eb; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+        .field i { color: #999; font-size: 16px; }
+        .field input { border: none; outline: none; flex: 1; font-size: 14px; color: #333; background: none; }
+        .code-btn { font-size: 12px; color: #4A90E2; white-space: nowrap; cursor: pointer; border-left: 1px solid #eee; padding-left: 10px; }
+        .btn-login { width: 100%; background: linear-gradient(135deg, #4A90E2, #357abd); color: #fff; border: none; border-radius: 10px; padding: 12px 0; font-size: 15px; font-weight: 600; cursor: pointer; }
+        .btn-wechat { width: 100%; background: #07C160; color: #fff; border: none; border-radius: 10px; padding: 12px 0; font-size: 15px; font-weight: 600; cursor: pointer; margin-top: 10px; }
+        .divider { display: flex; align-items: center; gap: 10px; color: #ccc; font-size: 11px; margin: 14px 0 4px; }
+        .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: #eee; }
+        .agree-row { display: flex; align-items: flex-start; gap: 6px; font-size: 11px; color: #999; margin-top: 14px; line-height: 1.5; }
+        .agree-row input { margin-top: 2px; }
+        .agree-row a { color: #4A90E2; text-decoration: none; }
+        .login-tip { background: #f0f7ff; border-radius: 8px; padding: 10px 12px; font-size: 11px; color: #4A90E2; margin: 16px 16px 0; line-height: 1.6; }
+        /* 弹层 */
+        .mask { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 150; display: none; }
+        .mask.show { display: block; }
+        .modal-card { position: fixed; left: 50%; transform: translateX(-50%); bottom: 0; width: 100%; max-width: 414px; background: #fff; border-radius: 16px 16px 0 0; padding: 20px 16px 28px; z-index: 160; display: none; }
+        .modal-card.show { display: block; }
+        .modal-title { font-size: 16px; font-weight: 600; color: #333; margin-bottom: 4px; }
+        .modal-sub { font-size: 12px; color: #999; margin-bottom: 14px; }
+        .branch-btn { width: 100%; text-align: left; background: #f8f9fb; border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; cursor: pointer; font-size: 14px; color: #333; }
+        .branch-btn b { display: block; font-size: 14px; margin-bottom: 2px; }
+        .branch-btn span { font-size: 12px; color: #999; }
+        .identity-item { border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; }
+        .identity-item.cur { border-color: #4A90E2; background: #f0f7ff; }
+        .id-name { font-size: 14px; font-weight: 600; color: #333; margin-bottom: 2px; }
+        .id-meta { font-size: 12px; color: #999; }
+        .id-tag { font-size: 10px; color: #4A90E2; background: #e3f2fd; border-radius: 4px; padding: 2px 6px; margin-left: 6px; }
+        .modal-close { text-align: center; font-size: 13px; color: #999; margin-top: 6px; cursor: pointer; }
+        /* 访客态 */
+        .visitor-view { display: none; }
+        .visitor-tip { background: #fff8e6; border: 1px solid #ffe1a8; border-radius: 10px; margin: 16px; padding: 12px 14px; font-size: 12px; color: #b8860b; line-height: 1.6; }
+        .section { padding: 0 16px 16px; }
+        .section-header { display: flex; justify-content: space-between; align-items: center; margin: 16px 0 12px; }
+        .section-title { font-size: 16px; font-weight: 600; color: #333; }
+        .section-more { font-size: 12px; color: #666; cursor: pointer; }
+        .course-card { background: #fff; border: 1px solid #f0f0f0; border-radius: 12px; overflow: hidden; margin-bottom: 12px; display: flex; cursor: pointer; }
+        .course-img { width: 110px; height: 84px; background: #e5e7eb; flex-shrink: 0; }
+        .course-info { padding: 12px; flex: 1; }
+        .course-name { font-size: 14px; font-weight: 600; color: #333; margin-bottom: 4px; }
+        .course-desc { font-size: 12px; color: #666; margin-bottom: 8px; }
+        .course-meta { display: flex; justify-content: space-between; align-items: center; }
+        .course-price { color: #e74c3c; font-weight: 600; font-size: 13px; }
+        .course-students { font-size: 11px; color: #999; }
+        .lead-card { background: #fff; border: 1px solid #f0f0f0; border-radius: 12px; padding: 16px; margin: 0 16px 16px; }
+        .lead-title { font-size: 15px; font-weight: 600; color: #333; margin-bottom: 4px; }
+        .lead-sub { font-size: 12px; color: #999; margin-bottom: 12px; }
+        .lead-label { font-size: 12px; color: #666; margin-bottom: 6px; }
+        .lead-input, .lead-select, .lead-textarea { width: 100%; border: 1px solid #e5e7eb; border-radius: 8px; padding: 9px 12px; font-size: 13px; color: #333; margin-bottom: 12px; outline: none; background: #fff; }
+        .lead-textarea { height: 72px; resize: none; }
+        .btn-lead { width: 100%; background: linear-gradient(135deg, #4A90E2, #357abd); color: #fff; border: none; border-radius: 10px; padding: 11px 0; font-size: 14px; font-weight: 600; cursor: pointer; }
+        .back-login { text-align: center; font-size: 13px; color: #4A90E2; padding: 4px 0 16px; cursor: pointer; }
+        /* tab-bar */
+        .tab-bar { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 414px; background: #fff; display: flex; justify-content: space-around; padding: 8px 0; border-top: 1px solid #eee; z-index: 100; }
+        .tab-item { text-align: center; flex: 1; cursor: pointer; }
+        .tab-icon { font-size: 22px; color: #999; }
+        .tab-label { font-size: 10px; color: #999; margin-top: 2px; }
+        .tab-item.active .tab-icon, .tab-item.active .tab-label { color: #4A90E2; }
+        .toast { position: fixed; bottom: 120px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.8); color: #fff; padding: 10px 18px; border-radius: 20px; font-size: 13px; z-index: 300; opacity: 0; transition: opacity 0.25s; pointer-events: none; }
+        .toast.show { opacity: 1; }
+    </style>
+</head>
+<body>
+    <div class="phone-frame">
+        <!-- 品牌区 -->
+        <div class="header">
+            <div class="logo"><i class="bi bi-mortarboard"></i> 瀚联教育</div>
+            <div class="slogan">消防培训专业机构 · 消操 | 注安 | 一消 | 应急救援员</div>
+        </div>
+
+        <!-- ========== 登录态视图 ========== -->
+        <div id="loginView">
+            <div class="login-card">
+                <div class="login-title">手机号登录</div>
+                <div class="login-sub">首次登录将自动匹配您的报名档案</div>
+                <div class="field">
+                    <i class="bi bi-phone"></i>
+                    <input type="tel" id="phoneInput" maxlength="11" placeholder="请输入手机号" value="138****5678">
+                </div>
+                <div class="field">
+                    <i class="bi bi-shield-lock"></i>
+                    <input type="text" id="codeInput" maxlength="6" placeholder="请输入验证码" value="123456">
+                    <span class="code-btn" onclick="sendCode()">获取验证码</span>
+                </div>
+                <button class="btn-login" onclick="doLogin()">登 录</button>
+                <div class="divider">或</div>
+                <button class="btn-wechat" onclick="doLogin()"><i class="bi bi-wechat"></i> 微信一键登录（获取手机号）</button>
+                <div class="agree-row">
+                    <input type="checkbox" id="agreeCheck">
+                    <label for="agreeCheck">我已阅读并同意<a onclick="event.preventDefault();showToast('《用户协议》（原型示意）')" href="#">《用户协议》</a>和<a onclick="event.preventDefault();showToast('《隐私政策》（原型示意）')" href="#">《隐私政策》</a></label>
+                </div>
+            </div>
+            <div class="login-tip">
+                <i class="bi bi-info-circle"></i> 登录后分流（原型演示）：命中报名档案 → 选择身份进入首页；未命中 → 进入访客态，可浏览公开课程并留言联系教务。
+            </div>
+        </div>
+
+        <!-- ========== 访客态视图（未命中档案时展示） ========== -->
+        <div class="visitor-view" id="visitorView">
+            <div class="visitor-tip">
+                <i class="bi bi-exclamation-circle"></i> 未查询到您的报名记录，您可以浏览公开课程，或留言联系教务为您服务。
+            </div>
+
+            <div class="section">
+                <div class="section-header">
+                    <div class="section-title">公开课程</div>
+                    <div class="section-more" onclick="showToast('更多课程请留言咨询教务')">查看全部 <i class="bi bi-chevron-right"></i></div>
+                </div>
+                <div class="course-card" onclick="showToast('报名请留言，教务会与您联系')">
+                    <div class="course-img" style="background: linear-gradient(135deg, #667eea, #764ba2);"></div>
+                    <div class="course-info">
+                        <div class="course-name">消防设施操作员（中级·监控方向）</div>
+                        <div class="course-desc">冲刺提分，考前集训</div>
+                        <div class="course-meta">
+                            <span class="course-price">¥5,300起</span>
+                            <span class="course-students">1,256人已学</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="course-card" onclick="showToast('报名请留言，教务会与您联系')">
+                    <div class="course-img" style="background: linear-gradient(135deg, #4facfe, #00f2fe);"></div>
+                    <div class="course-info">
+                        <div class="course-name">消防设施操作员（中级·维保方向）</div>
+                        <div class="course-desc">系统学习，稳步进阶</div>
+                        <div class="course-meta">
+                            <span class="course-price">¥4,800起</span>
+                            <span class="course-students">892人已学</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="course-card" onclick="showToast('报名请留言，教务会与您联系')">
+                    <div class="course-img" style="background: linear-gradient(135deg, #f093fb, #f5576c);"></div>
+                    <div class="course-info">
+                        <div class="course-name">注册安全工程师（强化班）</div>
+                        <div class="course-desc">名师授课，高效备考</div>
+                        <div class="course-meta">
+                            <span class="course-price">¥3,500起</span>
+                            <span class="course-students">568人已学</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 留言联系教务（入 mp_visitor_lead·待处理） -->
+            <div class="lead-card">
+                <div class="lead-title"><i class="bi bi-chat-left-text" style="color:#4A90E2;"></i> 留言联系教务</div>
+                <div class="lead-sub">留下您的信息，教务老师会尽快与您联系</div>
+                <div class="lead-label">姓名</div>
+                <input type="text" class="lead-input" id="leadName" placeholder="请输入您的姓名">
+                <div class="lead-label">意向证书</div>
+                <select class="lead-select" id="leadCert">
+                    <option value="">请选择意向证书</option>
+                    <option>消防设施操作员（中级·监控方向）</option>
+                    <option>消防设施操作员（中级·维保方向）</option>
+                    <option>注册安全工程师</option>
+                    <option>一级消防工程师</option>
+                    <option>应急救援员</option>
+                </select>
+                <div class="lead-label">留言</div>
+                <textarea class="lead-textarea" id="leadMsg" placeholder="想咨询的问题，如报考条件、开班时间、费用等"></textarea>
+                <button class="btn-lead" onclick="submitLead()">提交留言</button>
+            </div>
+            <div class="back-login" onclick="backToLogin()"><i class="bi bi-arrow-repeat"></i> 已有报名记录？返回登录</div>
+        </div>
+
+        <!-- 分流演示弹层 -->
+        <div class="mask" id="branchMask" onclick="closeModal()"></div>
+        <div class="modal-card" id="branchModal">
+            <div class="modal-title">登录成功 · 分流演示</div>
+            <div class="modal-sub">原型演示：请选择本次登录的匹配结果</div>
+            <button class="branch-btn" onclick="hitProfile()">
+                <b><i class="bi bi-person-check" style="color:#4A90E2;"></i> ① 命中报名档案</b>
+                <span>手机号匹配到 3 个身份档案 → 弹出「选择身份」</span>
+            </button>
+            <button class="branch-btn" onclick="missProfile()">
+                <b><i class="bi bi-person-x" style="color:#f57c00;"></i> ② 未命中报名档案</b>
+                <span>未查询到报名记录 → 进入访客态（公开课程 + 留言联系教务）</span>
+            </button>
+            <div class="modal-close" onclick="closeModal()">取消</div>
+        </div>
+
+        <!-- 选择身份弹层（命中档案） -->
+        <div class="modal-card" id="identityModal">
+            <div class="modal-title">选择身份</div>
+            <div class="modal-sub">张三 · 138****5678 · 匹配到 3 个身份档案，请选择本次进入的身份</div>
+            <div class="identity-item cur" onclick="enterHome('消防设施操作员（中级·监控方向）')">
+                <div>
+                    <div class="id-name">消防设施操作员（中级·监控方向）<span class="id-tag">当前</span></div>
+                    <div class="id-meta">冲刺班 · 有效期至 2026-12-31</div>
+                </div>
+                <i class="bi bi-chevron-right" style="color:#4A90E2;"></i>
+            </div>
+            <div class="identity-item" onclick="enterHome('消防设施操作员（中级·维保方向）')">
+                <div>
+                    <div class="id-name">消防设施操作员（中级·维保方向）</div>
+                    <div class="id-meta">基础班</div>
+                </div>
+                <i class="bi bi-chevron-right" style="color:#ccc;"></i>
+            </div>
+            <div class="identity-item" onclick="enterHome('注册安全工程师')">
+                <div>
+                    <div class="id-name">注册安全工程师</div>
+                    <div class="id-meta">强化班</div>
+                </div>
+                <i class="bi bi-chevron-right" style="color:#ccc;"></i>
+            </div>
+            <div class="modal-close" onclick="closeModal()">取消</div>
+        </div>
+
+        <!-- 底部 5-tab -->
+        <div class="tab-bar">
+            <div class="tab-item active" onclick="location.href='student-home.html'"><i class="bi bi-house tab-icon"></i><div class="tab-label">首页</div></div>
+            <div class="tab-item" onclick="location.href='course-learn.html'"><i class="bi bi-book tab-icon"></i><div class="tab-label">课程</div></div>
+            <div class="tab-item" onclick="location.href='student-quiz-home.html'"><i class="bi bi-journal-check tab-icon"></i><div class="tab-label">题库</div></div>
+            <div class="tab-item" onclick="location.href='student-service.html'"><i class="bi bi-clipboard-check tab-icon"></i><div class="tab-label">服务</div></div>
+            <div class="tab-item" onclick="location.href='student-profile.html'"><i class="bi bi-person tab-icon"></i><div class="tab-label">我的</div></div>
+        </div>
+
+        <div class="toast" id="toast"></div>
+    </div>
+
+    <script>
+        function showToast(msg) {
+            var t = document.getElementById('toast');
+            t.textContent = msg;
+            t.classList.add('show');
+            setTimeout(function(){ t.classList.remove('show'); }, 1800);
+        }
+        function sendCode() {
+            showToast('验证码已发送至 138****5678（原型示意）');
+        }
+        // 登录：校验协议勾选后弹出分流演示
+        function doLogin() {
+            if (!document.getElementById('agreeCheck').checked) {
+                showToast('请先阅读并勾选《用户协议》《隐私政策》');
+                return;
+            }
+            document.getElementById('branchMask').classList.add('show');
+            document.getElementById('branchModal').classList.add('show');
+        }
+        function closeModal() {
+            document.getElementById('branchMask').classList.remove('show');
+            document.getElementById('branchModal').classList.remove('show');
+            document.getElementById('identityModal').classList.remove('show');
+        }
+        // 分流①：命中档案 → 选择身份
+        function hitProfile() {
+            document.getElementById('branchModal').classList.remove('show');
+            document.getElementById('identityModal').classList.add('show');
+        }
+        // 选择身份 → 进入学员首页
+        function enterHome(name) {
+            showToast('已切换身份：' + name);
+            setTimeout(function(){ location.href = 'student-home.html'; }, 600);
+        }
+        // 分流②：未命中 → 访客态
+        function missProfile() {
+            closeModal();
+            document.getElementById('loginView').style.display = 'none';
+            document.getElementById('visitorView').style.display = 'block';
+            showToast('未查询到您的报名记录，已进入访客态');
+        }
+        function backToLogin() {
+            document.getElementById('visitorView').style.display = 'none';
+            document.getElementById('loginView').style.display = 'block';
+        }
+        // 访客留言提交（示意写入 mp_visitor_lead·待处理）
+        function submitLead() {
+            var name = document.getElementById('leadName').value.trim();
+            var cert = document.getElementById('leadCert').value;
+            if (!name) { showToast('请填写您的姓名'); return; }
+            if (!cert) { showToast('请选择意向证书'); return; }
+            showToast('已提交，教务会尽快联系您');
+            document.getElementById('leadName').value = '';
+            document.getElementById('leadCert').value = '';
+            document.getElementById('leadMsg').value = '';
+        }
+    </script>
+</body>
+</html>

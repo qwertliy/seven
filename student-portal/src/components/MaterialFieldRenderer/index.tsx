@@ -1,9 +1,7 @@
-import { Cascader, DatePicker, Input, Picker, Selector, Switch, TextArea } from "antd-mobile";
-import type { PickerColumn, PickerValue } from "antd-mobile/es/components/picker-view";
-import { ChevronRight } from "lucide-react";
+import { Button, Input, Picker, Switch, Text, Textarea, View } from "@tarojs/components";
 import MaterialUploadField from "@/components/MaterialUploadField";
 import { formatDate } from "@/utils/date";
-import { buildRegionPayload, formatRegion, normalizeRegionCodes, regionOptions } from "@/utils/region";
+import { formatRegion } from "@/utils/region";
 import type { FileAsset, MaterialField, MaterialValue } from "@/types/material";
 
 type MaterialFieldRendererProps = {
@@ -47,11 +45,6 @@ function dateValue(value: MaterialValue) {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
-function formatLocalDate(value: Date) {
-  const pad = (item: number) => String(item).padStart(2, "0");
-  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
-}
-
 function optionText(options: FieldOption[], value: MaterialValue) {
   const rawValue = stringValue(value);
   return options.find((item) => item.value === rawValue)?.label || "";
@@ -61,12 +54,28 @@ function addressText(value: MaterialValue) {
   return formatRegion(value) || stringValue(value);
 }
 
-function toPickerColumns(options: FieldOption[]): PickerColumn[] {
-  return [options.map((item) => ({ label: item.label, value: item.value }))];
-}
-
 function toSelectedValues(value: MaterialValue) {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
+function selectIndex(options: FieldOption[], value: MaterialValue) {
+  const index = options.findIndex((item) => item.value === stringValue(value));
+  return index >= 0 ? index : 0;
+}
+
+function regionValue(value: MaterialValue): string[] {
+  const text = addressText(value);
+  return text ? text.split(" / ").filter(Boolean).slice(0, 3) : [];
+}
+
+function regionPayload(names: string[]) {
+  return {
+    codes: [],
+    province: names[0] || "",
+    city: names[1] || "",
+    district: names[2] || "",
+    detail: names.filter(Boolean).join(" / "),
+  };
 }
 
 function MaterialFieldRenderer({ field, value, disabled = false, onChange, onBusyChange }: MaterialFieldRendererProps) {
@@ -75,12 +84,13 @@ function MaterialFieldRenderer({ field, value, disabled = false, onChange, onBus
 
   if (field.fieldType === "TEXTAREA") {
     return (
-      <TextArea
+      <Textarea
+        className="mobile-textarea"
         value={stringValue(value)}
         placeholder={placeholder}
-        autoSize={{ minRows: 3, maxRows: 6 }}
         disabled={disabled}
-        onChange={onChange}
+        maxlength={500}
+        onInput={(event) => onChange(String(event.detail.value || ""))}
       />
     );
   }
@@ -88,98 +98,110 @@ function MaterialFieldRenderer({ field, value, disabled = false, onChange, onBus
   if (field.fieldType === "NUMBER") {
     return (
       <Input
+        className="mobile-input"
         value={stringValue(value)}
         type="number"
-        inputMode="decimal"
         placeholder={placeholder}
         disabled={disabled}
-        clearable={!disabled}
-        onChange={(nextValue) => onChange(nextValue === "" ? "" : Number(nextValue))}
+        onInput={(event) => {
+          const nextValue = String(event.detail.value || "");
+          onChange(nextValue === "" ? "" : Number(nextValue));
+        }}
       />
     );
   }
 
   if (field.fieldType === "DATE") {
     return (
-      <DatePicker
-        value={dateValue(value)}
-        precision="day"
-        title={fieldLabel(field)}
-        onConfirm={(nextValue) => onChange(formatLocalDate(nextValue))}
+      <Picker
+        mode="date"
+        value={stringValue(value).slice(0, 10) || ""}
+        disabled={disabled}
+        onChange={(event) => onChange(String(event.detail.value || ""))}
       >
-        {(selectedValue, actions) => (
-          <button className="material-picker-trigger" type="button" disabled={disabled} onClick={actions.open}>
-            <span className={selectedValue ? "" : "placeholder"}>{selectedValue ? formatDate(selectedValue.toISOString()) : placeholder}</span>
-            <ChevronRight size={16} />
-          </button>
-        )}
-      </DatePicker>
+        <View className={`material-picker-trigger ${disabled ? "disabled" : ""}`}>
+          <Text className={dateValue(value) ? "" : "placeholder"}>{dateValue(value) ? formatDate(dateValue(value)!.toISOString()) : placeholder}</Text>
+          <Text className="picker-arrow">›</Text>
+        </View>
+      </Picker>
     );
   }
 
   if (field.fieldType === "BOOLEAN") {
-    return <Switch checked={Boolean(value)} disabled={disabled} onChange={onChange} />;
+    return <Switch checked={Boolean(value)} disabled={disabled} onChange={(event) => onChange(Boolean(event.detail.value))} />;
   }
 
   if (field.fieldType === "SELECT") {
+    const labels = options.map((item) => item.label);
     return (
       <Picker
-        columns={toPickerColumns(options)}
-        value={stringValue(value) ? [stringValue(value)] : []}
-        title={fieldLabel(field)}
-        onConfirm={(nextValue: PickerValue[]) => onChange(String(nextValue[0] || ""))}
+        mode="selector"
+        range={labels}
+        value={selectIndex(options, value)}
+        disabled={disabled}
+        onChange={(event) => onChange(options[Number(event.detail.value)]?.value || "")}
       >
-        {(_, actions) => (
-          <button className="material-picker-trigger" type="button" disabled={disabled} onClick={actions.open}>
-            <span className={value ? "" : "placeholder"}>{optionText(options, value) || placeholder}</span>
-            <ChevronRight size={16} />
-          </button>
-        )}
+        <View className={`material-picker-trigger ${disabled ? "disabled" : ""}`}>
+          <Text className={value ? "" : "placeholder"}>{optionText(options, value) || placeholder}</Text>
+          <Text className="picker-arrow">›</Text>
+        </View>
       </Picker>
     );
   }
 
   if (field.fieldType === "RADIO") {
     return (
-      <Selector
-        className={field.fieldCode === "fire_signup_qualification" ? "material-selector-single-column" : undefined}
-        options={options}
-        value={stringValue(value) ? [stringValue(value)] : []}
-        disabled={disabled}
-        columns={field.fieldCode === "fire_signup_qualification" ? 1 : 2}
-        onChange={(nextValue) => onChange(String(nextValue[0] || ""))}
-      />
+      <View className={`material-selector ${field.fieldCode === "fire_signup_qualification" ? "material-selector-single-column" : ""}`}>
+        {options.map((option) => (
+          <Button
+            key={option.value}
+            className={`material-selector-item ${stringValue(value) === option.value ? "active" : ""}`}
+            disabled={disabled}
+            onClick={() => onChange(option.value)}
+          >
+            {option.label}
+          </Button>
+        ))}
+      </View>
     );
   }
 
   if (field.fieldType === "CHECKBOX") {
+    const selectedValues = toSelectedValues(value);
     return (
-      <Selector
-        multiple
-        options={options}
-        value={toSelectedValues(value)}
-        disabled={disabled}
-        columns={2}
-        onChange={(nextValue) => onChange(nextValue.map(String))}
-      />
+      <View className="material-selector">
+        {options.map((option) => {
+          const checked = selectedValues.includes(option.value);
+          return (
+            <Button
+              key={option.value}
+              className={`material-selector-item ${checked ? "active" : ""}`}
+              disabled={disabled}
+              onClick={() => {
+                onChange(checked ? selectedValues.filter((item) => item !== option.value) : [...selectedValues, option.value]);
+              }}
+            >
+              {option.label}
+            </Button>
+          );
+        })}
+      </View>
     );
   }
 
   if (field.fieldType === "ADDRESS") {
     return (
-      <Cascader
-        options={regionOptions}
-        value={normalizeRegionCodes(value)}
-        title={fieldLabel(field)}
-        onConfirm={(nextValue) => onChange(buildRegionPayload(nextValue.map(String)))}
+      <Picker
+        mode="region"
+        value={regionValue(value)}
+        disabled={disabled}
+        onChange={(event) => onChange(regionPayload(event.detail.value.map(String)))}
       >
-        {(_, actions) => (
-          <button className="material-picker-trigger" type="button" disabled={disabled} onClick={actions.open}>
-            <span className={addressText(value) ? "" : "placeholder"}>{addressText(value) || placeholder}</span>
-            <ChevronRight size={16} />
-          </button>
-        )}
-      </Cascader>
+        <View className={`material-picker-trigger ${disabled ? "disabled" : ""}`}>
+          <Text className={addressText(value) ? "" : "placeholder"}>{addressText(value) || placeholder}</Text>
+          <Text className="picker-arrow">›</Text>
+        </View>
+      </Picker>
     );
   }
 
@@ -197,11 +219,11 @@ function MaterialFieldRenderer({ field, value, disabled = false, onChange, onBus
 
   return (
     <Input
+      className="mobile-input"
       value={stringValue(value)}
       placeholder={placeholder}
       disabled={disabled}
-      clearable={!disabled}
-      onChange={onChange}
+      onInput={(event) => onChange(String(event.detail.value || ""))}
     />
   );
 }
