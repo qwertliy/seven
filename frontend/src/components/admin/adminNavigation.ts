@@ -315,7 +315,12 @@ export const navigationSections: NavigationSection[] = [
     title: "运营管理",
     items: [
       { label: "活动管理", icon: "bi-megaphone", disabled: true },
-      { label: "优惠券", icon: "bi-ticket-perforated", disabled: true },
+      {
+        label: "优惠券",
+        icon: "bi-ticket-perforated",
+        path: "/operation/coupons",
+        permission: "operation:coupon:menu",
+      },
       { label: "消息通知", icon: "bi-bell", disabled: true },
     ],
   },
