@@ -3,6 +3,7 @@ import {
   Button,
   DatePicker,
   Descriptions,
+  Dropdown,
   Empty,
   Form,
   Input,
@@ -15,13 +16,13 @@ import {
   Tabs,
   Tag,
   message,
+  type MenuProps,
   type TableColumnsType,
 } from "antd";
 import {
   BookOutlined,
   CheckCircleOutlined,
   EyeOutlined,
-  MoreOutlined,
   PieChartOutlined,
   PrinterOutlined,
   QrcodeOutlined,
@@ -31,6 +32,7 @@ import {
   UploadOutlined,
   UserAddOutlined,
 } from "@ant-design/icons";
+import { Ellipsis } from "lucide-react";
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
 import DataTable from "@/components/DataTable";
@@ -38,6 +40,8 @@ import FilePreviewModal from "@/components/FilePreviewModal";
 import FileUploader from "@/components/FileUploader";
 import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
+import useAuth from "@/components/auth/useAuth";
+import { hasAnyPermission } from "@/components/auth/permission";
 import Select from "@/components/Select";
 import AcademicTeacherSelect from "@/components/AcademicTeacherSelect";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
@@ -251,6 +255,7 @@ function TeachingPlanStatCard({ title, value, icon, tone, suffix, helper }: Teac
  * Render the teaching plan page for schedule-based student pull and attendance management.
  */
 function TeachingPlanPage() {
+  const { user } = useAuth();
   const [messageApi, contextHolder] = message.useMessage();
   const [filterForm] = Form.useForm<FilterValues>();
   const [studentFilterForm] = Form.useForm<StudentFilterValues>();
@@ -696,18 +701,27 @@ function TeachingPlanPage() {
     {
       title: "课程名称",
       dataIndex: "courseName",
-      width: 200,
+      width: 140,
       render: (value: string, record) => (
         <button
           type="button"
-          className={`prototype-link border-0 bg-transparent p-0 text-left font-medium ${resolveCourseNameClassName(value)}`}
+          className={`prototype-link block w-full truncate whitespace-nowrap border-0 bg-transparent p-0 text-left font-medium ${resolveCourseNameClassName(value)}`}
+          title={value || ""}
           onClick={() => openDetail(record)}
         >
           {value}
         </button>
       ),
     },
-    { title: "讲师", dataIndex: "teacherName", width: 180, render: (_, record) => formatTeacherNames(record) },
+    {
+      title: "讲师",
+      dataIndex: "teacherName",
+      width: 120,
+      render: (_, record) => {
+        const teacherNames = formatTeacherNames(record);
+        return <span className="block truncate whitespace-nowrap" title={teacherNames}>{teacherNames}</span>;
+      },
+    },
     { title: "站点", dataIndex: "siteName", width: 150, render: (value) => value || "-" },
     {
       title: "上课时间",
@@ -748,33 +762,39 @@ function TeachingPlanPage() {
     {
       title: "操作",
       key: "actions",
-      width: 380,
-      render: (_, record) => (
-        <div className="prototype-table-actions">
-          <Button size="small" color="default" variant="filled" icon={<EyeOutlined />} onClick={() => openDetail(record)}>
-            详情
-          </Button>
-          <PermissionControl anyOf={["education:teaching-plan:pull-students", "education:teaching-service-plan:pull-students"]}>
-            <Button size="small" color="default" variant="filled" icon={<UserAddOutlined />} onClick={() => openPullStudentModal(record)}>
-              拉取学员
+      width: 130,
+      render: (_, record) => {
+        const moreItems: MenuProps["items"] = [
+          ...(hasAnyPermission(user, ["education:teaching-plan:pull-students", "education:teaching-service-plan:pull-students"])
+            ? [{ key: "pull-students", label: "拉取学员", icon: <UserAddOutlined /> }]
+            : []),
+          { key: "qrcode", label: "二维码", icon: <QrcodeOutlined /> },
+          ...(hasAnyPermission(user, ["education:teaching-plan:upload-sheet", "education:teaching-service-plan:upload-sheet"])
+            ? [{ key: "upload-sheet", label: "上传纸质签到表", icon: <UploadOutlined /> }]
+            : []),
+          ...(hasAnyPermission(user, ["education:teaching-plan:print", "education:teaching-service-plan:print"])
+            ? [{ key: "print", label: "打印", icon: <PrinterOutlined />, disabled: printLoadingId === record.id }]
+            : []),
+          { key: "operation-logs", label: "操作日志" },
+        ];
+        const handleMoreAction: MenuProps["onClick"] = ({ key }) => {
+          if (key === "pull-students") void openPullStudentModal(record);
+          if (key === "qrcode") setQrPlan(record);
+          if (key === "upload-sheet") openPaperSheetModal(record);
+          if (key === "print") void openPrintPreview(record);
+          if (key === "operation-logs") openOperationLogs(record);
+        };
+        return (
+          <div className="prototype-table-actions">
+            <Button size="small" color="default" variant="filled" icon={<EyeOutlined />} onClick={() => openDetail(record)}>
+              详情
             </Button>
-          </PermissionControl>
-          <Button size="small" color="default" variant="filled" icon={<QrcodeOutlined />} onClick={() => setQrPlan(record)}>
-            二维码
-          </Button>
-          <PermissionControl anyOf={["education:teaching-plan:upload-sheet", "education:teaching-service-plan:upload-sheet"]}>
-            <Button size="small" color="default" variant="filled" icon={<UploadOutlined />} onClick={() => openPaperSheetModal(record)}>
-              上传
-            </Button>
-          </PermissionControl>
-          <PermissionControl anyOf={["education:teaching-plan:print", "education:teaching-service-plan:print"]}>
-            <Button size="small" color="default" variant="filled" icon={<PrinterOutlined />} loading={printLoadingId === record.id} onClick={() => openPrintPreview(record)}>
-              打印
-            </Button>
-          </PermissionControl>
-          <Button size="small" color="default" variant="filled" icon={<MoreOutlined />} title="操作日志" onClick={() => openOperationLogs(record)} />
-        </div>
-      ),
+            <Dropdown menu={{ items: moreItems, onClick: handleMoreAction }} trigger={["hover"]}>
+              <Button aria-label="更多操作" title="更多操作" size="small" color="default" variant="filled" icon={<Ellipsis size={15} />} />
+            </Dropdown>
+          </div>
+        );
+      },
     },
   ];
 
