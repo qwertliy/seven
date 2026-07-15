@@ -164,6 +164,7 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "dealPayMethod",
     "channelName",
     "serviceFirstReason",
+    "serviceFirstAttachmentFiles",
   ],
   crm_c_order_fund_ledger: [
     "orderNo",
@@ -320,6 +321,8 @@ const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   feeDiffItems: "费用差额明细",
   serviceFirstReason: "申请原因",
   service_first_reason: "申请原因",
+  serviceFirstAttachmentFiles: "申请附件",
+  service_first_attachment_files: "申请附件",
   ledgerNo: "流水号",
   ledger_no: "流水号",
   ledgerAmount: "流水金额",
@@ -486,6 +489,8 @@ const C_SERVICE_FIRST_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   amount: "成交金额",
   serviceFirstReason: "申请原因",
   service_first_reason: "申请原因",
+  serviceFirstAttachmentFiles: "申请附件",
+  service_first_attachment_files: "申请附件",
 };
 
 const C_ORDER_FUND_LEDGER_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
@@ -1431,6 +1436,8 @@ export function formatApprovalSnapshotValue(
           fieldKey === "attachments" ||
           fieldKey === "attachmentFiles" ||
           fieldKey === "attachment_files" ||
+          fieldKey === "serviceFirstAttachmentFiles" ||
+          fieldKey === "service_first_attachment_files" ||
           fieldKey === "invoiceFiles" ||
           fieldKey === "invoice_files" ||
           fieldKey === "unableRecoverRebateFiles" ||

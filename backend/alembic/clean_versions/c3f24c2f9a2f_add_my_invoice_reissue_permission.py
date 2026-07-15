@@ -75,8 +75,8 @@ def upgrade() -> None:
     connection.execute(
         sa.text(
             """
-            INSERT INTO unified_role_permissions (role_id, permission_id, created_by, updated_by)
-            SELECT role_id, :reissue_permission_id, 1, 1
+            INSERT INTO unified_role_permissions (role_id, permission_id, created_by)
+            SELECT role_id, :reissue_permission_id, 1
             FROM unified_role_permissions
             WHERE permission_id = :parent_id
             ON CONFLICT DO NOTHING

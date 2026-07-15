@@ -345,6 +345,7 @@ class COrder(AuditMixin, Base):
     service_first_approval_instance_id: Mapped[int | None] = mapped_column(ForeignKey("approval_instances.id"), index=True)
     service_first_approved_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True))
     service_first_reason: Mapped[str | None] = mapped_column(Text)
+    service_first_attachment_files: Mapped[list[dict] | None] = mapped_column(JSON, comment="先服务后收费申请附件")
     source_type: Mapped[str | None] = mapped_column(String(32))
     source_id: Mapped[int | None] = mapped_column(Integer)
     legacy_student_id: Mapped[int | None] = mapped_column(Integer, unique=True)

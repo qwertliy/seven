@@ -628,6 +628,7 @@ COLUMN_COMMENTS: Mapping[str, str] = {
     "service_first_approval_instance_id": "先服务后收费审批实例ID",
     "service_first_approved_at": "先服务后收费审批通过时间",
     "service_first_reason": "先服务后收费申请原因",
+    "service_first_attachment_files": "先服务后收费申请附件",
     "free_makeup_count": "免费补考次数",
     "free_makeup_valid_days": "免费补考期限天数",
     "from_owner_id": "原负责人ID",
