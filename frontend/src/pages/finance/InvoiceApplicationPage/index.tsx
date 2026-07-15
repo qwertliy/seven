@@ -25,6 +25,7 @@ import {
   issueFinanceInvoiceApplication,
   onlineRedFlushFinanceInvoiceApplication,
   redFlushFinanceInvoiceApplication,
+  reissueMyFinanceInvoiceApplication,
   retryAutoIssueFinanceInvoiceApplication,
   retryAutoRedFlushFinanceInvoiceApplication,
   syncFinanceInvoiceApplicationStatus,
@@ -60,6 +61,19 @@ const TITLE_TYPE_LABELS: Record<string, string> = {
   PERSONAL: "个人",
   ENTERPRISE: "企业",
 };
+
+const TITLE_TYPE_OPTIONS = [
+  { label: "个人", value: "PERSONAL" },
+  { label: "企业", value: "ENTERPRISE" },
+];
+
+const INVOICE_TYPE_OPTIONS = [
+  { label: "普票", value: "NORMAL" },
+  { label: "专票", value: "SPECIAL" },
+];
+
+const TAX_NO_PATTERN = /^[0-9A-Z]{15}$|^[0-9A-Z]{18}$|^[0-9A-Z]{20}$/;
+const TAX_NO_FORMAT_MESSAGE = "纳税识别号格式不正确，请输入 15、18 或 20 位大写字母或数字";
 
 const STATUS_VARIANT: Record<string, "info" | "success" | "warning" | "danger"> = {
   PENDING_ISSUE: "warning",
@@ -189,6 +203,22 @@ type RedFlushFormValues = {
   redFlushInvoiceNo: string;
   redFlushFiles: FileAsset[];
   reason: string;
+};
+
+type ReissueFormValues = {
+  invoiceTitle: string;
+  titleType: string;
+  taxNo?: string;
+  personIdNo?: string;
+  invoiceType: string;
+  buyerMobile: string;
+  buyerEmail?: string;
+  buyerAddress?: string;
+  buyerPhone?: string;
+  buyerBankName?: string;
+  buyerBankAccount?: string;
+  reason: string;
+  remark?: string;
 };
 
 type InvoiceApplicationPageMode = "finance" | "mine";
@@ -345,6 +375,15 @@ function getInvoiceDownloadChoices(record: FinanceInvoiceApplication) {
   return choices;
 }
 
+function normalizeTaxNo(value?: string) {
+  return (value || "").trim().toUpperCase();
+}
+
+function validateTaxNoFormat(value?: string) {
+  const taxNo = normalizeTaxNo(value);
+  return !taxNo || TAX_NO_PATTERN.test(taxNo);
+}
+
 /**
  * Render finance invoice application list and processing actions.
  */
@@ -372,13 +411,18 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
   const [approvalInstanceId, setApprovalInstanceId] = useState<number>();
   const [issuing, setIssuing] = useState<FinanceInvoiceApplication | null>(null);
   const [redFlushing, setRedFlushing] = useState<FinanceInvoiceApplication | null>(null);
+  const [reissuing, setReissuing] = useState<FinanceInvoiceApplication | null>(null);
+  const [reissueSubmitting, setReissueSubmitting] = useState(false);
   const [retryingRedFlushId, setRetryingRedFlushId] = useState<number | null>(null);
   const [voiding, setVoiding] = useState<FinanceInvoiceApplication | null>(null);
   const [externalRecords, setExternalRecords] = useState<FinanceInvoiceExternalRecord[]>([]);
   const [externalRecordsOpen, setExternalRecordsOpen] = useState(false);
   const [issueForm] = Form.useForm<IssueFormValues>();
   const [redFlushForm] = Form.useForm<RedFlushFormValues>();
+  const [reissueForm] = Form.useForm<ReissueFormValues>();
   const [voidForm] = Form.useForm<VoidFormValues>();
+  const reissueTitleType = Form.useWatch("titleType", reissueForm);
+  const reissueInvoiceType = Form.useWatch("invoiceType", reissueForm);
 
   async function loadData() {
     setLoading(true);
@@ -532,6 +576,52 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
     }
   };
 
+  const canReissueInvoice = (record: FinanceInvoiceApplication) => (
+    isMineMode
+    && invoiceColorType(record) === "blue"
+    && record.status === "ISSUED"
+    && redFlushRemainingAmount(record) === Number(record.issuedAmount || 0)
+    && ["C_ORDER", "C_ORDER_BATCH"].includes(record.sourceType)
+    && (record.externalPlatform || "").toUpperCase() === "FAPIAOYUN"
+    && Boolean(record.externalSerialNo)
+  );
+
+  const openReissue = (record: FinanceInvoiceApplication) => {
+    setReissuing(record);
+    reissueForm.setFieldsValue({
+      invoiceTitle: record.invoiceTitle || "",
+      titleType: record.titleType || "PERSONAL",
+      taxNo: record.taxNo || undefined,
+      personIdNo: record.personIdNo || undefined,
+      invoiceType: record.invoiceType || "NORMAL",
+      buyerMobile: record.buyerMobile || record.studentMobileSnapshot || "",
+      buyerEmail: record.buyerEmail || undefined,
+      buyerAddress: record.buyerAddress || undefined,
+      buyerPhone: record.buyerPhone || undefined,
+      buyerBankName: record.buyerBankName || undefined,
+      buyerBankAccount: record.buyerBankAccount || undefined,
+      reason: "发票信息有误，申请红冲后重开",
+      remark: record.remark || undefined,
+    });
+  };
+
+  const submitReissue = async () => {
+    if (!reissuing || reissueSubmitting) return;
+    const values = await reissueForm.validateFields();
+    setReissueSubmitting(true);
+    try {
+      await reissueMyFinanceInvoiceApplication(reissuing.id, values);
+      messageApi.success("已提交重开，系统将自动红冲原发票并重新开票");
+      setReissuing(null);
+      reissueForm.resetFields();
+      await loadData();
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "重开发票失败");
+    } finally {
+      setReissueSubmitting(false);
+    }
+  };
+
   const retryAutoRedFlush = async (record: FinanceInvoiceApplication) => {
     if (retryingRedFlushId) return;
     setRetryingRedFlushId(record.id);
@@ -617,7 +707,7 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
     }
   };
 
-  const renderInvoiceDownloadButton = (record: FinanceInvoiceApplication, primary = false) => {
+  const renderInvoiceDownloadButton = (record: FinanceInvoiceApplication, primary = false, className?: string) => {
     const choices = getInvoiceDownloadChoices(record);
     if (!choices.length) return null;
     if (choices.length === 1) {
@@ -628,6 +718,7 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
           variant={primary ? undefined : "filled"}
           type={primary ? "primary" : undefined}
           icon={<Download size={14} />}
+          className={className}
           onClick={() => void downloadInvoice(record, choices[0])}
         >
           下载发票
@@ -648,6 +739,7 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
           variant={primary ? undefined : "filled"}
           type={primary ? "primary" : undefined}
           icon={<Download size={14} />}
+          className={className}
         >
           下载发票
         </Button>
@@ -927,11 +1019,22 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
       {
         title: "操作",
         key: "actions",
-        width: isMineMode ? 112 : 132,
+        width: isMineMode ? 220 : 132,
         fixed: "right",
         render: (_, record) => (
-          <div className="prototype-table-actions justify-end pr-2">
-            {isMineMode ? renderInvoiceDownloadButton(record) : (
+          <div className={isMineMode ? "grid w-[188px] grid-cols-[112px_68px] gap-2 pr-2" : "prototype-table-actions justify-end pr-2"}>
+            {isMineMode ? (
+              <>
+                <div className="flex justify-start">
+                  {renderInvoiceDownloadButton(record, false, "w-[112px] justify-center")}
+                </div>
+                {canReissueInvoice(record) && hasPermissionCode("invoice:my-invoice:reissue") ? (
+                  <Button size="small" color="default" variant="filled" className="w-[68px]" onClick={() => openReissue(record)}>
+                    重开
+                  </Button>
+                ) : <span aria-hidden="true" />}
+              </>
+            ) : (
               <Button size="small" color="default" variant="filled" onClick={() => void openDetail(record)}>
                 详情
               </Button>
@@ -959,7 +1062,7 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
         ),
       },
     ],
-    [displayExternalStatus, displayStatusLabel, invoiceColorLabel, invoiceColorType, statusVariant, user],
+    [displayExternalStatus, displayStatusLabel, invoiceColorLabel, invoiceColorType, statusVariant, user, retryingRedFlushId],
   );
 
   const orderDetailItemColumns: TableColumnsType<FinanceInvoiceApplicationItem> = [
@@ -1340,6 +1443,128 @@ function InvoiceApplicationPage({ mode = "finance", title = "开票申请" }: In
           </Form.Item>
           <Form.Item label="冲红原因" name="reason" rules={[{ required: true, message: "请输入冲红原因" }, { max: 1000, message: "冲红原因不能超过 1000 个字符" }]}>
             <Input.TextArea rows={3} maxLength={1000} placeholder="请输入冲红原因" />
+          </Form.Item>
+        </Form>
+      </Modal>
+      <Modal
+        title="重开发票"
+        open={Boolean(reissuing)}
+        onOk={() => void submitReissue()}
+        okText="自动红冲并重开"
+        cancelText="取消"
+        confirmLoading={reissueSubmitting}
+        onCancel={() => {
+          setReissuing(null);
+          reissueForm.resetFields();
+        }}
+        width={760}
+      >
+        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          提交后系统会按原发票全额发起线上红冲，并使用下方信息重新开票。原发票号码：{reissuing?.invoiceNo || "-"}，重开金额：{formatCurrency(reissuing?.issuedAmount)}
+        </div>
+        <Form form={reissueForm} layout="vertical">
+          <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
+            <Form.Item
+              label="发票类型"
+              name="invoiceType"
+              rules={[
+                { required: true, message: "请选择发票类型" },
+                {
+                  validator: (_, value) => {
+                    if (value === "SPECIAL" && reissueTitleType !== "ENTERPRISE") {
+                      return Promise.reject(new Error("专票必须选择企业抬头"));
+                    }
+                    return Promise.resolve();
+                  },
+                },
+              ]}
+            >
+              <Select searchMode="off" options={INVOICE_TYPE_OPTIONS} />
+            </Form.Item>
+            <Form.Item
+              label="抬头类型"
+              name="titleType"
+              rules={[
+                { required: true, message: "请选择抬头类型" },
+                {
+                  validator: (_, value) => {
+                    if (reissueInvoiceType === "SPECIAL" && value !== "ENTERPRISE") {
+                      return Promise.reject(new Error("专票必须选择企业抬头"));
+                    }
+                    return Promise.resolve();
+                  },
+                },
+              ]}
+            >
+              <Select searchMode="off" options={TITLE_TYPE_OPTIONS} />
+            </Form.Item>
+            <Form.Item
+              label="发票抬头"
+              name="invoiceTitle"
+              rules={[
+                { required: true, message: "请输入发票抬头" },
+                { max: 200, message: "发票抬头不能超过 200 个字符" },
+              ]}
+            >
+              <Input placeholder={reissueTitleType === "ENTERPRISE" ? "请输入单位名称" : "请输入姓名"} />
+            </Form.Item>
+            {reissueTitleType === "ENTERPRISE" ? (
+              <Form.Item
+                label="纳税识别号"
+                name="taxNo"
+                rules={[
+                  { required: true, message: "请输入纳税识别号" },
+                  { max: 64, message: "纳税识别号不能超过 64 个字符" },
+                  {
+                    validator: (_, value) => (validateTaxNoFormat(value)
+                      ? Promise.resolve()
+                      : Promise.reject(new Error(TAX_NO_FORMAT_MESSAGE))),
+                  },
+                ]}
+                normalize={(value) => normalizeTaxNo(value)}
+              >
+                <Input placeholder="请输入纳税识别号" />
+              </Form.Item>
+            ) : (
+              <Form.Item
+                label="身份证号"
+                name="personIdNo"
+                rules={[{ max: 64, message: "身份证号不能超过 64 个字符" }]}
+              >
+                <Input placeholder="请输入身份证号" />
+              </Form.Item>
+            )}
+            <Form.Item
+              label="接收手机号"
+              name="buyerMobile"
+              rules={[
+                { required: true, message: "请输入接收手机号" },
+                { max: 64, message: "手机号不能超过 64 个字符" },
+              ]}
+            >
+              <Input placeholder="请输入接收手机号" />
+            </Form.Item>
+            <Form.Item label="接收邮箱" name="buyerEmail" rules={[{ type: "email", message: "邮箱格式不正确" }, { max: 200, message: "邮箱不能超过 200 个字符" }]}>
+              <Input placeholder="请输入接收邮箱" />
+            </Form.Item>
+            <Form.Item label="购买方地址" name="buyerAddress" rules={[{ max: 300, message: "购买方地址不能超过 300 个字符" }]}>
+              <Input placeholder="请输入购买方地址" />
+            </Form.Item>
+            <Form.Item label="购买方电话" name="buyerPhone" rules={[{ max: 64, message: "购买方电话不能超过 64 个字符" }]}>
+              <Input placeholder="请输入购买方电话" />
+            </Form.Item>
+            <Form.Item label="开户银行" name="buyerBankName" rules={[{ max: 200, message: "开户银行不能超过 200 个字符" }]}>
+              <Input placeholder="请输入开户银行" />
+            </Form.Item>
+            <Form.Item label="银行账号" name="buyerBankAccount" rules={[{ max: 128, message: "银行账号不能超过 128 个字符" }]}>
+              <Input placeholder="请输入银行账号" />
+            </Form.Item>
+          </div>
+          <Form.Item label="重开原因" name="reason" rules={[{ required: true, message: "请输入重开原因" }, { max: 1000, message: "重开原因不能超过 1000 个字符" }]}>
+            <Input.TextArea rows={3} maxLength={1000} placeholder="请输入重开原因" />
+          </Form.Item>
+          <Form.Item label="备注" name="remark" rules={[{ max: 1000, message: "备注不能超过 1000 个字符" }]}>
+            <Input.TextArea rows={2} maxLength={1000} placeholder="可填写本次重开的补充说明" />
           </Form.Item>
         </Form>
       </Modal>
