@@ -1,0 +1,4 @@
+interface:
+  display_name: "启动 JH Edu"
+  short_description: "启动、停止并检查后端、管理端和学员端 H5。"
+  default_prompt: "使用 $start-jh-edu 启动当前 jh-edu worktree。"

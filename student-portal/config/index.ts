@@ -27,6 +27,12 @@ export default defineConfig<"webpack5">(async (merge) => {
       enable: true,
     },
     plugins: [],
+    env: {
+      TARO_APP_API_BASE_URL: JSON.stringify(process.env.TARO_APP_API_BASE_URL || ""),
+      TARO_APP_REQUEST_TIMEOUT: JSON.stringify(
+        process.env.TARO_APP_REQUEST_TIMEOUT || "30000",
+      ),
+    },
     defineConstants: {},
     copy: {
       patterns: [],
