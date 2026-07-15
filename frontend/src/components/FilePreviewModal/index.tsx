@@ -114,6 +114,10 @@ function fileIdentity(file?: FileAsset | null) {
   return file?.key || file?.url || file?.name || "";
 }
 
+function isTemporaryObjectUrl(value?: string) {
+  return typeof value === "string" && value.startsWith("blob:");
+}
+
 function previewCacheKey(file: FileAsset, bizType?: string, bizId?: number) {
   return [
     bizType || "",
@@ -125,7 +129,9 @@ function previewCacheKey(file: FileAsset, bizType?: string, bizId?: number) {
 }
 
 function getPreviewUrl(file?: FileAsset | null) {
-  return file?.url || file?.previewUrl || "";
+  if (file?.url && !isTemporaryObjectUrl(file.url)) return file.url;
+  if (file?.previewUrl && !isTemporaryObjectUrl(file.previewUrl)) return file.previewUrl;
+  return "";
 }
 
 function escapeHtml(value: unknown) {

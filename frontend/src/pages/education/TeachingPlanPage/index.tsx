@@ -70,7 +70,7 @@ import {
 } from "@/api/booking";
 import type { OperationLogItem } from "@/api/operationLogs";
 import type { StudentListItem, StudentStatus } from "@/api/students";
-import type { FileAsset } from "@/api/storage";
+import { sanitizeFileAssetForSubmit, sanitizeFileAssetsForSubmit, type FileAsset } from "@/api/storage";
 import { formatDate, formatDateTime, formatDateTimeSecond, formatTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
 import { openTeachingPlanPrintWindow, renderTeachingPlanPrintWindow } from "./teachingPlanPrint";
@@ -85,6 +85,10 @@ type FilterValues = {
   status?: ScheduleStatus;
   dateRange?: [Dayjs, Dayjs];
 };
+
+function cleanPaperSignSheetFiles(files?: FileAsset[] | null) {
+  return sanitizeFileAssetsForSubmit(files || []);
+}
 
 type TeachingPlanTabKey = TeachingPlanCategory;
 type DateQuickFilter = "all" | "day" | "week" | "month";
@@ -534,18 +538,18 @@ function TeachingPlanPage() {
 
   function openPaperSheetModal(record: TeachingPlanItem | TeachingPlanDetail) {
     setActivePlan((current) => (current?.id === record.id ? current : ({ ...record, students: [] } as TeachingPlanDetail)));
-    setPaperFiles(record.paperSignSheetFiles || []);
+    setPaperFiles(cleanPaperSignSheetFiles(record.paperSignSheetFiles));
     setPaperUploading(false);
     setPaperSheetOpen(true);
   }
 
   function openPaperSheetPreview(record: TeachingPlanItem | TeachingPlanDetail, initialFile?: FileAsset) {
-    const files = record.paperSignSheetFiles || [];
+    const files = cleanPaperSignSheetFiles(record.paperSignSheetFiles);
     if (!files.length) {
       return;
     }
     setPaperPreviewFiles(files);
-    setPaperPreviewInitialFile(initialFile || files[0]);
+    setPaperPreviewInitialFile(sanitizeFileAssetForSubmit(initialFile) || files[0]);
     setPaperPreviewPlanId(record.id);
   }
 
@@ -559,7 +563,7 @@ function TeachingPlanPage() {
     }
     setPaperSaving(true);
     try {
-      await saveTeachingPlanPaperSheet(activePlan.id, paperFiles);
+      await saveTeachingPlanPaperSheet(activePlan.id, cleanPaperSignSheetFiles(paperFiles));
       messageApi.success("纸质签到表已保存");
       setPaperSheetOpen(false);
       const detail = detailOpen ? await loadPlanDetail(activePlan.id) : null;
