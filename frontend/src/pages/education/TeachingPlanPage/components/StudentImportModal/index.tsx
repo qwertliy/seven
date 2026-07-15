@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type Key } from "react";
 import { Button, Modal, Space, Tag, Upload, message, type UploadProps, type TableColumnsType } from "antd";
 import { Download, UploadCloud } from "lucide-react";
 import * as XLSX from "xlsx";
@@ -74,11 +74,16 @@ function resultStatusTag(status: TeachingPlanStudentImportResultRow["status"]) {
   return <Tag color="red">失败</Tag>;
 }
 
+function importRowKey(record: TeachingPlanStudentImportRowPayload) {
+  return `${record.rowNo}-${record.idCardNo || record.studentName || record.certificateInfo}`;
+}
+
 /** Import teaching plan students from a local Excel file. */
 function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
   const [uploading, setUploading] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmRows, setConfirmRows] = useState<TeachingPlanStudentImportRowPayload[]>([]);
+  const [selectedImportRowKeys, setSelectedImportRowKeys] = useState<Key[]>([]);
   const [importing, setImporting] = useState(false);
   const [resultOpen, setResultOpen] = useState(false);
   const [result, setResult] = useState<TeachingPlanStudentImportResult>();
@@ -125,6 +130,7 @@ function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
             return false;
           }
           setConfirmRows(rows);
+          setSelectedImportRowKeys(rows.map(importRowKey));
           setConfirmOpen(true);
           message.success(`已读取 ${rows.length} 条学员数据，请确认无误后导入`);
         } catch (error) {
@@ -154,17 +160,26 @@ function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
     { title: "证书名称", dataIndex: "certificateInfo", width: 180, render: (value) => value || "-" },
   ];
 
+  const selectedImportRows = useMemo(() => {
+    const selectedKeys = new Set(selectedImportRowKeys);
+    return confirmRows.filter((row) => selectedKeys.has(importRowKey(row)));
+  }, [confirmRows, selectedImportRowKeys]);
+
+  const confirmRowKeys = useMemo(() => confirmRows.map(importRowKey), [confirmRows]);
+
   async function confirmImport() {
-    if (!plan || confirmRows.length === 0) {
+    if (!plan || selectedImportRows.length === 0) {
+      message.warning("请至少选择一名学员后再导入");
       return;
     }
     setImporting(true);
     try {
-      const nextResult = await importTeachingPlanStudents(plan.id, confirmRows);
+      const nextResult = await importTeachingPlanStudents(plan.id, selectedImportRows);
       setResult(nextResult);
       setResultOpen(true);
       setConfirmOpen(false);
       setConfirmRows([]);
+      setSelectedImportRowKeys([]);
       onImported(nextResult.detail);
       message.success(`导入完成：总人数 ${nextResult.total} 人，成功 ${nextResult.successCount} 人`);
     } catch (error) {
@@ -203,22 +218,37 @@ function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
         okText="确认导入"
         cancelText="取消"
         confirmLoading={importing}
+        okButtonProps={{ disabled: selectedImportRows.length === 0 }}
         onOk={confirmImport}
         onCancel={() => {
           if (!importing) {
             setConfirmOpen(false);
+            setSelectedImportRowKeys([]);
           }
         }}
         destroyOnHidden
       >
-        <div className="mb-3 text-sm text-slate-600">
-          已从Excel读取 {confirmRows.length} 条学员数据，请确认学员信息无误后再导入。
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
+          <span>已从Excel读取 {confirmRows.length} 条学员数据，已选择 {selectedImportRows.length} 条。</span>
+          <Space size="small">
+            <Button size="small" onClick={() => setSelectedImportRowKeys(confirmRowKeys)} disabled={confirmRows.length === 0}>
+              全选学员
+            </Button>
+            <Button size="small" onClick={() => setSelectedImportRowKeys([])} disabled={selectedImportRows.length === 0}>
+              清空选择
+            </Button>
+          </Space>
         </div>
         <DataTable<TeachingPlanStudentImportRowPayload>
-          rowKey={(record) => `${record.rowNo}-${record.idCardNo || record.studentName || record.certificateInfo}`}
+          rowKey={importRowKey}
           columns={previewColumns}
           dataSource={confirmRows}
-          pagination={{ pageSize: 10, showSizeChanger: false }}
+          rowSelection={{
+            selectedRowKeys: selectedImportRowKeys,
+            onChange: setSelectedImportRowKeys,
+          }}
+          pagination={false}
+          scroll={{ y: 420 }}
           size="small"
         />
       </Modal>
