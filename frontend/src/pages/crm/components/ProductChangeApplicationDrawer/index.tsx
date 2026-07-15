@@ -159,12 +159,7 @@ function ProductChangeApplicationDrawer({
     form.setFieldsValue({ internalReferrerId: defaultInternalReferrerId, dealPayMethod: sourceDealPayMethod(order) });
     setPreview(null);
     setSelectedFundLedger(null);
-    fetchCDealProductOptions({
-      limit: 100,
-      studentId: order?.studentId,
-      phone: order?.phone,
-      idCardNo: order?.idCardNo,
-    })
+    fetchCDealProductOptions({ limit: 100 })
       .then(setProducts)
       .catch((error) => messageApi.error(error instanceof Error ? error.message : "加载产品失败"));
     fetchPaymentBusinessSubjectOptions()

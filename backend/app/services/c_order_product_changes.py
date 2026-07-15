@@ -637,38 +637,11 @@ def _validate_product_change_deal_price(source_total: Decimal, target_total: Dec
     return normalized.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
-def _student_other_active_product_ids(db: Session, order: COrder) -> set[int]:
-    """Return active product ids from the same student's other orders."""
-    conditions = []
-    if order.student_id:
-        conditions.append(COrder.student_id == order.student_id)
-    normalized_phone = _normalize_phone(order.phone)
-    if normalized_phone:
-        conditions.append(COrder.phone == normalized_phone)
-    if not conditions:
-        return set()
-    rows = (
-        db.query(COrder.product_id)
-        .filter(
-            COrder.is_deleted.is_(False),
-            COrder.id != order.id,
-            COrder.product_id.is_not(None),
-            or_(*conditions),
-            or_(COrder.order_effect_status.is_(None), COrder.order_effect_status != "INVALID"),
-            or_(COrder.status.is_(None), COrder.status.notin_(["CANCELED", "CANCELLED"])),
-            or_(COrder.refund_status.is_(None), COrder.refund_status.notin_(["REFUNDED", "REFUND_SUCCESS"])),
-        )
-        .all()
-    )
-    return {int(row[0]) for row in rows if row[0]}
-
-
 def _assert_product_change_target_product_allowed(db: Session, order: COrder, target_product_id: int) -> None:
-    """Ensure target product is not the current product or another active product of the same student."""
+    """Ensure the target product differs from the source order product."""
+    _ = db
     if target_product_id == order.product_id:
         raise AppError("C-ORDER-PRODUCT-CHANGE-PRODUCT-002", "目标产品不能与当前产品相同", 400)
-    if target_product_id in _student_other_active_product_ids(db, order):
-        raise AppError("C-ORDER-PRODUCT-CHANGE-PRODUCT-003", "该学员其他有效订单已包含该产品，不能重复变更", 400)
 
 
 def _preview_payload(db: Session, order: COrder, target_product_id: int, deal_price: object | None = None) -> dict[str, Any]:
