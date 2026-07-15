@@ -144,4 +144,3 @@ Open the class assignment page, confirm the new tab is visible, confirm batch co
 ```bash
 git status --short
 ```
-

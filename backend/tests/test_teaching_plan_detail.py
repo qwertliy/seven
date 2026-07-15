@@ -102,6 +102,7 @@ def test_teaching_plan_detail_students_include_product_name_and_class() -> None:
         assert detail["students"][0]["productName"] == "测试报名产品"
         assert detail["students"][0]["classId"] == class_item.id
         assert detail["students"][0]["className"] == "测试分班班级"
+        assert detail["students"][0]["idCardNo"] == student.id_card_no
     finally:
         db.close()
 
@@ -278,6 +279,118 @@ def test_teaching_plan_eligible_students_include_any_student_with_unpassed_order
 
         assert total == 1
         assert rows[0]["id"] == student.id
+    finally:
+        db.close()
+
+
+def test_teaching_plan_eligible_students_do_not_search_by_student_number() -> None:
+    """Verify teaching-plan pull search excludes student number matching."""
+    db = _db_session()
+    try:
+        role = UnifiedRole(id=1, code="SUPER_ADMIN", name="超级管理员", data_scope="ALL", status="ACTIVE", is_deleted=False)
+        user = UnifiedUser(id=1, username="admin", password_hash="hashed", real_name="管理员", status="ACTIVE", is_deleted=False)
+        student = Student(
+            id=1,
+            student_no="STU-ONLY-SEARCH",
+            student_name="张三",
+            phone="13800000000",
+            id_card_no="110101199001010011",
+            student_status="ACTIVE",
+            owner_id=user.id,
+            is_deleted=False,
+        )
+        order = COrder(
+            id=1,
+            order_no="CO0001",
+            student_id=student.id,
+            owner_id=user.id,
+            customer_name=student.student_name,
+            phone=student.phone,
+            product_name="测试产品",
+            amount=1000,
+            paid_amount=1000,
+            payment_status="PAID",
+            status="PAID",
+            order_effect_status="VALID",
+            exam_status=None,
+            is_deleted=False,
+        )
+        schedule = EducationSchedule(
+            id=1,
+            course_name="测试课程",
+            certificate_short_name="测试证书",
+            course_type="OFFLINE",
+            site_id=1,
+            start_time=datetime(2026, 7, 15, 9, 0, 0),
+            end_time=datetime(2026, 7, 15, 12, 0, 0),
+            status="CONFIRMED",
+            is_deleted=False,
+        )
+        db.add_all([role, user, UnifiedUserRole(user_id=user.id, role_id=role.id), student, order, schedule])
+        db.commit()
+
+        rows, total = list_teaching_plan_eligible_students(db, schedule.id, user, keyword="STU-ONLY-SEARCH")
+
+        assert total == 0
+        assert rows == []
+    finally:
+        db.close()
+
+
+def test_teaching_plan_eligible_students_include_assigned_class_and_head_teacher() -> None:
+    """Verify teaching-plan pull candidates expose their assigned class and head teacher."""
+    db = _db_session()
+    try:
+        role = UnifiedRole(id=1, code="SUPER_ADMIN", name="超级管理员", data_scope="ALL", status="ACTIVE", is_deleted=False)
+        user = UnifiedUser(id=1, username="admin", password_hash="hashed", real_name="管理员", status="ACTIVE", is_deleted=False)
+        head_teacher = UnifiedUser(id=2, username="teacher", password_hash="hashed", real_name="班主任A", status="ACTIVE", is_deleted=False)
+        student = Student(id=1, student_no="STU0001", student_name="张三", phone="13800000000", student_status="ACTIVE", owner_id=user.id, is_deleted=False)
+        class_item = EducationClass(
+            id=1,
+            class_name="消防一班",
+            class_no="CLS0001",
+            head_teacher_id=head_teacher.id,
+            head_teacher_name=head_teacher.real_name,
+            status="ACTIVE",
+            is_deleted=False,
+        )
+        order = COrder(
+            id=1,
+            order_no="CO0001",
+            student_id=student.id,
+            owner_id=user.id,
+            teacher_id=head_teacher.id,
+            teaching_class_id=class_item.id,
+            customer_name=student.student_name,
+            phone=student.phone,
+            product_name="测试产品",
+            amount=1000,
+            paid_amount=1000,
+            payment_status="PAID",
+            status="PAID",
+            order_effect_status="VALID",
+            exam_status=None,
+            is_deleted=False,
+        )
+        schedule = EducationSchedule(
+            id=1,
+            course_name="测试课程",
+            certificate_short_name="测试证书",
+            course_type="OFFLINE",
+            site_id=1,
+            start_time=datetime(2026, 7, 15, 9, 0, 0),
+            end_time=datetime(2026, 7, 15, 12, 0, 0),
+            status="CONFIRMED",
+            is_deleted=False,
+        )
+        db.add_all([role, user, head_teacher, UnifiedUserRole(user_id=user.id, role_id=role.id), student, class_item, order, schedule])
+        db.commit()
+
+        rows, total = list_teaching_plan_eligible_students(db, schedule.id, user)
+
+        assert total == 1
+        assert rows[0]["className"] == "消防一班"
+        assert rows[0]["academicTeacherName"] == "班主任A"
     finally:
         db.close()
 

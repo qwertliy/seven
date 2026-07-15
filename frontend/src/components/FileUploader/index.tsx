@@ -18,6 +18,7 @@ type FileUploaderProps = {
   previewBizType?: string;
   previewBizId?: number;
   onChange?: (files: FileAsset[]) => void;
+  onUploadingChange?: (uploading: boolean) => void;
 };
 
 function formatFileSize(size?: number) {
@@ -95,6 +96,7 @@ function FileUploader({
   previewBizType,
   previewBizId,
   onChange,
+  onUploadingChange,
 }: FileUploaderProps) {
   const { user } = useAuth();
   const [messageApi, contextHolder] = message.useMessage();
@@ -114,6 +116,10 @@ function FileUploader({
       localPreviewUrlsRef.current = {};
     };
   }, []);
+
+  useEffect(() => {
+    onUploadingChange?.(uploading);
+  }, [onUploadingChange, uploading]);
 
   const emitFiles = (files: FileAsset[]) => {
     latestValueRef.current = files;

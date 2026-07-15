@@ -3,6 +3,7 @@ import {
   Button,
   DatePicker,
   Descriptions,
+  Dropdown,
   Empty,
   Form,
   Input,
@@ -15,13 +16,13 @@ import {
   Tabs,
   Tag,
   message,
+  type MenuProps,
   type TableColumnsType,
 } from "antd";
 import {
   BookOutlined,
   CheckCircleOutlined,
   EyeOutlined,
-  MoreOutlined,
   PieChartOutlined,
   PrinterOutlined,
   QrcodeOutlined,
@@ -31,13 +32,17 @@ import {
   UploadOutlined,
   UserAddOutlined,
 } from "@ant-design/icons";
+import { Ellipsis } from "lucide-react";
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
 import DataTable from "@/components/DataTable";
 import FilePreviewModal from "@/components/FilePreviewModal";
 import FileUploader from "@/components/FileUploader";
+import MaskedCopyText from "@/components/MaskedCopyText";
 import PageHeader from "@/components/PageHeader";
 import PermissionControl from "@/components/auth/PermissionControl";
+import useAuth from "@/components/auth/useAuth";
+import { hasAnyPermission } from "@/components/auth/permission";
 import Select from "@/components/Select";
 import AcademicTeacherSelect from "@/components/AcademicTeacherSelect";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
@@ -89,7 +94,7 @@ type StudentFilterValues = {
   productName?: string;
   productNameKeyword?: string;
   phone?: string;
-  attendanceStatus?: TeachingPlanStudentAttendanceStatus;
+  attendanceStatus?: "ALL" | "ATTENDED" | "NOT_ATTENDED";
   attendanceTime?: "ALL" | "MORNING" | "AFTERNOON";
   academicTeacherId?: number;
 };
@@ -159,6 +164,25 @@ const ATTENDANCE_STATUS_OPTIONS = [
   { label: "缺勤", value: "ABSENT" },
   { label: "请假", value: "LEAVE" },
 ];
+
+const DETAIL_ATTENDANCE_STATUS_OPTIONS = [
+  { label: "全部", value: "ALL" },
+  { label: "已出勤", value: "ATTENDED" },
+  { label: "未出勤", value: "NOT_ATTENDED" },
+];
+
+function hasAttendanceInPeriod(
+  student: Pick<TeachingPlanStudent, "morningSignTime" | "afternoonSignTime">,
+  attendanceTime?: StudentFilterValues["attendanceTime"],
+) {
+  if (attendanceTime === "MORNING") {
+    return Boolean(student.morningSignTime);
+  }
+  if (attendanceTime === "AFTERNOON") {
+    return Boolean(student.afternoonSignTime);
+  }
+  return Boolean(student.morningSignTime || student.afternoonSignTime);
+}
 
 function OperationLogList({ loading, records }: { loading: boolean; records: OperationLogItem[] }) {
   if (loading) {
@@ -251,6 +275,7 @@ function TeachingPlanStatCard({ title, value, icon, tone, suffix, helper }: Teac
  * Render the teaching plan page for schedule-based student pull and attendance management.
  */
 function TeachingPlanPage() {
+  const { user } = useAuth();
   const [messageApi, contextHolder] = message.useMessage();
   const [filterForm] = Form.useForm<FilterValues>();
   const [studentFilterForm] = Form.useForm<StudentFilterValues>();
@@ -284,6 +309,7 @@ function TeachingPlanPage() {
   const [paperPreviewInitialFile, setPaperPreviewInitialFile] = useState<FileAsset | null>(null);
   const [paperPreviewPlanId, setPaperPreviewPlanId] = useState<number | undefined>();
   const [paperSaving, setPaperSaving] = useState(false);
+  const [paperUploading, setPaperUploading] = useState(false);
   const [attendanceOpen, setAttendanceOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<TeachingPlanStudent | null>(null);
   const [attendanceSaving, setAttendanceSaving] = useState(false);
@@ -509,6 +535,7 @@ function TeachingPlanPage() {
   function openPaperSheetModal(record: TeachingPlanItem | TeachingPlanDetail) {
     setActivePlan((current) => (current?.id === record.id ? current : ({ ...record, students: [] } as TeachingPlanDetail)));
     setPaperFiles(record.paperSignSheetFiles || []);
+    setPaperUploading(false);
     setPaperSheetOpen(true);
   }
 
@@ -526,6 +553,10 @@ function TeachingPlanPage() {
     if (!activePlan) {
       return;
     }
+    if (paperUploading) {
+      messageApi.warning("文件正在上传，请等待传输完成后再确认");
+      return;
+    }
     setPaperSaving(true);
     try {
       await saveTeachingPlanPaperSheet(activePlan.id, paperFiles);
@@ -540,6 +571,14 @@ function TeachingPlanPage() {
     } finally {
       setPaperSaving(false);
     }
+  }
+
+  function closePaperSheetModal() {
+    if (paperUploading) {
+      messageApi.warning("文件正在上传，请等待传输完成后再关闭");
+      return;
+    }
+    setPaperSheetOpen(false);
   }
 
   function openAttendanceModal(student: TeachingPlanStudent) {
@@ -653,14 +692,11 @@ function TeachingPlanPage() {
       if (phone && !item.phone?.includes(phone)) {
         return false;
       }
-      if (attendanceStatus && item.attendanceStatus !== attendanceStatus) {
-        return false;
-      }
-      if (attendanceTime === "MORNING" && !item.morningSignTime) {
-        return false;
-      }
-      if (attendanceTime === "AFTERNOON" && !item.afternoonSignTime) {
-        return false;
+      if (attendanceStatus && attendanceStatus !== "ALL") {
+        const hasAttendance = hasAttendanceInPeriod(item, attendanceTime);
+        if (attendanceStatus === "ATTENDED" ? !hasAttendance : hasAttendance) {
+          return false;
+        }
       }
       if (values.academicTeacherId && item.academicTeacherId !== values.academicTeacherId) {
         return false;
@@ -696,18 +732,27 @@ function TeachingPlanPage() {
     {
       title: "课程名称",
       dataIndex: "courseName",
-      width: 200,
+      width: 140,
       render: (value: string, record) => (
         <button
           type="button"
-          className={`prototype-link border-0 bg-transparent p-0 text-left font-medium ${resolveCourseNameClassName(value)}`}
+          className={`prototype-link block w-full truncate whitespace-nowrap border-0 bg-transparent p-0 text-left font-medium ${resolveCourseNameClassName(value)}`}
+          title={value || ""}
           onClick={() => openDetail(record)}
         >
           {value}
         </button>
       ),
     },
-    { title: "讲师", dataIndex: "teacherName", width: 180, render: (_, record) => formatTeacherNames(record) },
+    {
+      title: "讲师",
+      dataIndex: "teacherName",
+      width: 120,
+      render: (_, record) => {
+        const teacherNames = formatTeacherNames(record);
+        return <span className="block truncate whitespace-nowrap" title={teacherNames}>{teacherNames}</span>;
+      },
+    },
     { title: "站点", dataIndex: "siteName", width: 150, render: (value) => value || "-" },
     {
       title: "上课时间",
@@ -748,33 +793,39 @@ function TeachingPlanPage() {
     {
       title: "操作",
       key: "actions",
-      width: 380,
-      render: (_, record) => (
-        <div className="prototype-table-actions">
-          <Button size="small" color="default" variant="filled" icon={<EyeOutlined />} onClick={() => openDetail(record)}>
-            详情
-          </Button>
-          <PermissionControl anyOf={["education:teaching-plan:pull-students", "education:teaching-service-plan:pull-students"]}>
-            <Button size="small" color="default" variant="filled" icon={<UserAddOutlined />} onClick={() => openPullStudentModal(record)}>
-              拉取学员
+      width: 130,
+      render: (_, record) => {
+        const moreItems: MenuProps["items"] = [
+          ...(hasAnyPermission(user, ["education:teaching-plan:pull-students", "education:teaching-service-plan:pull-students"])
+            ? [{ key: "pull-students", label: "拉取学员", icon: <UserAddOutlined /> }]
+            : []),
+          { key: "qrcode", label: "二维码", icon: <QrcodeOutlined /> },
+          ...(hasAnyPermission(user, ["education:teaching-plan:upload-sheet", "education:teaching-service-plan:upload-sheet"])
+            ? [{ key: "upload-sheet", label: "上传纸质签到表", icon: <UploadOutlined /> }]
+            : []),
+          ...(hasAnyPermission(user, ["education:teaching-plan:print", "education:teaching-service-plan:print"])
+            ? [{ key: "print", label: "打印", icon: <PrinterOutlined />, disabled: printLoadingId === record.id }]
+            : []),
+          { key: "operation-logs", label: "操作日志" },
+        ];
+        const handleMoreAction: MenuProps["onClick"] = ({ key }) => {
+          if (key === "pull-students") void openPullStudentModal(record);
+          if (key === "qrcode") setQrPlan(record);
+          if (key === "upload-sheet") openPaperSheetModal(record);
+          if (key === "print") void openPrintPreview(record);
+          if (key === "operation-logs") openOperationLogs(record);
+        };
+        return (
+          <div className="prototype-table-actions">
+            <Button size="small" color="default" variant="filled" icon={<EyeOutlined />} onClick={() => openDetail(record)}>
+              详情
             </Button>
-          </PermissionControl>
-          <Button size="small" color="default" variant="filled" icon={<QrcodeOutlined />} onClick={() => setQrPlan(record)}>
-            二维码
-          </Button>
-          <PermissionControl anyOf={["education:teaching-plan:upload-sheet", "education:teaching-service-plan:upload-sheet"]}>
-            <Button size="small" color="default" variant="filled" icon={<UploadOutlined />} onClick={() => openPaperSheetModal(record)}>
-              上传
-            </Button>
-          </PermissionControl>
-          <PermissionControl anyOf={["education:teaching-plan:print", "education:teaching-service-plan:print"]}>
-            <Button size="small" color="default" variant="filled" icon={<PrinterOutlined />} loading={printLoadingId === record.id} onClick={() => openPrintPreview(record)}>
-              打印
-            </Button>
-          </PermissionControl>
-          <Button size="small" color="default" variant="filled" icon={<MoreOutlined />} title="操作日志" onClick={() => openOperationLogs(record)} />
-        </div>
-      ),
+            <Dropdown menu={{ items: moreItems, onClick: handleMoreAction }} trigger={["hover"]}>
+              <Button aria-label="更多操作" title="更多操作" size="small" color="default" variant="filled" icon={<Ellipsis size={15} />} />
+            </Dropdown>
+          </div>
+        );
+      },
     },
   ];
 
@@ -794,6 +845,7 @@ function TeachingPlanPage() {
           studentId={record.studentId}
           name={record.studentName}
           phone={record.phone}
+          idCardNo={record.idCardNo}
           trigger={(openDetail) => (
             <button type="button" className="prototype-link border-0 bg-transparent p-0 text-left font-medium" onClick={openDetail}>
               {record.studentName || "-"}
@@ -802,7 +854,36 @@ function TeachingPlanPage() {
         />
       ),
     },
-    { title: "电话号码", dataIndex: "phone", width: 140, render: (value) => value || "-" },
+    {
+      title: "电话号码",
+      dataIndex: "phone",
+      width: 140,
+      render: (value) => (
+        <MaskedCopyText
+          value={value}
+          masked
+          maskType="phone"
+          tooltipTitle="点击复制手机号"
+          copySuccessMessage="手机号已复制"
+          copyErrorMessage="复制手机号失败"
+        />
+      ),
+    },
+    {
+      title: "身份证号",
+      dataIndex: "idCardNo",
+      width: 190,
+      render: (value) => (
+        <MaskedCopyText
+          value={value}
+          masked
+          maskType="idCard"
+          tooltipTitle="点击复制身份证号"
+          copySuccessMessage="身份证号已复制"
+          copyErrorMessage="复制身份证号失败"
+        />
+      ),
+    },
     { title: "报名产品", dataIndex: "productName", width: 180, render: (value) => value || "-" },
     { title: "分班班级", dataIndex: "className", width: 160, render: (value) => value || "-" },
     {
@@ -850,12 +931,37 @@ function TeachingPlanPage() {
       dataIndex: "studentName",
       width: 180,
       render: (_, record) => (
-        <StudentProfilePopover studentId={record.id} name={record.studentName} phone={record.phone} idCardNo={record.idCardNo} />
+        <StudentProfilePopover studentId={record.id} name={record.studentName} phone={record.phone} idCardNo={record.idCardNo} maskPhone />
       ),
     },
-    { title: "学员编号", dataIndex: "studentNo", width: 130, render: (value) => value || "-" },
+    {
+      title: "身份证号",
+      dataIndex: "idCardNo",
+      width: 190,
+      render: (value) => (
+        <MaskedCopyText
+          value={value}
+          masked
+          maskType="idCard"
+          tooltipTitle="点击复制身份证号"
+          copySuccessMessage="身份证号已复制"
+          copyErrorMessage="复制身份证号失败"
+        />
+      ),
+    },
     { title: "证书", dataIndex: "latestCertificateName", width: 160, render: (value) => value || "-" },
     { title: "产品", dataIndex: "latestProductName", width: 180, render: (value) => value || "-" },
+    {
+      title: "班主任",
+      dataIndex: "academicTeacherName",
+      width: 140,
+      render: (_, record) => (
+        record.academicTeacherId || record.academicTeacherName
+          ? <UserProfilePopover userId={record.academicTeacherId} name={record.academicTeacherName} />
+          : "-"
+      ),
+    },
+    { title: "分配班级", dataIndex: "className", width: 160, render: (value) => value || "-" },
     { title: "状态", dataIndex: "studentStatus", width: 100, render: (value: StudentStatus) => STUDENT_STATUS_LABELS[value] || value },
   ];
 
@@ -938,7 +1044,7 @@ function TeachingPlanPage() {
       <Modal
         title="课程详情"
         className="teaching-plan-detail-modal"
-        width="min(1180px, calc(100vw - 32px))"
+        width="min(1534px, calc(100vw - 32px))"
         open={detailOpen}
         footer={null}
         destroyOnHidden
@@ -1065,7 +1171,7 @@ function TeachingPlanPage() {
                       <Input allowClear placeholder="请输入学员电话" />
                     </Form.Item>
                     <Form.Item name="attendanceStatus" label="出勤状态" className="teaching-plan-detail-search-item mb-0">
-                      <Select allowClear options={ATTENDANCE_STATUS_OPTIONS} placeholder="全部状态" />
+                      <Select allowClear options={DETAIL_ATTENDANCE_STATUS_OPTIONS} placeholder="全部状态" />
                     </Form.Item>
                     <Form.Item name="attendanceTime" label="出勤时间" className="teaching-plan-detail-search-item mb-0">
                       <Select
@@ -1111,7 +1217,8 @@ function TeachingPlanPage() {
                 columns={detailStudentColumns}
                 dataSource={filteredDetailStudents}
                 loading={detailLoading}
-                pagination={{ pageSize: 10 }}
+                pagination={false}
+                scroll={{ y: 420 }}
               />
             </div>
           </div>
@@ -1125,7 +1232,7 @@ function TeachingPlanPage() {
       <Modal
         title="拉取上课学员"
         open={studentModalOpen}
-        width={980}
+        width={1280}
         confirmLoading={pulling}
         onOk={submitPullStudents}
         onCancel={() => setStudentModalOpen(false)}
@@ -1137,7 +1244,7 @@ function TeachingPlanPage() {
         <Form form={studentFilterForm} className="mb-4 mt-4" onKeyDown={submitOnEnter(() => loadStudents(1, studentPageSize))}>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_auto]">
             <Form.Item name="keyword" label="关键词" className="mb-0">
-              <Input allowClear placeholder="姓名 / 手机号 / 学员编号" />
+              <Input allowClear placeholder="姓名 / 手机号 / 身份证号" />
             </Form.Item>
             <div className="flex items-end gap-3">
               <Button type="primary" icon={<SearchOutlined />} onClick={() => loadStudents(1, studentPageSize)}>
@@ -1209,8 +1316,9 @@ function TeachingPlanPage() {
         open={paperSheetOpen}
         width={680}
         confirmLoading={paperSaving}
+        okButtonProps={{ disabled: paperUploading }}
         onOk={submitPaperSheet}
-        onCancel={() => setPaperSheetOpen(false)}
+        onCancel={closePaperSheetModal}
         destroyOnHidden
       >
         <FileUploader
@@ -1223,6 +1331,7 @@ function TeachingPlanPage() {
           previewBizType="education/teaching-plan/sign-sheet"
           previewBizId={activePlan?.id}
           onChange={setPaperFiles}
+          onUploadingChange={setPaperUploading}
         />
       </Modal>
 
