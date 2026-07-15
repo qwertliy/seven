@@ -273,10 +273,11 @@ function StudentImportPanel({ plan, onImported }: StudentImportPanelProps) {
               <Tag color="red">失败：{result.failedCount}</Tag>
             </Space>
             <DataTable<TeachingPlanStudentImportResultRow>
-              rowKey={(record) => `${record.rowNo}-${record.idCardNo || record.studentName || record.certificateInfo}`}
+              rowKey={importRowKey}
               columns={columns}
               dataSource={sortedItems}
-              pagination={{ pageSize: 10, showSizeChanger: false }}
+              pagination={false}
+              scroll={{ y: 420 }}
               size="small"
             />
           </div>
