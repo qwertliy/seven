@@ -92,6 +92,7 @@ export type TeachingPlanStudent = {
   studentId: number;
   studentName: string;
   phone?: string;
+  idCardNo?: string;
   studentNo?: string;
   productName?: string;
   classId?: number;

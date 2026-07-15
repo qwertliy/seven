@@ -829,6 +829,7 @@ function TeachingPlanPage() {
           studentId={record.studentId}
           name={record.studentName}
           phone={record.phone}
+          idCardNo={record.idCardNo}
           trigger={(openDetail) => (
             <button type="button" className="prototype-link border-0 bg-transparent p-0 text-left font-medium" onClick={openDetail}>
               {record.studentName || "-"}
@@ -837,7 +838,36 @@ function TeachingPlanPage() {
         />
       ),
     },
-    { title: "电话号码", dataIndex: "phone", width: 140, render: (value) => value || "-" },
+    {
+      title: "电话号码",
+      dataIndex: "phone",
+      width: 140,
+      render: (value) => (
+        <MaskedCopyText
+          value={value}
+          masked
+          maskType="phone"
+          tooltipTitle="点击复制手机号"
+          copySuccessMessage="手机号已复制"
+          copyErrorMessage="复制手机号失败"
+        />
+      ),
+    },
+    {
+      title: "身份证号",
+      dataIndex: "idCardNo",
+      width: 190,
+      render: (value) => (
+        <MaskedCopyText
+          value={value}
+          masked
+          maskType="idCard"
+          tooltipTitle="点击复制身份证号"
+          copySuccessMessage="身份证号已复制"
+          copyErrorMessage="复制身份证号失败"
+        />
+      ),
+    },
     { title: "报名产品", dataIndex: "productName", width: 180, render: (value) => value || "-" },
     { title: "分班班级", dataIndex: "className", width: 160, render: (value) => value || "-" },
     {
@@ -998,7 +1028,7 @@ function TeachingPlanPage() {
       <Modal
         title="课程详情"
         className="teaching-plan-detail-modal"
-        width="min(1180px, calc(100vw - 32px))"
+        width="min(1534px, calc(100vw - 32px))"
         open={detailOpen}
         footer={null}
         destroyOnHidden
@@ -1171,7 +1201,8 @@ function TeachingPlanPage() {
                 columns={detailStudentColumns}
                 dataSource={filteredDetailStudents}
                 loading={detailLoading}
-                pagination={{ pageSize: 10 }}
+                pagination={false}
+                scroll={{ y: 420 }}
               />
             </div>
           </div>

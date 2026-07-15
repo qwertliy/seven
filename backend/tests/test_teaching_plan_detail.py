@@ -102,6 +102,7 @@ def test_teaching_plan_detail_students_include_product_name_and_class() -> None:
         assert detail["students"][0]["productName"] == "测试报名产品"
         assert detail["students"][0]["classId"] == class_item.id
         assert detail["students"][0]["className"] == "测试分班班级"
+        assert detail["students"][0]["idCardNo"] == student.id_card_no
     finally:
         db.close()
 

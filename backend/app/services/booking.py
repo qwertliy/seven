@@ -343,6 +343,7 @@ def serialize_schedule_student(
     order_teacher_map: dict[int, dict[str, Any] | None] | None = None,
     order_map: dict[int, COrder] | None = None,
     class_map: dict[int, EducationClass] | None = None,
+    student_id_card_map: dict[int, str | None] | None = None,
 ) -> dict[str, Any]:
     """Serialize one schedule student row."""
     teacher = (order_teacher_map or {}).get(item.student_id)
@@ -354,6 +355,7 @@ def serialize_schedule_student(
         "studentId": item.student_id,
         "studentName": item.student_name,
         "phone": item.phone,
+        "idCardNo": (student_id_card_map or {}).get(item.student_id),
         "studentNo": item.student_no,
         "productName": order.product_name if order else None,
         "classId": class_item.id if class_item else None,
@@ -416,6 +418,18 @@ def _schedule_student_class_map(db: Session, student_ids: list[int]) -> dict[int
         if class_student.student_id not in result:
             result[class_student.student_id] = class_item
     return result
+
+
+def _schedule_student_id_card_map(db: Session, student_ids: list[int]) -> dict[int, str | None]:
+    """Return student ID-card numbers keyed by student ID for schedule detail rows."""
+    if not student_ids:
+        return {}
+    rows = (
+        db.query(Student.id, Student.id_card_no)
+        .filter(Student.id.in_(student_ids), Student.is_deleted.is_(False))
+        .all()
+    )
+    return {student_id: id_card_no for student_id, id_card_no in rows}
 
 
 def serialize_checkin_record(item: EducationScheduleStudent, schedule: EducationSchedule) -> dict[str, Any]:
@@ -3578,6 +3592,7 @@ def get_teaching_plan_detail(db: Session, schedule_id: int) -> dict[str, Any]:
     order_map = _latest_student_order_map(db, student_ids)
     order_teacher_map = _schedule_student_order_teacher_map(db, student_ids)
     class_map = _schedule_student_class_map(db, student_ids)
+    student_id_card_map = _schedule_student_id_card_map(db, student_ids)
     lesson_count_map = _schedule_student_lesson_counts(db, student_ids, schedule.start_time)
     latest_practice_exam_map = _latest_practice_exam_map(db, [order.id for order in order_map.values()])
     user_ids = [order.teacher_id for order in order_map.values() if order.teacher_id]
@@ -3598,7 +3613,7 @@ def get_teaching_plan_detail(db: Session, schedule_id: int) -> dict[str, Any]:
         print_rows.append(row)
     return {
         **serialize_teaching_plan(schedule, rows),
-        "students": [serialize_schedule_student(item, order_teacher_map, order_map, class_map) for item in rows],
+        "students": [serialize_schedule_student(item, order_teacher_map, order_map, class_map, student_id_card_map) for item in rows],
         "printStudents": print_rows,
     }
 
