@@ -19,6 +19,7 @@ export type FinanceRebateApplicationCandidate = {
   productId?: number;
   productName?: string;
   orderAmount: number;
+  rebateBaseAmount?: number;
   channelId?: number;
   channelName?: string;
   channelType?: string;
@@ -461,6 +462,7 @@ export type FinanceInvoiceApplicationItem = {
   ledgerNo?: string;
   allocationId?: number;
   studentId?: number;
+  idCardNo?: string;
   studentNameSnapshot?: string;
   phoneSnapshot?: string;
   productNameSnapshot?: string;
@@ -893,6 +895,29 @@ export async function onlineRedFlushFinanceInvoiceApplication(id: number, payloa
 }) {
   const response = await apiClient.post<ApiResponse<FinanceInvoiceApplication>>(
     `/api/admin/finance/invoice-applications/${id}/online-red-flush`,
+    payload,
+  );
+  notifyBadgeCountsRefresh();
+  return response.data.data;
+}
+
+export async function reissueMyFinanceInvoiceApplication(id: number, payload: {
+  invoiceTitle: string;
+  titleType: string;
+  taxNo?: string;
+  personIdNo?: string;
+  invoiceType: string;
+  buyerMobile: string;
+  buyerEmail?: string;
+  buyerAddress?: string;
+  buyerPhone?: string;
+  buyerBankName?: string;
+  buyerBankAccount?: string;
+  reason: string;
+  remark?: string;
+}) {
+  const response = await apiClient.post<ApiResponse<FinanceInvoiceApplication>>(
+    `/api/admin/finance/my-invoices/${id}/reissue`,
     payload,
   );
   notifyBadgeCountsRefresh();

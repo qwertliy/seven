@@ -375,7 +375,7 @@ function ApprovalInstanceListPage() {
             <label className="prototype-filter-label">关键词</label>
             <Input
               allowClear
-              placeholder="审批标题 / 业务编号"
+              placeholder="审批编号 / 审批标题 / 业务编号"
               value={keyword}
               onChange={(event) => setKeyword(event.target.value)}
               onPressEnter={handleSearch}

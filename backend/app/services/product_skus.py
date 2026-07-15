@@ -10,6 +10,7 @@ from app.core.operation_audit import set_audit_content, set_audit_diff, set_audi
 from app.models.certificate import Certificate
 from app.models.product import CourseProduct, CourseProductSku, CourseSku, CourseSkuCertificate, EducationCourse
 from app.schemas.product import CourseSkuCreateRequest, CourseSkuUpdateRequest
+from app.services.code_generation import course_sku_code, ensure_unique_code, pending_code
 
 
 SKU_CATEGORIES = {
@@ -63,11 +64,6 @@ def normalize_text(value: str | None) -> str | None:
         return None
     normalized = value.strip()
     return normalized or None
-
-
-def normalize_code(value: str) -> str:
-    """Normalize a business code while preserving its readable format."""
-    return value.strip()
 
 
 def money_to_str(value: Decimal | float | None) -> str | None:
@@ -398,12 +394,8 @@ def create_sku(db: Session, payload: CourseSkuCreateRequest, operator_id: int | 
     """Create a SKU and its certificate associations."""
     validate_sku_payload(db, payload)
     certificates = ensure_certificates_exist(db, payload.certificate_ids)
-    sku_code = normalize_code(payload.sku_code)
-    exists = db.query(CourseSku.id).filter(CourseSku.sku_code == sku_code, CourseSku.is_deleted.is_(False)).first()
-    if exists:
-        raise AppError("PRODUCT-SKU-CODE-001", "SKU编码已存在", 400)
     item = CourseSku(
-        sku_code=sku_code,
+        sku_code=pending_code("SKU"),
         sku_name=payload.sku_name.strip(),
         category=payload.category,
         delivery_template=payload.delivery_template,
@@ -420,6 +412,7 @@ def create_sku(db: Session, payload: CourseSkuCreateRequest, operator_id: int | 
     )
     db.add(item)
     db.flush()
+    item.sku_code = ensure_unique_code(db, CourseSku, "sku_code", course_sku_code(item.id), item.id)
     _replace_sku_certificates(db, item.id, payload.certificate_ids, operator_id)
     _audit_sku(
         item,
@@ -443,16 +436,7 @@ def update_sku(db: Session, sku_id: int, payload: CourseSkuUpdateRequest, operat
         .filter(CourseSkuCertificate.sku_id == sku_id, Certificate.is_deleted.is_(False))
         .all()
     )
-    sku_code = normalize_code(payload.sku_code)
-    exists = (
-        db.query(CourseSku.id)
-        .filter(CourseSku.sku_code == sku_code, CourseSku.id != sku_id, CourseSku.is_deleted.is_(False))
-        .first()
-    )
-    if exists:
-        raise AppError("PRODUCT-SKU-CODE-001", "SKU编码已存在", 400)
     _ensure_removed_certificates_not_in_use(db, sku_id, set(payload.certificate_ids))
-    item.sku_code = sku_code
     item.sku_name = payload.sku_name.strip()
     item.category = payload.category
     item.delivery_template = payload.delivery_template

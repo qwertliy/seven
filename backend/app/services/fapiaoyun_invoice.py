@@ -259,6 +259,33 @@ def _fpy_preserve_request_serial_no(success: dict[str, Any], serial_no: str) -> 
     return normalized
 
 
+def _fpy_red_query_payload(
+    application: FinanceInvoiceApplication,
+    adjustment: FinanceInvoiceAdjustmentRecord,
+    red_application: FinanceInvoiceApplication | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """Return Fapiaoyun query conditions for one red invoice request."""
+    serial_no = (
+        str((red_application.external_serial_no if red_application else "") or adjustment.external_serial_no or adjustment.adjustment_no or "")
+        .strip()
+    )
+    snapshot = _subject_snapshot(application)
+    payload: dict[str, Any] = {
+        "sellerTaxpayerId": snapshot.get("sellerTaxNo") or application.tax_no,
+        "serialNo": serial_no,
+    }
+    red_invoice_no = str((red_application.invoice_no if red_application else "") or adjustment.adjustment_invoice_no or "").strip()
+    if red_invoice_no:
+        payload["invoiceNum"] = red_invoice_no
+    return serial_no, {key: value for key, value in payload.items() if value not in (None, "", [])}
+
+
+def _fpy_is_invoice_not_found_message(message: str | None) -> bool:
+    """Return whether one message says the queried invoice is not found."""
+    text = str(message or "")
+    return "发票不存在" in text or ("发票" in text and "不存在" in text)
+
+
 def _apply_fpy_red_invoice_result(
     red_application: FinanceInvoiceApplication,
     adjustment: FinanceInvoiceAdjustmentRecord,
@@ -677,13 +704,7 @@ def _call_sync_red_flush(
     if not adjustment.external_serial_no and not adjustment.adjustment_no:
         raise AppError("FAPIAOYUN-RED-QUERY-REQUEST-001", "红冲调整缺少流水号，无法查询", 400)
     request_id = _fpy_request_id()
-    serial_no = adjustment.external_serial_no or adjustment.adjustment_no
-    snapshot = _subject_snapshot(application)
-    payload = {
-        "sellerTaxpayerId": snapshot.get("sellerTaxNo") or application.tax_no,
-        "serialNo": serial_no,
-        "invoiceNum": application.invoice_no or None,
-    }
+    serial_no, payload = _fpy_red_query_payload(application, adjustment)
     external_record = _create_external_record(
         db,
         application,
@@ -745,13 +766,18 @@ def _call_sync_red_flush(
     except AppError as exc:
         has_accepted_serial_no = bool(adjustment.external_serial_no)
         is_red_result_failed = exc.code == "FAPIAOYUN-RED-RESULT-FAILED"
-        adjustment.external_status = "FAILED" if is_red_result_failed else ("PROCESSING" if has_accepted_serial_no or exc.code == "FAPIAOYUN-HTTP-001" else "FAILED")
+        is_temporary_not_found = has_accepted_serial_no and _fpy_is_invoice_not_found_message(exc.message)
+        adjustment.external_status = (
+            "FAILED"
+            if is_red_result_failed
+            else ("PROCESSING" if is_temporary_not_found or has_accepted_serial_no or exc.code == "FAPIAOYUN-HTTP-001" else "FAILED")
+        )
         adjustment.external_error_code = exc.code
-        adjustment.external_error_message = exc.message
+        adjustment.external_error_message = None if is_temporary_not_found else exc.message
         application.status = "PENDING_RED_FLUSH"
         application.red_flush_status = "PENDING_RED_FLUSH"
         application.external_error_code = exc.code
-        application.external_error_message = exc.message
+        application.external_error_message = None if is_temporary_not_found else exc.message
         application.exception_reason = exc.message if is_red_result_failed or not has_accepted_serial_no else None
         external_record.status = adjustment.external_status
         external_record.error_code = exc.code
@@ -779,9 +805,7 @@ def _call_sync_red_invoice_number(
     if red_application is None:
         raise AppError("FAPIAOYUN-RED-APPLICATION-404", "未找到红冲发票记录，无法回填红票号码", 404)
     request_id = _fpy_request_id()
-    serial_no = adjustment.external_serial_no or adjustment.adjustment_no
-    snapshot = _subject_snapshot(application)
-    payload = {"sellerTaxpayerId": snapshot.get("sellerTaxNo") or application.tax_no, "serialNo": serial_no, "invoiceNum": application.invoice_no or None}
+    serial_no, payload = _fpy_red_query_payload(application, adjustment, red_application)
     external_record = _create_external_record(
         db,
         red_application,
@@ -816,14 +840,17 @@ def _call_sync_red_invoice_number(
             external_record.status = "SUCCEEDED" if red_application.invoice_no else "PROCESSING"
         external_record.completed_at = _now()
     except AppError as exc:
-        external_record.status = "FAILED"
+        is_temporary_not_found = bool(adjustment.external_serial_no) and _fpy_is_invoice_not_found_message(exc.message)
+        external_record.status = "PROCESSING" if is_temporary_not_found else "FAILED"
         external_record.error_code = exc.code
         external_record.error_message = exc.message
         external_record.completed_at = _now()
-        red_application.external_error_code = exc.code
-        red_application.external_error_message = exc.message
-        adjustment.external_error_code = exc.code
-        adjustment.external_error_message = exc.message
+        red_application.external_status = "PROCESSING" if is_temporary_not_found else red_application.external_status
+        red_application.external_error_code = None if is_temporary_not_found else exc.code
+        red_application.external_error_message = None if is_temporary_not_found else exc.message
+        red_application.exception_reason = None if is_temporary_not_found else red_application.exception_reason
+        adjustment.external_error_code = None if is_temporary_not_found else exc.code
+        adjustment.external_error_message = None if is_temporary_not_found else exc.message
     red_application.updated_by = operator_id
     adjustment.updated_by = operator_id
     external_record.updated_by = operator_id

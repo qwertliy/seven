@@ -29,7 +29,7 @@ import {
   type StudentBasicProfilePayload,
   type StudentListItem,
 } from "@/api/students";
-import type { FileAsset } from "@/api/storage";
+import { sanitizeFileAssetForSubmit, sanitizeFileAssetsForSubmit, type FileAsset } from "@/api/storage";
 
 type ModalMode = "fill" | "view";
 
@@ -127,10 +127,23 @@ function renderFieldEditor(field: WorkMaterialTemplate["fields"][number], disabl
   if (field.fieldType === "RADIO") return <Radio.Group options={fieldOptions(field)} disabled={disabled} />;
   if (field.fieldType === "CHECKBOX") return <Checkbox.Group options={fieldOptions(field)} disabled={disabled} />;
   if (field.fieldType === "ADDRESS") return <CityCascader placeholder={placeholder} disabled={disabled} />;
-  if (field.fieldType === "FILE" || field.fieldType === "IMAGE") {
-    return <FileUploader bizType="education/fire-operator/material" maxCount={field.fieldType === "IMAGE" ? 5 : 10} disabled={disabled} buttonText={field.fieldType === "IMAGE" ? "上传图片" : "上传文件"} />;
-  }
   return <Input placeholder={placeholder} disabled={disabled} />;
+}
+
+function renderMaterialFieldEditor(field: WorkMaterialTemplate["fields"][number], disabled: boolean, previewOrderId?: number) {
+  if (field.fieldType === "FILE" || field.fieldType === "IMAGE") {
+    return (
+      <FileUploader
+        bizType="education/fire-operator/material"
+        maxCount={field.fieldType === "IMAGE" ? 5 : 10}
+        disabled={disabled}
+        buttonText={field.fieldType === "IMAGE" ? "上传图片" : "上传文件"}
+        previewBizType={previewOrderId ? "education/student-material" : undefined}
+        previewBizId={previewOrderId}
+      />
+    );
+  }
+  return renderFieldEditor(field, disabled);
 }
 
 function materialValueName(fieldId: number) {
@@ -138,7 +151,9 @@ function materialValueName(fieldId: number) {
 }
 
 function normalizeSubmissionValue(fieldType: string, value: unknown) {
-  if (fieldType === "FILE" || fieldType === "IMAGE") return { fileItems: Array.isArray(value) ? (value as Array<Record<string, unknown>>) : [] };
+  if (fieldType === "FILE" || fieldType === "IMAGE") {
+    return { fileItems: Array.isArray(value) ? sanitizeFileAssetsForSubmit(value as FileAsset[]) : [] };
+  }
   if (fieldType === "CHECKBOX") return { valueJson: Array.isArray(value) ? value : [] };
   if (fieldType === "ADDRESS") {
     const codes = normalizeRegionCodes(value) ?? [];
@@ -262,6 +277,7 @@ function profileFromRecord(record: LifecycleStudent | StudentListItem | COrderIt
 function BasicProfileTab({
   open,
   studentId,
+  previewOrderId,
   initialProfile,
   refreshToken,
   onProfileChange,
@@ -272,6 +288,7 @@ function BasicProfileTab({
 }: {
   open: boolean;
   studentId: number;
+  previewOrderId?: number;
   initialProfile: StudentBasicProfile | null;
   refreshToken: number;
   onProfileChange: (profile: StudentBasicProfile) => void;
@@ -465,6 +482,8 @@ function BasicProfileTab({
           value={toImageItems(frontFile)}
           accept="image/*"
           buttonText="上传身份证正面"
+          previewBizType={previewOrderId ? "education/student-material" : undefined}
+          previewBizId={previewOrderId}
           onChange={(files) => {
             markDraftTouched();
             setFrontFile(files[0] || null);
@@ -483,6 +502,8 @@ function BasicProfileTab({
           value={toImageItems(backFile)}
           accept="image/*"
           buttonText="上传身份证反面"
+          previewBizType={previewOrderId ? "education/student-material" : undefined}
+          previewBizId={previewOrderId}
           onChange={(files) => {
             markDraftTouched();
             setBackFile(files[0] || null);
@@ -527,6 +548,8 @@ function BasicProfileTab({
           value={toImageItems(educationCertificateFile)}
           accept="image/*"
           buttonText="上传学历证明"
+          previewBizType={previewOrderId ? "education/student-material" : undefined}
+          previewBizId={previewOrderId}
           onChange={(files) => {
             markDraftTouched();
             setEducationCertificateFile(files[0] || null);
@@ -588,6 +611,7 @@ function MaterialTab({
   const [form] = Form.useForm<MaterialValues>();
   const [loading, setLoading] = useState(false);
   const templateFields = template?.fields || [];
+  const previewOrderId = recordOrderId(record, source);
 
   useEffect(() => {
     if (!record) return;
@@ -684,7 +708,7 @@ function MaterialTab({
                   {field.isRequired ? <Tag color="blue">必填</Tag> : null}
                 </div>
                 <Form.Item name={materialValueName(field.fieldId)} rules={requiredRule(field)} className="mb-0" valuePropName={field.fieldType === "BOOLEAN" ? "checked" : "value"}>
-                  {renderFieldEditor(field, mode !== "fill")}
+                  {renderMaterialFieldEditor(field, mode !== "fill", previewOrderId)}
                 </Form.Item>
                 {field.customHelpText ? <div className="mt-2 text-xs text-slate-400">{field.customHelpText}</div> : null}
               </div>
@@ -750,11 +774,11 @@ function StudentMaterialModal({ open, mode, record, source = "lifecycle", flowTy
         nation: nextProfile.nation || undefined,
         householdRegion: nextProfile.householdRegion || null,
         idCardAddress: nextProfile.idCardAddress || undefined,
-        idCardFrontFile: nextProfile.idCardFrontFile || null,
-        idCardBackFile: nextProfile.idCardBackFile || null,
+        idCardFrontFile: sanitizeFileAssetForSubmit(nextProfile.idCardFrontFile),
+        idCardBackFile: sanitizeFileAssetForSubmit(nextProfile.idCardBackFile),
         schoolName: nextProfile.schoolName || undefined,
         graduationDate: nextProfile.graduationDate || undefined,
-        educationCertificateFile: nextProfile.educationCertificateFile || null,
+        educationCertificateFile: sanitizeFileAssetForSubmit(nextProfile.educationCertificateFile),
       };
       await saveStudentBasicProfile(studentId, payload);
       await reloadBasicProfile(studentId);
@@ -834,6 +858,7 @@ function StudentMaterialModal({ open, mode, record, source = "lifecycle", flowTy
                 <BasicProfileTab
                   open={open}
                   studentId={record ? ("studentId" in record ? record.studentId : record.id) : 0}
+                  previewOrderId={recordOrderId(record, source)}
                   initialProfile={profile}
                   refreshToken={profileRefreshToken}
                   onProfileChange={setProfile}

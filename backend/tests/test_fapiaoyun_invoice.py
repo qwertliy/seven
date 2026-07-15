@@ -22,6 +22,7 @@ from app.services.fapiaoyun_invoice import (
     execute_auto_issue,
     execute_auto_red_flush,
     handle_invoice_callback,
+    sync_red_flush_result,
     sync_red_invoice_number,
 )
 from app.services.fapiaoyun_invoice_client import FapiaoyunInvoiceClient
@@ -150,6 +151,7 @@ def test_fapiaoyun_issue_payload_uses_normal_line_property(monkeypatch) -> None:
 
         payload = captured["payload"]
         assert payload["lineProperty"] == "0"
+        assert payload["invoiceDetail"][0]["goodsName"] == "培训费"
         assert payload["invoiceDetail"][0]["lineProperty"] == "0"
     finally:
         db.close()
@@ -228,7 +230,7 @@ def test_fapiaoyun_red_invoice_detail_uses_negative_quantity() -> None:
                     {
                         "detailRowNo": 1,
                         "billSourceId": "1",
-                        "goodsName": "*非学历教育服务*培训费",
+                        "goodsName": "培训费",
                         "revenueCode": "3070201020000000000",
                         "specification": "培训费",
                         "units": "次",
@@ -377,7 +379,7 @@ def test_fapiaoyun_full_service_red_reason_uses_invoice_error_code() -> None:
                     {
                         "detailRowNo": 1,
                         "billSourceId": "1",
-                        "goodsName": "*非学历教育服务*培训费",
+                        "goodsName": "培训费",
                         "revenueCode": "3070201020000000000",
                         "quantity": "1",
                         "price": "7358.49",
@@ -442,7 +444,7 @@ def test_fapiaoyun_partial_service_red_reason_uses_service_stop_code() -> None:
                     {
                         "detailRowNo": 1,
                         "billSourceId": "1",
-                        "goodsName": "*非学历教育服务*培训费",
+                        "goodsName": "培训费",
                         "revenueCode": "3070201020000000000",
                         "quantity": "1",
                         "price": "7358.49",
@@ -508,7 +510,7 @@ def test_fapiaoyun_auto_red_flush_submits_documented_reason(monkeypatch) -> None
                     {
                         "detailRowNo": 1,
                         "billSourceId": "1",
-                        "goodsName": "*非学历教育服务*培训费",
+                        "goodsName": "培训费",
                         "revenueCode": "3070201020000000000",
                         "quantity": "1",
                         "price": "7358.49",
@@ -707,6 +709,7 @@ def test_fapiaoyun_sync_red_invoice_number_queries_and_fills_red_application(mon
 
         def fake_query(self, payload, request_id=None):
             assert payload["serialNo"] == "KPTZ202606230001"
+            assert "invoiceNum" not in payload
             return {
                 "success": True,
                 "status": True,
@@ -732,6 +735,155 @@ def test_fapiaoyun_sync_red_invoice_number_queries_and_fills_red_application(mon
         assert red_application.pdf_status == "PDF_READY"
         assert red_application.external_status == "SUCCEEDED"
         assert adjustment.adjustment_invoice_no == "25082254632985937920"
+    finally:
+        db.close()
+
+
+def test_fapiaoyun_sync_red_flush_does_not_query_by_blue_invoice_number(monkeypatch) -> None:
+    """Verify red-flush result queries do not mix the red serial with the blue invoice number."""
+    db = _make_db()
+    try:
+        application = FinanceInvoiceApplication(
+            application_no="KP202607120001",
+            request_id=1,
+            application_mode="SINGLE",
+            source_type="C_ORDER",
+            invoice_title="李广",
+            title_type="PERSONAL",
+            invoice_type="NORMAL",
+            invoice_amount=7800,
+            issued_amount=7800,
+            status="PENDING_RED_FLUSH",
+            invoice_no="25081919842717921280",
+            invoice_subject_snapshot={
+                "subjectName": "重庆瀚联教育科技有限公司",
+                "sellerTaxNo": "915001000000000000",
+                "drawer": "虚拟开票",
+                "goodsCode": "3070201020000000000",
+            },
+            is_deleted=False,
+        )
+        db.add(application)
+        db.flush()
+        adjustment = FinanceInvoiceAdjustmentRecord(
+            application_id=application.id,
+            adjustment_no="KPTZ202607120001",
+            adjustment_type="RED_FLUSH",
+            amount=7800,
+            original_invoice_no=application.invoice_no,
+            status="PENDING",
+            external_serial_no="KPTZ202607120001",
+            external_status="PROCESSING",
+            is_deleted=False,
+        )
+        db.add(adjustment)
+        db.commit()
+
+        def fake_query(self, payload, request_id=None):
+            assert payload == {
+                "sellerTaxpayerId": "915001000000000000",
+                "serialNo": "KPTZ202607120001",
+            }
+            return {"success": False, "status": False, "errorCode": "FPY-404", "message": "发票不存在"}
+
+        monkeypatch.setattr("app.services.fapiaoyun_invoice_client.FapiaoyunInvoiceClient.query_invoice", fake_query)
+
+        record = sync_red_flush_result(db, application, adjustment, operator_id=1)
+
+        db.refresh(application)
+        db.refresh(adjustment)
+        assert record.status == "PROCESSING"
+        assert adjustment.external_status == "PROCESSING"
+        assert adjustment.external_error_message is None
+        assert application.external_error_message is None
+        assert application.status == "PENDING_RED_FLUSH"
+    finally:
+        db.close()
+
+
+def test_fapiaoyun_sync_red_invoice_number_uses_red_invoice_number_when_present(monkeypatch) -> None:
+    """Verify red invoice queries use the red invoice number instead of the original blue number."""
+    db = _make_db()
+    try:
+        application = FinanceInvoiceApplication(
+            application_no="KP202607120002",
+            request_id=1,
+            application_mode="SINGLE",
+            source_type="C_ORDER",
+            invoice_title="李广",
+            title_type="PERSONAL",
+            invoice_type="NORMAL",
+            invoice_amount=7800,
+            issued_amount=7800,
+            status="RED_FLUSHED",
+            invoice_no="25081919842717921280",
+            invoice_subject_snapshot={
+                "subjectName": "重庆瀚联教育科技有限公司",
+                "sellerTaxNo": "915001000000000000",
+                "goodsCode": "3070201020000000000",
+            },
+            is_deleted=False,
+        )
+        db.add(application)
+        db.flush()
+        adjustment = FinanceInvoiceAdjustmentRecord(
+            application_id=application.id,
+            adjustment_no="KPTZ202607120002",
+            adjustment_type="RED_FLUSH",
+            amount=7800,
+            original_invoice_no=application.invoice_no,
+            adjustment_invoice_no="25082254632985937920",
+            status="DONE",
+            external_serial_no="KPTZ202607120002",
+            external_status="SUCCEEDED",
+            is_deleted=False,
+        )
+        db.add(adjustment)
+        db.flush()
+        red_application = FinanceInvoiceApplication(
+            application_no="KPHC202607120002",
+            request_id=1,
+            application_mode="RED_FLUSH",
+            source_type="RED_FLUSH",
+            source_table="finance_invoice_adjustment_records",
+            source_id=adjustment.id,
+            source_no=adjustment.adjustment_no,
+            invoice_title="李广",
+            title_type="PERSONAL",
+            invoice_type="NORMAL",
+            invoice_amount=-7800,
+            issued_amount=-7800,
+            status="RED_FLUSHED",
+            invoice_no="25082254632985937920",
+            external_platform="FAPIAOYUN",
+            external_serial_no="KPTZ202607120002",
+            external_status="SUCCEEDED",
+            is_deleted=False,
+        )
+        db.add(red_application)
+        db.commit()
+
+        def fake_query(self, payload, request_id=None):
+            assert payload["invoiceNum"] == "25082254632985937920"
+            assert payload["invoiceNum"] != application.invoice_no
+            return {
+                "success": True,
+                "status": True,
+                "decodedData": {
+                    "invoiceList": [{
+                        "serialNo": "KPTZ202607120002",
+                        "invoiceStatus": "0",
+                        "invoiceNum": "25082254632985937920",
+                        "invoiceFileUrl": "https://api-dev.piaozone.com/doc/free/fileInfo/preview/red",
+                    }]
+                },
+            }
+
+        monkeypatch.setattr("app.services.fapiaoyun_invoice_client.FapiaoyunInvoiceClient.query_invoice", fake_query)
+
+        record = sync_red_invoice_number(db, application, adjustment, operator_id=1)
+
+        assert record.status == "SUCCEEDED"
     finally:
         db.close()
 

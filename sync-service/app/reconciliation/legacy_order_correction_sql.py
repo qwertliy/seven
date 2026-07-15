@@ -2,12 +2,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 
 
 ORDER_TYPE_LABELS = {
     "FREE_SERVICE": "免费服务",
     "SERVICE_FIRST": "先服务后收费",
 }
+APPRAISAL_FEE_AMOUNT = Decimal("295.00")
 
 
 @dataclass(frozen=True)
@@ -18,6 +20,8 @@ class LegacyOrderCorrectionSqlOptions:
     order_type: str
     operator_id: int = 1
     reason: str | None = None
+    deal_amount: Decimal | str | int | float | None = None
+    include_appraisal_fee: bool = True
 
 
 def generate_legacy_order_correction_sql(options: LegacyOrderCorrectionSqlOptions) -> str:
@@ -26,10 +30,18 @@ def generate_legacy_order_correction_sql(options: LegacyOrderCorrectionSqlOption
     order_type = _normalize_order_type(options.order_type)
     operator_id = int(options.operator_id)
     reason = _normalize_reason(options.reason, order_type)
+    deal_amount = _normalize_amount(options.deal_amount)
+    include_appraisal_fee = bool(options.include_appraisal_fee)
     if order_type == "FREE_SERVICE":
         return _free_service_sql(order_no=order_no, operator_id=operator_id, reason=reason)
     if order_type == "SERVICE_FIRST":
-        return _service_first_sql(order_no=order_no, operator_id=operator_id, reason=reason)
+        return _service_first_sql(
+            order_no=order_no,
+            operator_id=operator_id,
+            reason=reason,
+            deal_amount=deal_amount,
+            include_appraisal_fee=include_appraisal_fee,
+        )
     raise ValueError(f"Unsupported order type: {order_type}")
 
 
@@ -67,17 +79,61 @@ def _normalize_reason(reason: str | None, order_type: str) -> str:
     return f"旧系统迁移订单状态纠正：{ORDER_TYPE_LABELS[order_type]}"
 
 
+def _normalize_amount(value: Decimal | str | int | float | None) -> Decimal | None:
+    """Return a normalized positive money amount, or None when not provided."""
+    if value is None or value == "":
+        return None
+    try:
+        amount = Decimal(str(value)).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError) as exc:
+        raise ValueError(f"成交金额格式不正确：{value}") from exc
+    if amount <= 0:
+        raise ValueError("成交金额必须大于 0")
+    return amount
+
+
 def _sql_literal(value: str) -> str:
     """Return a safe PostgreSQL string literal."""
     return "'" + value.replace("'", "''") + "'"
 
 
-def _sql_header(order_no: str, order_type: str, reason: str) -> str:
+def _sql_decimal(value: Decimal | None) -> str:
+    """Return a PostgreSQL numeric literal."""
+    if value is None:
+        return "NULL::NUMERIC(18, 2)"
+    return f"{value:.2f}::NUMERIC(18, 2)"
+
+
+def _sql_bool(value: bool) -> str:
+    """Return a PostgreSQL boolean literal."""
+    return "TRUE" if value else "FALSE"
+
+
+def _sql_header(
+    order_no: str,
+    order_type: str,
+    reason: str,
+    *,
+    deal_amount: Decimal | None = None,
+    include_appraisal_fee: bool | None = None,
+) -> str:
     """Return the common SQL file header."""
+    deal_amount_line = f"-- 成交金额：{deal_amount:.2f}\n" if deal_amount is not None else ""
+    appraisal_line = (
+        f"-- 生成鉴定费明细：{'是' if include_appraisal_fee else '否'}\n"
+        if include_appraisal_fee is not None
+        else ""
+    )
+    fee_item_line = (
+        f"-- 默认费用项：培训费；鉴定费金额默认 {APPRAISAL_FEE_AMOUNT:.2f} 元，可通过参数关闭鉴定费明细\n"
+        if order_type == "SERVICE_FIRST"
+        else "-- 默认费用项：免费服务会关闭本工具生成的默认纠正费用项明细\n"
+    )
     return f"""-- 旧系统迁移订单状态纠正 SQL
 -- 生成时间：{datetime.now():%Y-%m-%d %H:%M:%S}
 -- 订单号：{order_no}
 -- 订单类型：{ORDER_TYPE_LABELS[order_type]} ({order_type})
+{deal_amount_line}{appraisal_line}{fee_item_line}
 -- 修正原因：{reason}
 -- 执行方式：psql -v ON_ERROR_STOP=1 -f <this.sql>
 """
@@ -137,6 +193,8 @@ WHERE fr.source_table = 'c_orders'
 UPDATE c_orders co
 SET amount = 0,
     paid_amount = 0,
+    revenue_amount = 0,
+    commission_base_amount = 0,
     receivable_amount = 0,
     unpaid_amount = 0,
     payment_status = 'FREE_SERVICE',
@@ -156,11 +214,26 @@ SET amount = 0,
 FROM tmp_legacy_order_correction_target target
 WHERE co.id = target.id;
 
+UPDATE c_order_fee_items fi
+SET is_deleted = TRUE,
+    updated_by = {operator_id},
+    updated_at = NOW(),
+    remark = CONCAT_WS('；', NULLIF(fi.remark, ''), '旧系统迁移订单纠正为免费服务，关闭默认纠正费用项明细')
+FROM tmp_legacy_order_correction_target target
+WHERE fi.order_id = target.id
+  AND COALESCE(fi.is_deleted, FALSE) = FALSE
+  AND fi.component_code IN (
+      'LEGACYCORRECTCOURSE' || target.id::TEXT,
+      'LEGACYCORRECTAPPRAISAL' || target.id::TEXT
+  );
+
 SELECT
     co.id,
     co.order_no,
     co.amount,
     co.paid_amount,
+    co.revenue_amount,
+    co.commission_base_amount,
     co.receivable_amount,
     co.unpaid_amount,
     co.payment_status,
@@ -176,12 +249,28 @@ COMMIT;
     )
 
 
-def _service_first_sql(*, order_no: str, operator_id: int, reason: str) -> str:
+def _service_first_sql(
+    *,
+    order_no: str,
+    operator_id: int,
+    reason: str,
+    deal_amount: Decimal | None,
+    include_appraisal_fee: bool,
+) -> str:
     """Generate SQL that marks one migrated order as approved service-first."""
     order_no_literal = _sql_literal(order_no)
     reason_literal = _sql_literal(reason)
+    deal_amount_literal = _sql_decimal(deal_amount)
+    include_appraisal_fee_literal = _sql_bool(include_appraisal_fee)
+    appraisal_fee_literal = _sql_decimal(APPRAISAL_FEE_AMOUNT)
     return (
-        _sql_header(order_no, "SERVICE_FIRST", reason)
+        _sql_header(
+            order_no,
+            "SERVICE_FIRST",
+            reason,
+            deal_amount=deal_amount,
+            include_appraisal_fee=include_appraisal_fee,
+        )
         + f"""
 BEGIN;
 SET LOCAL client_min_messages = warning;
@@ -207,7 +296,7 @@ BEGIN
         RAISE EXCEPTION '订单号匹配到多条订单：%', {order_no_literal};
     END IF;
 
-    SELECT COALESCE(amount, 0), COALESCE(paid_amount, 0)
+    SELECT COALESCE({deal_amount_literal}, COALESCE(amount, 0)), COALESCE(paid_amount, 0)
     INTO target_amount, target_paid_amount
     FROM tmp_legacy_order_correction_target
     LIMIT 1;
@@ -230,8 +319,9 @@ WHERE po.order_id = o.id
   AND po.status IN ('INIT', 'QR_CREATED', 'WAIT_PAY');
 
 UPDATE c_orders co
-SET receivable_amount = co.amount,
-    unpaid_amount = GREATEST(COALESCE(co.amount, 0) - COALESCE(co.paid_amount, 0), 0),
+SET amount = COALESCE({deal_amount_literal}, COALESCE(co.amount, 0)),
+    receivable_amount = COALESCE({deal_amount_literal}, COALESCE(co.amount, 0)),
+    unpaid_amount = GREATEST(COALESCE({deal_amount_literal}, COALESCE(co.amount, 0)) - COALESCE(co.paid_amount, 0), 0),
     payment_status = CASE
         WHEN COALESCE(co.paid_amount, 0) <= 0 THEN 'UNPAID'
         ELSE 'PARTIAL'
@@ -250,6 +340,253 @@ SET receivable_amount = co.amount,
     remark = CONCAT_WS('；', NULLIF(co.remark, ''), {reason_literal})
 FROM tmp_legacy_order_correction_target target
 WHERE co.id = target.id;
+
+UPDATE c_order_fee_items fi
+SET is_deleted = TRUE,
+    updated_by = {operator_id},
+    updated_at = NOW(),
+    remark = CONCAT_WS('；', NULLIF(fi.remark, ''), '旧系统迁移订单纠正生成费用项明细，关闭历史回填默认培训费')
+FROM tmp_legacy_order_correction_target target
+WHERE fi.order_id = target.id
+  AND COALESCE(fi.is_deleted, FALSE) = FALSE
+  AND fi.component_code LIKE 'OF%'
+  AND fi.component_type = 'COURSE_FEE'
+  AND fi.component_name = '培训费'
+  AND fi.snapshot_json ->> 'source' = 'historicalBackfill';
+
+WITH target AS (
+    SELECT
+        co.id AS order_id,
+        co.product_id,
+        co.owner_id,
+        COALESCE(co.amount, 0) AS deal_amount,
+        COALESCE(co.paid_amount, 0) AS paid_amount
+    FROM c_orders co
+    JOIN tmp_legacy_order_correction_target t ON t.id = co.id
+),
+amounts AS (
+    SELECT
+        target.*,
+        CASE
+            WHEN {include_appraisal_fee_literal} THEN LEAST({appraisal_fee_literal}, target.deal_amount)
+            ELSE 0::NUMERIC(18, 2)
+        END AS appraisal_amount
+    FROM target
+),
+split_amounts AS (
+    SELECT
+        amounts.*,
+        GREATEST(amounts.deal_amount - amounts.appraisal_amount, 0) AS training_amount
+    FROM amounts
+),
+candidate_fee_items AS (
+    SELECT
+        order_id,
+        product_id,
+        owner_id,
+        'LEGACYCORRECTCOURSE' || order_id::TEXT AS component_code,
+        '培训费' AS component_name,
+        'COURSE_FEE' AS component_type,
+        training_amount AS amount,
+        LEAST(paid_amount, training_amount) AS paid_amount,
+        TRUE AS revenue_included,
+        TRUE AS commission_included,
+        TRUE AS refundable,
+        FALSE AS payable_required,
+        'NONE' AS payable_type,
+        'NONE' AS payable_status,
+        1 AS payout_limit,
+        JSONB_BUILD_OBJECT(
+            'source', 'legacyOrderCorrection',
+            'orderType', 'SERVICE_FIRST',
+            'componentName', '培训费',
+            'dealAmount', deal_amount,
+            'includeAppraisalFee', {include_appraisal_fee_literal}
+        ) AS snapshot_json
+    FROM split_amounts
+    WHERE training_amount > 0
+    UNION ALL
+    SELECT
+        order_id,
+        product_id,
+        owner_id,
+        'LEGACYCORRECTAPPRAISAL' || order_id::TEXT AS component_code,
+        '鉴定费' AS component_name,
+        'APPRAISAL_FEE' AS component_type,
+        appraisal_amount AS amount,
+        LEAST(GREATEST(paid_amount - training_amount, 0), appraisal_amount) AS paid_amount,
+        FALSE AS revenue_included,
+        FALSE AS commission_included,
+        TRUE AS refundable,
+        TRUE AS payable_required,
+        'APPRAISAL_FEE' AS payable_type,
+        'PENDING' AS payable_status,
+        1 AS payout_limit,
+        JSONB_BUILD_OBJECT(
+            'source', 'legacyOrderCorrection',
+            'orderType', 'SERVICE_FIRST',
+            'componentName', '鉴定费',
+            'dealAmount', deal_amount,
+            'defaultAppraisalFeeAmount', {appraisal_fee_literal},
+            'includeAppraisalFee', {include_appraisal_fee_literal}
+        ) AS snapshot_json
+    FROM split_amounts
+    WHERE appraisal_amount > 0
+),
+existing_fee_items AS (
+    SELECT DISTINCT ON (fi.component_code)
+        fi.id,
+        fi.component_code
+    FROM c_order_fee_items fi
+    JOIN target ON target.order_id = fi.order_id
+    WHERE fi.component_code IN (
+        'LEGACYCORRECTCOURSE' || target.order_id::TEXT,
+        'LEGACYCORRECTAPPRAISAL' || target.order_id::TEXT
+    )
+    ORDER BY fi.component_code, COALESCE(fi.is_deleted, FALSE), fi.id DESC
+),
+disabled AS (
+    UPDATE c_order_fee_items fi
+    SET is_deleted = TRUE,
+        updated_by = {operator_id},
+        updated_at = NOW(),
+        remark = CONCAT_WS('；', NULLIF(fi.remark, ''), '旧系统迁移订单纠正费用项明细重算后关闭')
+    FROM target
+    WHERE fi.order_id = target.order_id
+      AND fi.component_code IN (
+          'LEGACYCORRECTCOURSE' || target.order_id::TEXT,
+          'LEGACYCORRECTAPPRAISAL' || target.order_id::TEXT
+      )
+      AND (
+          NOT EXISTS (
+              SELECT 1
+              FROM candidate_fee_items candidate
+              WHERE candidate.component_code = fi.component_code
+          )
+          OR NOT EXISTS (
+              SELECT 1
+              FROM existing_fee_items existing
+              WHERE existing.id = fi.id
+          )
+      )
+    RETURNING fi.id
+),
+updated AS (
+    UPDATE c_order_fee_items fi
+    SET product_id = candidate.product_id,
+        source_component_id = NULL,
+        component_name = candidate.component_name,
+        component_type = candidate.component_type,
+        amount = candidate.amount,
+        paid_amount = candidate.paid_amount,
+        refunded_amount = 0,
+        revenue_included = candidate.revenue_included,
+        commission_included = candidate.commission_included,
+        refundable = candidate.refundable,
+        payable_required = candidate.payable_required,
+        payable_type = candidate.payable_type,
+        payable_status = candidate.payable_status,
+        payable_biz_type = NULL,
+        payable_biz_id = NULL,
+        payout_limit = candidate.payout_limit,
+        payout_count = 0,
+        payout_status = 'NONE',
+        last_appraisal_application_id = NULL,
+        last_paid_at = NULL,
+        payee_type = NULL,
+        payee_id = NULL,
+        payee_name = NULL,
+        payee_snapshot = NULL,
+        snapshot_json = candidate.snapshot_json,
+        owner_id = candidate.owner_id,
+        is_deleted = FALSE,
+        updated_by = {operator_id},
+        updated_at = NOW(),
+        remark = {reason_literal}
+    FROM candidate_fee_items candidate
+    JOIN existing_fee_items existing ON existing.component_code = candidate.component_code
+    WHERE fi.id = existing.id
+    RETURNING fi.component_code
+)
+INSERT INTO c_order_fee_items (
+    order_id,
+    product_id,
+    source_component_id,
+    component_code,
+    component_name,
+    component_type,
+    amount,
+    paid_amount,
+    refunded_amount,
+    revenue_included,
+    commission_included,
+    refundable,
+    payable_required,
+    payable_type,
+    payable_status,
+    payout_limit,
+    payout_count,
+    payout_status,
+    owner_id,
+    snapshot_json,
+    is_deleted,
+    created_by,
+    updated_by,
+    remark,
+    created_at,
+    updated_at
+)
+SELECT
+    candidate.order_id,
+    candidate.product_id,
+    NULL,
+    candidate.component_code,
+    candidate.component_name,
+    candidate.component_type,
+    candidate.amount,
+    candidate.paid_amount,
+    0,
+    candidate.revenue_included,
+    candidate.commission_included,
+    candidate.refundable,
+    candidate.payable_required,
+    candidate.payable_type,
+    candidate.payable_status,
+    candidate.payout_limit,
+    0,
+    'NONE',
+    candidate.owner_id,
+    candidate.snapshot_json,
+    FALSE,
+    {operator_id},
+    {operator_id},
+    {reason_literal},
+    NOW(),
+    NOW()
+FROM candidate_fee_items candidate
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM existing_fee_items existing
+    WHERE existing.component_code = candidate.component_code
+);
+
+WITH fee_stats AS (
+    SELECT
+        order_id,
+        COALESCE(SUM(CASE WHEN revenue_included THEN amount ELSE 0 END), 0) AS revenue_amount,
+        COALESCE(SUM(CASE WHEN commission_included THEN amount ELSE 0 END), 0) AS commission_base_amount
+    FROM c_order_fee_items
+    WHERE order_id IN (SELECT id FROM tmp_legacy_order_correction_target)
+      AND COALESCE(is_deleted, FALSE) = FALSE
+    GROUP BY order_id
+)
+UPDATE c_orders co
+SET revenue_amount = COALESCE(fee_stats.revenue_amount, 0),
+    commission_base_amount = COALESCE(fee_stats.commission_base_amount, 0),
+    updated_by = {operator_id},
+    updated_at = NOW()
+FROM fee_stats
+WHERE co.id = fee_stats.order_id;
 
 WITH target AS (
     SELECT co.*
@@ -425,6 +762,8 @@ SELECT
     co.order_no,
     co.amount,
     co.paid_amount,
+    co.revenue_amount,
+    co.commission_base_amount,
     co.receivable_amount,
     co.unpaid_amount,
     co.payment_status,
@@ -436,13 +775,50 @@ SELECT
     fr.total_amount AS receivable_total_amount,
     fr.received_amount AS receivable_received_amount,
     fr.outstanding_amount AS receivable_outstanding_amount,
-    fr.status AS receivable_status
+    fr.status AS receivable_status,
+    COALESCE(
+        JSONB_AGG(
+            JSONB_BUILD_OBJECT(
+                'componentCode', fi.component_code,
+                'componentName', fi.component_name,
+                'componentType', fi.component_type,
+                'amount', fi.amount,
+                'paidAmount', fi.paid_amount,
+                'payableRequired', fi.payable_required,
+                'payableStatus', fi.payable_status
+            )
+            ORDER BY fi.id
+        ) FILTER (WHERE fi.id IS NOT NULL),
+        '[]'::JSONB
+    ) AS fee_items
 FROM c_orders co
 JOIN tmp_legacy_order_correction_target target ON target.id = co.id
 LEFT JOIN finance_receivables fr
     ON fr.source_table = 'c_orders'
    AND fr.source_id = co.id
-   AND COALESCE(fr.is_deleted, FALSE) = FALSE;
+   AND COALESCE(fr.is_deleted, FALSE) = FALSE
+LEFT JOIN c_order_fee_items fi
+    ON fi.order_id = co.id
+   AND COALESCE(fi.is_deleted, FALSE) = FALSE
+GROUP BY
+    co.id,
+    co.order_no,
+    co.amount,
+    co.paid_amount,
+    co.revenue_amount,
+    co.commission_base_amount,
+    co.receivable_amount,
+    co.unpaid_amount,
+    co.payment_status,
+    co.status,
+    co.service_first,
+    co.service_first_approval_status,
+    co.service_first_approved_at,
+    fr.receivable_no,
+    fr.total_amount,
+    fr.received_amount,
+    fr.outstanding_amount,
+    fr.status;
 
 COMMIT;
 """

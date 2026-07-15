@@ -68,6 +68,11 @@ def course_product_code(
     return compact_code("TC", sequence_segment(item_id))
 
 
+def course_sku_code(item_id: int) -> str:
+    """Generate fixed-length product SKU code: SKU + 6-digit id."""
+    return compact_code("SKU", sequence_segment(item_id))
+
+
 def course_product_fee_component_code(item_id: int) -> str:
     """Generate fixed-length product fee component code: FJ + 6-digit id."""
     return compact_code("FJ", sequence_segment(item_id))

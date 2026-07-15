@@ -392,7 +392,7 @@ function buildApprovalRecordRows(detail: ApprovalPrintDetailData) {
     .filter((log) => log.action && !["SUBMIT", "APPROVE", "REJECT"].includes(log.action))
     .forEach((log) => {
       rows.push({
-        action: ACTION_LABELS[log.action] || log.action,
+        action: log.actionLabel || ACTION_LABELS[log.action] || log.action,
         content: `${log.operatorName || "\u7cfb\u7edf"} / ${log.comment || STATUS_LABELS[log.toStatus || ""] || "-"} / ${formatDateTime(log.createdAt)}`,
       });
     });
@@ -708,24 +708,44 @@ function sanitizeApprovalDownloadName(value: string) {
 }
 
 /**
- * Download one approval instance detail as an offline HTML file.
+ * Download one approval instance detail as a PDF file.
  */
-export function downloadApprovalInstance(detail: ApprovalPrintDetailData) {
+export async function downloadApprovalInstance(detail: ApprovalPrintDetailData) {
   const { instance } = detail;
   const title = approvalBizTypeLabel(instance);
   const approvalNo = instance.instanceNo || instance.bizCode || String(instance.id);
   const filename = sanitizeApprovalDownloadName(
-    `${title}-${approvalNo || "审批详情"}.html`,
+    `${title}-${approvalNo || "审批详情"}.pdf`,
   );
   const html = buildPrintHtml(detail, { autoPrint: false });
-  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  const container = document.createElement("div");
+  container.style.position = "fixed";
+  container.style.left = "-10000px";
+  container.style.top = "0";
+  container.style.width = "190mm";
+  container.style.background = "#ffffff";
+  container.innerHTML = html;
+  document.body.appendChild(container);
+  const page = container.querySelector<HTMLElement>(".page");
+  const source = page || container;
+  source.style.width = "190mm";
+  source.style.minHeight = "auto";
+  source.style.margin = "0";
+  source.style.boxShadow = "none";
+  try {
+    const { default: html2pdf } = await import("html2pdf.js");
+    await html2pdf()
+      .set({
+        margin: [12, 10, 12, 10],
+        filename,
+        image: { type: "jpeg", quality: 0.98 },
+        html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff" },
+        jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+        pagebreak: { mode: ["css", "legacy"] },
+      })
+      .from(source)
+      .save();
+  } finally {
+    document.body.removeChild(container);
+  }
 }
-

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button, Descriptions, Drawer, Empty, Form, Input, InputNumber, Modal, Space, Tag, message } from "antd";
+import { ShoppingCart } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import {
   fetchCDealDetail,
@@ -15,6 +16,7 @@ import {
   type COrderItem,
   type COrderProductChangeRelationSummary,
   type COrderProductChangeApplication,
+  type COrderSkuItem,
   type COrderStudentReplacementSummary,
   type FinanceFundLedgerItem,
   type FinanceReceivableItem,
@@ -24,6 +26,7 @@ import ApprovalDetailDrawer from "@/components/approval/ApprovalDetailDrawer";
 import PermissionControl from "@/components/auth/PermissionControl";
 import FundLedgerExactSearch from "@/components/finance/FundLedgerExactSearch";
 import UserProfilePopover from "@/components/UserProfilePopover";
+import StudentSkuPurchaseModal from "@/components/StudentSkuPurchaseModal";
 import {
   DELIVERY_TEMPLATE_LABELS,
   PRODUCT_TYPE_LABELS,
@@ -41,7 +44,7 @@ import OrderApprovalHistoryDrawer from "@/pages/crm/components/OrderApprovalHist
 import COrderFundLedgerApprovalModal from "@/pages/crm/components/COrderFundLedgerApprovalModal";
 import SignInitiationModal from "@/pages/crm/CContractListPage/SignInitiationModal";
 import { dateTimeOrDash, enumLabel, fixedEnumLabels, textOrDash } from "../../cCrmShared";
-import { canCancelCOrder, canShowCOrderOnlinePay, canStartCOrderContractSign } from "../../cOrderActions";
+import { canCancelCOrder, canLinkCOrderReceivable, canShowCOrderOnlinePay, canStartCOrderContractSign } from "../../cOrderActions";
 
 type LabelMap = Record<string, string>;
 
@@ -58,6 +61,18 @@ function labelOf(labels: LabelMap, value?: string) {
   return labels[value] ?? value;
 }
 
+function orderSkuEntitlementLabel(status?: string) {
+  if (status === "ACTIVE") return "已开通";
+  if (status === "CLOSED") return "已关闭";
+  return "待开通";
+}
+
+function orderSkuEntitlementColor(status?: string) {
+  if (status === "ACTIVE") return "green";
+  if (status === "CLOSED") return "default";
+  return "blue";
+}
+
 function productChangeStatusVariant(status?: string) {
   if (status === "APPLIED") return "success" as const;
   if (status === "FAILED" || status === "APPROVAL_REJECTED" || status === "CANCELLED") return "danger" as const;
@@ -71,18 +86,34 @@ function productChangeExtraPaymentLabel(item: COrderProductChangeApplication) {
 
 const HIDDEN_PRODUCT_CHANGE_STATUSES = new Set(["APPROVAL_REJECTED"]);
 const PRODUCT_CHANGE_EXTRA_PAYMENT_STATUSES = new Set(["PENDING_EXTRA_PAYMENT", "EXTRA_PAYMENT_PENDING_CONFIRM"]);
+const CANCELLED_ORDER_STATUSES = new Set(["CANCELLED", "CANCELED"]);
 
 function canLinkTailPaymentOrder(order?: COrderItem | null) {
-  // Partial orders, including deposit-paid orders, use tail-payment linking.
-  const amount = Number(order?.amount || 0);
-  const paidAmount = Number(order?.paidAmount || 0);
-  const unpaidAmount = Number(order?.unpaidAmount ?? Math.max(amount - paidAmount, 0));
-  return Boolean(
-    order &&
-      order.status === "PARTIAL_PAID" &&
-      paidAmount > 0 &&
-      unpaidAmount > 0,
-  );
+  return canLinkCOrderReceivable(order);
+}
+
+function orderWithRelatedSkuPurchases(response: {
+  order: COrderItem;
+  relatedSkuPurchaseItems?: COrderSkuItem[];
+}) {
+  return {
+    ...response.order,
+    relatedSkuPurchaseItems: response.relatedSkuPurchaseItems || response.order.relatedSkuPurchaseItems || [],
+  };
+}
+
+function canOperateRelatedSkuPurchase(sku: COrderSkuItem) {
+  if (!sku.purchaseOrderId) return false;
+  if (sku.purchasePaymentStatus === "PAID" || sku.purchasePaymentStatus === "FREE_SERVICE") return false;
+  if (CANCELLED_ORDER_STATUSES.has(sku.purchaseOrderStatus || "")) return false;
+  if (CANCELLED_ORDER_STATUSES.has(sku.purchasePaymentStatus || "")) return false;
+  return true;
+}
+
+function isVisibleRelatedSkuPurchase(sku: COrderSkuItem) {
+  if (CANCELLED_ORDER_STATUSES.has(sku.purchaseOrderStatus || "")) return false;
+  if (CANCELLED_ORDER_STATUSES.has(sku.purchasePaymentStatus || "")) return false;
+  return true;
 }
 
 /**
@@ -124,8 +155,14 @@ function COrderDetailDrawer({
   const [selectedTailLedger, setSelectedTailLedger] = useState<FinanceFundLedgerItem | null>(null);
   const [tailConfirming, setTailConfirming] = useState(false);
   const [fundLedgerApprovalOpen, setFundLedgerApprovalOpen] = useState(false);
+  const [skuPurchaseOpen, setSkuPurchaseOpen] = useState(false);
   const [tailForm] = Form.useForm<{ settledAmount?: number; remark?: string }>();
   const product = detailOrder?.productDetail;
+  const orderSkuItems = detailOrder?.skuItems ?? [];
+  const relatedSkuPurchaseItems = (detailOrder?.relatedSkuPurchaseItems ?? []).filter(isVisibleRelatedSkuPurchase);
+  const skuDetailCount = detailOrder?.sourceType === "SKU_SINGLE_PURCHASE"
+    ? orderSkuItems.length
+    : (product?.skuItems?.length ?? 0) + relatedSkuPurchaseItems.length;
   const visibleProductChangeApplications = productChangeApplications.filter((item) => !HIDDEN_PRODUCT_CHANGE_STATUSES.has(item.changeStatus));
   const hasProductChangeExtraPayment = visibleProductChangeApplications.some((item) => PRODUCT_CHANGE_EXTRA_PAYMENT_STATUSES.has(item.changeStatus));
   const canLinkTailPayment = canLinkTailPaymentOrder(detailOrder);
@@ -138,6 +175,16 @@ function COrderDetailDrawer({
   const hasRefundHistory = Number(detailOrder?.refundedAmount || 0) > 0 || detailOrder?.refundStatus === "REFUNDED" || detailOrder?.refundStatus === "PARTIAL_REFUNDED";
   const hasSupplier = Boolean(detailOrder?.supplierId);
   const hasContract = Boolean(detailOrder?.contractId || detailOrder?.contractNo);
+
+  async function refreshDetailOrder() {
+    if (!detailOrder?.id) return;
+    const response = await fetchCDealDetail(detailOrder.id);
+    setDetailOrder(orderWithRelatedSkuPurchases(response));
+    setFeeItems(response.feeItems || response.order.feeItems || []);
+    setAdvancePaymentOrders(response.advancePayments || response.advancePaymentOrders || []);
+    setStudentReplacement(response.studentReplacement || null);
+    setProductChangeRelation(response.productChangeRelation || null);
+  }
 
   useEffect(() => {
     if (!open || !order?.id) {
@@ -159,7 +206,7 @@ function COrderDetailDrawer({
     ])
       .then(([response, productChangeResponse]) => {
         if (!active) return;
-        setDetailOrder(response.order);
+        setDetailOrder(orderWithRelatedSkuPurchases(response));
         setFeeItems(response.feeItems || response.order.feeItems || []);
         setAdvancePaymentOrders(response.advancePayments || response.advancePaymentOrders || []);
         setStudentReplacement(response.studentReplacement || null);
@@ -187,7 +234,7 @@ function COrderDetailDrawer({
       if (!detailOrder?.id) return;
       void fetchCDealDetail(detailOrder.id)
         .then((response) => {
-          setDetailOrder(response.order);
+          setDetailOrder(orderWithRelatedSkuPurchases(response));
           setFeeItems(response.feeItems || response.order.feeItems || []);
           setAdvancePaymentOrders(response.advancePayments || response.advancePaymentOrders || []);
           setStudentReplacement(response.studentReplacement || null);
@@ -214,10 +261,23 @@ function COrderDetailDrawer({
     }
   }
 
+  async function handleRelatedSkuPay(sku: COrderSkuItem) {
+    if (!sku.purchaseOrderId) return;
+    setPaying(true);
+    try {
+      const latest = await fetchCDealDetail(sku.purchaseOrderId);
+      await onPay?.(orderWithRelatedSkuPurchases(latest));
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "支付失败");
+    } finally {
+      setPaying(false);
+    }
+  }
+
   async function refreshDetailOrder(orderId = detailOrder?.id) {
     if (!orderId) return;
     const latest = await fetchCDealDetail(orderId);
-    setDetailOrder(latest.order);
+    setDetailOrder(orderWithRelatedSkuPurchases(latest));
     setFeeItems(latest.feeItems || latest.order.feeItems || []);
     setAdvancePaymentOrders(latest.advancePayments || latest.advancePaymentOrders || []);
     setStudentReplacement(latest.studentReplacement || null);
@@ -254,7 +314,7 @@ function COrderDetailDrawer({
         tailForm.setFieldValue("settledAmount", Number(receivable.outstandingAmount || detailOrder.unpaidAmount || 0));
       }
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "加载尾款应收失败");
+      messageApi.error(error instanceof Error ? error.message : "加载应收失败");
     } finally {
       setTailLoading(false);
     }
@@ -273,13 +333,13 @@ function COrderDetailDrawer({
         settledAmount: Number(values.settledAmount || 0),
         remark: values.remark,
       });
-      messageApi.success("尾款流水已关联");
+      messageApi.success("应收流水已关联");
       setTailModalOpen(false);
       setTailReceivable(null);
       setSelectedTailLedger(null);
       await refreshDetailOrder();
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : "关联尾款失败");
+      messageApi.error(error instanceof Error ? error.message : "关联流水失败");
     } finally {
       setTailConfirming(false);
     }
@@ -301,7 +361,7 @@ function COrderDetailDrawer({
       setSignInitiation(response);
       messageApi.success("签署链接已生成");
       const latest = await fetchCDealDetail(detailOrder.id);
-      setDetailOrder(latest.order);
+      setDetailOrder(orderWithRelatedSkuPurchases(latest));
       setFeeItems(latest.feeItems || latest.order.feeItems || []);
       setAdvancePaymentOrders(latest.advancePayments || latest.advancePaymentOrders || []);
       setStudentReplacement(latest.studentReplacement || null);
@@ -311,6 +371,42 @@ function COrderDetailDrawer({
     } finally {
       setContractSigning(false);
     }
+  }
+
+  async function handleCancelRelatedSkuOrder(sku: COrderSkuItem) {
+    if (!sku.purchaseOrderId) return;
+    let reason = "";
+    Modal.confirm({
+      title: "取消补购订单",
+      content: (
+        <Input.TextArea
+          rows={4}
+          maxLength={500}
+          showCount
+          placeholder="请输入取消原因"
+          onChange={(event) => {
+            reason = event.target.value;
+          }}
+        />
+      ),
+      okText: "确认取消",
+      cancelText: "返回",
+      centered: true,
+      onOk: async () => {
+        try {
+          const normalizedReason = reason.trim();
+          if (!normalizedReason) {
+            throw new Error("取消原因不能为空");
+          }
+          await cancelCDealOrder(sku.purchaseOrderId!, { reason: normalizedReason });
+          messageApi.success("补购订单已取消");
+          await refreshDetailOrder();
+        } catch (error) {
+          messageApi.error(error instanceof Error ? error.message : "取消补购订单失败");
+          throw error;
+        }
+      },
+    });
   }
 
   async function handleCancelOrder() {
@@ -341,7 +437,7 @@ function COrderDetailDrawer({
           await cancelCDealOrder(detailOrder.id, { reason: normalizedReason });
           messageApi.success("订单已取消");
           const latest = await fetchCDealDetail(detailOrder.id);
-          setDetailOrder(latest.order);
+          setDetailOrder(orderWithRelatedSkuPurchases(latest));
           setFeeItems(latest.feeItems || latest.order.feeItems || []);
           setAdvancePaymentOrders(latest.advancePayments || latest.advancePaymentOrders || []);
           setStudentReplacement(latest.studentReplacement || null);
@@ -383,11 +479,11 @@ function COrderDetailDrawer({
           {canLinkTailPayment ? (
             <PermissionControl permission="finance:receivable:confirm-income">
               <Button type="primary" loading={tailLoading} onClick={openTailPaymentModal}>
-                关联尾款
+                关联流水
               </Button>
             </PermissionControl>
           ) : null}
-          {detailOrder?.dealPayMethod === "BANK_TRANSFER" && detailOrder?.paymentStatus === "UNPAID" ? (
+          {["SCAN_PAY", "BANK_TRANSFER"].includes(detailOrder?.dealPayMethod || "") && detailOrder?.paymentStatus === "UNPAID" ? (
             <PermissionControl permission="crm:c-deal:fund-ledger-apply">
               <Button type="primary" onClick={() => setFundLedgerApprovalOpen(true)}>
                 关联流水
@@ -416,7 +512,7 @@ function COrderDetailDrawer({
       <div className="space-y-4">
         {(canPay || canLinkTailPayment) && !isFreeServiceOrder ? (
           <div className="rounded-[8px] border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            {canLinkTailPayment ? "当前订单已部分支付，可优先关联到账账户下的尾款流水，也可继续发起在线尾款支付。" : "当前订单尚未支付，生成银联商务支付码后可让学员扫码完成付款。"}
+            {canLinkTailPayment ? "当前订单存在待收应收，可关联到账流水完成收款确认。" : "当前订单尚未支付，生成银联商务支付码后可让学员扫码完成付款。"}
           </div>
         ) : null}
 
@@ -856,34 +952,145 @@ function COrderDetailDrawer({
         <section className="rounded-[8px] border border-slate-100 bg-white p-4">
           <div className="mb-3 flex items-center justify-between">
             <div className="text-sm font-semibold text-slate-900">SKU 明细</div>
-            <span className="text-xs text-slate-400">{product?.skuItems?.length ?? 0} 项</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-slate-400">
+                {skuDetailCount} 项
+              </span>
+              {detailOrder?.certificateId && detailOrder.sourceType !== "SKU_SINGLE_PURCHASE" ? (
+                <PermissionControl permission="crm:c-order:sku-purchase:create">
+                  <Button size="small" icon={<ShoppingCart size={14} />} onClick={() => setSkuPurchaseOpen(true)}>
+                    购买单项服务
+                  </Button>
+                </PermissionControl>
+              ) : null}
+            </div>
           </div>
-          {product?.skuItems?.length ? (
-            <div className="space-y-3">
-              {product.skuItems.map((sku) => (
-                <div key={sku.skuId} className="rounded-[8px] border border-slate-100 bg-slate-50 px-3 py-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="font-semibold text-slate-900">{sku.displayName || sku.skuName}</div>
-                      <div className="text-xs text-slate-500">{sku.skuCode}</div>
+          {detailOrder?.sourceType === "SKU_SINGLE_PURCHASE" ? (
+            orderSkuItems.length ? (
+              <div className="space-y-3">
+                {orderSkuItems.map((sku: COrderSkuItem) => (
+                  <div key={sku.id} className="rounded-[8px] border border-slate-100 bg-slate-50 px-3 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-slate-900">{sku.skuName || "-"}</div>
+                        <div className="text-xs text-slate-500">{sku.skuCode || "-"}</div>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Tag>{labelOf(SKU_CATEGORY_LABELS, sku.category)}</Tag>
+                        <Tag color={orderSkuEntitlementColor(sku.entitlementStatus)}>
+                          {orderSkuEntitlementLabel(sku.entitlementStatus)}
+                        </Tag>
+                      </div>
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Tag>{labelOf(SKU_CATEGORY_LABELS, sku.category)}</Tag>
-                      <Tag color={sku.skuItemType === "GIFT" ? "blue" : "green"}>
-                        {labelOf(SKU_ITEM_TYPE_LABELS, sku.skuItemType)}
-                      </Tag>
+                    <div className="mt-2 grid grid-cols-1 gap-2 text-xs text-slate-500 md:grid-cols-4">
+                      <span>交付：{labelOf(DELIVERY_TEMPLATE_LABELS, sku.deliveryTemplate)}</span>
+                      <span>数量：{sku.quantity ?? 1}</span>
+                      <span>金额：{formatCurrency(sku.amount)}</span>
+                      <span>已付：{formatCurrency(sku.paidAmount)}</span>
                     </div>
                   </div>
-                  <div className="mt-2 grid grid-cols-1 gap-2 text-xs text-slate-500 md:grid-cols-3">
-                    <span>交付：{labelOf(DELIVERY_TEMPLATE_LABELS, sku.deliveryTemplate)}</span>
-                    <span>数量：{sku.quantity ?? 1}</span>
-                    <span>限制次数：{sku.limitCount ?? "-"}</span>
-                  </div>
-                  {sku.displayDescription ? (
-                    <div className="mt-2 text-xs leading-6 text-slate-600">{sku.displayDescription}</div>
+                ))}
+              </div>
+            ) : (
+              <Empty description="暂无 SKU 明细" />
+            )
+          ) : product?.skuItems?.length || relatedSkuPurchaseItems.length ? (
+            <div className="space-y-4">
+              {product?.skuItems?.length ? (
+                <div className="space-y-3">
+                  {relatedSkuPurchaseItems.length ? (
+                    <div className="text-xs font-semibold text-slate-500">产品包含 SKU</div>
                   ) : null}
+                  {product.skuItems.map((sku) => (
+                    <div key={sku.skuId} className="rounded-[8px] border border-slate-100 bg-slate-50 px-3 py-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="font-semibold text-slate-900">{sku.displayName || sku.skuName}</div>
+                          <div className="text-xs text-slate-500">{sku.skuCode}</div>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <Tag>{labelOf(SKU_CATEGORY_LABELS, sku.category)}</Tag>
+                          <Tag color={sku.skuItemType === "GIFT" ? "blue" : "green"}>
+                            {labelOf(SKU_ITEM_TYPE_LABELS, sku.skuItemType)}
+                          </Tag>
+                        </div>
+                      </div>
+                      <div className="mt-2 grid grid-cols-1 gap-2 text-xs text-slate-500 md:grid-cols-3">
+                        <span>交付：{labelOf(DELIVERY_TEMPLATE_LABELS, sku.deliveryTemplate)}</span>
+                        <span>数量：{sku.quantity ?? 1}</span>
+                        <span>限制次数：{sku.limitCount ?? "-"}</span>
+                      </div>
+                      {sku.displayDescription ? (
+                        <div className="mt-2 text-xs leading-6 text-slate-600">{sku.displayDescription}</div>
+                      ) : null}
+                    </div>
+                  ))}
                 </div>
-              ))}
+              ) : null}
+              {relatedSkuPurchaseItems.length ? (
+                <div className="space-y-3">
+                  <div className="text-xs font-semibold text-slate-500">补购 SKU</div>
+                  {relatedSkuPurchaseItems.map((sku: COrderSkuItem) => {
+                    const canOperate = canOperateRelatedSkuPurchase(sku);
+                    return (
+                      <div
+                        key={`${sku.purchaseOrderId || sku.orderId}-${sku.id}`}
+                        className="overflow-hidden rounded-[8px] border border-blue-100 bg-blue-50/50 px-3 py-3"
+                      >
+                        <div className="flex min-w-0 items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="truncate whitespace-nowrap font-semibold text-slate-900">{sku.skuName || "-"}</div>
+                            <div className="truncate whitespace-nowrap text-xs text-slate-500">{sku.purchaseOrderNo || "-"}</div>
+                          </div>
+                          <div className="flex shrink-0 flex-nowrap items-center gap-2">
+                            <Tag color="blue">补购</Tag>
+                            <Tag>{labelOf(SKU_CATEGORY_LABELS, sku.category)}</Tag>
+                            <Tag color={orderSkuEntitlementColor(sku.entitlementStatus)}>
+                              {orderSkuEntitlementLabel(sku.entitlementStatus)}
+                            </Tag>
+                            {canOperate ? (
+                              <>
+                                <PermissionControl permission="crm:c-deal:pay">
+                                  <Button
+                                    size="small"
+                                    type="primary"
+                                    loading={paying}
+                                    onClick={() => void handleRelatedSkuPay(sku)}
+                                  >
+                                    去支付
+                                  </Button>
+                                </PermissionControl>
+                                <PermissionControl permission="crm:c-deal:cancel">
+                                  <Button
+                                    size="small"
+                                    danger
+                                    onClick={() => void handleCancelRelatedSkuOrder(sku)}
+                                  >
+                                    取消订单
+                                  </Button>
+                                </PermissionControl>
+                              </>
+                            ) : null}
+                          </div>
+                        </div>
+                        <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-xs text-slate-500 lg:grid-cols-4">
+                          <span className="whitespace-nowrap">SKU编码：{sku.skuCode || "-"}</span>
+                          <span className="whitespace-nowrap">
+                            支付状态：
+                            {sku.purchasePaymentStatus
+                              ? fixedEnumLabels.C_PAYMENT_STATUS[sku.purchasePaymentStatus] || sku.purchasePaymentStatus
+                              : "-"}
+                          </span>
+                          <span className="whitespace-nowrap">数量：{sku.quantity ?? 1}</span>
+                          <span className="whitespace-nowrap">金额：{formatCurrency(sku.amount)}</span>
+                          <span className="whitespace-nowrap">已付：{formatCurrency(sku.paidAmount)}</span>
+                          <span className="whitespace-nowrap">开通：{dateTimeOrDash(sku.activatedAt)}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
           ) : (
             <Empty description="暂无 SKU 明细" />
@@ -910,9 +1117,7 @@ function COrderDetailDrawer({
         orders={detailOrder ? [detailOrder] : []}
         onClose={() => setFundLedgerApprovalOpen(false)}
         onSubmitted={async () => {
-          if (detailOrder?.id) {
-            await refreshDetailOrder(detailOrder.id);
-          }
+          await refreshDetailOrder();
         }}
       />
       <Modal
@@ -1011,7 +1216,7 @@ function COrderDetailDrawer({
           setProductChangePaying(null);
           if (detailOrder?.id) {
             void fetchCDealDetail(detailOrder.id).then((response) => {
-              setDetailOrder(response.order);
+              setDetailOrder(orderWithRelatedSkuPurchases(response));
               setFeeItems(response.feeItems || response.order.feeItems || []);
               setAdvancePaymentOrders(response.advancePayments || response.advancePaymentOrders || []);
               setStudentReplacement(response.studentReplacement || null);
@@ -1023,7 +1228,7 @@ function COrderDetailDrawer({
         destroyOnHidden
         open={tailModalOpen}
         width={860}
-        title="关联尾款"
+        title="关联应收流水"
         confirmLoading={tailConfirming}
         okText="确认关联"
         cancelText="关闭"
@@ -1031,9 +1236,11 @@ function COrderDetailDrawer({
         onOk={submitTailLedgerLink}
         footer={(_, { OkBtn, CancelBtn }) => (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <PermissionControl permission="crm:c-deal:pay">
-              <Button onClick={() => void handleTailOnlinePay()}>在线支付</Button>
-            </PermissionControl>
+            {canShowCOrderOnlinePay(detailOrder) ? (
+              <PermissionControl permission="crm:c-deal:pay">
+                <Button onClick={() => void handleTailOnlinePay()}>在线支付</Button>
+              </PermissionControl>
+            ) : <span />}
             <Space>
               <CancelBtn />
               <OkBtn />
@@ -1052,7 +1259,7 @@ function COrderDetailDrawer({
               <div className="mt-1 font-medium text-slate-800">{formatCurrency(detailOrder?.paidAmount)}</div>
             </div>
             <div>
-              <div className="text-xs text-slate-500">待收尾款</div>
+              <div className="text-xs text-slate-500">待收金额</div>
               <div className="mt-1 font-medium text-slate-800">{formatCurrency(tailReceivable?.outstandingAmount ?? detailOrder?.unpaidAmount)}</div>
             </div>
             <div>
@@ -1083,7 +1290,7 @@ function COrderDetailDrawer({
                 }}
                 loadLedgers={(ledgerNo) => loadTailLedgers(tailReceivable, ledgerNo)}
                 minUnsettledAmount={Number(tailReceivable.outstandingAmount || 0)}
-                emptyDescription="请输入完整流水号后搜索可关联尾款流水"
+                emptyDescription="请输入完整流水号后搜索可关联应收流水"
               />
               <Form form={tailForm} layout="vertical">
                 <Form.Item label="关联金额" name="settledAmount" rules={[{ required: true, message: "请输入关联金额" }]}>
@@ -1095,13 +1302,19 @@ function COrderDetailDrawer({
               </Form>
             </>
           ) : (
-            <Empty description={tailLoading ? "正在加载尾款应收" : "未找到该订单未结清的尾款应收"} />
+            <Empty description={tailLoading ? "正在加载应收" : "未找到该订单未结清的应收"} />
           )}
         </div>
       </Modal>
       <SignInitiationModal
         value={signInitiation}
         onClose={() => setSignInitiation(null)}
+      />
+      <StudentSkuPurchaseModal
+        open={skuPurchaseOpen}
+        order={detailOrder}
+        onClose={() => setSkuPurchaseOpen(false)}
+        onCreated={refreshDetailOrder}
       />
     </Drawer>
   );

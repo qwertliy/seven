@@ -11,7 +11,7 @@ type ApiResponse<T> = {
 
 export type EducationClassStatus = "ACTIVE" | "DISABLED";
 export type EducationClassGenerationMethod = "MANUAL" | "RULE" | "SYSTEM";
-export type EducationClassAssignmentStatus = "SUCCESS" | "FAILED" | "IGNORED";
+export type EducationClassAssignmentStatus = "SUCCESS" | "FAILED" | "IGNORED" | "PENDING_CONFIRM";
 
 export type EducationClassItem = {
   id: number;
@@ -133,6 +133,7 @@ export type EducationClassAssignmentRecord = {
   studentId?: number;
   studentName?: string;
   phone?: string;
+  idCardNo?: string;
   productId?: number;
   productName?: string;
   certificateId?: number;
@@ -170,8 +171,10 @@ export type EducationClassAssignmentBackfillResult = {
 
 export type EducationClassAssignmentStats = {
   pendingCount: number;
+  pendingConfirmCount: number;
   autoAssignedCount: number;
   manualAssignedCount: number;
+  todayHeadTeacherAssignedCount: number;
   totalCount: number;
 };
 
@@ -192,6 +195,8 @@ export type EducationClassAssignmentBatchAssignResult = {
   failedCount: number;
   skippedCount: number;
 };
+
+export type EducationClassAssignmentBatchConfirmResult = EducationClassAssignmentBatchAssignResult;
 
 export type EducationClassStudentImportRowPayload = {
   rowNo: number;
@@ -424,10 +429,14 @@ export async function fetchEducationHeadTeacherOptions(params?: { keyword?: stri
 
 export async function fetchEducationClassAssignments(params?: {
   keyword?: string;
+  productName?: string;
   productId?: number;
   ruleId?: number;
+  headTeacherId?: number;
+  assignedAtStart?: string;
+  assignedAtEnd?: string;
   status?: EducationClassAssignmentStatus;
-  assignmentScope?: "PENDING" | "ASSIGNED";
+  assignmentScope?: "PENDING" | "PENDING_CONFIRM" | "ASSIGNED";
   page?: number;
   pageSize?: number;
 }) {
@@ -474,6 +483,14 @@ export async function batchAssignEducationClassStudents(payload: {
 }) {
   const response = await apiClient.post<ApiResponse<EducationClassAssignmentBatchAssignResult>>(
     "/api/admin/education/class-assignments/batch-assign",
+    payload,
+  );
+  return response.data.data;
+}
+
+export async function batchConfirmEducationClassStudents(payload: { recordIds: number[] }) {
+  const response = await apiClient.post<ApiResponse<EducationClassAssignmentBatchConfirmResult>>(
+    "/api/admin/education/class-assignments/batch-confirm",
     payload,
   );
   return response.data.data;

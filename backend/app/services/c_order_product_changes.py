@@ -44,7 +44,9 @@ from app.services.chinaums_pay import (
     _coerce_mapping,
     _chinaums_client_from_snapshot,
     _default_payment_config_for_subject,
+    _assert_payment_config_receipt_account_configured,
     _payment_config_snapshot,
+    _payment_config_receipt_account,
     _payment_subject_id_from_source_order,
     _receipt_account_for_subject,
     _payment_status_from_bill_status,
@@ -62,6 +64,7 @@ from app.services.crm_c import (
     _now_iso,
 )
 from app.services.course_products import ensure_product_fee_snapshot
+from app.services.feishu_approval import sync_feishu_approval_instance_after_commit
 
 
 ACTIVE_CHANGE_STATUSES = {
@@ -634,38 +637,11 @@ def _validate_product_change_deal_price(source_total: Decimal, target_total: Dec
     return normalized.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
-def _student_other_active_product_ids(db: Session, order: COrder) -> set[int]:
-    """Return active product ids from the same student's other orders."""
-    conditions = []
-    if order.student_id:
-        conditions.append(COrder.student_id == order.student_id)
-    normalized_phone = _normalize_phone(order.phone)
-    if normalized_phone:
-        conditions.append(COrder.phone == normalized_phone)
-    if not conditions:
-        return set()
-    rows = (
-        db.query(COrder.product_id)
-        .filter(
-            COrder.is_deleted.is_(False),
-            COrder.id != order.id,
-            COrder.product_id.is_not(None),
-            or_(*conditions),
-            or_(COrder.order_effect_status.is_(None), COrder.order_effect_status != "INVALID"),
-            or_(COrder.status.is_(None), COrder.status.notin_(["CANCELED", "CANCELLED"])),
-            or_(COrder.refund_status.is_(None), COrder.refund_status.notin_(["REFUNDED", "REFUND_SUCCESS"])),
-        )
-        .all()
-    )
-    return {int(row[0]) for row in rows if row[0]}
-
-
 def _assert_product_change_target_product_allowed(db: Session, order: COrder, target_product_id: int) -> None:
-    """Ensure target product is not the current product or another active product of the same student."""
+    """Ensure the target product differs from the source order product."""
+    _ = db
     if target_product_id == order.product_id:
         raise AppError("C-ORDER-PRODUCT-CHANGE-PRODUCT-002", "目标产品不能与当前产品相同", 400)
-    if target_product_id in _student_other_active_product_ids(db, order):
-        raise AppError("C-ORDER-PRODUCT-CHANGE-PRODUCT-003", "该学员其他有效订单已包含该产品，不能重复变更", 400)
 
 
 def _preview_payload(db: Session, order: COrder, target_product_id: int, deal_price: object | None = None) -> dict[str, Any]:
@@ -1292,12 +1268,12 @@ def _resolve_product_change_payment_context(
     if _to_decimal(extra_payment_amount) <= 0:
         return None, None, None, None
     deal_pay_method = (payload.deal_pay_method or "ONLINE").strip().upper()
-    if deal_pay_method not in {"ONLINE", "BANK_TRANSFER"}:
+    if deal_pay_method not in {"ONLINE", "SCAN_PAY", "BANK_TRANSFER"}:
         raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-METHOD-001", "产品变更补款支付方式不合法", 400)
     subject = None
     receipt_account = None
     ledger = None
-    if deal_pay_method == "ONLINE":
+    if deal_pay_method in {"ONLINE", "SCAN_PAY"}:
         if payload.business_subject_id is None:
             raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-SUBJECT-001", "在线支付请选择支付主体", 400)
         subject = _active_business_subject_or_none(db, payload.business_subject_id)
@@ -1332,11 +1308,11 @@ def _confirm_product_change_bank_transfer_payment(
     order: COrder,
     ledger: FinanceFundLedger,
     operator: UnifiedUser,
-) -> None:
+) -> ApprovalInstance | None:
     """Confirm product-change extra payment with a selected bank-transfer ledger."""
     amount = _to_decimal(item.extra_payment_amount)
     if amount <= 0:
-        return
+        return None
     ledger_unsettled_before = _to_decimal(ledger.unsettled_amount)
     if ledger_unsettled_before < amount:
         raise AppError("C-ORDER-PRODUCT-CHANGE-FUND-LEDGER-006", "流水剩余可匹配金额不足以覆盖本次补款", 400)
@@ -1389,12 +1365,14 @@ def _confirm_product_change_bank_transfer_payment(
     item.change_status = "READY_TO_APPLY"
     item.updated_by = operator.id
     db.add(item)
+    approval_instance: ApprovalInstance | None = None
     if item.approval_status == "PENDING_APPROVAL":
-        _submit_change_approval(db, item, operator)
+        approval_instance = _submit_change_approval(db, item, operator)
     if item.approval_status == "APPROVED":
         _apply_product_change(db, item, operator)
     else:
         _restore_order_status_after_extra_payment_wait(db, item, operator.id)
+    return approval_instance
 
 
 def preview_c_order_product_change(
@@ -1657,20 +1635,26 @@ def create_c_order_product_change_application(
     db.add(item)
     db.flush()
     timings["applicationFlushMs"] = int((perf_counter() - started_at) * 1000)
+    approval_instance: ApprovalInstance | None = None
     if _to_decimal(item.extra_payment_amount) > 0:
         _active_change_approval_version(db)
         item.change_status = "PENDING_EXTRA_PAYMENT"
         _sync_order_status_for_extra_payment(db, item, current_user.id)
         if fund_ledger is not None:
-            _confirm_product_change_bank_transfer_payment(db, item, order, fund_ledger, current_user)
+            approval_instance = _confirm_product_change_bank_transfer_payment(db, item, order, fund_ledger, current_user)
         timings["approvalReadyMs"] = int((perf_counter() - started_at) * 1000)
     else:
-        _submit_change_approval(db, item, current_user)
+        approval_instance = _submit_change_approval(db, item, current_user)
         timings["approvalSubmitMs"] = int((perf_counter() - started_at) * 1000)
         if item.approval_status == "APPROVED":
             _route_after_approval(db, item, current_user)
             timings["autoApplyMs"] = int((perf_counter() - started_at) * 1000)
     db.commit()
+    sync_feishu_approval_instance_after_commit(
+        db,
+        instance_id=approval_instance.id if approval_instance else item.approval_instance_id,
+        source="crm_c_order_product_change",
+    )
     if item.change_status == "APPLIED":
         sync_applied_product_change_to_hanlian_academy(db, item.id, current_user)
     timings["commitMs"] = int((perf_counter() - started_at) * 1000)
@@ -1934,7 +1918,7 @@ def create_product_change_payment_qrcode(db: Session, application_id: int, expir
     _assert_c_order_access(db, current_user, order)
     if item.change_status not in {"PENDING_EXTRA_PAYMENT", "EXTRA_PAYMENT_PENDING_CONFIRM"}:
         raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-STATUS", "当前产品变更申请无需补款", 400)
-    if item.deal_pay_method and item.deal_pay_method != "ONLINE":
+    if item.deal_pay_method and item.deal_pay_method not in {"ONLINE", "SCAN_PAY"}:
         raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-METHOD-002", "当前产品变更申请不是在线支付补款", 400)
     subject = _active_business_subject_or_none(db, item.payment_business_subject_id) or _ensure_order_payment_subject(db, order)
     if subject is None:
@@ -1942,6 +1926,7 @@ def create_product_change_payment_qrcode(db: Session, application_id: int, expir
     payment_config = _default_payment_config_for_subject(db, subject.id)
     if payment_config is None:
         raise AppError("C-ORDER-PRODUCT-CHANGE-PAY-CONFIG-001", f"支付主体【{subject.subject_name}】未配置启用的在线支付参数", 400)
+    _assert_payment_config_receipt_account_configured(db, payment_config)
     payment_subject = _active_subject_for_payment_config(db, payment_config)
     payment_config_snapshot = _payment_config_snapshot(payment_config)
     active = None
@@ -2008,7 +1993,7 @@ def create_product_change_payment_qrcode(db: Session, application_id: int, expir
     item.payment_business_subject_id = payment_subject.id
     item.payment_business_subject_name = payment_subject.subject_name
     item.payment_business_subject_snapshot = _business_subject_snapshot(payment_subject)
-    item.deal_pay_method = "ONLINE"
+    item.deal_pay_method = item.deal_pay_method or "ONLINE"
     item.extra_payment_order_id = payment_order.id
     item.change_status = "EXTRA_PAYMENT_PENDING_CONFIRM"
     item.updated_by = current_user.id
@@ -2083,7 +2068,7 @@ def _finalize_product_change_extra_payment(
     bill_payment: dict[str, Any],
     operator: UnifiedUser | None,
     remark: str | None,
-) -> None:
+) -> ApprovalInstance | None:
     """Finalize extra payment and apply product change."""
     amount = _from_cent(payment_order.amount_cent)
     paid_at = _now_utc()
@@ -2105,7 +2090,7 @@ def _finalize_product_change_extra_payment(
         updated_by=operator_id,
         remark=remark,
     )
-    receipt_account = _active_receipt_account_by_id(db, item.receipt_account_id) or _receipt_account_for_subject(
+    receipt_account = _payment_config_receipt_account(db, payment_order) or _active_receipt_account_by_id(db, item.receipt_account_id) or _receipt_account_for_subject(
         db,
         payment_order.business_subject_id or item.payment_business_subject_id,
     )
@@ -2159,16 +2144,23 @@ def _finalize_product_change_extra_payment(
     item.change_status = "READY_TO_APPLY"
     item.updated_by = operator_id
     db.add_all([payment_order, item])
+    approval_instance: ApprovalInstance | None = None
     if item.approval_status == "PENDING_APPROVAL":
         applicant = _product_change_approval_applicant(db, item, operator)
-        _submit_change_approval(db, item, applicant)
+        approval_instance = _submit_change_approval(db, item, applicant)
     if item.approval_status == "APPROVED":
         _apply_product_change(db, item, operator)
     else:
         _restore_order_status_after_extra_payment_wait(db, item, operator_id)
     db.commit()
+    sync_feishu_approval_instance_after_commit(
+        db,
+        instance_id=approval_instance.id if approval_instance else item.approval_instance_id,
+        source="crm_c_order_product_change",
+    )
     if item.change_status == "APPLIED":
         sync_applied_product_change_to_hanlian_academy(db, item.id, operator)
+    return approval_instance
 
 
 def simulate_product_change_extra_payment(db: Session, application_id: int, current_user: UnifiedUser) -> dict:
@@ -2249,11 +2241,16 @@ def confirm_product_change_bank_transfer_payment(db: Session, application_id: in
         raise AppError("C-ORDER-PRODUCT-CHANGE-FUND-LEDGER-004", "请选择当前到账账户下的收款流水", 400)
     if receipt_account.account_no_masked and ledger.account_no_masked != receipt_account.account_no_masked:
         raise AppError("C-ORDER-PRODUCT-CHANGE-FUND-LEDGER-005", "请选择当前到账账户下的收款流水", 400)
-    _confirm_product_change_bank_transfer_payment(db, item, order, ledger, current_user)
+    approval_instance = _confirm_product_change_bank_transfer_payment(db, item, order, ledger, current_user)
     if remark:
         item.remark = _normalize_text(remark)
         db.add(item)
     db.commit()
+    sync_feishu_approval_instance_after_commit(
+        db,
+        instance_id=approval_instance.id if approval_instance else item.approval_instance_id,
+        source="crm_c_order_product_change",
+    )
     db.refresh(item)
     if item.change_status == "APPLIED":
         sync_applied_product_change_to_hanlian_academy(db, item.id, current_user)
