@@ -37,6 +37,7 @@ PYTHONPATH=. python scripts/<script_name>.py --help
 | `repair_legacy_fund_ledger_data.py` | 历史台账流水修复 | 是，默认 dry-run，需 `--execute` 写库 | 修复历史台账流水绑定订单错误、删除流水、订单金额、退款状态和历史开票申请订单关系。 |
 | `repair_qianjiang_2026_partial_orders.py` | 黔江2026补交费用订单修复 | 是，默认 dry-run，需 `--apply` 写库 | 读取黔江2026需补交费用学员 Excel，匹配订单并修正为部分支付、重建培训费/考试费明细、生成尾款应收。 |
 | `backfill_c_contract_approval_instances.py` | 审批实例补偿 | 是，支持 `--dry-run` | 给指定 C 端订单合同补发缺失的审批实例。 |
+| `resync_feishu_approval_instances.py` | 飞书审批同步补偿 | 是，默认 dry-run，需 `--execute` 写库/调飞书 | 重推本地审批实例到飞书，支持按 `--instance-no` 指定审批编号，或将业务对象已删除的飞书残留待办同步为终止态。 |
 | `backfill_product_fee_snapshots.py` | 产品费用快照补偿 | 是，支持 `--dry-run` | 给历史产品和 C 端订单补默认费用构成、费用快照和收入/提成基数。 |
 | `migrate_question_bank.py` | 题库迁移入口 | 是 | 调用 `app.services.question_bank_migration.migrate_question_bank_data` 执行题库迁移。 |
 | `repair_business_codes.py` | 业务编码修复 | 是，无 `--dry-run` | 按当前编码规则重建工种、证书、课程产品和历史学员订单编码。 |
