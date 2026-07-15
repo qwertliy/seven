@@ -1,4 +1,5 @@
-import { Button, Input, Picker, Switch, Text, Textarea, View } from "@tarojs/components";
+import { Input, Picker, Switch, Text, View } from "@tarojs/components";
+import MaterialTextareaField from "@/components/MaterialTextareaField";
 import MaterialUploadField from "@/components/MaterialUploadField";
 import { formatDate } from "@/utils/date";
 import { formatRegion } from "@/utils/region";
@@ -78,37 +79,83 @@ function regionPayload(names: string[]) {
   };
 }
 
+type MobileInputFieldProps = {
+  value: MaterialValue;
+  placeholder: string;
+  disabled: boolean;
+  type?: "text" | "number";
+  onChange: (value: MaterialValue) => void;
+};
+
+/** Render a mobile material input with a stable wrapper for Mini Program styling. */
+function MobileInputField({ value, placeholder, disabled, type = "text", onChange }: MobileInputFieldProps) {
+  return (
+    <View className={`material-control material-control-input ${disabled ? "disabled" : ""}`}>
+      <Input
+        className="mobile-input material-control-native"
+        value={stringValue(value)}
+        type={type}
+        placeholder={placeholder}
+        disabled={disabled}
+        onInput={(event) => {
+          const nextValue = String(event.detail.value || "");
+          onChange(type === "number" && nextValue !== "" ? Number(nextValue) : nextValue);
+        }}
+      />
+    </View>
+  );
+}
+
+type OptionSelectorProps = {
+  multiple?: boolean;
+  options: FieldOption[];
+  value: MaterialValue;
+  disabled: boolean;
+  onChange: (value: MaterialValue) => void;
+};
+
+/** Render mobile-friendly radio and checkbox options for material forms. */
+function OptionSelector({ multiple = false, options, value, disabled, onChange }: OptionSelectorProps) {
+  const selectedValues = toSelectedValues(value);
+  const currentValue = stringValue(value);
+  return (
+    <View className={`material-choice-list ${multiple ? "multiple" : "single"} ${disabled ? "disabled" : ""}`}>
+      {options.map((option) => {
+        const checked = multiple ? selectedValues.includes(option.value) : currentValue === option.value;
+        return (
+          <View
+            key={option.value}
+            className={`material-choice-item ${checked ? "active" : ""} ${disabled ? "disabled" : ""}`}
+            onClick={() => {
+              if (disabled) return;
+              if (!multiple) {
+                onChange(option.value);
+                return;
+              }
+              onChange(checked ? selectedValues.filter((item) => item !== option.value) : [...selectedValues, option.value]);
+            }}
+          >
+            <View className={`material-choice-mark ${multiple ? "checkbox" : "radio"} ${checked ? "active" : ""}`}>
+              {checked ? <Text className="material-choice-mark-text">✓</Text> : null}
+            </View>
+            <Text className="material-choice-label">{option.label}</Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 function MaterialFieldRenderer({ field, value, disabled = false, onChange, onBusyChange }: MaterialFieldRendererProps) {
   const placeholder = fieldPlaceholder(field);
   const options = fieldOptions(field);
 
   if (field.fieldType === "TEXTAREA") {
-    return (
-      <Textarea
-        className="mobile-textarea"
-        value={stringValue(value)}
-        placeholder={placeholder}
-        disabled={disabled}
-        maxlength={500}
-        onInput={(event) => onChange(String(event.detail.value || ""))}
-      />
-    );
+    return <MaterialTextareaField value={stringValue(value)} placeholder={placeholder} disabled={disabled} onChange={onChange} />;
   }
 
   if (field.fieldType === "NUMBER") {
-    return (
-      <Input
-        className="mobile-input"
-        value={stringValue(value)}
-        type="number"
-        placeholder={placeholder}
-        disabled={disabled}
-        onInput={(event) => {
-          const nextValue = String(event.detail.value || "");
-          onChange(nextValue === "" ? "" : Number(nextValue));
-        }}
-      />
-    );
+    return <MobileInputField value={value} placeholder={placeholder} disabled={disabled} type="number" onChange={onChange} />;
   }
 
   if (field.fieldType === "DATE") {
@@ -150,43 +197,11 @@ function MaterialFieldRenderer({ field, value, disabled = false, onChange, onBus
   }
 
   if (field.fieldType === "RADIO") {
-    return (
-      <View className={`material-selector ${field.fieldCode === "fire_signup_qualification" ? "material-selector-single-column" : ""}`}>
-        {options.map((option) => (
-          <Button
-            key={option.value}
-            className={`material-selector-item ${stringValue(value) === option.value ? "active" : ""}`}
-            disabled={disabled}
-            onClick={() => onChange(option.value)}
-          >
-            {option.label}
-          </Button>
-        ))}
-      </View>
-    );
+    return <OptionSelector options={options} value={value} disabled={disabled} onChange={onChange} />;
   }
 
   if (field.fieldType === "CHECKBOX") {
-    const selectedValues = toSelectedValues(value);
-    return (
-      <View className="material-selector">
-        {options.map((option) => {
-          const checked = selectedValues.includes(option.value);
-          return (
-            <Button
-              key={option.value}
-              className={`material-selector-item ${checked ? "active" : ""}`}
-              disabled={disabled}
-              onClick={() => {
-                onChange(checked ? selectedValues.filter((item) => item !== option.value) : [...selectedValues, option.value]);
-              }}
-            >
-              {option.label}
-            </Button>
-          );
-        })}
-      </View>
-    );
+    return <OptionSelector multiple options={options} value={value} disabled={disabled} onChange={onChange} />;
   }
 
   if (field.fieldType === "ADDRESS") {
@@ -218,13 +233,7 @@ function MaterialFieldRenderer({ field, value, disabled = false, onChange, onBus
   }
 
   return (
-    <Input
-      className="mobile-input"
-      value={stringValue(value)}
-      placeholder={placeholder}
-      disabled={disabled}
-      onInput={(event) => onChange(String(event.detail.value || ""))}
-    />
+    <MobileInputField value={value} placeholder={placeholder} disabled={disabled} onChange={onChange} />
   );
 }
 

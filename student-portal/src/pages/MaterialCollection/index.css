@@ -378,6 +378,18 @@
   background: #ffffff;
 }
 
+.material-detail-field-card + .material-detail-field-card {
+  margin-top: 10px;
+}
+
+.material-field-help {
+  display: block;
+  margin: -2px 0 10px;
+  color: #8b94a3;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .material-history-item {
   display: flex;
   align-items: flex-start;

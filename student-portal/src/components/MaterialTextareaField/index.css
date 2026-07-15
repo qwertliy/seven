@@ -1,0 +1,76 @@
+.material-textarea-field {
+  width: 100%;
+  min-height: 108px;
+  padding: 10px 12px 8px;
+  border: 1px solid #e8edf5;
+  border-radius: 10px;
+  background: #f7f9fd;
+  box-sizing: border-box;
+}
+
+.material-textarea-field.focused {
+  border-color: #4b7ef5;
+  background: #ffffff;
+  box-shadow: 0 4px 14px rgba(75, 126, 245, 0.08);
+}
+
+.material-textarea-field.disabled {
+  background: #f3f5f9;
+  opacity: 0.72;
+}
+
+.material-textarea-input-wrap {
+  min-height: 74px;
+}
+
+.material-textarea-native {
+  width: 100%;
+  height: 74px;
+  min-height: 74px;
+  color: #1f2430;
+  font-size: 14px;
+  line-height: 1.55;
+  background: transparent;
+}
+
+.material-textarea-native,
+.material-textarea-native.h5-textarea,
+.material-textarea-native textarea,
+.material-textarea-native .h5-textarea {
+  border: 0;
+  outline: 0;
+  padding: 0;
+  color: #1f2430;
+  background: transparent;
+  background-color: transparent;
+  box-shadow: none;
+  resize: none;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
+  line-height: 1.55;
+  box-sizing: border-box;
+}
+
+.material-textarea-placeholder {
+  color: #a8b0bd;
+  font-size: 14px;
+}
+
+.material-textarea-footer {
+  min-height: 16px;
+  margin-top: 2px;
+  border-top: 1px solid #eef1f6;
+  padding-top: 5px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.material-textarea-count {
+  color: #a8b0bd;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.material-textarea-count.over {
+  color: #f35b55;
+}

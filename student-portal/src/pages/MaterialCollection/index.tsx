@@ -29,7 +29,8 @@ type MaterialListItem = {
   required: boolean;
   value: MaterialValue;
   field?: MaterialField;
-  kind: "identity" | "education" | "candidatePhoto" | "material";
+  fields?: MaterialField[];
+  kind: "identity" | "education" | "candidatePhoto" | "registrationForm";
 };
 
 function hasMaterialValue(value: MaterialValue) {
@@ -58,25 +59,10 @@ function normalizeSubmissionValue(field: MaterialField, value: MaterialValue): M
   return { fieldId: field.fieldId, fieldCode: field.fieldCode, fieldName: field.fieldName, valueJson: value };
 }
 
-function groupNameOf(field: MaterialField) {
-  return field.groupName === "联系方式" ? "证书收件信息" : field.groupName || "报名资料";
-}
-
-function materialValueDesc(value: MaterialValue) {
-  if (Array.isArray(value)) {
-    if (!value.length) return "未提交";
-    const first = value[0] as FileAsset | string;
-    return typeof first === "string" ? `已选择 ${value.length} 项` : `${(first as FileAsset).name || "已上传文件"}${value.length > 1 ? ` 等 ${value.length} 个` : ""}`;
-  }
-  if (typeof value === "boolean") return value ? "已选择是" : "未选择";
-  if (typeof value === "string" || typeof value === "number") return String(value || "未填写");
-  if (value && typeof value === "object") return Object.values(value).filter(Boolean).join(" / ") || "已填写";
-  return "未填写";
-}
-
 function fieldIconClass(item: MaterialListItem) {
   if (item.kind === "identity") return "icon-shenfenzheng";
   if (item.kind === "education") return "icon-xueli";
+  if (item.kind === "registrationForm") return "icon-daiban";
   if (item.field?.fieldType === "IMAGE") return "icon-tupian";
   if (item.field?.fieldType === "FILE") return "icon-shangchuan";
   if (item.field?.fieldType === "DATE") return "icon-yueke";
@@ -114,6 +100,29 @@ function educationComplete(profile: StudentBasicProfile | null) {
 function candidatePhotoComplete(profile: StudentBasicProfile | null) {
   if (!profile) return false;
   return Boolean(profile.candidatePhotoFile);
+}
+
+function templateRequiredFields(fields: MaterialField[]) {
+  return fields.filter((field) => field.allowStudentFill !== false && field.isRequired);
+}
+
+function templateFilledCount(fields: MaterialField[], values: MaterialValues) {
+  return templateRequiredFields(fields).filter((field) => hasMaterialValue(values[String(field.fieldId)])).length;
+}
+
+function templateComplete(fields: MaterialField[], values: MaterialValues) {
+  const requiredFields = templateRequiredFields(fields);
+  return requiredFields.length ? templateFilledCount(fields, values) >= requiredFields.length : fields.length > 0;
+}
+
+function registrationFormDesc(fields: MaterialField[], values: MaterialValues) {
+  const requiredFields = templateRequiredFields(fields);
+  if (!fields.length) return "当前工种暂未配置可填写的资料模板";
+  if (!requiredFields.length) return `共 ${fields.length} 项资料，可按需补充`;
+  const filled = templateFilledCount(fields, values);
+  return filled >= requiredFields.length
+    ? `必填项已完成，共 ${fields.length} 项资料`
+    : `已完成 ${filled}/${requiredFields.length} 个必填项，共 ${fields.length} 项资料`;
 }
 
 function completionText(filled: number, total: number) {
@@ -253,20 +262,19 @@ function MaterialCollectionPage() {
         kind: "candidatePhoto",
       },
     ] : [];
-    sortedFields.forEach((field) => {
-      if (field.allowStudentFill === false) return;
-      const value = values[String(field.fieldId)];
+    const fillableFields = sortedFields.filter((field) => field.allowStudentFill !== false);
+    if (fillableFields.length) {
       items.push({
-        key: String(field.fieldId),
-        title: fieldLabel(field),
-        desc: field.customHelpText || materialValueDesc(value),
-        groupName: groupNameOf(field),
-        required: field.isRequired,
-        value,
-        field,
-        kind: "material",
+        key: "registrationForm",
+        title: "报名登记表",
+        desc: registrationFormDesc(fillableFields, values),
+        groupName: "报名资料",
+        required: templateRequiredFields(fillableFields).length > 0,
+        value: templateComplete(fillableFields, values),
+        fields: fillableFields,
+        kind: "registrationForm",
       });
-    });
+    }
     return items;
   }, [candidatePhotoDone, educationDone, identityDone, profile, sortedFields, values]);
   const groupedItems = useMemo(() => {
@@ -276,7 +284,13 @@ function MaterialCollectionPage() {
   }, [materialItems]);
   const requiredItems = materialItems.filter((item) => item.required);
   const requiredTotal = requiredItems.length;
-  const requiredFilled = requiredItems.filter((item) => item.kind === "identity" ? identityDone : item.kind === "education" ? educationDone : hasMaterialValue(item.value)).length;
+  const requiredFilled = requiredItems.filter((item) => item.kind === "identity"
+    ? identityDone
+    : item.kind === "education"
+      ? educationDone
+      : item.kind === "candidatePhoto"
+        ? candidatePhotoDone
+        : Boolean(item.fields && templateComplete(item.fields, values))).length;
   const percent = requiredTotal ? Math.round((requiredFilled / requiredTotal) * 100) : 0;
   const activeItem = materialItems.find((item) => item.key === activeKey) || null;
 
@@ -336,7 +350,14 @@ function MaterialCollectionPage() {
       setToast("请上传二寸白底证件照");
       return;
     }
-    if (activeItem.required && activeItem.kind === "material" && !hasMaterialValue(activeItem.value)) {
+    if (activeItem.kind === "registrationForm") {
+      const missingField = (activeItem.fields || []).find((field) => field.isRequired && !hasMaterialValue(values[String(field.fieldId)]));
+      if (missingField) {
+        setToast(`请补充${fieldLabel(missingField)}`);
+        return;
+      }
+    }
+    if (activeItem.required && activeItem.kind === "registrationForm" && !hasMaterialValue(activeItem.value)) {
       setToast(`请补充${activeItem.title}`);
       return;
     }
@@ -403,7 +424,7 @@ function MaterialCollectionPage() {
                   <Text className="material-doc-group-tag">{group.items.length} 项</Text>
                 </View>
                 {group.items.map((item) => {
-                  const done = item.kind === "identity" ? identityDone : item.kind === "education" ? educationDone : item.kind === "candidatePhoto" ? candidatePhotoDone : hasMaterialValue(item.value);
+                  const done = item.kind === "identity" ? identityDone : item.kind === "education" ? educationDone : item.kind === "candidatePhoto" ? candidatePhotoDone : item.fields ? templateComplete(item.fields, values) : hasMaterialValue(item.value);
                   const statusText = done ? "已通过" : item.required ? "待提交" : "可补充";
                   return (
                     <View className="material-doc-item" key={item.key} onClick={() => setActiveKey(item.key)}>
@@ -453,7 +474,7 @@ function MaterialCollectionPage() {
                       ? educationDone ? "已补充 · 可继续修改学历证明" : "待补充 · 请完善学历证明"
                       : activeItem.kind === "candidatePhoto"
                         ? candidatePhotoDone ? "已补充 · 可继续修改证件照" : "待补充 · 请完善证件照"
-                      : hasMaterialValue(activeItem.value) ? "已填写 · 保存后等待教务复核" : "待提交 · 请按要求填写或上传"}
+                      : activeItem.fields && templateComplete(activeItem.fields, values) ? "已填写 · 保存后等待教务复核" : "待提交 · 请按要求填写或上传"}
                 </Text>
               </View>
               <View className="material-detail-section">
@@ -461,32 +482,37 @@ function MaterialCollectionPage() {
                 <View className="material-require-list">
                   <Text className="material-require-item">内容真实准确，图片或附件需清晰完整。</Text>
                   <Text className="material-require-item">带星号项目为必填，提交后由教务人工复核。</Text>
-                  {activeItem.field?.customHelpText ? <Text className="material-require-item">{activeItem.field.customHelpText}</Text> : null}
+                  {activeItem.kind === "registrationForm" ? <Text className="material-require-item">请按后台配置的报名登记表逐项填写。</Text> : null}
                 </View>
               </View>
               <View className="material-detail-section">
-                <Text className="material-detail-section-title">{activeItem.kind === "identity" ? "身份证件信息" : activeItem.kind === "education" ? "学历证明" : activeItem.kind === "candidatePhoto" ? "二寸白底证件照" : "当前提交"}</Text>
+                <Text className="material-detail-section-title">{activeItem.kind === "identity" ? "身份证件信息" : activeItem.kind === "education" ? "学历证明" : activeItem.kind === "candidatePhoto" ? "二寸白底证件照" : "报名登记表"}</Text>
                 {activeItem.kind === "identity" && profile ? (
                   <IdentityProfileSection profile={profile} onChange={setProfile} onDraftChange={handleIdentityDraftChange} onToast={setToast} validationTrigger={identityValidationTrigger} />
                 ) : activeItem.kind === "education" && profile ? (
                   <EducationProfileSection profile={profile} onChange={setProfile} onDraftChange={handleEducationDraftChange} onToast={setToast} />
                 ) : activeItem.kind === "candidatePhoto" && profile ? (
                   <CandidatePhotoProfileSection profile={profile} onChange={setProfile} onDraftChange={handleCandidatePhotoDraftChange} onToast={setToast} />
-                ) : activeItem.field ? (
-                  <View className="material-detail-field-card">
-                    <View className="material-field-head">
-                      <Text className="material-field-label">{fieldLabel(activeItem.field)}</Text>
-                      <View className="field-badges">
-                        {activeItem.required ? <Text className="field-badge required">必填</Text> : <Text className="field-badge muted">选填</Text>}
+                ) : activeItem.fields ? (
+                  <>
+                    {activeItem.fields.map((field) => (
+                      <View className="material-detail-field-card" key={field.fieldId}>
+                        <View className="material-field-head">
+                          <Text className="material-field-label">{fieldLabel(field)}</Text>
+                          <View className="field-badges">
+                            {field.isRequired ? <Text className="field-badge required">必填</Text> : <Text className="field-badge muted">选填</Text>}
+                          </View>
+                        </View>
+                        {field.customHelpText ? <Text className="material-field-help">{field.customHelpText}</Text> : null}
+                        <MaterialFieldRenderer
+                          field={field}
+                          value={values[String(field.fieldId)]}
+                          onChange={(value) => updateValue(field, value)}
+                          onBusyChange={setUploading}
+                        />
                       </View>
-                    </View>
-                    <MaterialFieldRenderer
-                      field={activeItem.field}
-                      value={values[String(activeItem.field.fieldId)]}
-                      onChange={(value) => updateValue(activeItem.field!, value)}
-                      onBusyChange={setUploading}
-                    />
-                  </View>
+                    ))}
+                  </>
                 ) : null}
               </View>
               <View className="material-detail-section">
@@ -494,7 +520,7 @@ function MaterialCollectionPage() {
                 <View className="material-history-item">
                   <Text className="material-history-ver">当前</Text>
                   <View className="material-history-body">
-                    <Text className="material-history-status">{activeItem.kind === "identity" ? (identityDone ? "已补充" : "待补充") : activeItem.kind === "education" ? (educationDone ? "已补充" : "待补充") : hasMaterialValue(activeItem.value) ? "已填写" : "待提交"}</Text>
+                    <Text className="material-history-status">{activeItem.kind === "identity" ? (identityDone ? "已补充" : "待补充") : activeItem.kind === "education" ? (educationDone ? "已补充" : "待补充") : activeItem.kind === "candidatePhoto" ? (candidatePhotoDone ? "已补充" : "待补充") : activeItem.fields && templateComplete(activeItem.fields, values) ? "已填写" : "待提交"}</Text>
                     <Text className="material-history-desc">当前接口暂未返回逐项审核历史，保存后可由教务在后台复核。</Text>
                   </View>
                 </View>
