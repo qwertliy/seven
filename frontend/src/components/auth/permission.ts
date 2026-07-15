@@ -15,6 +15,7 @@ const knownAdminPathPrefixes = [
   "/finance",
   "/invoices",
   "/notifications",
+  "/operations",
   "/settings",
   "/system",
 ];
@@ -90,6 +91,7 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/finance/invoice-applications", permission: "finance:invoice-application:view" },
   { path: "/invoices/my-invoices", anyOf: [] },
   { path: "/notifications", permission: "notification:view" },
+  { path: "/operations/activities", anyOf: [] },
   { path: "/approval/definitions", permission: "approval:definition" },
   { path: "/approval/instances", permission: "approval:instance:view" },
   { path: "/approval/todo", permission: "approval:todo" },

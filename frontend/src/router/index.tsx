@@ -181,6 +181,9 @@ const SupplierExpenseApplicationPage = lazy(
 const NotificationListPage = lazy(
   () => import("@/pages/notifications/NotificationListPage")
 );
+const ActivityManagementPage = lazy(
+  () => import("@/pages/operations/ActivityManagementPage")
+);
 const OperationLogPage = lazy(
   () => import("@/pages/system/OperationLogPage")
 );
@@ -485,6 +488,10 @@ function AppRouter() {
             {
               path: "notifications",
               element: renderPage(<NotificationListPage />),
+            },
+            {
+              path: "operations/activities",
+              element: renderPage(<ActivityManagementPage />),
             },
             {
               path: "system/operation-logs",
