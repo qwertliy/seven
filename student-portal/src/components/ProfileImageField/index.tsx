@@ -5,7 +5,7 @@ import { fetchFileAccessUrl, uploadFileToQiniu, type LocalUploadFile } from "@/a
 import type { FileAsset } from "@/types/material";
 import { previewImage, showToast } from "@/utils/platform";
 
-export type ProfileImageFieldCode = "id_card_front" | "id_card_back" | "education_certificate";
+export type ProfileImageFieldCode = "id_card_front" | "id_card_back" | "education_certificate" | "candidate_photo";
 
 type ProfileImageFieldProps = {
   file: FileAsset | null;

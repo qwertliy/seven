@@ -3,6 +3,7 @@ import { Button, Text, View } from "@tarojs/components";
 import { useRouter } from "@tarojs/taro";
 import AppPage from "@/components/AppPage";
 import type { BasicProfileDraft } from "@/components/BasicProfileForm";
+import CandidatePhotoProfileSection, { type CandidatePhotoProfileDraft } from "@/components/CandidatePhotoProfileSection";
 import EducationProfileSection, { type EducationProfileDraft } from "@/components/EducationProfileSection";
 import HeadTeacherWechatModal from "@/components/HeadTeacherWechatModal";
 import IdentityProfileSection, { type IdentityProfileDraft, validateIdentityProfileDraft } from "@/components/IdentityProfileSection";
@@ -28,7 +29,7 @@ type MaterialListItem = {
   required: boolean;
   value: MaterialValue;
   field?: MaterialField;
-  kind: "identity" | "education" | "material";
+  kind: "identity" | "education" | "candidatePhoto" | "material";
 };
 
 function hasMaterialValue(value: MaterialValue) {
@@ -110,6 +111,11 @@ function educationComplete(profile: StudentBasicProfile | null) {
   return Boolean(profile.educationCertificateFile && profile.schoolName && profile.graduationDate);
 }
 
+function candidatePhotoComplete(profile: StudentBasicProfile | null) {
+  if (!profile) return false;
+  return Boolean(profile.candidatePhotoFile);
+}
+
 function completionText(filled: number, total: number) {
   if (!total) return "暂无必填资料";
   if (filled >= total) return "必填资料已全部填写，提交后等待教务审核。";
@@ -130,6 +136,7 @@ function basicDraftFromProfile(profile: StudentBasicProfile | null): BasicProfil
     graduationDate: profile.graduationDate || "",
     educationCertificateFile: profile.educationCertificateFile || null,
     educationCertificateOcrStatus: profile.educationCertificateOcrStatus || null,
+    candidatePhotoFile: profile.candidatePhotoFile || null,
   };
 }
 
@@ -154,6 +161,12 @@ function educationSavePayload(draft: BasicProfileDraft): BasicProfileDraft {
   };
 }
 
+function candidatePhotoSavePayload(draft: BasicProfileDraft): BasicProfileDraft {
+  return {
+    candidatePhotoFile: draft.candidatePhotoFile,
+  };
+}
+
 /** Render the redesigned student material collection page. */
 function MaterialCollectionPage() {
   const router = useRouter();
@@ -163,6 +176,7 @@ function MaterialCollectionPage() {
   const [values, setValues] = useState<MaterialValues>({});
   const [identityDraft, setIdentityDraft] = useState<IdentityProfileDraft>({});
   const [educationDraft, setEducationDraft] = useState<EducationProfileDraft>({});
+  const [candidatePhotoDraft, setCandidatePhotoDraft] = useState<CandidatePhotoProfileDraft>({});
   const [activeKey, setActiveKey] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -208,6 +222,7 @@ function MaterialCollectionPage() {
   const sortedFields = useMemo(() => [...fields].sort((left, right) => (left.sort || 0) - (right.sort || 0) || left.fieldId - right.fieldId), [fields]);
   const identityDone = identityComplete(profile);
   const educationDone = educationComplete(profile);
+  const candidatePhotoDone = candidatePhotoComplete(profile);
   const materialItems = useMemo<MaterialListItem[]>(() => {
     const items: MaterialListItem[] = profile ? [
       {
@@ -228,6 +243,15 @@ function MaterialCollectionPage() {
         value: educationDone,
         kind: "education",
       },
+      {
+        key: "candidatePhoto",
+        title: "二寸白底证件照",
+        desc: candidatePhotoDone ? "二寸白底证件照已上传" : "请上传二寸白底证件照",
+        groupName: "基础资料",
+        required: true,
+        value: candidatePhotoDone,
+        kind: "candidatePhoto",
+      },
     ] : [];
     sortedFields.forEach((field) => {
       if (field.allowStudentFill === false) return;
@@ -244,7 +268,7 @@ function MaterialCollectionPage() {
       });
     });
     return items;
-  }, [educationDone, identityDone, profile, sortedFields, values]);
+  }, [candidatePhotoDone, educationDone, identityDone, profile, sortedFields, values]);
   const groupedItems = useMemo(() => {
     const grouped = new Map<string, MaterialListItem[]>();
     materialItems.forEach((item) => grouped.set(item.groupName, [...(grouped.get(item.groupName) || []), item]));
@@ -256,7 +280,7 @@ function MaterialCollectionPage() {
   const percent = requiredTotal ? Math.round((requiredFilled / requiredTotal) * 100) : 0;
   const activeItem = materialItems.find((item) => item.key === activeKey) || null;
 
-  const basicDraft = useMemo<BasicProfileDraft>(() => ({ ...basicDraftFromProfile(profile), ...identityDraft, ...educationDraft }), [educationDraft, identityDraft, profile]);
+  const basicDraft = useMemo<BasicProfileDraft>(() => ({ ...basicDraftFromProfile(profile), ...identityDraft, ...educationDraft, ...candidatePhotoDraft }), [candidatePhotoDraft, educationDraft, identityDraft, profile]);
 
   const handleIdentityDraftChange = useCallback((draft: IdentityProfileDraft) => {
     setIdentityDraft(draft);
@@ -264,6 +288,10 @@ function MaterialCollectionPage() {
 
   const handleEducationDraftChange = useCallback((draft: EducationProfileDraft) => {
     setEducationDraft(draft);
+  }, []);
+
+  const handleCandidatePhotoDraftChange = useCallback((draft: CandidatePhotoProfileDraft) => {
+    setCandidatePhotoDraft(draft);
   }, []);
 
   function updateValue(field: MaterialField, value: MaterialValue) {
@@ -304,18 +332,28 @@ function MaterialCollectionPage() {
         return;
       }
     }
+    if (activeItem.kind === "candidatePhoto" && !basicDraft.candidatePhotoFile?.key) {
+      setToast("请上传二寸白底证件照");
+      return;
+    }
     if (activeItem.required && activeItem.kind === "material" && !hasMaterialValue(activeItem.value)) {
       setToast(`请补充${activeItem.title}`);
       return;
     }
     setSaving(true);
     try {
-      if (activeItem.kind === "identity" || activeItem.kind === "education") {
+      if (activeItem.kind === "identity" || activeItem.kind === "education" || activeItem.kind === "candidatePhoto") {
         if (!profile) {
           setToast("基础资料还未加载完成");
           return;
         }
-        const savedProfile = await saveBasicProfile(activeItem.kind === "identity" ? identitySavePayload(basicDraft) : educationSavePayload(basicDraft));
+        const savedProfile = await saveBasicProfile(
+          activeItem.kind === "identity"
+            ? identitySavePayload(basicDraft)
+            : activeItem.kind === "education"
+              ? educationSavePayload(basicDraft)
+              : candidatePhotoSavePayload(basicDraft),
+        );
         setProfile(savedProfile);
       } else {
         await saveMaterialContext(buildAllItems(), selectedOrderId);
@@ -365,7 +403,7 @@ function MaterialCollectionPage() {
                   <Text className="material-doc-group-tag">{group.items.length} 项</Text>
                 </View>
                 {group.items.map((item) => {
-                  const done = item.kind === "identity" ? identityDone : item.kind === "education" ? educationDone : hasMaterialValue(item.value);
+                  const done = item.kind === "identity" ? identityDone : item.kind === "education" ? educationDone : item.kind === "candidatePhoto" ? candidatePhotoDone : hasMaterialValue(item.value);
                   const statusText = done ? "已通过" : item.required ? "待提交" : "可补充";
                   return (
                     <View className="material-doc-item" key={item.key} onClick={() => setActiveKey(item.key)}>
@@ -408,11 +446,13 @@ function MaterialCollectionPage() {
             </View>
             <View className="material-detail-body">
               <View className="material-detail-result">
-                <Text className={`material-detail-result-text ${activeItem.kind === "identity" ? (identityDone ? "pass" : "pending") : activeItem.kind === "education" ? (educationDone ? "pass" : "pending") : hasMaterialValue(activeItem.value) ? "pass" : "pending"}`}>
+                <Text className={`material-detail-result-text ${activeItem.kind === "identity" ? (identityDone ? "pass" : "pending") : activeItem.kind === "education" ? (educationDone ? "pass" : "pending") : activeItem.kind === "candidatePhoto" ? (candidatePhotoDone ? "pass" : "pending") : hasMaterialValue(activeItem.value) ? "pass" : "pending"}`}>
                   {activeItem.kind === "identity"
                     ? identityDone ? "已补充 · 可继续修改身份证件信息" : "待补充 · 请完善身份证件信息"
                     : activeItem.kind === "education"
                       ? educationDone ? "已补充 · 可继续修改学历证明" : "待补充 · 请完善学历证明"
+                      : activeItem.kind === "candidatePhoto"
+                        ? candidatePhotoDone ? "已补充 · 可继续修改证件照" : "待补充 · 请完善证件照"
                       : hasMaterialValue(activeItem.value) ? "已填写 · 保存后等待教务复核" : "待提交 · 请按要求填写或上传"}
                 </Text>
               </View>
@@ -425,11 +465,13 @@ function MaterialCollectionPage() {
                 </View>
               </View>
               <View className="material-detail-section">
-                <Text className="material-detail-section-title">{activeItem.kind === "identity" ? "身份证件信息" : activeItem.kind === "education" ? "学历证明" : "当前提交"}</Text>
+                <Text className="material-detail-section-title">{activeItem.kind === "identity" ? "身份证件信息" : activeItem.kind === "education" ? "学历证明" : activeItem.kind === "candidatePhoto" ? "二寸白底证件照" : "当前提交"}</Text>
                 {activeItem.kind === "identity" && profile ? (
                   <IdentityProfileSection profile={profile} onChange={setProfile} onDraftChange={handleIdentityDraftChange} onToast={setToast} validationTrigger={identityValidationTrigger} />
                 ) : activeItem.kind === "education" && profile ? (
                   <EducationProfileSection profile={profile} onChange={setProfile} onDraftChange={handleEducationDraftChange} onToast={setToast} />
+                ) : activeItem.kind === "candidatePhoto" && profile ? (
+                  <CandidatePhotoProfileSection profile={profile} onChange={setProfile} onDraftChange={handleCandidatePhotoDraftChange} onToast={setToast} />
                 ) : activeItem.field ? (
                   <View className="material-detail-field-card">
                     <View className="material-field-head">

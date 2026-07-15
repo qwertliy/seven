@@ -24,6 +24,7 @@ export type StudentBasicProfile = {
   educationCertificateOcrStatus?: string | null;
   educationCertificateOcrAt?: string | null;
   educationCertificateOcrRaw?: Record<string, unknown> | null;
+  candidatePhotoFile?: FileAsset | null;
 };
 
 export type StudentBasicProfilePayload = {
@@ -38,6 +39,7 @@ export type StudentBasicProfilePayload = {
   graduationDate?: string;
   educationCertificateFile?: FileAsset | null;
   educationCertificateOcrStatus?: string | null;
+  candidatePhotoFile?: FileAsset | null;
 };
 
 /** Fetch the basic student profile used by the material form. */

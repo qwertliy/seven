@@ -853,6 +853,29 @@ page {
   background: linear-gradient(180deg, #f8faff 0%, #eef6ff 100%);
 }
 
+.candidate-photo-upload-card .profile-image-field.compact,
+.candidate-photo-upload-card .profile-image-field.compact .profile-image-preview,
+.candidate-photo-upload-card .profile-image-field.compact .image-upload-add.single {
+  width: 128px;
+}
+
+.candidate-photo-upload-card .profile-image-field.compact .profile-image-preview,
+.candidate-photo-upload-card .profile-image-field.compact .image-upload-add.single {
+  width: 128px;
+  height: 170px;
+  min-height: 170px;
+  aspect-ratio: auto;
+  margin: 0;
+  border-radius: 10px;
+}
+
+.candidate-photo-upload-card .profile-image-field.compact .profile-image-preview image,
+.candidate-photo-upload-card .profile-image-field.compact .profile-image-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .identity-upload-card .profile-image-field.invalid .profile-image-preview,
 .identity-upload-card .profile-image-field.invalid .image-upload-add.single,
 .profile-upload-card .profile-image-field.invalid .profile-image-preview,

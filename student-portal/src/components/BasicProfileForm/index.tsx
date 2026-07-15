@@ -17,6 +17,7 @@ export type BasicProfileDraft = {
   graduationDate?: string;
   educationCertificateFile?: FileAsset | null;
   educationCertificateOcrStatus?: string | null;
+  candidatePhotoFile?: FileAsset | null;
 };
 
 type BasicProfileFormProps = {
