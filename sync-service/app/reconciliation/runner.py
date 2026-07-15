@@ -667,6 +667,8 @@ def run_legacy_order_correction_sql(
     order_type: str,
     operator_id: int = 1,
     reason: str | None = None,
+    deal_amount: str | None = None,
+    include_appraisal_fee: bool = True,
     output_path: str | None = None,
 ) -> None:
     """Generate SQL that corrects one migrated legacy order's payment type."""
@@ -676,6 +678,8 @@ def run_legacy_order_correction_sql(
             order_type=order_type,
             operator_id=operator_id,
             reason=reason,
+            deal_amount=deal_amount,
+            include_appraisal_fee=include_appraisal_fee,
         )
     )
     if output_path:

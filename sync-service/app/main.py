@@ -1,5 +1,10 @@
 import sys
 import argparse
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from app.reconciliation.runner import (
     print_c_crm_summary,
@@ -107,6 +112,9 @@ if __name__ == "__main__":
         parser.add_argument("--order-type", required=True)
         parser.add_argument("--operator-id", type=int, default=1)
         parser.add_argument("--reason", type=str, default=None)
+        parser.add_argument("--deal-amount", type=str, default=None)
+        parser.add_argument("--include-appraisal-fee", dest="include_appraisal_fee", action="store_true", default=True)
+        parser.add_argument("--no-include-appraisal-fee", dest="include_appraisal_fee", action="store_false")
         parser.add_argument("--output", type=str, default=None)
         args = parser.parse_args(sys.argv[2:])
         run_legacy_order_correction_sql(
@@ -114,6 +122,8 @@ if __name__ == "__main__":
             order_type=args.order_type,
             operator_id=args.operator_id,
             reason=args.reason,
+            deal_amount=args.deal_amount,
+            include_appraisal_fee=args.include_appraisal_fee,
             output_path=args.output,
         )
     elif command == "summary-legacy-exams":
