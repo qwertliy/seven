@@ -1,7 +1,7 @@
 import { Avatar, Button, Image, Progress, Tag, Upload, message } from "antd";
 import type { UploadProps } from "antd";
 import { useEffect, useRef, useState } from "react";
-import { uploadFileToQiniu, type FileAsset } from "@/api/storage";
+import { sanitizeFileAssetsForSubmit, uploadFileToQiniu, type FileAsset } from "@/api/storage";
 import useAuth from "@/components/auth/useAuth";
 import FilePreviewModal from "@/components/FilePreviewModal";
 
@@ -102,14 +102,31 @@ function FileUploader({
   const [progress, setProgress] = useState(0);
   const [previewFile, setPreviewFile] = useState<FileAsset | null>(null);
   const latestValueRef = useRef<FileAsset[]>(value);
+  const localPreviewUrlsRef = useRef<Record<string, string>>({});
 
   useEffect(() => {
     latestValueRef.current = value;
   }, [value]);
 
+  useEffect(() => {
+    return () => {
+      Object.values(localPreviewUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
+      localPreviewUrlsRef.current = {};
+    };
+  }, []);
+
   const emitFiles = (files: FileAsset[]) => {
     latestValueRef.current = files;
-    onChange?.(files);
+    onChange?.(sanitizeFileAssetsForSubmit(files));
+  };
+
+  const getVisiblePreviewUrl = (file: FileAsset) => {
+    return getFilePreviewUrl(file) || localPreviewUrlsRef.current[fileAssetIdentity(file)] || "";
+  };
+
+  const withVisiblePreviewUrl = (file: FileAsset) => {
+    const previewUrl = getVisiblePreviewUrl(file);
+    return previewUrl && !file.previewUrl ? { ...file, previewUrl } : file;
   };
 
   const uploadProps: UploadProps = {
@@ -132,6 +149,7 @@ function FileUploader({
           user ? { id: user.id, name: user.realName || user.username, avatar: user.avatar } : undefined
         );
         const nextAsset: FileAsset = { ...asset, previewUrl: URL.createObjectURL(file) };
+        localPreviewUrlsRef.current[fileAssetIdentity(nextAsset)] = nextAsset.previewUrl || "";
         setProgress(100);
         const existingFiles = latestValueRef.current;
         const assetKey = fileAssetIdentity(nextAsset);
@@ -168,10 +186,10 @@ function FileUploader({
             disabled={uploadProps.disabled}
             className="group relative flex w-full min-w-[140px] items-center justify-center overflow-hidden rounded-[8px] border border-dashed border-slate-300 bg-white text-left transition hover:border-blue-400 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-70"
           >
-            {value.length && maxCount === 1 && getFilePreviewUrl(value[0]) ? (
+            {value.length && maxCount === 1 && getVisiblePreviewUrl(value[0]) ? (
               <>
                 <Image
-                  src={getFilePreviewUrl(value[0])}
+                  src={getVisiblePreviewUrl(value[0])}
                   alt={value[0].name}
                   width="100%"
                   height={120}
@@ -200,7 +218,8 @@ function FileUploader({
       {showFileList ? (
         <div className="space-y-2">
           {value.map((file) => {
-            const canPreview = file.visibility === "PUBLIC" || Boolean(getFilePreviewUrl(file)) || Boolean(previewBizType && previewBizId);
+            const visiblePreviewUrl = getVisiblePreviewUrl(file);
+            const canPreview = file.visibility === "PUBLIC" || Boolean(visiblePreviewUrl) || Boolean(previewBizType && previewBizId);
             const fileMeta = getFileMeta(file);
             const uploaderName = file.uploadedBy?.name || "未知上传人";
             const imageFile = isImageFile(file);
@@ -213,11 +232,11 @@ function FileUploader({
                   type="button"
                   disabled={!canPreview}
                   className="flex min-w-0 flex-1 items-start gap-3 text-left disabled:cursor-default"
-                  onClick={() => (canPreview ? setPreviewFile(file) : undefined)}
+                  onClick={() => (canPreview ? setPreviewFile(withVisiblePreviewUrl(file)) : undefined)}
                 >
-                  {imageFile && getFilePreviewUrl(file) ? (
+                  {imageFile && visiblePreviewUrl ? (
                     <Image
-                      src={getFilePreviewUrl(file)}
+                      src={visiblePreviewUrl}
                       alt={file.name}
                       width={40}
                       height={40}
@@ -247,7 +266,7 @@ function FileUploader({
                   <span className="truncate text-xs text-slate-500">{uploaderName}</span>
                 </div>
                 {canPreview ? (
-                  <Button size="small" type="link" onClick={() => setPreviewFile(file)}>
+                  <Button size="small" type="link" onClick={() => setPreviewFile(withVisiblePreviewUrl(file))}>
                     查看
                   </Button>
                 ) : null}

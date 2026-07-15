@@ -253,6 +253,11 @@ def _normalize_json(value: object | None) -> object | None:
     return value
 
 
+def _is_temporary_file_url(value: object | None) -> bool:
+    """Return whether a URL is a browser-only temporary object URL."""
+    return isinstance(value, str) and value.startswith("blob:")
+
+
 def _file_asset_payload(value: object | None) -> dict | None:
     """Convert a validated file asset model or dict into JSON payload."""
     if value in (None, "", {}, []):
@@ -268,6 +273,10 @@ def _file_asset_payload(value: object | None) -> dict | None:
     preview_url = data.pop("preview_url", None)
     if preview_url and not data.get("previewUrl"):
         data["previewUrl"] = preview_url
+    if _is_temporary_file_url(data.get("url")):
+        data.pop("url", None)
+    if _is_temporary_file_url(data.get("previewUrl")):
+        data.pop("previewUrl", None)
     uploaded_by = data.get("uploadedBy")
     if isinstance(uploaded_by, dict):
         uploaded_by = {key: item for key, item in uploaded_by.items() if item is not None}

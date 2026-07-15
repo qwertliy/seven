@@ -293,6 +293,35 @@ def _has_submission_value(value_text: object | None, value_json: object | None, 
     return bool(file_items)
 
 
+def _normalize_submission_file_items(file_items: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    """Return persistable file item payloads without browser-only temporary URLs."""
+    if not file_items:
+        return None
+    normalized_items: list[dict[str, Any]] = []
+    for file_item in file_items:
+        if not isinstance(file_item, dict) or not file_item.get("key"):
+            continue
+        normalized_item = {key: value for key, value in file_item.items() if value is not None}
+        if isinstance(normalized_item.get("url"), str) and normalized_item["url"].startswith("blob:"):
+            normalized_item.pop("url", None)
+        if isinstance(normalized_item.get("previewUrl"), str) and normalized_item["previewUrl"].startswith("blob:"):
+            normalized_item.pop("previewUrl", None)
+        normalized_items.append(normalized_item)
+    return normalized_items or None
+
+
+def _file_asset_has_key(file_asset: Any, key: str) -> bool:
+    """Return whether one serialized file asset matches a storage key."""
+    return isinstance(file_asset, dict) and file_asset.get("key") == key
+
+
+def _file_items_contain_key(file_items: Any, key: str) -> bool:
+    """Return whether serialized file items contain a storage key."""
+    if not isinstance(file_items, list):
+        return False
+    return any(isinstance(item, dict) and item.get("key") == key for item in file_items)
+
+
 def _fire_work_type_ids(db: Session, work_type_id: int | None = None) -> list[int]:
     """Return work type ids for fire operator lifecycle queries."""
     if work_type_id:
@@ -660,6 +689,7 @@ def save_material_submissions(
     submitted_field_ids: set[int] = set()
     now = datetime.now(UTC)
     for item in payload.items:
+        file_items = _normalize_submission_file_items(item.file_items)
         relation_field = field_map.get(item.field_id)
         if relation_field is None:
             raise AppError("MATERIAL-SUBMISSION-FIELD-NOT-FOUND", "提交的资料字段不属于当前模板", 400)
@@ -680,8 +710,8 @@ def save_material_submissions(
             )
             db.add(submission)
         submission.value_text = item.value_text.strip() if isinstance(item.value_text, str) else item.value_text
-        submission.value_json = None if item.file_items else item.value_json
-        submission.file_items = item.file_items
+        submission.value_json = None if file_items else item.value_json
+        submission.file_items = file_items
         submission.review_status = "PENDING"
         submission.updated_by = current_user.id
         submission.submitted_by = current_user.id
@@ -1399,6 +1429,43 @@ def get_material_submissions(db: Session, current_user: UnifiedUser, order_id: i
         "template": template_data,
         "items": [serialize_material_submission(item) for item in _material_submissions(db, order.id)],
     }
+
+
+def assert_student_material_file_access(db: Session, current_user: UnifiedUser, order_id: int, key: str) -> None:
+    """Validate whether the current user can preview one student material file."""
+    order, student, _certificate, _work_type = _order_context_or_404(db, order_id)
+    read_permission_candidates = (
+        ("education:lifecycle:fire-operator:detail", "education:lifecycle:fire-operator:view"),
+        ("education:lifecycle:fire-operator:material:update", "education:lifecycle:fire-operator:view"),
+        ("education:lifecycle:detail", "education:lifecycle:view"),
+        ("education:lifecycle:material:update", "education:lifecycle:view"),
+        ("education:student:detail", "education:student:menu"),
+        ("education:student:material:update", "education:student:menu"),
+        ("crm:c-deal:material:update", "education:student:menu"),
+    )
+    scoped_order_ids: set[int] = set()
+    for permission_code, fallback_module in read_permission_candidates:
+        scoped_order_ids.update(
+            _operation_scoped_order_ids_for_permission(
+                db,
+                current_user,
+                [order.id],
+                permission_code,
+                fallback_module,
+            )
+        )
+    if order.id not in scoped_order_ids:
+        raise AppError("STORAGE-FILE-FORBIDDEN-001", "无权访问该资料文件", 403)
+    if (
+        _file_asset_has_key(student.id_card_front_file, key)
+        or _file_asset_has_key(student.id_card_back_file, key)
+        or _file_asset_has_key(student.education_certificate_file, key)
+    ):
+        return
+    for item in _material_submissions(db, order.id):
+        if _file_items_contain_key(item.file_items, key):
+            return
+    raise AppError("STORAGE-FILE-FORBIDDEN-001", "文件不属于当前学员资料", 403)
 
 
 def list_work_material_templates(db: Session, work_type_id: int | None = None, keyword: str | None = None, status: str | None = None, page: int = 1, page_size: int = 20) -> tuple[list[dict], int]:

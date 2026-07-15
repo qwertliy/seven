@@ -2,6 +2,7 @@ from types import SimpleNamespace
 
 from app.models.auth import UnifiedUser, UnifiedUserWechatProfile
 from app.services import student_portal
+from app.services.education_lifecycle import _normalize_submission_file_items
 
 
 class FakeQuery:
@@ -50,3 +51,27 @@ def test_student_order_head_teacher_returns_wechat_qr_code() -> None:
         "wechat": "teacher_wechat",
         "wechatQrCodeUrl": "https://cdn.example.com/qr.png",
     }
+
+
+def test_material_file_items_drop_blob_preview_urls() -> None:
+    """Verify student material file lists persist only real storage metadata."""
+    payload = _normalize_submission_file_items(
+        [
+            {
+                "name": "学历证明.png",
+                "key": "student/material/certificate.png",
+                "url": "blob:http://localhost:5173/local-only",
+                "previewUrl": "blob:http://localhost:5173/preview-only",
+                "visibility": "PRIVATE",
+            },
+            {"name": "无效文件.png", "previewUrl": "blob:http://localhost:5173/invalid"},
+        ]
+    )
+
+    assert payload == [
+        {
+            "name": "学历证明.png",
+            "key": "student/material/certificate.png",
+            "visibility": "PRIVATE",
+        }
+    ]

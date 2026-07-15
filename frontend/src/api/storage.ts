@@ -26,6 +26,32 @@ export type FileAsset = {
   };
 };
 
+function isTemporaryObjectUrl(value?: string) {
+  return typeof value === "string" && value.startsWith("blob:");
+}
+
+/**
+ * Return a file asset payload suitable for API persistence.
+ */
+export function sanitizeFileAssetForSubmit(file?: FileAsset | null): FileAsset | null {
+  if (!file?.key) return null;
+  const { previewUrl, url, ...rest } = file;
+  return {
+    ...rest,
+    url: isTemporaryObjectUrl(url) ? undefined : url,
+    previewUrl: previewUrl && !isTemporaryObjectUrl(previewUrl) ? previewUrl : undefined,
+  } satisfies FileAsset;
+}
+
+/**
+ * Return file asset payloads suitable for API persistence.
+ */
+export function sanitizeFileAssetsForSubmit(files?: FileAsset[] | null) {
+  return (files || [])
+    .map((file) => sanitizeFileAssetForSubmit(file))
+    .filter((file): file is FileAsset => file !== null);
+}
+
 export type UploadCredential = {
   provider: "qiniu";
   bucket: string;
