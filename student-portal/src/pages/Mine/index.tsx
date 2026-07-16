@@ -179,7 +179,7 @@ function MinePage() {
 
   const serviceMenus: MineMenuItem[] = [
     { title: "我的服务", desc: serviceMeta || "按服务查看权益与学习安排", icon: "serviceCenter", tone: "blue", action: () => void replaceTo(ROUTES.studentService) },
-    { title: "我的订单", desc: "查看订单与支付进度", icon: "order", tone: "blue", action: () => emitToast("我的订单功能待完善") },
+    { title: "我的订单", desc: "查看订单与支付进度", icon: "order", tone: "blue", action: () => void navigateTo(ROUTES.myOrder) },
     {
       title: "报名资料",
       desc: materialTodoCount ? `待处理 ${materialTodoCount} 项` : payload?.materialStatus || "资料状态待更新",

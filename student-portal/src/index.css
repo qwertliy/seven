@@ -7246,3 +7246,70 @@ page {
 .booking-rule-box.blue .booking-rule-title { color: #2f7fd6; }
 .booking-sheet-foot { flex-shrink: 0; padding: 12px 16px; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid #eef1f6; background: #fff; }
 .booking-submit { height: 44px; border-radius: 12px; background: #4b7ef5; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 15px; line-height: 1.3; font-weight: 700; }
+
+/* Student order page */
+.order-page { min-height: 100vh; background: #f6f8fc; }
+.order-shell { min-height: 100vh; padding-bottom: 116px; background: #f6f8fc; }
+.order-hero { padding-bottom: 16px; background: linear-gradient(135deg, #58a8ff 0%, #4b7ef5 62%, #6ea9ff 100%); color: #fff; }
+.order-summary-card { margin: 10px 16px 0; padding: 14px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.96); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); box-shadow: 0 8px 20px rgba(39, 87, 166, 0.12); }
+.order-summary-item { min-width: 0; text-align: center; border-left: 1px solid #eef1f6; }
+.order-summary-item:first-child { border-left: 0; }
+.order-summary-value { display: block; color: #1f2430; font-size: 22px; line-height: 1.2; font-weight: 800; }
+.order-summary-label { display: block; margin-top: 4px; color: #8b94a3; font-size: 12px; line-height: 1.3; }
+.order-tabs { height: 48px; background: #fff; border-bottom: 1px solid #eef1f6; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.order-tab { position: relative; display: flex; align-items: center; justify-content: center; color: #64748b; font-size: 13px; line-height: 1.3; }
+.order-tab.active { color: #4b7ef5; font-weight: 800; }
+.order-tab.active::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 28px; height: 3px; border-radius: 999px; background: #4b7ef5; transform: translateX(-50%); }
+.order-list { padding: 12px 16px 0; }
+.order-notice { margin-bottom: 10px; padding: 9px 11px; border-radius: 10px; background: #eef6ff; color: #2f6fed; font-size: 12px; line-height: 1.45; }
+.order-card { margin-bottom: 11px; padding: 14px; border-radius: 12px; background: #fff; box-shadow: 0 4px 16px rgba(39, 87, 166, 0.06); border: 1px solid #eef1f6; }
+.order-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.order-no { flex: 1; min-width: 0; color: #7c8797; font-size: 11px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.order-status { flex: 0 0 auto; min-height: 22px; padding: 0 8px; border-radius: 999px; display: flex; align-items: center; justify-content: center; font-size: 11px; line-height: 22px; font-weight: 700; }
+.order-status.paid { background: #e8f7ee; color: #16803b; }
+.order-status.unpaid { background: #fff7e6; color: #b46a00; }
+.order-status.closed { background: #eef2f7; color: #64748b; }
+.order-card-title { display: block; margin-top: 8px; color: #111827; font-size: 15px; line-height: 1.45; font-weight: 800; }
+.order-card-meta { display: block; margin-top: 5px; color: #7c8797; font-size: 12px; line-height: 1.45; }
+.order-card-foot { margin-top: 11px; padding-top: 10px; border-top: 1px dashed #edf0f3; display: flex; align-items: baseline; justify-content: flex-end; gap: 5px; }
+.order-card-pay-label { color: #5b6472; font-size: 12px; line-height: 1.3; }
+.order-card-amount { color: #1f2430; font-size: 19px; line-height: 1.1; font-weight: 800; }
+.order-card-arrow { color: #b5bec9; font-size: 22px; line-height: 1; }
+.order-empty-card { margin-top: 12px; padding: 52px 20px; border-radius: 12px; background: #fff; color: #94a3b8; text-align: center; box-shadow: 0 4px 16px rgba(39, 87, 166, 0.04); }
+.order-empty-icon { display: block; margin-bottom: 8px; color: #d4dae5; font-size: 42px; line-height: 1; }
+.order-empty-title { display: block; color: #5b6472; font-size: 15px; line-height: 1.4; font-weight: 700; }
+.order-empty-desc { display: block; margin-top: 5px; color: #8b94a3; font-size: 12px; line-height: 1.5; }
+.order-sheet-mask { position: fixed; left: 0; right: 0; top: 0; bottom: 0; z-index: 300; background: rgba(15, 23, 42, 0.48); display: flex; align-items: flex-end; justify-content: center; }
+.order-sheet { width: 100%; max-width: 480px; max-height: 88vh; border-radius: 18px 18px 0 0; background: #f6f8fc; overflow: hidden; display: flex; flex-direction: column; }
+.order-sheet-head { flex-shrink: 0; padding: 16px; border-radius: 18px 18px 0 0; background: #fff; }
+.order-sheet-top { min-height: 32px; display: flex; align-items: center; justify-content: space-between; }
+.order-sheet-close { width: 44px; height: 44px; margin-right: -10px; color: #8b94a3; font-size: 30px; line-height: 44px; text-align: center; }
+.order-sheet-title { display: block; margin-top: 6px; color: #111827; font-size: 17px; line-height: 1.4; font-weight: 800; }
+.order-sheet-sub { display: block; margin-top: 4px; color: #64748b; font-size: 12px; line-height: 1.35; }
+.order-sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px 0; }
+.order-detail-block { margin-bottom: 12px; padding: 14px; border-radius: 12px; background: #fff; box-shadow: 0 4px 16px rgba(39, 87, 166, 0.04); }
+.order-detail-title { display: block; margin-bottom: 10px; color: #1f2430; font-size: 14px; line-height: 1.35; font-weight: 800; }
+.order-kv-row { min-height: 34px; border-bottom: 1px dashed #edf0f3; display: flex; align-items: center; justify-content: space-between; gap: 16px; color: #7c8797; font-size: 12px; line-height: 1.45; }
+.order-kv-row:last-child { border-bottom: 0; }
+.order-kv-row Text:last-child { flex: 1; min-width: 0; color: #1f2937; font-weight: 700; text-align: right; word-break: break-word; }
+.order-timeline { padding-top: 2px; }
+.order-timeline-item { position: relative; padding: 0 0 15px 22px; color: #475569; }
+.order-timeline-item::before { content: ""; position: absolute; left: 4px; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: #4b7ef5; }
+.order-timeline-item::after { content: ""; position: absolute; left: 7px; top: 14px; bottom: 0; width: 2px; background: #dce7f3; }
+.order-timeline-item:last-child { padding-bottom: 0; }
+.order-timeline-item:last-child::after { display: none; }
+.order-timeline-title { display: block; color: #1f2430; font-size: 13px; line-height: 1.35; font-weight: 700; }
+.order-timeline-time { display: block; margin-top: 3px; color: #8a94a6; font-size: 12px; line-height: 1.35; }
+.order-sheet-actions { flex-shrink: 0; padding: 12px 16px; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid #eef1f6; background: #fff; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8px; }
+.order-sheet-actions .order-sheet-button:only-child { grid-column: 1 / -1; }
+.order-sheet-button { min-height: 44px; border: 0; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1.3; font-weight: 800; }
+.order-sheet-button::after { border: 0; }
+.order-sheet-button.primary { background: #4b7ef5; color: #fff; box-shadow: 0 6px 14px rgba(75, 126, 245, 0.22); }
+.order-sheet-button.ghost { background: #eef6ff; color: #2f6fed; }
+
+@media (max-width: 359px) {
+  .order-list { padding-left: 12px; padding-right: 12px; }
+  .order-summary-card { margin-left: 12px; margin-right: 12px; }
+  .order-card { padding: 12px; }
+  .order-card-amount { font-size: 17px; }
+}

@@ -90,6 +90,102 @@ def _decimal_money(value: Any) -> Decimal:
         return Decimal("0.00")
 
 
+def _student_order_status(order: COrder) -> tuple[str, str]:
+    """Map backend order/payment states into student-facing order status."""
+    payment_status = str(order.payment_status or "").upper()
+    status = str(order.status or "").upper()
+    effect_status = str(order.order_effect_status or "").upper()
+    refund_status = str(order.refund_status or "").upper()
+    if (
+        effect_status in {"INVALID", "CANCELED", "CANCELLED"}
+        or status in {"CANCELED", "CANCELLED", "CLOSED"}
+        or payment_status in {"CANCELED", "CANCELLED", "CLOSED", "REFUNDED", "REFUND_SUCCESS"}
+        or refund_status in {"REFUNDED", "REFUND_SUCCESS"}
+    ):
+        return "CLOSED", "已关闭"
+    order_amount = float(order.amount or 0)
+    paid_amount = float(order.paid_amount or 0)
+    if payment_status in {"PAID", "FREE_SERVICE"} or status in {"PAID", "FREE_SERVICE"} or (order_amount > 0 and paid_amount >= order_amount):
+        return "PAID", "已支付"
+    return "UNPAID", "待支付"
+
+
+def _student_order_service_status(order: COrder, status: str) -> str:
+    """Return the service status text shown on the learner-side order page."""
+    if status == "CLOSED":
+        return order.order_effect_reason or order.cancel_reason or "订单已关闭"
+    if status == "UNPAID":
+        return "支付后生效"
+    if order.order_effect_status == "VALID":
+        return "服务进行中"
+    return order.order_effect_reason or "服务状态待更新"
+
+
+def _student_order_invoice_status(order: COrder, status: str) -> str:
+    """Return a compact invoice status text for one student order."""
+    if status != "PAID":
+        return "支付后可申请"
+    if order.invoice_status:
+        invoice_status_map = {
+            "NOT_INVOICED": "可申请开票",
+            "PARTIAL_INVOICED": "部分已开票",
+            "INVOICED": "已开票",
+            "PENDING": "开票处理中",
+            "APPROVING": "开票审批中",
+            "REJECTED": "开票被驳回",
+        }
+        return invoice_status_map.get(str(order.invoice_status).upper(), order.invoice_status)
+    return "可申请开票"
+
+
+def _serialize_student_order(order: COrder) -> dict[str, Any]:
+    """Serialize one current-student order for the learner-side order center."""
+    status, status_text = _student_order_status(order)
+    timeline: list[dict[str, Any]] = []
+    if status == "PAID":
+        timeline.append({"title": "支付成功", "time": order.paid_at or _iso(order.updated_at)})
+    elif status == "CLOSED":
+        timeline.append({"title": "订单已关闭", "time": _iso(order.canceled_at) or _iso(order.updated_at)})
+    else:
+        timeline.append({"title": "等待支付", "time": _iso(order.created_at)})
+    timeline.append({"title": "订单创建", "time": _iso(order.created_at)})
+    return {
+        "id": order.id,
+        "orderNo": order.order_no,
+        "productName": order.product_name,
+        "certificateName": order.certificate_name,
+        "status": status,
+        "statusText": status_text,
+        "amount": float(order.amount or 0),
+        "paidAmount": float(order.paid_amount or 0),
+        "createdAt": _iso(order.created_at),
+        "paidAt": order.paid_at,
+        "paymentMethod": order.deal_pay_method or ("免费服务" if status == "PAID" and float(order.amount or 0) <= 0 else None),
+        "serviceStatus": _student_order_service_status(order, status),
+        "invoiceStatus": _student_order_invoice_status(order, status),
+        "timeline": timeline,
+    }
+
+
+def get_student_order_overview(db: Session, student: Student) -> dict[str, Any]:
+    """Return all non-deleted orders that belong to the current student."""
+    rows = (
+        db.query(COrder)
+        .filter(COrder.student_id == student.id, COrder.is_deleted.is_(False))
+        .order_by(COrder.created_at.desc().nullslast(), COrder.id.desc())
+        .limit(100)
+        .all()
+    )
+    items = [_serialize_student_order(item) for item in rows]
+    stats = {
+        "total": len(items),
+        "unpaid": sum(1 for item in items if item["status"] == "UNPAID"),
+        "paid": sum(1 for item in items if item["status"] == "PAID"),
+        "closed": sum(1 for item in items if item["status"] == "CLOSED"),
+    }
+    return {"items": items, "total": len(items), "stats": stats}
+
+
 def _selected_order(db: Session, student: Student, order_id: int | None = None) -> COrder | None:
     """Return a readable order that belongs to the current student."""
     query = db.query(COrder).filter(COrder.student_id == student.id, *_student_portal_active_order_filters())
