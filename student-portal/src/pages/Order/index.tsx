@@ -35,9 +35,26 @@ const statusFilterMap: Record<StudentOrderStatus, OrderFilter> = {
   CLOSED: "closed",
 };
 
+const paymentMethodTextMap: Record<string, string> = {
+  ONLINE: "在线支付",
+  SCAN_PAY: "扫码支付",
+  BANK_TRANSFER: "银行转账",
+  CASH: "现金",
+  POS: "POS机",
+  WECHAT: "微信支付",
+  ALIPAY: "支付宝",
+  FREE_SERVICE: "免费服务",
+};
+
 function money(value?: number | string | null) {
   const amount = Number(value || 0);
   return `¥${Number.isFinite(amount) ? amount.toFixed(2) : "0.00"}`;
+}
+
+function paymentMethodText(value?: string | null) {
+  if (!value) return "-";
+  const normalized = value.trim();
+  return paymentMethodTextMap[normalized.toUpperCase()] || normalized;
 }
 
 function statusClass(status: StudentOrderStatus) {
@@ -198,7 +215,7 @@ function OrderPage() {
                 <View className="order-kv-row"><Text>已付金额</Text><Text>{money(selectedOrder.paidAmount)}</Text></View>
                 <View className="order-kv-row"><Text>下单时间</Text><Text>{formatDateTime(selectedOrder.createdAt) || "-"}</Text></View>
                 <View className="order-kv-row"><Text>支付时间</Text><Text>{formatDateTime(selectedOrder.paidAt) || "-"}</Text></View>
-                <View className="order-kv-row"><Text>支付方式</Text><Text>{selectedOrder.paymentMethod || "-"}</Text></View>
+                <View className="order-kv-row"><Text>支付方式</Text><Text>{paymentMethodText(selectedOrder.paymentMethod)}</Text></View>
                 <View className="order-kv-row"><Text>关联服务</Text><Text>{selectedOrder.serviceStatus || "-"}</Text></View>
                 <View className="order-kv-row"><Text>发票状态</Text><Text>{selectedOrder.invoiceStatus || "-"}</Text></View>
               </View>

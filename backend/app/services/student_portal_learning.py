@@ -56,6 +56,7 @@ from app.services.student_portal import (
     _student_portal_active_order_filters,
     serialize_student,
 )
+from app.services.c_order_events import list_c_order_events
 
 
 ACTIVE_STATUSES = {"ACTIVE", "PUBLISHED", "ENABLED", "ON_SALE"}
@@ -138,17 +139,20 @@ def _student_order_invoice_status(order: COrder, status: str) -> str:
     return "可申请开票"
 
 
-def _serialize_student_order(order: COrder) -> dict[str, Any]:
+def _serialize_student_order(order: COrder, timeline: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Serialize one current-student order for the learner-side order center."""
     status, status_text = _student_order_status(order)
-    timeline: list[dict[str, Any]] = []
-    if status == "PAID":
-        timeline.append({"title": "支付成功", "time": order.paid_at or _iso(order.updated_at)})
-    elif status == "CLOSED":
-        timeline.append({"title": "订单已关闭", "time": _iso(order.canceled_at) or _iso(order.updated_at)})
-    else:
-        timeline.append({"title": "等待支付", "time": _iso(order.created_at)})
-    timeline.append({"title": "订单创建", "time": _iso(order.created_at)})
+    if timeline is None:
+        timeline = []
+    timeline_titles = {str(item.get("title") or "") for item in timeline}
+    if status == "PAID" and "支付成功" not in timeline_titles:
+        timeline.insert(0, {"title": "支付成功", "time": order.paid_at or _iso(order.updated_at)})
+    elif status == "CLOSED" and "订单已关闭" not in timeline_titles and "订单已取消" not in timeline_titles:
+        timeline.insert(0, {"title": "订单已关闭", "time": _iso(order.canceled_at) or _iso(order.updated_at)})
+    elif status == "UNPAID" and "待支付" not in timeline_titles:
+        timeline.insert(0, {"title": "待支付", "time": _iso(order.created_at)})
+    if not any(item.get("eventType") == "ORDER_CREATED" or item.get("title") == "订单创建" for item in timeline):
+        timeline.append({"title": "订单创建", "time": _iso(order.created_at)})
     return {
         "id": order.id,
         "orderNo": order.order_no,
@@ -176,7 +180,7 @@ def get_student_order_overview(db: Session, student: Student) -> dict[str, Any]:
         .limit(100)
         .all()
     )
-    items = [_serialize_student_order(item) for item in rows]
+    items = [_serialize_student_order(item, list_c_order_events(db, item.id)) for item in rows]
     stats = {
         "total": len(items),
         "unpaid": sum(1 for item in items if item["status"] == "UNPAID"),

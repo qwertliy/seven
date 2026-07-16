@@ -31,6 +31,7 @@ from app.services.feishu_approval import (
     update_feishu_approval_instance_status,
 )
 from app.services.data_scope import resolve_data_scope, resolve_operation_data_scope
+from app.services.c_order_events import order_status_snapshot, record_c_order_event
 from app.services.notifications import create_notification, send_feishu_notification
 
 
@@ -2845,6 +2846,7 @@ def _delete_c_order_after_creation_approval_finished(
     if order.is_deleted:
         return
     now = datetime.now(UTC)
+    before_snapshot = order_status_snapshot(order)
     actor_id = operator_id or order.updated_by
     order.status = "CANCELLED"
     order.payment_status = "CANCELLED"
@@ -2893,6 +2895,20 @@ def _delete_c_order_after_creation_approval_finished(
             synchronize_session=False,
         )
     )
+    record_c_order_event(
+        db,
+        order,
+        event_type="ORDER_CANCELED",
+        title="订单已取消",
+        content=reason,
+        before=before_snapshot,
+        operator_type="SYSTEM",
+        operator_id=actor_id,
+        source="APPROVAL",
+        source_table="approval_instances",
+        source_id=order.low_price_approval_instance_id,
+        occurred_at=now,
+    )
 
 
 def _cancel_c_order_after_creation_approval_finished(
@@ -2906,12 +2922,27 @@ def _cancel_c_order_after_creation_approval_finished(
     if order.status in {"CANCELLED", "CANCELED"} or order.payment_status in {"CANCELLED", "CANCELED"}:
         return
     now = datetime.now(UTC)
+    before_snapshot = order_status_snapshot(order)
     order.status = "CANCELLED"
     order.canceled_at = now
     order.cancel_reason = reason
     order.expire_at = order.expire_at or now
     order.updated_by = operator_id or order.updated_by
     db.add(order)
+    record_c_order_event(
+        db,
+        order,
+        event_type="ORDER_CANCELED",
+        title="订单已取消",
+        content=reason,
+        before=before_snapshot,
+        operator_type="SYSTEM",
+        operator_id=operator_id or order.updated_by,
+        source="APPROVAL",
+        source_table="approval_instances",
+        source_id=order.low_price_approval_instance_id,
+        occurred_at=now,
+    )
 
 
 def _notify_service_first_deal_success_after_commit(db: Session, order_id: int, operator: UnifiedUser) -> None:

@@ -118,6 +118,7 @@ from app.schemas.crm import (
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map, serialize_follow_record
 from app.services.notifications import create_notification, send_feishu_notification
 from app.services.storage import create_private_access_url, create_upload_credential
+from app.services.c_order_events import order_status_snapshot, record_c_order_event
 
 
 CRM_C_SCOPE_MODULES = {
@@ -7643,6 +7644,18 @@ def create_c_order_sku_purchase(
     db.flush()
     _create_order_sku_item(db, order, sku, certificate, quantity=quantity, unit_price=unit_price, operator_id=current_user.id)
     _create_sku_purchase_fee_item(db, order, sku, order_amount, current_user.id)
+    record_c_order_event(
+        db,
+        order,
+        event_type="ORDER_CREATED",
+        title="订单创建",
+        content=f"创建SKU单购订单，金额：¥{order_amount:.2f}",
+        operator=current_user,
+        source="CRM",
+        source_table="c_orders",
+        source_id=order.id,
+        source_no=order.order_no,
+    )
     db.commit()
     db.refresh(order)
     _audit_target(
@@ -8020,6 +8033,18 @@ def confirm_c_deal(
     )
     db.add(order)
     db.flush()
+    record_c_order_event(
+        db,
+        order,
+        event_type="ORDER_CREATED",
+        title="订单创建",
+        content=f"创建成交订单，金额：¥{_money(order.amount):.2f}",
+        operator=current_user,
+        source="CRM",
+        source_table="c_orders",
+        source_id=order.id,
+        source_no=order.order_no,
+    )
     ensure_product_fee_snapshot(db, order, current_user.id, selected_fee_component_ids, training_fee_amount)
 
     contract: CContract | None = None
@@ -8249,6 +8274,7 @@ def _cancel_c_order_internal(
     if order.refund_status in {"PENDING_APPROVAL", "APPROVING", "PENDING_REFUND", "REFUNDING", "FINANCE_PENDING"}:
         raise AppError("CRM-C-DEAL-CANCEL-003", "订单正在退款处理中，不能直接取消", 400)
 
+    before_snapshot = order_status_snapshot(order)
     active_payment_order = (
         db.query(CPaymentOrder)
         .filter(CPaymentOrder.order_id == order.id, CPaymentOrder.status.in_(["INIT", "QR_CREATED", "WAIT_PAY"]))
@@ -8275,6 +8301,20 @@ def _cancel_c_order_internal(
         pending_red_flush_application_ids = sorted(auto_adjust_invoices_after_order_cancel(db, order=order, reason=reason, operator=operator))
         closed_receivable = close_order_receivable_after_cancel(db, order, operator, reason)
         closed_receivable_no = closed_receivable.receivable_no if closed_receivable and closed_receivable.status == "CLOSED" else None
+    record_c_order_event(
+        db,
+        order,
+        event_type="ORDER_CANCELED",
+        title="订单已取消",
+        content=f"订单取消，原因：{reason}",
+        before=before_snapshot,
+        operator=operator,
+        source="CRM",
+        source_table="c_orders",
+        source_id=order.id,
+        source_no=order.order_no,
+        occurred_at=now,
+    )
     db.commit()
     canceled_low_price_approval_id = _cancel_running_c_order_low_price_approval(db, order, operator)
     db.refresh(order)
@@ -9192,6 +9232,7 @@ def create_c_payment_record(db: Session, payload: CPaymentRecordCreateRequest, c
     order = _get_c_order_or_404(db, payload.order_id)
     _assert_c_order_access(db, current_user, order)
     previous_payment_status = order.payment_status
+    before_snapshot = order_status_snapshot(order)
     contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
     paid_at = payload.paid_at or _now_iso()
     item = CPaymentRecord(
@@ -9227,6 +9268,21 @@ def create_c_payment_record(db: Session, payload: CPaymentRecordCreateRequest, c
     if order.payment_status == "PAID":
         ensure_c_order_effective_side_effects(db, order, current_user, source="PAYMENT_RECORD")
         sync_order_sku_item_payments(db, order)
+        if previous_payment_status != "PAID":
+            db.flush()
+            record_c_order_event(
+                db,
+                order,
+                event_type="PAYMENT_SUCCESS",
+                title="支付成功",
+                content=f"后台确认收款，金额：¥{payload.amount:.2f}",
+                before=before_snapshot,
+                operator=current_user,
+                source="PAYMENT_RECORD",
+                source_table="c_payment_records",
+                source_id=item.id,
+                source_no=item.payment_no,
+            )
     db.commit()
     db.refresh(item)
     if previous_payment_status != "PAID" and order.payment_status == "PAID" and (order.deal_pay_method == "BANK_TRANSFER" or item.pay_method == "BANK_TRANSFER"):

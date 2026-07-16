@@ -31,6 +31,7 @@ from app.services.crm_c import (
     sync_customer_deal_status,
 )
 from app.services.course_products import order_fee_item_map, sync_order_fee_item_payments, sync_order_fee_item_refunds
+from app.services.c_order_events import order_status_snapshot, record_c_order_event
 from app.services.fund_ledger_allocation_release import release_order_fund_ledger_allocations_after_refund
 
 APPRAISAL_ADVANCE_TARGET_TYPE = "APPRAISAL_FEE_ADVANCE"
@@ -1031,6 +1032,8 @@ def finalize_paid_order(
     if amount > remaining_amount:
         raise AppError("CHINAUMS-PAY-AMOUNT-003", "支付金额不能超过订单剩余应付金额", 400)
 
+    before_snapshot = order_status_snapshot(order)
+    previous_payment_status = order.payment_status
     contract = db.query(CContract).filter(CContract.order_id == order.id, CContract.is_deleted.is_(False)).first()
     payment_record = None
     if transaction_no:
@@ -1111,6 +1114,21 @@ def finalize_paid_order(
         sync_order_fee_item_payments(db, order)
         from app.services.c_order_product_changes import create_order_deal_performance
         create_order_deal_performance(db, order, current_user)
+        if previous_payment_status != "PAID":
+            record_c_order_event(
+                db,
+                order,
+                event_type="PAYMENT_SUCCESS",
+                title="支付成功",
+                content=f"订单支付成功，金额：¥{float(amount):.2f}",
+                before=before_snapshot,
+                operator=current_user,
+                source=source or "PAYMENT_CALLBACK",
+                source_table="c_payment_records",
+                source_id=payment_record.id if payment_record else None,
+                source_no=payment_record.payment_no if payment_record else None,
+                occurred_at=paid_at,
+            )
 
     db.add(order)
     db.commit()

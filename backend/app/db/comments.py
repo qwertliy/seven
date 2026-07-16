@@ -39,6 +39,7 @@ TABLE_COMMENTS: Mapping[str, str] = {
     "c_contract_template_versions": "C端合同模板版本表",
     "c_contract_templates": "C端合同模板表",
     "c_contracts": "C端合同表",
+    "c_order_events": "订单事件流水表",
     "c_orders": "订单表",
     "c_order_sku_items": "订单SKU明细快照表",
     "c_payment_notifications": "C端支付通知流水表",

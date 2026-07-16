@@ -41,6 +41,7 @@ from app.services.crm_c import (
     _normalize_text,
     serialize_c_order,
 )
+from app.services.c_order_events import record_c_order_event
 from app.services.feishu_approval import sync_feishu_approval_instance_after_commit
 from app.services.students import _validate_student_payload
 
@@ -676,6 +677,18 @@ def apply_c_order_student_replacement(db: Session, item: COrderStudentReplacemen
     new_order.student_id = target_student.id
     db.add(new_order)
     _retarget_order_finance_records(db, order, new_order, target_student, operator.id)
+    record_c_order_event(
+        db,
+        new_order,
+        event_type="ORDER_CREATED",
+        title="订单创建",
+        content=f"订单换人生成新订单，原订单：{order.order_no}",
+        operator=operator,
+        source="STUDENT_REPLACEMENT",
+        source_table="c_order_student_replacement_applications",
+        source_id=item.id,
+        source_no=item.application_no,
+    )
     order.order_effect_status = "INVALID"
     order.order_effect_reason = "STUDENT_REPLACED"
     order.updated_by = operator.id
