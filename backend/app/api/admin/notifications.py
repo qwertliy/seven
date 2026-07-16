@@ -17,6 +17,7 @@ from app.services.notifications import (
     operation_notification_statistics,
     save_operation_notification,
     send_operation_notification,
+    delete_operation_notification,
 )
 
 router = APIRouter()
@@ -144,6 +145,26 @@ def send_operation_notification_route(
     """Send one draft operation notification."""
     return success_response(
         send_operation_notification(db, notification_id=notification_id, current_user=current_user),
+        get_request_id(),
+    )
+
+
+@router.delete("/operation-notifications/{notification_id}")
+@audit_log(
+    module="operation_notification",
+    module_name="运营管理",
+    operation_type="DELETE",
+    action="operation:notification:delete",
+    default_content="删除消息通知",
+)
+def delete_operation_notification_route(
+    notification_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("operation:notification:delete")),
+):
+    """Soft-delete one operation notification management record."""
+    return success_response(
+        delete_operation_notification(db, notification_id=notification_id, current_user=current_user),
         get_request_id(),
     )
 

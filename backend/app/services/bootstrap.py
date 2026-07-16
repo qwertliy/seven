@@ -132,6 +132,10 @@ MATERIAL_PERMISSION_COMPAT_CODES = {
     "education:student:material:update": "crm:c-deal:material:update",
 }
 
+OPERATION_NOTIFICATION_PERMISSION_COMPAT_CODES = {
+    "operation:notification:update": "operation:notification:delete",
+}
+
 OBSOLETE_PERMISSION_CODES = {
     "crm:lead:delete",
     "settings:invoice-subject",
@@ -1898,6 +1902,7 @@ def seed_initial_data(db: Session) -> None:
         ("operation:notification:create", "新建消息通知", "BUTTON", None, None, "operation:notification:menu", 1),
         ("operation:notification:update", "编辑消息通知", "BUTTON", None, None, "operation:notification:menu", 2),
         ("operation:notification:send", "发送消息通知", "BUTTON", None, None, "operation:notification:menu", 3),
+        ("operation:notification:delete", "删除消息通知", "BUTTON", None, None, "operation:notification:menu", 4),
         # ── B-end CRM button children ────────────────────────────────
         ("crm:enterprise:create", "新建企业", "BUTTON", None, None, "crm:enterprise", 1),
         ("crm:enterprise:update", "编辑企业", "BUTTON", None, None, "crm:enterprise", 2),
@@ -2235,6 +2240,7 @@ def seed_initial_data(db: Session) -> None:
     _grant_view_permission_compat(db)
     _grant_class_assignment_view_permissions(db)
     _grant_permission_compat(db, MATERIAL_PERMISSION_COMPAT_CODES)
+    _grant_permission_compat(db, OPERATION_NOTIFICATION_PERMISSION_COMPAT_CODES)
 
     obsolete_teacher_group = permission_by_code.get("education:teacher:group")
     obsolete_booking_group = permission_by_code.get("education:booking:group")

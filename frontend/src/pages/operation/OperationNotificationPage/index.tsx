@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type Key } from "react";
 import { Button, DatePicker, Input, Popconfirm, Statistic, Tag, message, type TableColumnsType } from "antd";
 import { BellRing, BookOpenCheck, Plus, Search, Send, UsersRound } from "lucide-react";
 import type { Dayjs } from "dayjs";
@@ -6,6 +6,7 @@ import {
   fetchOperationNotification,
   fetchOperationNotifications,
   fetchOperationNotificationStatistics,
+  deleteOperationNotification,
   sendOperationNotification,
   type OperationNotificationItem,
   type OperationNotificationStatistics,
@@ -58,6 +59,7 @@ function OperationNotificationPage() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<OperationNotificationItem | null>(null);
   const [detailRecord, setDetailRecord] = useState<OperationNotificationItem | null>(null);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
 
   const loadData = useCallback(async () => {
     void refreshKey;
@@ -129,6 +131,21 @@ function OperationNotificationPage() {
     }
   };
 
+  const deleteRecord = async (record: OperationNotificationItem) => {
+    try {
+      await deleteOperationNotification(record.id);
+      messageApi.success("消息通知已删除");
+      setSelectedRowKeys((keys) => keys.filter((key) => key !== record.id));
+      if (items.length === 1 && page > 1) {
+        setPage((value) => value - 1);
+      } else {
+        setRefreshKey((value) => value + 1);
+      }
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "删除失败");
+    }
+  };
+
   const columns: TableColumnsType<OperationNotificationItem> = [
       { title: "消息ID", dataIndex: "noticeNo", width: 150 },
       {
@@ -184,7 +201,7 @@ function OperationNotificationPage() {
       {
         title: "操作",
         key: "actions",
-        width: 190,
+        width: 260,
         fixed: "right",
         render: (_, record) => (
           <div className="prototype-table-actions">
@@ -213,6 +230,20 @@ function OperationNotificationPage() {
                 </PermissionControl>
               </>
             ) : null}
+            <PermissionControl permission="operation:notification:delete">
+              <Popconfirm
+                title="确认删除此消息通知？"
+                description="已发送的站内消息不会被撤回。"
+                okText="删除"
+                cancelText="取消"
+                okButtonProps={{ danger: true }}
+                onConfirm={() => void deleteRecord(record)}
+              >
+                <Button size="small" color="danger" variant="filled">
+                  删除
+                </Button>
+              </Popconfirm>
+            </PermissionControl>
           </div>
         ),
       },
@@ -289,7 +320,11 @@ function OperationNotificationPage() {
           columns={columns}
           dataSource={items}
           loading={loading}
-          scroll={{ x: 1550 }}
+          rowSelection={{
+            selectedRowKeys,
+            onChange: setSelectedRowKeys,
+          }}
+          scroll={{ x: 1620 }}
           pagination={{ current: page, pageSize, total, showSizeChanger: true }}
           onChange={(pagination) => {
             setPage(pagination.current || 1);

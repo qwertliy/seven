@@ -110,3 +110,11 @@ export async function sendOperationNotification(id: number) {
   );
   return response.data.data;
 }
+
+/** Soft-delete one operation notification management record. */
+export async function deleteOperationNotification(id: number) {
+  const response = await apiClient.delete<ApiResponse<{ deleted: boolean; id: number }>>(
+    `/api/admin/operation-notifications/${id}`,
+  );
+  return response.data.data;
+}

@@ -212,13 +212,19 @@ def operation_notification_statistics(db: Session) -> dict[str, Any]:
         OperationNotification.status == "SENT",
         OperationNotification.sent_at >= today_start,
     ).scalar() or 0
-    delivery_rows = db.query(
-        func.count(Notification.id),
-        func.sum(case((Notification.status == "READ", 1), else_=0)),
-    ).filter(
-        Notification.biz_type == OPERATION_NOTIFICATION_BIZ_TYPE,
-        Notification.is_deleted.is_(False),
-    ).one()
+    delivery_rows = (
+        db.query(
+            func.count(Notification.id),
+            func.sum(case((Notification.status == "READ", 1), else_=0)),
+        )
+        .join(OperationNotification, OperationNotification.id == Notification.biz_id)
+        .filter(
+            Notification.biz_type == OPERATION_NOTIFICATION_BIZ_TYPE,
+            Notification.is_deleted.is_(False),
+            OperationNotification.is_deleted.is_(False),
+        )
+        .one()
+    )
     delivered = int(delivery_rows[0] or 0)
     read_count = int(delivery_rows[1] or 0)
     expected = db.query(func.sum(OperationNotification.recipient_count)).filter(
@@ -333,6 +339,30 @@ def send_operation_notification(
     set_audit_content(f"发送消息通知：{item.title}")
     set_audit_diff({"before": before, "after": result})
     return result
+
+
+def delete_operation_notification(
+    db: Session,
+    *,
+    notification_id: int,
+    current_user: UnifiedUser,
+) -> dict[str, Any]:
+    """Soft-delete one operation notification without retracting delivered messages."""
+    item = db.query(OperationNotification).filter(
+        OperationNotification.id == notification_id,
+        OperationNotification.is_deleted.is_(False),
+    ).first()
+    if item is None:
+        raise AppError("OPERATION-NOTIFICATION-NOT-FOUND", "消息通知不存在", 404)
+    before = get_operation_notification(db, item.id)
+    item.is_deleted = True
+    item.updated_by = current_user.id
+    db.add(item)
+    db.commit()
+    set_audit_target("operation_notification", item.id, item.title)
+    set_audit_content(f"删除消息通知：{item.title}")
+    set_audit_diff({"before": before, "after": {"isDeleted": True}})
+    return {"deleted": True, "id": item.id}
 
 
 def _send_operation_notification(
