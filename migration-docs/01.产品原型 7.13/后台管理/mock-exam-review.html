@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>模考评分复核工作台</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .review-layout { display:flex; gap:16px; align-items:flex-start; }
+        .queue { width:330px; flex-shrink:0; }
+        .queue .data-card { padding:0; }
+        .q-item { padding:12px 14px; border-bottom:1px solid #f0f0f0; cursor:pointer; transition:background .15s; }
+        .q-item:hover { background:#f8fafc; }
+        .q-item.active { background:#eff6ff; border-left:3px solid var(--primary-color); }
+        .q-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; }
+        .q-name { font-size:13px; font-weight:600; }
+        .q-meta { font-size:11px; color:#94a3b8; }
+        .q-tags { display:flex; gap:6px; margin-top:6px; align-items:center; }
+        .conf-dot { font-size:11px; padding:1px 7px; border-radius:8px; }
+        .conf-low { background:#fee2e2; color:#dc2626; }
+        .conf-mid { background:#fef3c7; color:#d97706; }
+        .conf-high { background:#dcfce7; color:#16a34a; }
+        .detail { flex:1; min-width:0; }
+        .grade-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:16px; }
+        .grade-box { background:#f8fafc; border:1px solid #eef2f7; border-radius:8px; padding:12px; text-align:center; }
+        .grade-box .gv { font-size:22px; font-weight:700; }
+        .grade-box .gl { font-size:11px; color:#94a3b8; margin-top:2px; }
+        .media-ph { background:#0f172a; border-radius:8px; height:150px; display:flex; align-items:center; justify-content:center; color:#64748b; flex-direction:column; gap:6px; }
+        .transcript { background:#f8fafc; border:1px solid #eef2f7; border-radius:8px; padding:12px 14px; font-size:13px; line-height:1.7; }
+        .transcript .hit { background:#dcfce7; border-radius:3px; padding:0 2px; }
+        .transcript .miss { background:#fee2e2; border-radius:3px; padding:0 2px; text-decoration:line-through; }
+        .step-list { list-style:none; }
+        .step-list li { display:flex; align-items:flex-start; gap:8px; padding:7px 0; font-size:13px; border-bottom:1px dashed #eef2f7; }
+        .step-list li:last-child { border-bottom:none; }
+        .step-list .ic { font-size:15px; margin-top:1px; }
+        .ic.ok { color:#16a34a; } .ic.no { color:#dc2626; } .ic.warn { color:#d97706; }
+        .sec { background:#fff; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,.05); padding:16px; margin-bottom:16px; }
+        .sec h6 { font-size:13px; font-weight:600; color:#1a1f36; margin-bottom:12px; display:flex; align-items:center; gap:6px; }
+        .sec h6 .ai-badge { font-size:11px; background:#ede9fe; color:#7c3aed; padding:1px 8px; border-radius:8px; font-weight:600; }
+        .adjust-row { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+        .adjust-row .score-input { width:90px; padding:8px 10px; border:1px solid var(--border-color); border-radius:6px; font-size:15px; font-weight:600; text-align:center; }
+        .seg { display:inline-flex; border:1px solid var(--border-color); border-radius:6px; overflow:hidden; }
+        .seg button { border:none; background:#fff; padding:8px 14px; font-size:13px; cursor:pointer; }
+        .seg button.on-pass { background:#16a34a; color:#fff; }
+        .seg button.on-fail { background:#ef4444; color:#fff; }
+        .feedback-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:12px 0 14px; }
+        .feedback-card { border:1px solid #eef2f7; border-radius:8px; padding:10px; background:#f8fafc; }
+        .feedback-card b { display:block; font-size:12px; margin-bottom:4px; }
+        .feedback-card span { display:block; color:#64748b; font-size:11px; line-height:1.5; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">模考评分复核工作台</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary" onclick="toast('已切换：仅看低置信度')"><i class="bi bi-funnel"></i> 仅看低置信度</button>
+                <button class="btn btn-secondary" onclick="parent.loadPage('ai-grade-config.html','AI 评分规则')"><i class="bi bi-sliders"></i> 评分规则</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card"><div class="stat-value" style="color:#d97706;">34</div><div class="stat-label">待复核</div><div class="stat-change">口述 19 · 解答 9 · 视频 6</div></div>
+            <div class="stat-card"><div class="stat-value" style="color:#dc2626;">11</div><div class="stat-label">AI 低置信度待核</div><div class="stat-change">置信度 &lt; 60%</div></div>
+            <div class="stat-card"><div class="stat-value" style="color:#16a34a;">86</div><div class="stat-label">今日已复核</div><div class="stat-change up"><i class="bi bi-arrow-up"></i> 较昨日 +12</div></div>
+            <div class="stat-card"><div class="stat-value">82%</div><div class="stat-label">AI 评分采纳率</div><div class="stat-change">教师维持 AI 分数比例</div></div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item"><div class="filter-label">考试</div><select class="filter-select"><option>全部考试</option><option>消操中级监控口述模拟</option><option>消操中级实操模拟</option></select></div>
+                <div class="filter-item"><div class="filter-label">题型</div><select class="filter-select"><option>全部题型</option><option>口述题</option><option>解答题</option><option>视频题</option><option>图片热点题</option></select></div>
+                <div class="filter-item"><div class="filter-label">AI 置信度</div><select class="filter-select"><option>全部</option><option>低（&lt;60%）</option><option>中（60-85%）</option><option>高（≥85%）</option></select></div>
+                <div class="filter-item"><div class="filter-label">风险标记</div><select class="filter-select"><option>全部</option><option>禁止性命中</option><option>临界分</option><option>阻断</option></select></div>
+                <div class="filter-item"><div class="filter-label">学员</div><input class="filter-input" placeholder="姓名/手机"></div>
+                <div class="filter-item"><button class="btn btn-primary"><i class="bi bi-search"></i> 搜索</button></div>
+                <div class="filter-item"><button class="btn btn-secondary" onclick="toast('已重置筛选条件')"><i class="bi bi-arrow-counterclockwise"></i> 重置</button></div>
+            </div>
+        </div>
+
+        <div class="review-layout">
+            <!-- 待复核队列 -->
+            <div class="queue">
+                <div class="data-card">
+                    <div style="padding:10px 14px;font-size:12px;color:#94a3b8;border-bottom:1px solid #f0f0f0;">待复核队列 · 多级排序：低置信度 &gt; 临界分 &gt; 禁止性命中 &gt; 高分差 &gt; 负责班级 &gt; 提交早</div>
+                    <div class="q-item active" onclick="selItem(this)">
+                        <div class="q-top"><span class="q-name">钱七 · 口述题</span><span class="conf-dot conf-low">48%</span></div>
+                        <div class="q-meta">消操中级监控口述模拟 · 第3题 报警阀组识别</div>
+                        <div class="q-tags"><span class="status-tag status-info" style="font-size:11px;">AI 给分 6/10</span><span class="status-tag status-warning" style="font-size:11px;">临界分</span><span class="status-tag status-warning" style="font-size:11px;">待复核</span></div>
+                    </div>
+                    <div class="q-item" onclick="selItem(this)">
+                        <div class="q-top"><span class="q-name">孙八 · 解答题</span><span class="conf-dot conf-low">52%</span></div>
+                        <div class="q-meta">消操中级实操模拟 · 控制柜面板识别</div>
+                        <div class="q-tags"><span class="status-tag status-info" style="font-size:11px;">AI 给分 12/20</span><span class="status-tag status-warning" style="font-size:11px;">待复核</span></div>
+                    </div>
+                    <div class="q-item" onclick="selItem(this)">
+                        <div class="q-top"><span class="q-name">周九 · 视频题</span><span class="conf-dot conf-mid">67%</span></div>
+                        <div class="q-meta">消操中级实操模拟 · 主备泵切换（未核实报警直接复位，清本题 0 分）</div>
+                        <div class="q-tags"><span class="status-tag status-info" style="font-size:11px;">AI 给分 0/20</span><span class="status-tag status-danger" style="font-size:11px;">禁止性命中</span><span class="status-tag status-warning" style="font-size:11px;">待复核</span></div>
+                    </div>
+                    <div class="q-item" onclick="selItem(this)">
+                        <div class="q-top"><span class="q-name">吴十 · 口述题</span><span class="conf-dot conf-mid">74%</span></div>
+                        <div class="q-meta">消操中级监控口述模拟 · 探测器测试流程</div>
+                        <div class="q-tags"><span class="status-tag status-info" style="font-size:11px;">AI 给分 8/10</span><span class="status-tag status-warning" style="font-size:11px;">待复核</span></div>
+                    </div>
+                    <div class="q-item" onclick="selItem(this)">
+                        <div class="q-top"><span class="q-name">郑十一 · 图片热点</span><span class="conf-dot conf-high">85%</span></div>
+                        <div class="q-meta">控制柜部件指认</div>
+                        <div class="q-tags"><span class="status-tag status-info" style="font-size:11px;">AI 给分 9/10</span><span class="status-tag status-warning" style="font-size:11px;">待复核</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 复核详情 -->
+            <div class="detail">
+                <div class="sec">
+                    <h6><i class="bi bi-question-circle"></i> 题目 · 钱七 / 消操中级监控口述模拟 / 第3题</h6>
+                    <div style="font-size:13px;line-height:1.7;">
+                        <b>题干：</b>请观看湿式报警阀组场景视频，口述说明该阀组的主要组成部件，以及末端试水时的正确操作顺序。
+                    </div>
+                    <div class="detail-grid" style="grid-template-columns:repeat(3,1fr);margin-top:12px;">
+                        <div class="detail-item"><div class="detail-item-label">题型</div><div class="detail-item-value">口述题（ASR 转写）</div></div>
+                        <div class="detail-item"><div class="detail-item-label">满分 / 及格</div><div class="detail-item-value">10 分 / 6 分</div></div>
+                        <div class="detail-item"><div class="detail-item-label">作答时长</div><div class="detail-item-value">1 分 12 秒</div></div>
+                    </div>
+                </div>
+
+                <div class="sec">
+                    <h6><i class="bi bi-soundwave"></i> 学员 Pad 作答记录 · 口述转写</h6>
+                    <div class="media-ph" style="height:64px;margin-bottom:12px;">
+                        <div style="display:flex;align-items:center;gap:10px;color:#cbd5e1;"><i class="bi bi-play-circle" style="font-size:26px;"></i> 录音回放 01:12</div>
+                    </div>
+                    <div class="transcript">
+                        “这个报警阀组主要有<span class="hit">湿式报警阀</span>、<span class="hit">压力开关</span>、<span class="hit">水力警铃</span>，还有<span class="hit">延迟器</span>。末端试水的时候，先打开<span class="hit">末端试水阀</span>，看压力表，然后听水力警铃响不响……呃，报警阀那个<span class="miss">信号蝶阀</span>我不太记得了。”
+                        <div style="font-size:11px;color:#94a3b8;margin-top:8px;"><i class="bi bi-info-circle"></i> 绿色=命中关键词/步骤，红色删除线=遗漏或错误项（由 AI 标注，教师可修正）</div>
+                    </div>
+                </div>
+
+                <div class="sec">
+                    <h6><i class="bi bi-robot"></i> AI 评分明细 <span class="ai-badge">置信度 48% · 临界分 · 建议人工复核</span></h6>
+                    <div class="grade-grid">
+                        <div class="grade-box"><div class="gv" style="color:#16a34a;">3/4</div><div class="gl">部件识别</div></div>
+                        <div class="grade-box"><div class="gv" style="color:#d97706;">2/4</div><div class="gl">操作顺序</div></div>
+                        <div class="grade-box"><div class="gv" style="color:#16a34a;">1/2</div><div class="gl">表达完整性</div></div>
+                        <div class="grade-box"><div class="gv" style="color:#2563eb;">6/10</div><div class="gl">AI 总分</div></div>
+                    </div>
+                    <ul class="step-list">
+                        <li><i class="bi bi-check-circle-fill ic ok"></i><div>识别出湿式报警阀、压力开关、水力警铃、延迟器 <b style="color:#16a34a;">（命中 4/5 部件）</b></div></li>
+                        <li><i class="bi bi-x-circle-fill ic no"></i><div>遗漏「信号蝶阀」 <b style="color:#dc2626;">（扣 1 分）</b></div></li>
+                        <li><i class="bi bi-exclamation-triangle-fill ic warn"></i><div>末端试水操作顺序表述不完整，未提到「记录压力值、关闭试水阀复位」<b style="color:#d97706;">（顺序项扣 2 分）</b></div></li>
+                        <li><i class="bi bi-info-circle-fill ic warn"></i><div>AI 置信度低：口语化表达 + 中途停顿，语义边界不清晰，<b>建议教师确认</b></div></li>
+                    </ul>
+                </div>
+
+                <div class="sec" style="margin-bottom:0;">
+                    <h6><i class="bi bi-pencil-square"></i> 教师复核</h6>
+                    <div class="adjust-row" style="margin-bottom:14px;">
+                        <span style="font-size:13px;color:#475569;">最终得分</span>
+                        <input class="score-input" value="6" type="number" min="0" max="10">
+                        <span style="font-size:12px;color:#94a3b8;">/ 10 分（AI 建议 6 分）</span>
+                        <span style="margin-left:auto;font-size:13px;color:#475569;">结论</span>
+                        <div class="seg">
+                            <button class="on-pass" onclick="segPick(this,'pass')">通过</button>
+                            <button onclick="segPick(this,'fail')">不通过</button>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">复核意见</label>
+                        <textarea class="form-control form-textarea" placeholder="给学员的反馈、扣分依据、AI 评分是否准确等">部件识别基本到位，遗漏信号蝶阀；末端试水顺序需补充复位步骤。AI 给分合理，维持 6 分。</textarea>
+                    </div>
+                    <div class="feedback-grid">
+                        <div class="feedback-card"><b><i class="bi bi-journal-x" style="color:#dc2626;"></i> 同步到错题</b><span>本次口述题及教师确认的错误答案，加入本场模考错题记录。</span></div>
+                        <div class="feedback-card"><b><i class="bi bi-bullseye" style="color:#d97706;"></i> 生成待补考点</b><span>信号蝶阀识别、压力值记录、关闭试水阀与主机复位。</span></div>
+                        <div class="feedback-card"><b><i class="bi bi-list-ol" style="color:#2563eb;"></i> 标准答案</b><span>学生交卷后展示初评答案，教师复核可校正说明和扣分依据。</span></div>
+                        <div class="feedback-card"><b><i class="bi bi-phone" style="color:#16a34a;"></i> 学员端状态</b><span>初评结果已同步；确认复核后自动更新学员小程序。</span></div>
+                    </div>
+                    <div class="form-group">
+                        <label style="font-size:13px;display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox"> 标记为<b>优质评分样本</b>，供后续评分规则校准使用</label>
+                    </div>
+                    <div style="display:flex;gap:8px;justify-content:flex-end;">
+                        <button class="btn btn-secondary" onclick="toast('已打开学员结果预览：错点、标准答案与学习建议')"><i class="bi bi-eye"></i> 预览学员结果</button>
+                        <button class="btn btn-secondary" onclick="toast('复核已保存，尚未向学员发布')">保存复核</button>
+                        <button class="btn btn-primary" onclick="toast('复核已确认；最终成绩与学习清单已更新到学员小程序')"><i class="bi bi-send-check"></i> 确认复核并更新</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <p style="font-size:12px;color:#94a3b8;margin-top:12px;">
+            <i class="bi bi-info-circle"></i> 初评记录来自学员 Pad 作答和 AI 辅助判断，交卷后先同步学员端；老师 Pad 复核确认后更新最终成绩与知识点。
+        </p>
+    </div>
+
+    <div id="toast" style="display:none;position:fixed;bottom:32px;left:50%;transform:translateX(-50%);background:#1a1f36;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;z-index:2000;box-shadow:0 8px 24px rgba(0,0,0,0.2);"></div>
+
+    <script>
+        function selItem(el){ document.querySelectorAll('.q-item').forEach(i=>i.classList.remove('active')); el.classList.add('active'); }
+        function segPick(btn,type){ const seg=btn.parentElement; seg.querySelectorAll('button').forEach(b=>b.className=''); btn.className = type==='pass'?'on-pass':'on-fail'; }
+        let tt; function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.style.display='block'; clearTimeout(tt); tt=setTimeout(()=>t.style.display='none',1800); }
+    </script>
+</body>
+</html>

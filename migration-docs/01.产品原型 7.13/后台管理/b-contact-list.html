@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>联系人管理</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        body { background: #f5f7fa; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        .page-title { font-size: 20px; font-weight: 600; color: #1a1f36; }
+        .filter-card { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 20px; box-shadow: 0 2px 12px rgba(0,0,0,0.04); }
+        .filter-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-end; }
+        .filter-item { display: flex; flex-direction: column; gap: 6px; }
+        .filter-label { font-size: 12px; color: #666; }
+        .filter-input { padding: 8px 12px; border: 1px solid #e5e7eb; border-radius: 6px; font-size: 13px; min-width: 140px; }
+        .btn-primary-custom { background: #4A90E2; color: #fff; border: none; padding: 8px 20px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+        .btn-secondary-custom { background: #fff; color: #666; border: 1px solid #e5e7eb; padding: 8px 20px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+        .stats-row { display: flex; gap: 16px; margin-bottom: 20px; }
+        .stat-card { background: #fff; border-radius: 8px; padding: 16px 24px; flex: 1; box-shadow: 0 2px 8px rgba(0,0,0,0.04); }
+        .stat-value { font-size: 24px; font-weight: 700; color: #1a1f36; }
+        .stat-label { font-size: 13px; color: #666; }
+        .data-card { background: #fff; border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.04); overflow: hidden; }
+        .data-table { width: 100%; border-collapse: collapse; }
+        .data-table th { background: #f8fafc; padding: 14px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #666; border-bottom: 1px solid #e5e7eb; }
+        .data-table td { padding: 16px; border-bottom: 1px solid #f0f0f0; font-size: 13px; color: #1a1f36; }
+        .data-table tr:hover { background: #f8fafc; }
+        .role-tag { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 20px; font-size: 12px; }
+        .role-decision { background: #fee2e2; color: #dc2626; }
+        .role-contact { background: #dbeafe; color: #2563eb; }
+        .role-insider { background: #dcfce7; color: #16a34a; }
+        .role-influencer { background: #fef3c7; color: #d97706; }
+        .influence-high { color: #16a34a; }
+        .influence-medium { color: #d97706; }
+        .influence-low { color: #6b7280; }
+        .relation-friendly { color: #16a34a; }
+        .relation-neutral { color: #d97706; }
+        .relation-hostile { color: #dc2626; }
+        .action-btn { padding: 6px 12px; border: none; border-radius: 4px; font-size: 12px; cursor: pointer; margin-right: 6px; }
+        .action-btn-primary { background: #4A90E2; color: #fff; }
+        .action-btn-secondary { background: #f3f4f6; color: #666; }
+        .pagination-area { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-top: 1px solid #f0f0f0; }
+        .pagination-info { font-size: 13px; color: #666; }
+        .pagination-btns { display: flex; gap: 8px; }
+        .page-btn { padding: 6px 12px; border: 1px solid #e5e7eb; background: #fff; border-radius: 4px; font-size: 13px; cursor: pointer; }
+        .page-btn.active { background: #4A90E2; color: #fff; border-color: #4A90E2; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">联系人管理</div>
+            <div>
+                <button class="btn-secondary-custom me-2"><i class="bi bi-download"></i> 导出</button>
+                <button class="btn-primary-custom"><i class="bi bi-plus-lg"></i> 新增联系人</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">256</div>
+                <div class="stat-label">联系人总数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">45</div>
+                <div class="stat-label">决策人</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">32</div>
+                <div class="stat-label">内线联系人</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">86</div>
+                <div class="stat-label">企业数</div>
+            </div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item">
+                    <div class="filter-label">关键词</div>
+                    <input type="text" class="filter-input" placeholder="姓名/电话/企业">
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">角色类型</div>
+                    <select class="filter-input">
+                        <option>全部角色</option>
+                        <option>最终决策人</option>
+                        <option>直接对接人</option>
+                        <option>内线联系人</option>
+                        <option>影响者</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">影响力</div>
+                    <select class="filter-input">
+                        <option>全部</option>
+                        <option>高</option>
+                        <option>中</option>
+                        <option>低</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">关系状态</div>
+                    <select class="filter-input">
+                        <option>全部</option>
+                        <option>友好</option>
+                        <option>中立</option>
+                        <option>对立</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <button class="btn-primary-custom"><i class="bi bi-search"></i> 查询</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="data-card">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>联系人</th>
+                        <th>所属企业</th>
+                        <th>职务/部门</th>
+                        <th>联系方式</th>
+                        <th>角色类型</th>
+                        <th>影响力</th>
+                        <th>关系状态</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>
+                            <div style="font-weight: 500;">张总</div>
+                            <div style="font-size: 12px; color: #666;">zhang@wanke.com</div>
+                        </td>
+                        <td>万科物业管理有限公司</td>
+                        <td>总经理</td>
+                        <td>138****8888</td>
+                        <td><span class="role-tag role-decision">最终决策人</span></td>
+                        <td><span class="influence-high"><i class="bi bi-arrow-up-circle-fill"></i> 高</span></td>
+                        <td><span class="relation-friendly"><i class="bi bi-emoji-smile"></i> 友好</span></td>
+                        <td>
+                            <button class="action-btn action-btn-secondary">详情</button>
+                            <button class="action-btn action-btn-secondary">编辑</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div style="font-weight: 500;">李经理</div>
+                            <div style="font-size: 12px; color: #666;">li@wanke.com</div>
+                        </td>
+                        <td>万科物业管理有限公司</td>
+                        <td>人力资源部 / 经理</td>
+                        <td>139****6666</td>
+                        <td><span class="role-tag role-contact">直接对接人</span></td>
+                        <td><span class="influence-medium"><i class="bi bi-dash-circle-fill"></i> 中</span></td>
+                        <td><span class="relation-friendly"><i class="bi bi-emoji-smile"></i> 友好</span></td>
+                        <td>
+                            <button class="action-btn action-btn-secondary">详情</button>
+                            <button class="action-btn action-btn-secondary">编辑</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div style="font-weight: 500;">王主管</div>
+                            <div style="font-size: 12px; color: #666;">wang@wanke.com</div>
+                        </td>
+                        <td>万科物业管理有限公司</td>
+                        <td>安全部门 / 主管</td>
+                        <td>137****5555</td>
+                        <td><span class="role-tag role-insider">内线联系人</span></td>
+                        <td><span class="influence-high"><i class="bi bi-arrow-up-circle-fill"></i> 高</span></td>
+                        <td><span class="relation-friendly"><i class="bi bi-emoji-smile"></i> 友好</span></td>
+                        <td>
+                            <button class="action-btn action-btn-secondary">详情</button>
+                            <button class="action-btn action-btn-secondary">编辑</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <div style="font-weight: 500;">陈总监</div>
+                            <div style="font-size: 12px; color: #666;">chen@longhu.com</div>
+                        </td>
+                        <td>龙湖物业服务集团有限公司</td>
+                        <td>技术总监</td>
+                        <td>136****4444</td>
+                        <td><span class="role-tag role-influencer">影响者</span></td>
+                        <td><span class="influence-medium"><i class="bi bi-dash-circle-fill"></i> 中</span></td>
+                        <td><span class="relation-neutral"><i class="bi bi-emoji-neutral"></i> 中立</span></td>
+                        <td>
+                            <button class="action-btn action-btn-secondary">详情</button>
+                            <button class="action-btn action-btn-secondary">编辑</button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="pagination-area">
+                <div class="pagination-info">共 256 条记录</div>
+                <div class="pagination-btns">
+                    <button class="page-btn">上一页</button>
+                    <button class="page-btn active">1</button>
+                    <button class="page-btn">2</button>
+                    <button class="page-btn">3</button>
+                    <button class="page-btn">下一页</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

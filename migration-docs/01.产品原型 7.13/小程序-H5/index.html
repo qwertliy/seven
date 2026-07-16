@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>瀚联教育 · 学员登录</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0} body{max-width:414px;min-height:100vh;margin:0 auto;background:#eef4fb;color:#172033;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.page{min-height:100vh;background:linear-gradient(160deg,#0f6ccf 0,#4a90e2 34%,#f4f7fb 34%);padding:58px 20px 36px}.brand{color:#fff;text-align:center;margin-bottom:30px}.brand-mark{width:62px;height:62px;margin:0 auto 12px;border-radius:20px;background:rgba(255,255,255,.18);display:grid;place-items:center;font-size:32px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}.brand h1{font-size:24px;letter-spacing:1px}.brand p{font-size:13px;opacity:.86;margin-top:7px}.card{background:#fff;border-radius:20px;padding:24px 18px;box-shadow:0 12px 36px rgba(20,61,108,.14)}.card h2{font-size:20px}.sub{font-size:13px;color:#7a8498;margin:6px 0 22px}.field{height:50px;border:1px solid #dfe6ef;border-radius:12px;display:flex;align-items:center;padding:0 13px;gap:10px;margin-bottom:12px;background:#fbfcfe}.field:focus-within{border-color:#4a90e2;box-shadow:0 0 0 3px #e8f2fd}.field i{color:#8390a5}.field input{border:0;outline:0;background:transparent;min-width:0;flex:1;font-size:15px;color:#172033}.code{border:0;border-left:1px solid #e5eaf0;background:transparent;padding-left:12px;color:#2277d2;font-size:12px;white-space:nowrap}.login{width:100%;height:48px;border:0;border-radius:12px;background:linear-gradient(135deg,#1879dd,#4a90e2);color:#fff;font-size:16px;font-weight:700;margin-top:7px;box-shadow:0 7px 18px rgba(31,121,218,.24)}.wechat{width:100%;height:46px;border:1px solid #dbe4ed;border-radius:12px;background:#fff;color:#344054;font-size:15px;margin-top:11px}.wechat i{color:#07b95b;font-size:18px;margin-right:6px}.agree{display:flex;gap:7px;align-items:flex-start;margin-top:16px;color:#7a8498;font-size:11px;line-height:1.55}.agree input{margin-top:2px}.agree a{color:#2c78c7;text-decoration:none}.security{display:flex;justify-content:center;gap:18px;margin-top:22px;color:#65758b;font-size:11px}.security i{color:#28a56a;margin-right:4px}.toast{position:fixed;left:50%;bottom:50px;transform:translateX(-50%);max-width:350px;background:rgba(16,24,40,.9);color:#fff;border-radius:10px;padding:10px 16px;font-size:13px;opacity:0;pointer-events:none;transition:.2s;z-index:9}.toast.show{opacity:1}.loading{opacity:.75;pointer-events:none}dialog{width:calc(100% - 36px);max-width:378px;border:0;border-radius:16px;padding:20px;color:#26354a;left:50%;top:50%;transform:translate(-50%,-50%)}dialog::backdrop{background:rgba(17,24,39,.5)}dialog h3{font-size:17px}dialog p{font-size:12px;color:#647084;line-height:1.75;margin:12px 0}dialog button{width:100%;height:42px;border:0;border-radius:10px;background:#357fca;color:#fff}
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="brand"><div class="brand-mark"><i class="bi bi-mortarboard-fill"></i></div><h1>瀚联教育</h1><p>让每一次学习都有清晰进步</p></header>
+    <section class="card" aria-label="学员登录">
+      <h2>欢迎回来</h2><p class="sub">登录后查看课程、学习任务和考试结果</p>
+      <div class="field"><i class="bi bi-phone"></i><input id="phone" type="tel" maxlength="11" inputmode="numeric" autocomplete="tel" placeholder="请输入报名手机号" value="13800138000"></div>
+      <div class="field"><i class="bi bi-shield-lock"></i><input id="verify" type="text" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="请输入验证码" value="123456"><button id="codeBtn" class="code" type="button" onclick="sendCode()">获取验证码</button></div>
+      <button id="loginBtn" class="login" type="button" onclick="login()">登录</button>
+      <button class="wechat" type="button" onclick="wechatLogin()"><i class="bi bi-wechat"></i>微信手机号快捷登录</button>
+      <label class="agree"><input id="agree" type="checkbox"><span>我已阅读并同意 <a href="#" onclick="openAgreement(event,'用户协议')">《用户协议》</a>和 <a href="#" onclick="openAgreement(event,'隐私政策')">《隐私政策》</a></span></label>
+    </section>
+    <div class="security"><span><i class="bi bi-shield-check"></i>手机号安全保护</span><span><i class="bi bi-lock"></i>学习数据加密存储</span></div>
+  </main>
+  <dialog id="agreementDialog"><h3 id="agreementTitle">用户协议</h3><p id="agreementText">使用本服务前，请确认您提供的手机号及报名信息真实有效。平台将用于身份核验、课程服务与学习记录管理，并按照法律法规保护您的个人信息。</p><button type="button" onclick="document.getElementById('agreementDialog').close()">我已阅读</button></dialog>
+  <div class="toast" id="toast" role="status"></div>
+  <script>
+    var seconds=0,timer=null;
+    function toast(message){var el=document.getElementById('toast');el.textContent=message;el.classList.add('show');setTimeout(function(){el.classList.remove('show')},1800)}
+    function validPhone(){return /^1\d{10}$/.test(document.getElementById('phone').value.trim())}
+    function sendCode(){if(!validPhone()){toast('请输入正确的手机号');return}seconds=60;var btn=document.getElementById('codeBtn');btn.disabled=true;btn.textContent='60秒后重试';clearInterval(timer);timer=setInterval(function(){seconds--;btn.textContent=seconds+'秒后重试';if(seconds<=0){clearInterval(timer);btn.disabled=false;btn.textContent='获取验证码'}},1000);toast('验证码已发送')}
+    function agreementReady(){if(!document.getElementById('agree').checked){toast('请先同意用户协议和隐私政策');return false}return true}
+    function enterHome(){localStorage.setItem('hl_current_profile_v2',JSON.stringify({profileId:'p-monitor-01',name:'张三',program:'消防设施操作员（中级·监控）'}));var btn=document.getElementById('loginBtn');btn.classList.add('loading');btn.textContent='正在登录…';setTimeout(function(){location.href='student-home.html'},350)}
+    function login(){if(!agreementReady())return;if(!validPhone()){toast('请输入正确的手机号');return}if(!/^\d{6}$/.test(document.getElementById('verify').value.trim())){toast('请输入6位验证码');return}enterHome()}
+    function wechatLogin(){if(!agreementReady())return;enterHome()}
+    function openAgreement(event,name){event.preventDefault();document.getElementById('agreementTitle').textContent=name;document.getElementById('agreementText').textContent=name==='隐私政策'?'我们仅收集提供课程服务所必需的身份、报名和学习数据。您可以在“我的”中查看授权状态并提交更正申请。':'登录后可使用课程学习、考试结果、约课和资料办理等服务。请妥善保管账号信息，不得将账号交由他人使用。';document.getElementById('agreementDialog').showModal()}
+  </script>
+</body>
+</html>

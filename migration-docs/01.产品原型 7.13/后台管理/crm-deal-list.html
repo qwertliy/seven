@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>成交列表</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">成交列表</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary"><i class="bi bi-download"></i> 导出</button>
+                <button class="btn btn-primary"><i class="bi bi-plus-lg"></i> 新增成交</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">312</div>
+                <div class="stat-label">本月成交数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">¥756,000</div>
+                <div class="stat-label">本月成交金额</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">¥2,420</div>
+                <div class="stat-label">客单价</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">32.5%</div>
+                <div class="stat-label">转化率</div>
+            </div>
+        </div>
+
+        <div class="filter-card">
+            <div class="filter-row">
+                <div class="filter-item">
+                    <div class="filter-label">关键词</div>
+                    <input type="text" class="filter-input" placeholder="客户姓名/电话/订单号">
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">证书类型</div>
+                    <select class="filter-select">
+                        <option>全部类型</option>
+                        <option>消操</option>
+                        <option>注安</option>
+                        <option>一消</option>
+                        <option>应急救援员</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">班型</div>
+                    <select class="filter-select">
+                        <option>全部班型</option>
+                        <option>基础班</option>
+                        <option>冲刺班</option>
+                        <option>强化班</option>
+                        <option>VIP班</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">收款状态</div>
+                    <select class="filter-select">
+                        <option>全部状态</option>
+                        <option>已确认</option>
+                        <option>待确认</option>
+                        <option>部分收款</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">成交时间</div>
+                    <input type="date" class="filter-input">
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="data-card">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" class="checkbox"></th>
+                        <th>订单ID</th>
+                        <th>客户信息</th>
+                        <th>证书/班型</th>
+                        <th>培训费</th>
+                        <th>鉴定费</th>
+                        <th>优惠</th>
+                        <th>实收金额</th>
+                        <th>收款方式</th>
+                        <th>收款状态</th>
+                        <th>销售人员</th>
+                        <th>成交时间</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><a href="crm-deal-detail.html" class="link">D20260329001</a></td>
+                        <td>
+                            <div style="font-weight: 500;">张三</div>
+                            <div style="font-size: 12px; color: #666;">138****5678</div>
+                        </td>
+                        <td>
+                            <div>消操</div>
+                            <div style="font-size: 12px; color: #666;">VIP班</div>
+                        </td>
+                        <td style="color: #16a34a; font-weight: 600;">¥5,800</td>
+                        <td>¥300</td>
+                        <td style="color: #ef4444;">-¥500</td>
+                        <td style="color: #16a34a; font-weight: 600;">¥5,600</td>
+                        <td>微信</td>
+                        <td><span class="status-tag status-success">已确认</span></td>
+                        <td>王小明</td>
+                        <td>2026-03-29 14:30</td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                            <button class="btn btn-sm btn-secondary" onclick="location.href='fin-order-detail.html'">财务</button>
+                            <button class="btn btn-sm btn-secondary">合同</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><a href="crm-deal-detail.html" class="link">D20260329002</a></td>
+                        <td>
+                            <div style="font-weight: 500;">李四</div>
+                            <div style="font-size: 12px; color: #666;">139****1234</div>
+                        </td>
+                        <td>
+                            <div>一消</div>
+                            <div style="font-size: 12px; color: #666;">强化班</div>
+                        </td>
+                        <td style="color: #16a34a; font-weight: 600;">¥3,500</td>
+                        <td>¥500</td>
+                        <td>-</td>
+                        <td style="color: #16a34a; font-weight: 600;">¥4,000</td>
+                        <td>支付宝</td>
+                        <td><span class="status-tag status-warning">待确认</span></td>
+                        <td>李丽</td>
+                        <td>2026-03-29 11:20</td>
+                        <td>
+                            <button class="btn btn-sm btn-primary">确认</button>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                            <button class="btn btn-sm btn-secondary" onclick="location.href='fin-order-detail.html'">财务</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><a href="crm-deal-detail.html" class="link">D20260329003</a></td>
+                        <td>
+                            <div style="font-weight: 500;">王五</div>
+                            <div style="font-size: 12px; color: #666;">137****9876</div>
+                        </td>
+                        <td>
+                            <div>应急救援员</div>
+                            <div style="font-size: 12px; color: #666;">基础班</div>
+                        </td>
+                        <td style="color: #16a34a; font-weight: 600;">¥2,800</td>
+                        <td>¥200</td>
+                        <td>-</td>
+                        <td style="color: #16a34a; font-weight: 600;">¥3,000</td>
+                        <td>银行转账</td>
+                        <td><span class="status-tag status-info">部分收款</span></td>
+                        <td>张伟</td>
+                        <td>2026-03-28 16:00</td>
+                        <td>
+                            <button class="btn btn-sm btn-primary">收款</button>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                            <button class="btn btn-sm btn-secondary" onclick="location.href='fin-order-detail.html'">财务</button>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td><a href="crm-deal-detail.html" class="link">D20260329004</a></td>
+                        <td>
+                            <div style="font-weight: 500;">赵六</div>
+                            <div style="font-size: 12px; color: #666;">136****5432</div>
+                        </td>
+                        <td>
+                            <div>注安</div>
+                            <div style="font-size: 12px; color: #666;">冲刺班</div>
+                        </td>
+                        <td style="color: #16a34a; font-weight: 600;">¥4,200</td>
+                        <td>¥400</td>
+                        <td style="color: #ef4444;">-¥200</td>
+                        <td style="color: #16a34a; font-weight: 600;">¥4,400</td>
+                        <td>微信</td>
+                        <td><span class="status-tag status-success">已确认</span></td>
+                        <td>王小明</td>
+                        <td>2026-03-28 10:15</td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary">详情</button>
+                            <button class="btn btn-sm btn-secondary" onclick="location.href='fin-order-detail.html'">财务</button>
+                            <button class="btn btn-sm btn-secondary">合同</button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="pagination-area">
+                <div class="pagination-info">
+                    <span>共 312 条记录</span>
+                    <select class="page-size-select">
+                        <option>每页20条</option>
+                        <option>每页50条</option>
+                        <option>每页100条</option>
+                    </select>
+                </div>
+                <div class="pagination-btns">
+                    <button class="page-btn" disabled>上一页</button>
+                    <button class="page-btn active">1</button>
+                    <button class="page-btn">2</button>
+                    <button class="page-btn">3</button>
+                    <button class="page-btn">...</button>
+                    <button class="page-btn">16</button>
+                    <button class="page-btn">下一页</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

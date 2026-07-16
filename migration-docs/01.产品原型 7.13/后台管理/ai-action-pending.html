@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>待确认动作列表</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .source-pill { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:10px; font-size:11px; }
+        .source-toc { background:#ede9fe; color:#7c3aed; }
+        .source-tob { background:#dbeafe; color:#2563eb; }
+        .risk-tag { display:inline-flex; align-items:center; gap:3px; }
+        .ai-suggest { font-size:12px; color:#475569; line-height:1.4; }
+        .ai-suggest .ai-tag { color:#2563eb; font-weight:600; }
+        .target-cell { font-size:13px; }
+        .target-cell .target-meta { font-size:11px; color:#94a3b8; margin-top:2px; }
+        .action-name { font-weight:500; }
+        .action-code { font-size:11px; color:#94a3b8; margin-top:2px; font-family:monospace; }
+        /* 高风险行高亮 */
+        .risk-row { background:#fef2f2 !important; }
+        /* 确认弹窗 */
+        .modal-content.lg { max-width:720px; }
+        .panel-box { background:#f8fafc; border:1px solid #eef2f7; border-radius:8px; padding:12px 14px; margin-bottom:12px; }
+        .panel-box h6 { font-size:12px; color:#64748b; margin-bottom:8px; font-weight:600; display:flex; align-items:center; gap:6px; }
+        .ai-reason { background:#eff6ff; border:1px solid #dbeafe; border-radius:8px; padding:12px 14px; margin-bottom:12px; }
+        .ai-reason .label { font-size:11px; color:#2563eb; font-weight:600; margin-bottom:4px; display:flex; align-items:center; gap:6px; }
+        .ai-reason.high { background:#fef2f2; border-color:#fecaca; }
+        .ai-reason.high .label { color:#dc2626; }
+        .kv { display:grid; grid-template-columns:repeat(2,1fr); gap:8px 16px; }
+        .kv .k { font-size:11px; color:#94a3b8; }
+        .kv .v { font-size:13px; color:#1a1f36; }
+        .params-list { font-size:12px; }
+        .params-list .p-row { display:flex; padding:5px 0; border-bottom:1px dashed #eef2f7; }
+        .params-list .p-row:last-child { border-bottom:none; }
+        .params-list .p-k { width:120px; color:#94a3b8; flex:none; }
+        .params-list .p-v { color:#1a1f36; }
+        .kb-ref { font-size:12px; color:#475569; background:#f8fafc; border:1px solid #eef2f7; border-radius:6px; padding:8px 10px; margin-top:6px; }
+        .kb-ref .kb-title { color:#2563eb; font-weight:600; }
+        .warn-tip { font-size:12px; color:#b45309; background:#fffbeb; border:1px solid #fde68a; border-radius:6px; padding:8px 10px; margin-top:8px; display:flex; gap:6px; align-items:flex-start; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">待确认动作列表</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary" onclick="toast('已批量确认所选动作（原型占位）')"><i class="bi bi-check2-all"></i> 批量确认</button>
+            </div>
+        </div>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value" style="color:#d97706;">14</div>
+                <div class="stat-label">待确认动作</div>
+                <div class="stat-change down">其中高风险 2 条</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" style="color:#16a34a;">23</div>
+                <div class="stat-label">今日已确认执行</div>
+                <div class="stat-change up"><i class="bi bi-arrow-up"></i> 较昨日 +6</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">5</div>
+                <div class="stat-label">今日已驳回</div>
+                <div class="stat-change">AI 建议不采纳</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" style="color:#dc2626;">2</div>
+                <div class="stat-label">高风险待确认</div>
+                <div class="stat-change">需审批 / 强复核</div>
+            </div>
+        </div>
+
+        <div class="tab-nav">
+            <div class="tab-item active" onclick="switchTab(this,'all')">全部 <span class="status-tag status-default" style="margin-left:4px;">14</span></div>
+            <div class="tab-item" onclick="switchTab(this,'material')">资料补交单 <span class="status-tag status-warning" style="margin-left:4px;">5</span></div>
+            <div class="tab-item" onclick="switchTab(this,'booking')">约课请求 <span class="status-tag status-info" style="margin-left:4px;">3</span></div>
+            <div class="tab-item" onclick="switchTab(this,'invoice')">开票请求 <span class="status-tag status-default" style="margin-left:4px;">2</span></div>
+            <div class="tab-item" onclick="switchTab(this,'batch')">批量催办 <span class="status-tag status-default" style="margin-left:4px;">2</span></div>
+            <div class="tab-item" onclick="switchTab(this,'node')">节点推进 <span class="status-tag status-danger" style="margin-left:4px;">2</span></div>
+        </div>
+
+        <div class="filter-card" style="border-radius:0 0 8px 8px;">
+            <div class="filter-row">
+                <div class="filter-item">
+                    <div class="filter-label">关键词</div>
+                    <input type="text" class="filter-input" placeholder="动作编号/学员/目标对象">
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">动作类型</div>
+                    <select class="filter-select">
+                        <option>全部类型</option>
+                        <option>资料补交单（create_material_supplement）</option>
+                        <option>约课请求（create_booking）</option>
+                        <option>开票请求（create_invoice_request）</option>
+                        <option>批量催办（batch_remind）</option>
+                        <option>节点推进（force_node_jump）</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">风险等级</div>
+                    <select class="filter-select">
+                        <option>全部</option>
+                        <option>低</option>
+                        <option>中</option>
+                        <option>高</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">发起来源</div>
+                    <select class="filter-select">
+                        <option>全部来源</option>
+                        <option>学员端 AI（ToC）</option>
+                        <option>老师/后台 AI（ToB）</option>
+                        <option>系统任务</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <div class="filter-label">负责人</div>
+                    <select class="filter-select">
+                        <option>全部</option>
+                        <option>未分配</option>
+                        <option>教务-王老师</option>
+                        <option>教务-李老师</option>
+                        <option>财务-赵老师</option>
+                    </select>
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-primary"><i class="bi bi-search"></i> 搜索</button>
+                </div>
+                <div class="filter-item">
+                    <button class="btn btn-secondary" onclick="toast('已重置筛选条件')">重置</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="data-card">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" class="checkbox"></th>
+                        <th>动作类型</th>
+                        <th>目标对象</th>
+                        <th>风险等级</th>
+                        <th>AI 建议</th>
+                        <th>发起人 / 来源</th>
+                        <th>创建时间</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>
+                            <div class="action-name">资料补交单</div>
+                            <div class="action-code">create_material_supplement</div>
+                        </td>
+                        <td><div class="target-cell">张三 · 消操中级<div class="target-meta">关联订单 SO2606**021</div></div></td>
+                        <td><span class="status-tag status-warning risk-tag"><i class="bi bi-shield-exclamation"></i> 中</span></td>
+                        <td><div class="ai-suggest"><span class="ai-tag">建议：</span>缺「学历证明」「2寸白底照」，生成资料补交单并提醒学员补交。</div></td>
+                        <td><div style="font-weight:500;">张三</div><span class="source-pill source-toc"><i class="bi bi-person"></i> 学员端</span></td>
+                        <td style="font-size:12px;color:#666;">今天 09:12</td>
+                        <td>
+                            <div class="action-btns">
+                                <button class="btn btn-sm btn-primary" onclick="openConfirm('material')">确认执行</button>
+                                <button class="btn btn-sm btn-secondary" onclick="toast('已驳回该动作')">驳回</button>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>
+                            <div class="action-name">约课请求</div>
+                            <div class="action-code">create_booking</div>
+                        </td>
+                        <td><div class="target-cell">王五 · 消操中级<div class="target-meta">巴南校区 · 周六实操课</div></div></td>
+                        <td><span class="status-tag status-warning risk-tag"><i class="bi bi-shield-exclamation"></i> 中</span></td>
+                        <td><div class="ai-suggest"><span class="ai-tag">建议：</span>权益剩 2 次、周六巴南校区有名额，无冲突，可创建预约待确认。</div></td>
+                        <td><div style="font-weight:500;">王五</div><span class="source-pill source-toc"><i class="bi bi-person"></i> 学员端</span></td>
+                        <td style="font-size:12px;color:#666;">今天 08:47</td>
+                        <td>
+                            <div class="action-btns">
+                                <button class="btn btn-sm btn-primary" onclick="openConfirm('booking')">确认执行</button>
+                                <button class="btn btn-sm btn-secondary" onclick="toast('已驳回该动作')">驳回</button>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>
+                            <div class="action-name">开票请求</div>
+                            <div class="action-code">create_invoice_request</div>
+                        </td>
+                        <td><div class="target-cell">赵敏 · 注安<div class="target-meta">订单 SO2606**008 · 可开票 ¥4,800</div></div></td>
+                        <td><span class="status-tag status-warning risk-tag"><i class="bi bi-shield-exclamation"></i> 中</span></td>
+                        <td><div class="ai-suggest"><span class="ai-tag">建议：</span>企业抬头「重庆某消防公司」税号完整，申请 ¥4,800≤可开票金额，可提交财务开票。</div></td>
+                        <td><div style="font-weight:500;">赵敏</div><span class="source-pill source-toc"><i class="bi bi-person"></i> 学员端</span></td>
+                        <td style="font-size:12px;color:#666;">今天 08:30</td>
+                        <td>
+                            <div class="action-btns">
+                                <button class="btn btn-sm btn-primary" onclick="openConfirm('invoice')">确认执行</button>
+                                <button class="btn btn-sm btn-secondary" onclick="toast('已驳回该动作')">驳回</button>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>
+                            <div class="action-name">批量催办</div>
+                            <div class="action-code">batch_remind</div>
+                        </td>
+                        <td><div class="target-cell">9 名学员 · 资料收集节点<div class="target-meta">奥体校区 · 同节点退回</div></div></td>
+                        <td><span class="status-tag status-warning risk-tag"><i class="bi bi-shield-exclamation"></i> 中</span></td>
+                        <td><div class="ai-suggest"><span class="ai-tag">建议：</span>生成批量催办（9 人），附每人缺失材料明细，可一键发送提醒。</div></td>
+                        <td><div style="font-weight:500;">李老师</div><span class="source-pill source-tob"><i class="bi bi-mortarboard"></i> 老师端</span></td>
+                        <td style="font-size:12px;color:#666;">今天 08:05</td>
+                        <td>
+                            <div class="action-btns">
+                                <button class="btn btn-sm btn-primary" onclick="openConfirm('batch')">确认执行</button>
+                                <button class="btn btn-sm btn-secondary" onclick="toast('已驳回该动作')">驳回</button>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr class="risk-row">
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>
+                            <div class="action-name">节点推进</div>
+                            <div class="action-code">force_node_jump</div>
+                        </td>
+                        <td><div class="target-cell">钱七 · 消操中级<div class="target-meta">入围确认 → 缴费确认（强制跳转）</div></div></td>
+                        <td><span class="status-tag status-danger risk-tag"><i class="bi bi-exclamation-octagon"></i> 高</span></td>
+                        <td><div class="ai-suggest"><span class="ai-tag" style="color:#dc2626;">高风险：</span>建议将生命周期节点强制推进至「缴费确认」，须人工核实缴费凭证后审批。</div></td>
+                        <td><div style="font-weight:500;">李老师</div><span class="source-pill source-tob"><i class="bi bi-mortarboard"></i> 老师端</span></td>
+                        <td style="font-size:12px;color:#666;">今天 07:20</td>
+                        <td>
+                            <div class="action-btns">
+                                <button class="btn btn-sm btn-primary" onclick="openConfirm('node')">发起审批</button>
+                                <button class="btn btn-sm btn-secondary" onclick="toast('已转人工，进审批流')">转人工</button>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr class="risk-row">
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>
+                            <div class="action-name">节点推进</div>
+                            <div class="action-code">force_node_jump</div>
+                        </td>
+                        <td><div class="target-cell">孙丽 · 注安<div class="target-meta">报名提交 → 入围确认（强制跳转）</div></div></td>
+                        <td><span class="status-tag status-danger risk-tag"><i class="bi bi-exclamation-octagon"></i> 高</span></td>
+                        <td><div class="ai-suggest"><span class="ai-tag" style="color:#dc2626;">高风险：</span>鉴定站审核尚未回执，AI 仅给建议，须教务发起审批流后方可跳转。</div></td>
+                        <td><div style="font-weight:500;">系统任务</div><span class="source-pill source-tob"><i class="bi bi-cpu"></i> 系统</span></td>
+                        <td style="font-size:12px;color:#666;">昨天 18:02</td>
+                        <td>
+                            <div class="action-btns">
+                                <button class="btn btn-sm btn-primary" onclick="openConfirm('node2')">发起审批</button>
+                                <button class="btn btn-sm btn-secondary" onclick="toast('已转人工，进审批流')">转人工</button>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><input type="checkbox" class="checkbox"></td>
+                        <td>
+                            <div class="action-name">资料补交单</div>
+                            <div class="action-code">create_material_supplement</div>
+                        </td>
+                        <td><div class="target-cell">周强 · 消操中级<div class="target-meta">关联订单 SO2606**015</div></div></td>
+                        <td><span class="status-tag status-warning risk-tag"><i class="bi bi-shield-exclamation"></i> 中</span></td>
+                        <td><div class="ai-suggest"><span class="ai-tag">建议：</span>缺「社保证明」，生成资料补交单，提醒学员上传近 3 个月社保记录。</div></td>
+                        <td><div style="font-weight:500;">周强</div><span class="source-pill source-toc"><i class="bi bi-person"></i> 学员端</span></td>
+                        <td style="font-size:12px;color:#666;">昨天 16:31</td>
+                        <td>
+                            <div class="action-btns">
+                                <button class="btn btn-sm btn-primary" onclick="openConfirm('material')">确认执行</button>
+                                <button class="btn btn-sm btn-secondary" onclick="toast('已驳回该动作')">驳回</button>
+                            </div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="pagination-area">
+                <div class="pagination-info"><span>共 14 条记录（本页展示 7 条示例数据）</span><select class="page-size-select"><option>每页20条</option><option>每页50条</option></select></div>
+                <div class="pagination-btns">
+                    <button class="page-btn" disabled>上一页</button>
+                    <button class="page-btn active">1</button>
+                    <button class="page-btn" disabled>下一页</button>
+                </div>
+            </div>
+        </div>
+        <p style="font-size:12px;color:#94a3b8;margin-top:12px;">
+            <i class="bi bi-info-circle"></i> 原型说明：本页汇总 AI 生成的「写类待确认动作」（资料补交单 / 约课 / 开票 / 批量催办 / 节点推进），均为 <code>draft</code> 状态，未经人工确认不落库。教务/财务按角色权限一键「确认执行 / 驳回 / 转人工」；高风险动作（节点强制跳转、退款、超额开票等）行内标红，仅可「发起审批」，须有权限账号审批通过后方可生效。草稿类白名单动作（如 <code>gen_summary</code> 跟进/摘要草稿）无需确认、直接执行并记入执行日志供复核，不进入本队列。确认时校验确认人角色与幂等键，防重复落库。相关 AI 请求可 <a href="javascript:void(0)" onclick="parent.loadPage('ai-request-list.html','AI 请求处理队列')" style="color:#2563eb;">查看请求队列</a>。
+        </p>
+    </div>
+
+    <!-- 确认动作弹窗 -->
+    <div class="modal-overlay" id="confirmModal" style="display:none;">
+        <div class="modal-content lg">
+            <div class="modal-header">
+                <div class="modal-title">确认动作 · <span id="actId">AIA260615003201</span></div>
+                <button class="modal-close" onclick="closeConfirm()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="panel-box">
+                    <h6><i class="bi bi-lightning-charge"></i> 动作概要</h6>
+                    <div class="kv">
+                        <div><div class="k">动作类型</div><div class="v" id="mActionName">资料补交单</div></div>
+                        <div><div class="k">动作码</div><div class="v" id="mActionCode" style="font-family:monospace;font-size:12px;">create_material_supplement</div></div>
+                        <div><div class="k">目标对象</div><div class="v" id="mTarget">张三 · 消操中级</div></div>
+                        <div><div class="k">风险等级</div><div class="v" id="mRisk"><span class="status-tag status-warning">中</span></div></div>
+                        <div><div class="k">发起来源</div><div class="v" id="mSource">学员端 AI（ToC）</div></div>
+                        <div><div class="k">执行状态</div><div class="v"><span class="status-tag status-warning">draft · 待确认</span></div></div>
+                    </div>
+                </div>
+
+                <div class="panel-box">
+                    <h6><i class="bi bi-sliders"></i> 动作入参（params）</h6>
+                    <div class="params-list" id="mParams">
+                        <div class="p-row"><div class="p-k">student_profile_id</div><div class="p-v">1001（张三）</div></div>
+                        <div class="p-row"><div class="p-k">order_id</div><div class="p-v">SO2606**021</div></div>
+                        <div class="p-row"><div class="p-k">missing_items</div><div class="p-v">学历证明、2寸白底证件照</div></div>
+                        <div class="p-row"><div class="p-k">node</div><div class="p-v">资料收集</div></div>
+                    </div>
+                </div>
+
+                <div class="ai-reason" id="mReason">
+                    <div class="label"><i class="bi bi-robot"></i> AI 依据与建议</div>
+                    <div style="font-size:13px;line-height:1.6;" id="mReasonText">
+                        识别为<b>报名资料补交</b>请求。比对《消操中级报名材料清单》，该学员仍缺<b>学历证明</b>、<b>2寸白底证件照</b>，建议创建补交单并提醒学员。
+                    </div>
+                    <div class="kb-ref" id="mKb">
+                        <span class="kb-title"><i class="bi bi-journal-text"></i> 知识引用</span>：《消操中级报名材料清单 v3》（已发布 · 重庆瀚联主体（巴南校区））· 匹配度 92%
+                    </div>
+                </div>
+
+                <div class="warn-tip" id="mHighTip" style="display:none;">
+                    <i class="bi bi-exclamation-triangle-fill"></i>
+                    <span>该动作为<b>高风险</b>：AI 仅提供建议，不可直接落库；请核实底层凭证后「发起审批」，由有权限账号审批后生效，或转人工处理。</span>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">确认备注</label>
+                    <textarea class="form-control form-textarea" placeholder="确认前可微调入参或补充说明（采纳 AI 建议时可留空）"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="toast('已驳回该动作');closeConfirm()">驳回</button>
+                <button class="btn btn-secondary" onclick="toast('已转人工处理');closeConfirm()">转人工</button>
+                <button class="btn btn-primary" id="mPrimaryBtn" onclick="toast('已确认执行并落库');closeConfirm()"><i class="bi bi-check2-circle"></i> 确认执行</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" style="display:none;position:fixed;bottom:32px;left:50%;transform:translateX(-50%);background:#1a1f36;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;z-index:2000;box-shadow:0 8px 24px rgba(0,0,0,0.2);"></div>
+
+    <script>
+        var ACTIONS = {
+            material: {
+                id:'AIA260615003201', name:'资料补交单', code:'create_material_supplement',
+                target:'张三 · 消操中级', risk:'中', riskClass:'status-warning', source:'学员端 AI（ToC）', high:false,
+                params:[['student_profile_id','1001（张三）'],['order_id','SO2606**021'],['missing_items','学历证明、2寸白底证件照'],['node','资料收集']],
+                reason:'识别为<b>报名资料补交</b>请求。比对《消操中级报名材料清单》，该学员仍缺<b>学历证明</b>、<b>2寸白底证件照</b>，建议创建补交单并提醒学员。',
+                kb:'《消操中级报名材料清单 v3》（已发布 · 重庆瀚联主体（巴南校区））· 匹配度 92%'
+            },
+            booking: {
+                id:'AIA260615000102', name:'约课请求', code:'create_booking',
+                target:'王五 · 消操中级', risk:'中', riskClass:'status-warning', source:'学员端 AI（ToC）', high:false,
+                params:[['student_profile_id','1042（王五）'],['schedule_id','SCH20620601（周六 09:00 实操）'],['benefit_id','实操权益 · 剩 2 次'],['campus','巴南校区'],['校验','权益✓ 容量✓ 重复✓ 冲突✓（时间截止待 OPT-05 确认）']],
+                reason:'识别为<b>约课请求</b>。校验权益剩 2 次、周六巴南校区名额充足、无重复与冲突，可创建预约待确认。时间截止规则 OPT-05 待确认，暂不阻断。',
+                kb:'《约课与实操权益规则 v2》（已发布 · 重庆瀚联主体（巴南校区））· 匹配度 87%'
+            },
+            invoice: {
+                id:'AIA260615000095', name:'开票请求', code:'create_invoice_request',
+                target:'赵敏 · 注安', risk:'中', riskClass:'status-warning', source:'学员端 AI（ToC）', high:false,
+                params:[['order_id','SO2606**008'],['title','重庆某消防安全服务有限公司'],['tax_no','91500000MA****XX'],['amount','¥4,800（≤ 可开票 ¥4,800）'],['content','培训服务费'],['email','fin@example.com']],
+                reason:'识别为<b>开票请求</b>。企业抬头税号完整，申请金额 ¥4,800 未超可开票金额，可提交财务开票（超额将进审批，非直接拒绝）。',
+                kb:'《发票开具口径与可开票金额规则 v4》（已发布 · 主体内）· 匹配度 90%'
+            },
+            batch: {
+                id:'AIA260615000088', name:'批量催办', code:'batch_remind',
+                target:'9 名学员 · 资料收集节点', risk:'中', riskClass:'status-warning', source:'老师/后台 AI（ToB）', high:false,
+                params:[['student_ids','9 人（同奥体校区、同节点）'],['node','资料收集'],['template','资料退回催办模板'],['明细','每人附缺失材料清单']],
+                reason:'识别为<b>批量催办</b>。9 名学员均在「资料收集」节点被退回，建议按缺失明细一键发送提醒。仅本组学员，无越权。',
+                kb:'—（按模板生成，无硬规则命中）'
+            },
+            node: {
+                id:'AIA260615000061', name:'节点推进', code:'force_node_jump',
+                target:'钱七 · 消操中级', risk:'高', riskClass:'status-danger', source:'老师/后台 AI（ToB）', high:true,
+                params:[['student_profile_id','1078（钱七）'],['from_node','入围确认'],['to_node','缴费确认'],['风险','生命周期强制跳转 · 须审批流']],
+                reason:'识别为<b>生命周期节点强制跳转</b>（高风险）。AI 仅给建议，不直接落库；须人工核实缴费凭证后由教务发起审批流方可推进。',
+                kb:'《生命周期节点推进规则 v2》（已发布 · 主体内）· 匹配度 82%'
+            },
+            node2: {
+                id:'AIA260614000054', name:'节点推进', code:'force_node_jump',
+                target:'孙丽 · 注安', risk:'高', riskClass:'status-danger', source:'系统任务', high:true,
+                params:[['student_profile_id','1103（孙丽）'],['from_node','报名提交'],['to_node','入围确认'],['风险','鉴定站审核未回执 · 须审批流']],
+                reason:'识别为<b>生命周期节点强制跳转</b>（高风险）。鉴定站审核尚未回执，AI 仅给建议，不直接落库；须教务发起审批流后方可跳转。',
+                kb:'《生命周期节点推进规则 v2》（已发布 · 主体内）· 匹配度 82%'
+            }
+        };
+
+        function switchTab(el, key){ document.querySelectorAll('.tab-item').forEach(t=>t.classList.remove('active')); el.classList.add('active'); }
+
+        function openConfirm(type){
+            var a = ACTIONS[type]; if(!a) return;
+            document.getElementById('actId').textContent = a.id;
+            document.getElementById('mActionName').textContent = a.name;
+            document.getElementById('mActionCode').textContent = a.code;
+            document.getElementById('mTarget').textContent = a.target;
+            document.getElementById('mRisk').innerHTML = '<span class="status-tag '+a.riskClass+'">'+a.risk+'</span>';
+            document.getElementById('mSource').textContent = a.source;
+            document.getElementById('mReasonText').innerHTML = a.reason;
+            document.getElementById('mKb').innerHTML = '<span class="kb-title"><i class="bi bi-journal-text"></i> 知识引用</span>：'+a.kb;
+            var params = a.params.map(function(p){ return '<div class="p-row"><div class="p-k">'+p[0]+'</div><div class="p-v">'+p[1]+'</div></div>'; }).join('');
+            document.getElementById('mParams').innerHTML = params;
+            var reason = document.getElementById('mReason');
+            reason.classList.toggle('high', a.high);
+            document.getElementById('mHighTip').style.display = a.high ? 'flex' : 'none';
+            var pBtn = document.getElementById('mPrimaryBtn');
+            if (a.high) {
+                pBtn.innerHTML = '<i class="bi bi-file-earmark-check"></i> 发起审批';
+                pBtn.onclick = function(){ toast('已发起审批流，待有权限账号审批后生效'); closeConfirm(); };
+            } else {
+                pBtn.innerHTML = '<i class="bi bi-check2-circle"></i> 确认执行';
+                pBtn.onclick = function(){ toast('已确认执行并落库'); closeConfirm(); };
+            }
+            document.getElementById('confirmModal').style.display = 'flex';
+        }
+        function closeConfirm(){ document.getElementById('confirmModal').style.display = 'none'; }
+
+        var toastTimer;
+        function toast(msg){ var t=document.getElementById('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(toastTimer); toastTimer=setTimeout(function(){ t.style.display='none'; },1800); }
+    </script>
+</body>
+</html>

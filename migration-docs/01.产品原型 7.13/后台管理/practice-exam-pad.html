@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>老师 PAD 考试工作台</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        :root { --primary:#2563eb; --success:#16a34a; --warning:#d97706; --danger:#dc2626; --ink:#0f172a; --muted:#64748b; --line:#e5e7eb; --bg:#eef2f7; }
+        * { box-sizing:border-box; }
+        html, body { height:100%; }
+        body { margin:0; background:var(--bg); color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; overflow:hidden; }
+        .pad-shell { height:100vh; min-height:700px; display:flex; flex-direction:column; }
+        /* ===== 顶栏：所属模考任务+班级+题卡编号+计时+同步状态 ===== */
+        .topbar { background:#0f172a; color:#fff; padding:10px 20px; }
+        .topbar-row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+        .brand { display:flex; align-items:center; gap:12px; }
+        .brand-icon { width:36px; height:36px; border-radius:8px; display:flex; align-items:center; justify-content:center; background:#1d4ed8; font-size:18px; }
+        .brand-title { font-size:16px; font-weight:700; }
+        .brand-sub { font-size:12px; color:#94a3b8; margin-top:2px; }
+        .top-actions { display:flex; align-items:center; gap:10px; }
+        .timer { font-size:22px; font-weight:700; color:#fbbf24; font-variant-numeric:tabular-nums; }
+        .btn-pad { border:0; border-radius:8px; padding:9px 13px; font-size:13px; display:inline-flex; align-items:center; gap:6px; cursor:pointer; }
+        .btn-dark { background:#1e293b; color:#fff; }
+        .btn-primary { background:#2563eb; color:#fff; }
+        .btn-success { background:#16a34a; color:#fff; }
+        .btn-warn { background:#d97706; color:#fff; }
+        .btn-light { background:#fff; color:#334155; border:1px solid var(--line); }
+        .btn-danger-o { background:#fff; color:#dc2626; border:1px solid #fecaca; }
+        /* 顶栏第二行：任务/班级/题卡编号面包信息 + 同步状态 */
+        .topbar-meta { display:flex; align-items:center; gap:8px; margin-top:9px; flex-wrap:wrap; }
+        .meta-pill { display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:6px; font-size:12px; background:#1e293b; color:#cbd5e1; }
+        .meta-pill b { color:#fff; font-weight:600; }
+        .sync-ok { background:#052e16; color:#4ade80; }
+        .sync-off { background:#450a0a; color:#fca5a5; }
+        .workspace { flex:1; display:grid; grid-template-columns:280px minmax(520px,1fr) 400px; gap:14px; padding:14px; min-height:0; overflow:hidden; }
+        .panel { background:#fff; border:1px solid var(--line); border-radius:8px; overflow:hidden; min-height:0; display:flex; flex-direction:column; }
+        .panel-head { padding:12px 14px; border-bottom:1px solid #eef2f7; display:flex; align-items:center; justify-content:space-between; flex-shrink:0; }
+        .panel-title { font-size:14px; font-weight:700; display:flex; align-items:center; gap:7px; }
+        .panel-body { padding:12px; overflow:auto; }
+        /* ===== 左列 考生队列 ===== */
+        .queue-list { display:grid; gap:8px; }
+        .student-item { border:1px solid #eef2f7; border-radius:8px; padding:10px; cursor:pointer; transition:.15s; }
+        .student-item:hover { border-color:#bfdbfe; }
+        .student-item.active { border-color:#2563eb; background:#eff6ff; }
+        .student-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; }
+        .student-name { font-size:14px; font-weight:700; }
+        .student-meta { font-size:12px; color:var(--muted); line-height:1.5; }
+        .tag { display:inline-flex; align-items:center; padding:3px 8px; border-radius:10px; font-size:11px; font-weight:600; }
+        .tag-blue { background:#dbeafe; color:#2563eb; }
+        .tag-green { background:#dcfce7; color:#16a34a; }
+        .tag-yellow { background:#fef3c7; color:#d97706; }
+        .tag-red { background:#fee2e2; color:#dc2626; }
+        .tag-gray { background:#f1f5f9; color:#64748b; }
+        .tag-purple { background:#ede9fe; color:#7c3aed; }
+        /* 题卡切换器 */
+        .qnav { display:flex; align-items:center; gap:6px; margin-bottom:10px; }
+        .qnav-btn { flex:0 0 auto; width:34px; height:34px; border-radius:8px; border:1px solid var(--line); background:#fff; color:#334155; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+        .qnav-btn:disabled { opacity:.4; cursor:not-allowed; }
+        .qnav-cur { flex:1; text-align:center; font-size:12px; color:#475569; line-height:1.35; }
+        .qnav-cur b { color:#0f172a; }
+        .qchips { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:4px; }
+        .qchip { font-size:11px; padding:3px 8px; border-radius:6px; border:1px solid var(--line); background:#fff; color:#475569; cursor:pointer; }
+        .qchip.active { border-color:#2563eb; background:#eff6ff; color:#2563eb; font-weight:600; }
+        .qchip.done { border-color:#bbf7d0; color:#16a34a; }
+        /* ===== 中列 场景图 ===== */
+        .scene-wrap { display:flex; flex-direction:column; height:100%; min-height:0; }
+        .scene-head { padding:12px 14px; border-bottom:1px solid #eef2f7; display:flex; justify-content:space-between; gap:12px; align-items:center; flex-shrink:0; }
+        .scene-title { font-size:16px; font-weight:700; }
+        .scene-meta { font-size:12px; color:var(--muted); margin-top:3px; }
+        .scene-stage { padding:14px; flex:1; min-height:0; display:grid; grid-template-rows:minmax(340px,1fr) auto auto; gap:12px; overflow:auto; }
+        .scene-image { position:relative; border-radius:8px; background:linear-gradient(180deg,#e2e8f0,#f8fafc); border:1px solid #cbd5e1; overflow:hidden; min-height:340px; }
+        .scene-bg { position:absolute; inset:0; background:
+            linear-gradient(90deg,rgba(15,23,42,.04) 1px,transparent 1px) 0 0/36px 36px,
+            linear-gradient(rgba(15,23,42,.04) 1px,transparent 1px) 0 0/36px 36px; }
+        .device-panel { position:absolute; left:9%; top:10%; width:44%; height:72%; background:#1f2937; border-radius:10px; box-shadow:0 14px 30px rgba(15,23,42,.22); border:6px solid #475569; }
+        .device-screen { position:absolute; left:10%; right:10%; top:8%; height:26%; border-radius:5px; background:#111827; color:#67e8f9; padding:12px; font-family:monospace; font-size:13px; line-height:1.5; }
+        .device-light { position:absolute; width:18px; height:18px; border-radius:50%; background:#ef4444; box-shadow:0 0 16px rgba(239,68,68,.65); }
+        .l1 { left:16%; top:43%; } .l2 { left:27%; top:43%; background:#f59e0b; box-shadow:0 0 16px rgba(245,158,11,.55); } .l3 { left:38%; top:43%; background:#22c55e; box-shadow:0 0 16px rgba(34,197,94,.45); }
+        .button-grid { position:absolute; left:13%; right:13%; bottom:12%; display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+        .panel-btn { height:42px; border-radius:6px; background:#e5e7eb; border:2px solid #cbd5e1; display:flex; align-items:center; justify-content:center; font-size:12px; color:#334155; font-weight:700; }
+        .water-valve { position:absolute; right:10%; top:20%; width:30%; height:52%; border:8px solid #64748b; border-radius:18px; }
+        .pipe { position:absolute; background:#64748b; border-radius:8px; }
+        .pipe.h { height:14px; left:55%; right:7%; top:58%; }
+        .pipe.v { width:14px; right:23%; top:18%; bottom:24%; }
+        .valve-wheel { position:absolute; right:18%; top:36%; width:88px; height:88px; border-radius:50%; border:10px solid #ef4444; background:#fff; display:flex; align-items:center; justify-content:center; color:#ef4444; font-size:28px; transform:rotate(18deg); }
+        /* 热点点击态：命中绿/遗漏红/未测蓝 */
+        .hotspot { position:absolute; width:34px; height:34px; border-radius:50%; background:#2563eb; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:800; cursor:pointer; box-shadow:0 0 0 6px rgba(37,99,235,.16); transition:.15s; }
+        .hotspot:hover { transform:scale(1.08); }
+        .hotspot.done { background:#16a34a; box-shadow:0 0 0 6px rgba(22,163,74,.16); }
+        .hotspot.miss { background:#dc2626; box-shadow:0 0 0 6px rgba(220,38,38,.14); }
+        .h-screen { left:18%; top:17%; } .h-reset { left:28%; bottom:20%; } .h-mute { left:41%; bottom:20%; } .h-valve { right:23%; top:43%; } .h-pipe { right:31%; top:58%; }
+        /* 素材加载失败兜底覆盖层 */
+        .scene-fallback { position:absolute; inset:0; background:rgba(248,250,252,.96); display:none; flex-direction:column; align-items:center; justify-content:center; gap:10px; text-align:center; z-index:5; }
+        .scene-fallback.show { display:flex; }
+        .scene-fallback i { font-size:40px; color:#d97706; }
+        .scene-fallback .t { font-size:14px; font-weight:700; }
+        .scene-fallback .s { font-size:12px; color:#64748b; max-width:280px; line-height:1.5; }
+        /* 题卡来源标注 */
+        .scene-source { background:#f1f5f9; border:1px dashed #cbd5e1; border-radius:8px; padding:9px 12px; font-size:12px; color:#475569; line-height:1.5; }
+        .scene-source b { color:#0f172a; }
+        .hotspot-legend { display:flex; gap:14px; font-size:11px; color:#64748b; margin-top:6px; }
+        .hotspot-legend i { font-size:10px; vertical-align:middle; }
+        .lg-dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; vertical-align:middle; }
+        .scene-foot { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; }
+        .mini-card { border:1px solid #eef2f7; background:#fff; border-radius:8px; padding:9px; }
+        .mini-k { font-size:11px; color:#94a3b8; }
+        .mini-v { font-size:14px; font-weight:700; margin-top:2px; }
+        /* ===== 右列 现场评分 ===== */
+        .score-panel { display:flex; flex-direction:column; height:100%; min-height:0; }
+        .score-scroll { overflow:auto; padding:12px; flex:1; }
+        .question-box { border:1px solid #eef2f7; border-radius:8px; padding:12px; margin-bottom:12px; background:#f8fafc; }
+        .question-box h3 { font-size:13px; margin:0 0 8px; display:flex; align-items:center; gap:6px; }
+        .question-box p { font-size:13px; line-height:1.6; color:#334155; margin:0; }
+        .answer-ref { border:1px solid #bfdbfe; background:#eff6ff; border-radius:8px; padding:11px 12px; margin-bottom:12px; }
+        .answer-ref-head { display:flex; align-items:center; justify-content:space-between; gap:8px; color:#1d4ed8; font-size:12px; font-weight:800; margin-bottom:7px; }
+        .answer-ref ol { margin:0 0 0 18px; padding:0; color:#1e3a8a; font-size:12px; line-height:1.65; }
+        .sync-result { background:#f0fdf4; border:1px solid #bbf7d0; color:#166534; border-radius:8px; padding:8px 10px; font-size:11px; line-height:1.5; margin-bottom:9px; }
+        .sec-label { font-size:12px; font-weight:700; color:#334155; margin:14px 0 8px; display:flex; align-items:center; gap:6px; }
+        /* 评分点清单 */
+        .check-list { display:grid; gap:8px; margin-bottom:6px; }
+        .check-row { border:1px solid #eef2f7; border-radius:8px; padding:10px; background:#fff; }
+        .check-row.blocked { background:#f8fafc; opacity:.72; }
+        .check-row.forbidden { border-color:#fecaca; background:#fef2f2; }
+        .cr-top { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
+        .cr-desc { font-size:13px; line-height:1.45; font-weight:600; color:#1e293b; }
+        .cr-score { font-size:12px; color:#2563eb; font-weight:700; white-space:nowrap; }
+        .cr-tags { display:flex; gap:5px; flex-wrap:wrap; margin:6px 0; }
+        .pt-tag { font-size:10px; padding:2px 7px; border-radius:5px; font-weight:600; }
+        .pt-identify { background:#dbeafe; color:#2563eb; }
+        .pt-oral { background:#fef3c7; color:#d97706; }
+        .pt-operate { background:#e0e7ff; color:#4338ca; }
+        .pt-timing { background:#cffafe; color:#0891b2; }
+        .pt-rule { background:#f1f5f9; color:#64748b; }
+        .pt-forbidden { background:#fee2e2; color:#dc2626; border:1px solid #fecaca; }
+        .cr-hint { font-size:11px; color:#94a3b8; line-height:1.4; margin-bottom:8px; }
+        .cr-hint.blocked-hint { color:#dc2626; font-weight:600; }
+        .forbidden-effect { font-size:11px; color:#b91c1c; background:#fee2e2; border-radius:5px; padding:4px 8px; margin-bottom:8px; display:flex; align-items:center; gap:5px; }
+        /* 三态判定：命中/遗漏/错误 */
+        .judge-group { display:flex; gap:6px; }
+        .judge-btn { flex:1; border:1px solid var(--line); background:#fff; border-radius:7px; padding:6px 4px; font-size:12px; cursor:pointer; color:#64748b; display:flex; align-items:center; justify-content:center; gap:4px; transition:.12s; }
+        .judge-btn:hover { border-color:#cbd5e1; }
+        .judge-btn:disabled { cursor:not-allowed; opacity:.5; }
+        .judge-btn.on-hit { background:#dcfce7; border-color:#16a34a; color:#15803d; font-weight:700; }
+        .judge-btn.on-miss { background:#fee2e2; border-color:#dc2626; color:#b91c1c; font-weight:700; }
+        .judge-btn.on-err { background:#fef3c7; border-color:#d97706; color:#b45309; font-weight:700; }
+        /* AI 转写 */
+        .transcript { background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px; font-size:13px; line-height:1.7; margin-bottom:12px; }
+        .transcript .hd { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+        .transcript strong { font-size:12px; color:#334155; }
+        .hit { background:#dcfce7; border-radius:3px; padding:0 2px; }
+        .miss { background:#fee2e2; border-radius:3px; padding:0 2px; text-decoration:line-through; text-decoration-color:#f87171; }
+        /* 底部固定：AI 建议分 vs 教师确认分 + 操作 */
+        .score-final { border-top:1px solid #eef2f7; padding:12px; background:#fff; flex-shrink:0; }
+        .score-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:10px; }
+        .score-box { background:#f8fafc; border:1px solid #eef2f7; border-radius:8px; padding:10px; text-align:center; }
+        .score-box strong { font-size:22px; font-variant-numeric:tabular-nums; }
+        .score-box span { display:block; font-size:11px; color:#94a3b8; margin-top:2px; }
+        .score-box.zeroed strong { color:#dc2626; text-decoration:line-through; }
+        .teacher-input { width:64px; text-align:center; font-size:20px; font-weight:700; border:1px solid #cbd5e1; border-radius:6px; padding:2px; color:#16a34a; }
+        textarea.remark { width:100%; min-height:60px; border:1px solid #cbd5e1; border-radius:8px; padding:9px; font-size:13px; resize:none; outline:none; margin-bottom:10px; }
+        .final-btns { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+        .final-btns .full { grid-column:1 / -1; }
+        /* 离网横幅 */
+        .offline-banner { display:none; background:#fffbeb; border-bottom:1px solid #fde68a; color:#92400e; font-size:12px; padding:7px 20px; align-items:center; gap:8px; }
+        .offline-banner.show { display:flex; }
+        /* 弹窗（复用 common.css 语义，内联保证独立可开）*/
+        .modal-overlay { display:none; position:fixed; inset:0; background:rgba(15,23,42,.5); z-index:1000; align-items:center; justify-content:center; }
+        .modal-overlay.show { display:flex; }
+        .modal-content { background:#fff; border-radius:12px; width:440px; max-width:92vw; overflow:hidden; box-shadow:0 20px 60px rgba(0,0,0,.3); }
+        .modal-header { padding:16px 20px; border-bottom:1px solid #eef2f7; display:flex; align-items:center; justify-content:space-between; }
+        .modal-title { font-size:15px; font-weight:700; display:flex; align-items:center; gap:8px; }
+        .modal-close { border:0; background:none; font-size:18px; color:#94a3b8; cursor:pointer; }
+        .modal-body { padding:18px 20px; font-size:13px; line-height:1.7; color:#334155; }
+        .modal-footer { padding:14px 20px; border-top:1px solid #eef2f7; display:flex; justify-content:flex-end; gap:8px; }
+        @media (max-width:1180px){ .workspace{ grid-template-columns:240px 1fr; } .score-panel{ grid-column:1 / -1; } }
+    </style>
+</head>
+<body>
+    <div class="pad-shell">
+        <!-- ===== 顶栏 ===== -->
+        <div class="topbar">
+            <div class="topbar-row">
+                <div class="brand">
+                    <div class="brand-icon"><i class="bi bi-tablet-landscape"></i></div>
+                    <div>
+                        <div class="brand-title">老师 PAD · 考试工作台</div>
+                        <div class="brand-sub">组织考试 · 查看考点与标准答案 · 确认评分与复核更新</div>
+                    </div>
+                </div>
+                <div class="top-actions">
+                    <div class="timer"><i class="bi bi-stopwatch"></i> <span id="timer">12:48</span></div>
+                    <button class="btn-pad btn-dark" id="syncBtn"><i class="bi bi-wifi"></i> 已同步</button>
+                    <button class="btn-pad btn-light" onclick="openStudentPad()"><i class="bi bi-person-video3"></i> 查看学生 PAD</button>
+                    <button class="btn-pad btn-light" onclick="parent.loadPage('mock-exam-list.html','智能模考任务')"><i class="bi bi-list-check"></i> 返回任务</button>
+                    <button class="btn-pad btn-warn" onclick="releaseLearning()"><i class="bi bi-lightbulb"></i> 确认本题复核</button>
+                    <button class="btn-pad btn-success" onclick="toast('本题评分、错点与补学考点已保存')"><i class="bi bi-check2-circle"></i> 保存本题</button>
+                </div>
+            </div>
+            <div class="topbar-meta">
+                <span class="meta-pill"><i class="bi bi-clipboard-data"></i> 模考任务：<b>2026-07 中级监控实操模考（第2场）</b></span>
+                <span class="meta-pill"><i class="bi bi-people"></i> 班级：<b>消操中级监控 · 7月周末班（巴南校区）</b></span>
+                <span class="meta-pill"><i class="bi bi-card-list"></i> 题卡编号：<b>Q-2D-031</b></span>
+                <span class="meta-pill"><i class="bi bi-person-badge"></i> 主考老师：<b>张老师</b></span>
+                <span class="meta-pill"><i class="bi bi-tablet-landscape"></i> 学生 PAD：<b>27/28 在线 · 16 人已提交</b></span>
+                <span class="meta-pill sync-ok" id="syncPill"><i class="bi bi-cloud-check"></i> 已同步 · 12:47 · 本地 0 待传</span>
+                <span class="meta-pill"><input id="manualSyncLookup" style="width:190px;border:1px solid #cbd5e1;border-radius:6px;padding:4px 7px" placeholder="考试编号或安排编号"> <button class="btn-pad btn-light" style="padding:4px 8px" onclick="manualSyncResult()">查询并补传</button></span>
+            </div>
+        </div>
+
+        <!-- 离网横幅（默认隐藏，点“已同步”可切换演示） -->
+        <div class="offline-banner" id="offlineBanner">
+            <i class="bi bi-wifi-off"></i>
+            <span>网络中断，评分已在本地暂存（<b id="pendingCount">3</b> 条待同步）。恢复网络后将自动回传，请勿关闭页面。</span>
+        </div>
+
+        <div class="workspace">
+            <!-- ===== 左列 考生队列 + 题卡切换 ===== -->
+            <aside class="panel">
+                <div class="panel-head">
+                    <div class="panel-title"><i class="bi bi-people"></i> 考生队列</div>
+                    <span class="tag tag-blue">16/28</span>
+                </div>
+                <div class="panel-body">
+                    <!-- 题卡切换（与队列联动） -->
+                    <div class="sec-label" style="margin-top:0;"><i class="bi bi-card-list"></i> 当前题卡切换</div>
+                    <div class="qnav">
+                        <button class="qnav-btn" id="prevQ" onclick="switchQ(currentQ-1)"><i class="bi bi-chevron-left"></i></button>
+                        <div class="qnav-cur">第 <b id="qIdx">3</b>/5 题 · <b id="qName">末端试水</b></div>
+                        <button class="qnav-btn" id="nextQ" onclick="switchQ(currentQ+1)"><i class="bi bi-chevron-right"></i></button>
+                    </div>
+                    <div class="qchips" id="qChips">
+                        <span class="qchip done" onclick="switchQ(1)">1 报警阀组</span>
+                        <span class="qchip done" onclick="switchQ(2)">2 控制柜启停</span>
+                        <span class="qchip active" onclick="switchQ(3)">3 末端试水</span>
+                        <span class="qchip" onclick="switchQ(4)">4 主备泵切换</span>
+                        <span class="qchip" onclick="switchQ(5)">5 手动/自动</span>
+                    </div>
+
+                    <div class="sec-label"><i class="bi bi-person-lines-fill"></i> 待评 / 已评考生</div>
+                    <div class="queue-list">
+                        <div class="student-item active" data-assignment="ASG-20260713-B07" data-profile="p-monitor-01" data-bind-code="7318" onclick="selectStudent(this)">
+                            <div class="student-top"><span class="student-name">张三</span><span class="tag tag-yellow">评分中</span></div>
+                            <div class="student-meta">学号 20260312 · 座位 B-07 · 开考码 7318<br>安排编号 ASG-20260713-B07 · 初评结果待复核</div>
+                        </div>
+                        <div class="student-item" onclick="selectStudent(this)">
+                            <div class="student-top"><span class="student-name">孙八</span><span class="tag tag-red">低置信度</span></div>
+                            <div class="student-meta">控制柜面板识别 · AI 置信度 52%<br>等待教师确认最终分</div>
+                        </div>
+                        <div class="student-item" onclick="selectStudent(this)">
+                            <div class="student-top"><span class="student-name">周九</span><span class="tag tag-purple">禁止性命中</span></div>
+                            <div class="student-meta">主备泵切换 · 未核实报警直接复位<br>清本题 0 分 · 待复核</div>
+                        </div>
+                        <div class="student-item" onclick="selectStudent(this)">
+                            <div class="student-top"><span class="student-name">李四</span><span class="tag tag-green">已完成</span></div>
+                            <div class="student-meta">总分 82 · 通过<br>错点：主备泵切换</div>
+                        </div>
+                        <div class="student-item" onclick="selectStudent(this)">
+                            <div class="student-top"><span class="student-name">吴十</span><span class="tag tag-gray">待测</span></div>
+                            <div class="student-meta">排队第 4 位<br>题卡：控制柜面板</div>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- ===== 中列 2D 场景 ===== -->
+            <main class="panel scene-wrap">
+                <div class="scene-head">
+                    <div>
+                        <div class="scene-title">2D 场景图 · 火灾报警控制器 + 末端试水阀组</div>
+                        <div class="scene-meta">学生 PAD 正在完成设备指认与操作顺序 · 老师可实时查看作答记录并对照考点确认</div>
+                    </div>
+                    <div class="top-actions">
+                        <span class="tag tag-blue">图片热点</span>
+                        <span class="tag tag-yellow">口述</span>
+                        <span class="tag tag-gray">共 8 分</span>
+                    </div>
+                </div>
+                <div class="scene-stage">
+                    <div class="scene-image" id="sceneImage">
+                        <div class="scene-bg"></div>
+                        <div class="device-panel">
+                            <div class="device-screen">FIRE ALARM<br>2区03号 探测器报警<br>主机：自动 · 联动待确认</div>
+                            <div class="device-light l1"></div>
+                            <div class="device-light l2"></div>
+                            <div class="device-light l3"></div>
+                            <div class="button-grid">
+                                <div class="panel-btn">消音</div>
+                                <div class="panel-btn">复位</div>
+                                <div class="panel-btn">查询</div>
+                                <div class="panel-btn">手动</div>
+                                <div class="panel-btn">自动</div>
+                                <div class="panel-btn">确认</div>
+                            </div>
+                        </div>
+                        <div class="water-valve"></div>
+                        <div class="pipe h"></div>
+                        <div class="pipe v"></div>
+                        <div class="valve-wheel"><i class="bi bi-asterisk"></i></div>
+                        <!-- 热点点击态：命中绿 done / 遗漏红 miss / 未测蓝(默认) -->
+                        <div class="hotspot done h-screen" title="热点 SP-01 火灾报警控制器" onclick="toggleHotspot(this)">1</div>
+                        <div class="hotspot done h-mute" title="热点 SP-02 消音键" onclick="toggleHotspot(this)">2</div>
+                        <div class="hotspot miss h-reset" title="热点 SP-03 复位键" onclick="toggleHotspot(this)">3</div>
+                        <div class="hotspot done h-valve" title="热点 SP-04 末端试水阀" onclick="toggleHotspot(this)">4</div>
+                        <div class="hotspot h-pipe" title="热点 SP-05 试水管压力表（未测）" onclick="toggleHotspot(this)">5</div>
+                        <!-- 素材加载失败兜底 -->
+                        <div class="scene-fallback" id="sceneFallback">
+                            <i class="bi bi-image-alt"></i>
+                            <div class="t">场景素材加载失败</div>
+                            <div class="s">场景图片暂时无法显示。可重试加载，或先切换到其它题卡并将本题安排为后续补评。</div>
+                            <div style="display:flex; gap:8px;">
+                                <button class="btn-pad btn-light" onclick="retryScene()"><i class="bi bi-arrow-clockwise"></i> 重试加载</button>
+                                <button class="btn-pad btn-warn" onclick="skipScene()"><i class="bi bi-skip-forward"></i> 标记跳过并切题卡</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 题卡来源标注 -->
+                    <div>
+                        <div class="scene-source">
+                            题卡来源：<b>消操中级监控</b> › 系统大类 <b>自动喷水灭火系统</b> › 大项 <b>1. 判断自动喷水灭火系统工作状态</b> › 设问 <b>①末端试水与报警阀组识别及复位</b>
+                        </div>
+                        <div class="hotspot-legend">
+                            <span><span class="lg-dot" style="background:#16a34a;"></span>命中</span>
+                            <span><span class="lg-dot" style="background:#dc2626;"></span>遗漏</span>
+                            <span><span class="lg-dot" style="background:#2563eb;"></span>未测</span>
+                            <span style="margin-left:auto;">点击热点可切换点击态</span>
+                        </div>
+                    </div>
+
+                    <div class="scene-foot">
+                        <div class="mini-card"><div class="mini-k">热点命中</div><div class="mini-v">3/5</div></div>
+                        <div class="mini-card"><div class="mini-k">步骤命中</div><div class="mini-v">4/6</div></div>
+                        <div class="mini-card"><div class="mini-k">口述时长</div><div class="mini-v">01:12</div></div>
+                        <div class="mini-card"><div class="mini-k">AI 置信度</div><div class="mini-v" style="color:#d97706;">64%</div></div>
+                        <div class="mini-card"><div class="mini-k">建议得分</div><div class="mini-v">6/8</div></div>
+                    </div>
+                </div>
+            </main>
+
+            <!-- ===== 右列 现场评分（结构化评分点清单） ===== -->
+            <aside class="panel score-panel">
+                <div class="panel-head">
+                    <div class="panel-title"><i class="bi bi-clipboard-check"></i> 现场评分</div>
+                    <span class="tag tag-yellow">待教师确认</span>
+                </div>
+                <div class="score-scroll">
+                    <div class="question-box">
+                        <h3><i class="bi bi-question-circle"></i> 本题要求（设问 ①）</h3>
+                        <p>请考生在场景图上指认火灾报警控制器、消音键、复位键、末端试水阀，并口述末端试水的操作与复位步骤（记录压力/水流 → 关阀 → 主机复位确认）。</p>
+                    </div>
+
+                    <div class="answer-ref">
+                        <div class="answer-ref-head"><span><i class="bi bi-journal-check"></i> 标准答案与教学提示</span><span class="tag tag-blue">仅老师可见</span></div>
+                        <ol>
+                            <li>读取主机报警信息，先到现场核实，再进行后续操作。</li>
+                            <li>打开末端试水阀，观察水流、压力及报警反馈，并记录稳定压力值。</li>
+                            <li>关闭试水阀，返回主机消音、复位，确认报警和联动状态恢复。</li>
+                        </ol>
+                    </div>
+
+                    <div class="sec-label"><i class="bi bi-list-check"></i> 评分点清单（8 分 · 逐点判定）</div>
+                    <div class="check-list" id="pointList">
+
+                        <!-- 评分点 SP-01 指认 -->
+                        <div class="check-row" data-point="sp01">
+                            <div class="cr-top">
+                                <div class="cr-desc">指认火灾报警控制器并读报警信息</div>
+                                <div class="cr-score">2 分</div>
+                            </div>
+                            <div class="cr-tags">
+                                <span class="pt-tag pt-identify">指认</span>
+                                <span class="pt-tag pt-rule">命中方式：热点 SP-01</span>
+                            </div>
+                            <div class="cr-hint">依据：点击场景热点 1（火灾报警控制器）+ 口述“2区03号探测器报警”</div>
+                            <div class="judge-group">
+                                <button class="judge-btn on-hit" onclick="judge(this,'hit')"><i class="bi bi-check-lg"></i> 命中</button>
+                                <button class="judge-btn" onclick="judge(this,'miss')"><i class="bi bi-x-lg"></i> 遗漏</button>
+                                <button class="judge-btn" onclick="judge(this,'err')"><i class="bi bi-exclamation-triangle"></i> 错误</button>
+                            </div>
+                        </div>
+
+                        <!-- 评分点 SP-02 口述 现场核实 -->
+                        <div class="check-row" data-point="sp02">
+                            <div class="cr-top">
+                                <div class="cr-desc">说明“先现场核实再处理”的处置顺序</div>
+                                <div class="cr-score">1 分</div>
+                            </div>
+                            <div class="cr-tags">
+                                <span class="pt-tag pt-oral">口述</span>
+                                <span class="pt-tag pt-rule">命中方式：关键词「现场核实」</span>
+                            </div>
+                            <div class="cr-hint">依据：AI 转写命中关键词“去现场核实”</div>
+                            <div class="judge-group">
+                                <button class="judge-btn on-hit" onclick="judge(this,'hit')"><i class="bi bi-check-lg"></i> 命中</button>
+                                <button class="judge-btn" onclick="judge(this,'miss')"><i class="bi bi-x-lg"></i> 遗漏</button>
+                                <button class="judge-btn" onclick="judge(this,'err')"><i class="bi bi-exclamation-triangle"></i> 错误</button>
+                            </div>
+                        </div>
+
+                        <!-- 评分点 SP-03 指认末端试水阀 -->
+                        <div class="check-row" data-point="sp03">
+                            <div class="cr-top">
+                                <div class="cr-desc">指认末端试水阀并说明打开试水</div>
+                                <div class="cr-score">1 分</div>
+                            </div>
+                            <div class="cr-tags">
+                                <span class="pt-tag pt-identify">指认</span>
+                                <span class="pt-tag pt-operate">操作</span>
+                                <span class="pt-tag pt-rule">命中方式：热点 SP-04</span>
+                            </div>
+                            <div class="cr-hint">依据：点击场景热点 4（末端试水阀）</div>
+                            <div class="judge-group">
+                                <button class="judge-btn on-hit" onclick="judge(this,'hit')"><i class="bi bi-check-lg"></i> 命中</button>
+                                <button class="judge-btn" onclick="judge(this,'miss')"><i class="bi bi-x-lg"></i> 遗漏</button>
+                                <button class="judge-btn" onclick="judge(this,'err')"><i class="bi bi-exclamation-triangle"></i> 错误</button>
+                            </div>
+                        </div>
+
+                        <!-- 评分点 SP-04 时限 记录压力≥5s -->
+                        <div class="check-row" data-point="sp04">
+                            <div class="cr-top">
+                                <div class="cr-desc">观察并读出末端试水压力/水流值</div>
+                                <div class="cr-score">1 分</div>
+                            </div>
+                            <div class="cr-tags">
+                                <span class="pt-tag pt-timing">时限</span>
+                                <span class="pt-tag pt-rule">命中方式：口述压力数值 + 观察≥5s</span>
+                            </div>
+                            <div class="cr-hint">依据：AI 未在转写中检出压力数值（缺失）</div>
+                            <div class="judge-group">
+                                <button class="judge-btn" onclick="judge(this,'hit')"><i class="bi bi-check-lg"></i> 命中</button>
+                                <button class="judge-btn on-miss" onclick="judge(this,'miss')"><i class="bi bi-x-lg"></i> 遗漏</button>
+                                <button class="judge-btn" onclick="judge(this,'err')"><i class="bi bi-exclamation-triangle"></i> 错误</button>
+                            </div>
+                        </div>
+
+                        <!-- 评分点 SP-05 操作 关阀并复位（前置依赖 SP-07 未先消音阻断项） -->
+                        <div class="check-row" data-point="sp05" id="rowSp05">
+                            <div class="cr-top">
+                                <div class="cr-desc">关闭末端试水阀并回主机复位确认</div>
+                                <div class="cr-score">2 分</div>
+                            </div>
+                            <div class="cr-tags">
+                                <span class="pt-tag pt-operate">操作</span>
+                                <span class="pt-tag pt-rule">命中方式：步骤序列（关阀→复位）</span>
+                            </div>
+                            <div class="cr-hint blocked-hint" id="sp05Hint" style="display:none;"><i class="bi bi-lock"></i> 须先纠正“未先消音即操作后续步骤”方可继续后续复位操作评判</div>
+                            <div class="cr-hint" id="sp05HintNormal">依据：AI 转写检出复位步骤不确定（“主机这边复位我不太确定”）</div>
+                            <div class="judge-group">
+                                <button class="judge-btn" onclick="judge(this,'hit')"><i class="bi bi-check-lg"></i> 命中</button>
+                                <button class="judge-btn on-miss" onclick="judge(this,'miss')"><i class="bi bi-x-lg"></i> 遗漏</button>
+                                <button class="judge-btn" onclick="judge(this,'err')"><i class="bi bi-exclamation-triangle"></i> 错误</button>
+                            </div>
+                        </div>
+
+                        <!-- 评分点 SP-06 禁止性（zero_question）未核实报警直接复位（与场景库 SCENE-2D-031 配置一致） -->
+                        <div class="check-row forbidden" data-point="sp06">
+                            <div class="cr-top">
+                                <div class="cr-desc">未核实报警即擅自直接复位主机</div>
+                                <div class="cr-score">禁止项</div>
+                            </div>
+                            <div class="cr-tags">
+                                <span class="pt-tag pt-operate">操作</span>
+                                <span class="pt-tag pt-forbidden"><i class="bi bi-exclamation-octagon"></i> 禁止性</span>
+                                <span class="pt-tag pt-rule">命中方式：步骤违规</span>
+                            </div>
+                            <div class="forbidden-effect"><i class="bi bi-x-octagon"></i> 评分结果：命中后本题直接计 0 分，并强制进入教师复核。</div>
+                            <div class="cr-hint">判定：本次考生未直接复位，判“无此错误”（安全）。若勾“命中错误”将二次确认清零本题。</div>
+                            <div class="judge-group">
+                                <button class="judge-btn on-hit" onclick="judge(this,'hit')"><i class="bi bi-check-lg"></i> 无此错误</button>
+                                <button class="judge-btn" onclick="triggerZero(this)"><i class="bi bi-exclamation-triangle"></i> 命中错误</button>
+                            </div>
+                        </div>
+
+                        <!-- 评分点 SP-07 禁止性（block_until_corrected）未先消音即操作后续步骤 -->
+                        <div class="check-row forbidden" data-point="sp07">
+                            <div class="cr-top">
+                                <div class="cr-desc">未先消音即操作后续步骤</div>
+                                <div class="cr-score">阻断项</div>
+                            </div>
+                            <div class="cr-tags">
+                                <span class="pt-tag pt-operate">操作</span>
+                                <span class="pt-tag pt-forbidden"><i class="bi bi-exclamation-octagon"></i> 禁止性</span>
+                                <span class="pt-tag pt-rule">命中方式：步骤违规</span>
+                            </div>
+                            <div class="forbidden-effect"><i class="bi bi-shield-exclamation"></i> 处理要求：暂停后续复位评判，学生完成消音并纠正后方可继续。</div>
+                            <div class="cr-hint">判定：本次考生已先按消音键，判“无此错误”。若勾“命中错误”将触发阻断。</div>
+                            <div class="judge-group">
+                                <button class="judge-btn on-hit" onclick="judge(this,'hit')"><i class="bi bi-check-lg"></i> 无此错误</button>
+                                <button class="judge-btn" onclick="triggerBlock(this)"><i class="bi bi-exclamation-triangle"></i> 命中错误</button>
+                            </div>
+                        </div>
+
+                        <!-- 评分点 SP-08 禁止性（zero_question）灭火器/试水阀误操作示例 -->
+                        <div class="check-row forbidden" data-point="sp08">
+                            <div class="cr-top">
+                                <div class="cr-desc">试水完成未关阀直接离场（造成误喷/漏水）</div>
+                                <div class="cr-score">禁止项</div>
+                            </div>
+                            <div class="cr-tags">
+                                <span class="pt-tag pt-operate">操作</span>
+                                <span class="pt-tag pt-forbidden"><i class="bi bi-exclamation-octagon"></i> 禁止性</span>
+                                <span class="pt-tag pt-rule">命中方式：现场判定</span>
+                            </div>
+                            <div class="forbidden-effect"><i class="bi bi-x-octagon"></i> 评分结果：命中后本题直接计 0 分，并强制进入教师复核。</div>
+                            <div class="cr-hint">判定：本次考生已关阀，判“无此错误”。若勾“命中错误”将二次确认清零本题。</div>
+                            <div class="judge-group">
+                                <button class="judge-btn on-hit" onclick="judge(this,'hit')"><i class="bi bi-check-lg"></i> 无此错误</button>
+                                <button class="judge-btn" onclick="triggerZero(this)"><i class="bi bi-exclamation-triangle"></i> 命中错误</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- AI 转写 -->
+                    <div class="sec-label"><i class="bi bi-soundwave"></i> AI 语音转写</div>
+                    <div class="transcript">
+                        <div class="hd">
+                            <strong><i class="bi bi-robot"></i> 转写（命中绿 / 缺失红）</strong>
+                            <button class="btn-pad btn-light" style="padding:4px 9px;" onclick="toast('已发起重新转写')"><i class="bi bi-arrow-repeat"></i> 重新转写</button>
+                        </div>
+                        “先看主机报警信息，<span class="hit">去现场核实</span>。末端试水要打开<span class="hit">末端试水阀</span>，看水流、听警铃。<span class="miss">记录压力值</span>这一步我忘了说。结束以后应该把阀门关掉，主机这边<span class="miss">复位确认</span>我不太确定。”
+                    </div>
+
+                    <!-- AI 初评 -->
+                    <div class="sec-label"><i class="bi bi-cpu"></i> AI 初评</div>
+                    <div class="question-box" style="background:#eff6ff; border-color:#dbeafe;">
+                        <p>命中部件识别 3 项（控制器/消音/试水阀），步骤遗漏“记录压力值、复位确认”2 项。未触发禁止性错误。置信度 <b style="color:#d97706;">64%</b>（&lt;85% 建议教师确认；已低于强制复核阈值边缘）。知识库依据：喷淋系统维护规程（doc#SPR-07 v2）。</p>
+                    </div>
+
+                    <!-- 教师评语 -->
+                    <div class="sec-label"><i class="bi bi-pencil-square"></i> 教师评语</div>
+                    <textarea class="remark">部件识别到位；遗漏“记录压力值”和“主机复位确认”两步。建议回看末端试水标准流程 3.2 节，下次强调闭环复位。</textarea>
+                </div>
+
+                <!-- 底部：AI 建议分 vs 教师确认分 + 操作 -->
+                <div class="score-final">
+                    <div class="sync-result"><i class="bi bi-cloud-arrow-up"></i> 学生交卷后自动生成并同步初评成绩、错题、遗漏考点、标准步骤与学习建议；教师确认后更新最终结果。</div>
+                    <div class="score-grid">
+                        <div class="score-box"><strong style="color:#2563eb;">6</strong><span>AI 建议分 / 8</span></div>
+                        <div class="score-box"><strong><input class="teacher-input" id="teacherScore" value="6"> <span style="display:inline; font-size:14px; color:#94a3b8;">/ 8</span></strong><span>教师确认分</span></div>
+                        <div class="score-box"><strong><input class="teacher-input" id="teacherTotalScore" value="82"> <span style="display:inline; font-size:14px; color:#94a3b8;">/ 100</span></strong><span>整场确认总分 · <span id="reviewAttempt" style="display:inline">等待读取</span></span></div>
+                    </div>
+                    <div class="final-btns">
+                        <button class="btn-pad btn-light" onclick="toast('已发起重录')"><i class="bi bi-arrow-counterclockwise"></i> 重录</button>
+                        <button class="btn-pad btn-danger-o" onclick="voidQuestion()"><i class="bi bi-trash"></i> 整题作废</button>
+                        <button class="btn-pad btn-primary full" onclick="saveNext()"><i class="bi bi-save"></i> 保存并下一题</button>
+                    </div>
+                </div>
+            </aside>
+        </div>
+    </div>
+
+    <!-- ===== 弹窗：禁止性 zero_question 二次确认 ===== -->
+    <div class="modal-overlay" id="zeroModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title" style="color:#dc2626;"><i class="bi bi-x-octagon-fill"></i> 禁止性错误 · 本题清零确认</div>
+                <button class="modal-close" onclick="closeModal('zeroModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                考生命中本题的禁止性错误。<br><br>
+                确认后本题（末端试水，设问①）将<b style="color:#dc2626;">直接计 0 分</b>，结束该题作业流程（不影响同一考试其它大项/设问），并<b>强制进入复核队列</b>。<br><br>
+                系统将记录本次确认人和确认时间。是否确认？
+            </div>
+            <div class="modal-footer">
+                <button class="btn-pad btn-light" onclick="closeModal('zeroModal')">取消</button>
+                <button class="btn-pad btn-warn" onclick="confirmZero()"><i class="bi bi-check2"></i> 确认清零本题</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== 弹窗：整题作废确认 ===== -->
+    <div class="modal-overlay" id="voidModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title"><i class="bi bi-trash"></i> 整题作废确认</div>
+                <button class="modal-close" onclick="closeModal('voidModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                因素材错误 / 考生条件异常，本题（末端试水）将作废并允许考生择时重测。作废记录写入审计日志，不计入本场成绩。是否确认？
+            </div>
+            <div class="modal-footer">
+                <button class="btn-pad btn-light" onclick="closeModal('voidModal')">取消</button>
+                <button class="btn-pad btn-danger-o" onclick="toast('本题已作废，安排重测');closeModal('voidModal')"><i class="bi bi-check2"></i> 确认作废</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" style="display:none;position:fixed;bottom:32px;left:50%;transform:translateX(-50%);background:#1a1f36;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;z-index:2000;box-shadow:0 8px 24px rgba(0,0,0,0.2);"></div>
+
+    <script>
+        var currentQ = 3;
+        var activeAssignmentId = 'ASG-20260713-B07';
+        var activeProfileId = 'p-monitor-01';
+        var activeBindCode = '7318';
+        var qData = {
+            1:{name:'报警阀组识别'}, 2:{name:'控制柜手动启停消防水泵'}, 3:{name:'末端试水'},
+            4:{name:'主备泵切换'}, 5:{name:'手动/自动状态切换'}
+        };
+
+        // 题卡切换（与队列联动，静态原型仅切标题/编号并提示）
+        function switchQ(idx){
+            if(idx<1||idx>5) return;
+            currentQ = idx;
+            document.getElementById('qIdx').textContent = idx;
+            document.getElementById('qName').textContent = qData[idx].name;
+            document.querySelectorAll('#qChips .qchip').forEach(function(c,i){ c.classList.toggle('active', i===idx-1); });
+            document.getElementById('prevQ').disabled = (idx===1);
+            document.getElementById('nextQ').disabled = (idx===5);
+            toast('已切换到第 '+idx+' 题：'+qData[idx].name+'（题卡与场景同步刷新）');
+        }
+
+        // 选择考生（联动，静态提示）
+        function selectStudent(el){
+            document.querySelectorAll('.student-item').forEach(function(s){ s.classList.remove('active'); });
+            el.classList.add('active');
+            var name = el.querySelector('.student-name').textContent;
+            activeAssignmentId = el.dataset.assignment || '';
+            activeProfileId = el.dataset.profile || '';
+            activeBindCode = el.dataset.bindCode || '';
+            loadTeacherReviewResult();
+            toast(activeAssignmentId?'已切换考生：'+name+'，已按安排编号加载其题卡与作答':'该考生尚未生成可复核的安排编号');
+        }
+
+        function openStudentPad(){
+            if(!activeBindCode){ toast('当前考生没有可用开考码'); return; }
+            window.open('../小程序-H5/mock-exam-pad-home.html?code='+encodeURIComponent(activeBindCode),'_blank');
+        }
+
+        // 热点点击态循环：未测(蓝) → 命中(绿) → 遗漏(红) → 未测
+        function toggleHotspot(el){
+            if(el.classList.contains('done')){ el.classList.remove('done'); el.classList.add('miss'); }
+            else if(el.classList.contains('miss')){ el.classList.remove('miss'); }
+            else { el.classList.add('done'); }
+        }
+
+        // 评分点三态判定
+        function judge(btn, type){
+            var group = btn.parentElement;
+            group.querySelectorAll('.judge-btn').forEach(function(b){ b.classList.remove('on-hit','on-miss','on-err'); });
+            btn.classList.add(type==='hit'?'on-hit':type==='miss'?'on-miss':'on-err');
+        }
+
+        // 阻断项命中：block_until_corrected → 置灰依赖点 SP-05
+        function triggerBlock(btn){
+            var group = btn.parentElement;
+            group.querySelectorAll('.judge-btn').forEach(function(b){ b.classList.remove('on-hit','on-err'); });
+            btn.classList.add('on-err');
+            var row = document.getElementById('rowSp05');
+            row.classList.add('blocked');
+            document.getElementById('sp05Hint').style.display='block';
+            document.getElementById('sp05HintNormal').style.display='none';
+            row.querySelectorAll('.judge-btn').forEach(function(b){ b.disabled = true; b.classList.remove('on-hit','on-miss','on-err'); });
+            toast('已暂停后续步骤：须先纠正“未先消音即操作后续步骤”');
+        }
+
+        // 禁止性 zero_question 命中 → 二次确认弹窗
+        function triggerZero(btn){ document.getElementById('zeroModal').classList.add('show'); }
+        function confirmZero(){
+            document.getElementById('teacherScore').value = '0';
+            var box = document.querySelectorAll('.score-box')[1];
+            box.classList.add('zeroed');
+            document.querySelector('.panel-title + .tag') && (document.querySelector('.score-panel .panel-head .tag').textContent='本题已清零');
+            closeModal('zeroModal');
+            toast('已确认本题清零，并进入复核队列');
+        }
+
+        function voidQuestion(){ document.getElementById('voidModal').classList.add('show'); }
+        function closeModal(id){ document.getElementById(id).classList.remove('show'); }
+
+        function saveNext(){
+            toast('已保存本题评分与学习清单 · 自动进入下一题');
+            if(currentQ<5) switchQ(currentQ+1);
+        }
+
+        function reviewTime(){ return new Date().toISOString().slice(0,16).replace('T',' '); }
+        function profileResultKey(profileId){ return 'hl_mock_result_profile_v1_'+profileId; }
+        function findActiveResult(){
+            if(!activeAssignmentId||!activeProfileId) return null;
+            try{
+                var byProfile=JSON.parse(localStorage.getItem(profileResultKey(activeProfileId))),latest=JSON.parse(localStorage.getItem('hl_mock_result_v2'));
+                var result=byProfile&&byProfile.assignmentId===activeAssignmentId?byProfile:latest;
+                return result&&result.assignmentId===activeAssignmentId&&result.profileId===activeProfileId?result:null;
+            }catch(e){ return null; }
+        }
+        function saveSyncedResult(result){
+            localStorage.setItem(profileResultKey(result.profileId),JSON.stringify(result));
+            localStorage.setItem('hl_mock_result_v2',JSON.stringify(result));
+            var history=JSON.parse(localStorage.getItem('hl_mock_results_v1'))||[],idx=history.findIndex(function(x){return x.attemptId===result.attemptId;});
+            if(idx>=0)history[idx]=result;else history.unshift(result);
+            localStorage.setItem('hl_mock_results_v1',JSON.stringify(history.slice(0,20)));
+            var outbox=JSON.parse(localStorage.getItem('hl_pad_result_outbox_v1'))||[],outIdx=outbox.findIndex(function(x){return x.attemptId===result.attemptId;});
+            if(outIdx>=0){ outbox[outIdx]=result; localStorage.setItem('hl_pad_result_outbox_v1',JSON.stringify(outbox.slice(0,20))); }
+        }
+        function loadTeacherReviewResult(){
+            var result=findActiveResult(),label=document.getElementById('reviewAttempt');
+            if(!result){ label.textContent='未找到本学员提交'; return; }
+            document.getElementById('teacherTotalScore').value=Number(result.score)||0;
+            label.textContent=result.attemptId+' · '+(result.reviewStatus==='reviewed'?'已复核':'待复核');
+        }
+        function releaseLearning(){
+            try{
+                var latest=findActiveResult();
+                if(!latest){ toast('未找到当前考生与安排编号匹配的提交记录，已阻止复核'); return; }
+                var finalScore=Number(document.getElementById('teacherTotalScore').value);
+                if(!Number.isFinite(finalScore)||finalScore<0||finalScore>100){ toast('整场确认总分必须为 0–100 分'); return; }
+                var beforeScore=latest.score,confirmedAt=reviewTime(),points=Array.isArray(latest.points)?latest.points:[];
+                latest.score=finalScore;
+                latest.pass=finalScore>=60;
+                latest.reviewStatus='reviewed';
+                latest.status='final';
+                latest.reviewedAt=confirmedAt;
+                latest.reviewedBy='张老师';
+                points.forEach(function(point){ point.reviewConfirmed=true; point.reviewedAt=confirmedAt; });
+                latest.wrongCount=points.length;
+                latest.teacherReview={questionNo:currentQ,questionScore:Number(document.getElementById('teacherScore').value)||0,beforeScore:beforeScore,finalScore:finalScore,confirmedPointIds:points.map(function(point){return point.id;}),remark:(document.querySelector('.remark')||{}).value||'',updatedAt:confirmedAt};
+                latest.syncStatus='synced';
+                latest.syncedAt=confirmedAt;
+                saveSyncedResult(latest);
+                loadTeacherReviewResult();
+                toast('复核已确认：'+latest.attemptId+' 的最终成绩与'+points.length+'个知识点已更新');
+            }catch(e){ toast('复核更新失败，已保留当前页面，请按考试编号人工补传'); }
+        }
+        function manualSyncResult(){
+            var code=document.getElementById('manualSyncLookup').value.trim();
+            if(!code){ toast('请输入学生 Pad 显示的考试编号或安排编号'); return; }
+            try{
+                var outbox=JSON.parse(localStorage.getItem('hl_pad_result_outbox_v1'))||[],result=outbox.find(function(x){return x.attemptId===code||x.assignmentId===code;});
+                if(!result){ toast('待传队列中未找到该编号，请核对后重试'); return; }
+                result.syncStatus='synced';result.syncError='';result.syncedAt=reviewTime();result.manualSyncedAt=result.syncedAt;result.manualSyncedBy='张老师';
+                saveSyncedResult(result);
+                document.getElementById('manualSyncLookup').value='';
+                if(result.assignmentId===activeAssignmentId&&result.profileId===activeProfileId)loadTeacherReviewResult();
+                renderTeacherSyncStatus();
+                toast('补传完成：'+result.attemptId+' 已进入对应学员小程序');
+            }catch(e){ toast('补传失败，已保留本机待传记录'); }
+        }
+
+        // 场景素材加载失败兜底（演示：可通过 double click 场景触发，或按钮）
+        function skipScene(){
+            document.getElementById('sceneFallback').classList.remove('show');
+            toast('本题已标记跳过，切换到下一题卡后续补评');
+            if(currentQ<5) switchQ(currentQ+1);
+        }
+        function retryScene(){
+            document.getElementById('sceneFallback').classList.remove('show');
+            toast('已重试加载场景素材');
+        }
+        // 双击场景图演示“素材加载失败”兜底态
+        document.getElementById('sceneImage').addEventListener('dblclick', function(){
+            document.getElementById('sceneFallback').classList.add('show');
+        });
+
+        function renderTeacherSyncStatus(){
+            var rows=[];try{rows=JSON.parse(localStorage.getItem('hl_pad_result_outbox_v1'))||[];}catch(e){}
+            var pending=Array.isArray(rows)?rows.filter(function(x){return x&&x.syncStatus!=='synced';}):[],btn=document.getElementById('syncBtn'),pill=document.getElementById('syncPill'),banner=document.getElementById('offlineBanner');
+            document.getElementById('pendingCount').textContent=pending.length;
+            if(pending.length){btn.innerHTML='<i class="bi bi-cloud-slash"></i> 待传 '+pending.length;pill.className='meta-pill sync-off';pill.innerHTML='<i class="bi bi-cloud-slash"></i> 本地待传 '+pending.length+' 条';banner.classList.add('show');}
+            else{btn.innerHTML='<i class="bi bi-wifi"></i> 已同步';pill.className='meta-pill sync-ok';pill.innerHTML='<i class="bi bi-cloud-check"></i> 已同步 · 本地 0 待传';banner.classList.remove('show');}
+        }
+        document.getElementById('syncBtn').addEventListener('click', function(){renderTeacherSyncStatus();toast(document.getElementById('pendingCount').textContent==='0'?'当前没有待传结果':'请用考试编号或安排编号执行补传');});
+
+        loadTeacherReviewResult();
+        renderTeacherSyncStatus();
+
+        var toastTimer;
+        function toast(msg){ var t=document.getElementById('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(toastTimer); toastTimer=setTimeout(function(){t.style.display='none';},2000); }
+    </script>
+</body>
+</html>
