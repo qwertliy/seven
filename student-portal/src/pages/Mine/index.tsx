@@ -75,6 +75,9 @@ function MinePage() {
         if (data.selectedArchive) {
           setStorageText(STUDENT_PORTAL_SELECTED_ORDER_ID_KEY, String(data.selectedArchive.id));
           setStorageText(STUDENT_PORTAL_SELECTED_ARCHIVE_KEY, JSON.stringify(data.selectedArchive));
+        } else {
+          removeStorageItem(STUDENT_PORTAL_SELECTED_ORDER_ID_KEY);
+          removeStorageItem(STUDENT_PORTAL_SELECTED_ARCHIVE_KEY);
         }
         setError("");
       })

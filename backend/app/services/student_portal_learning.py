@@ -49,8 +49,13 @@ from app.services.finance import (
     list_finance_invoice_order_candidates,
     submit_finance_invoice_order_approval_request,
 )
-from app.services.student_portal import _student_display_name, _student_login_order_previews, _student_material_status, serialize_student
-from app.services.students import EFFECTIVE_ORDER_STATUSES
+from app.services.student_portal import (
+    _student_display_name,
+    _student_login_order_previews,
+    _student_material_status,
+    _student_portal_active_order_filters,
+    serialize_student,
+)
 
 
 ACTIVE_STATUSES = {"ACTIVE", "PUBLISHED", "ENABLED", "ON_SALE"}
@@ -87,7 +92,7 @@ def _decimal_money(value: Any) -> Decimal:
 
 def _selected_order(db: Session, student: Student, order_id: int | None = None) -> COrder | None:
     """Return a readable order that belongs to the current student."""
-    query = db.query(COrder).filter(COrder.student_id == student.id, COrder.is_deleted.is_(False))
+    query = db.query(COrder).filter(COrder.student_id == student.id, *_student_portal_active_order_filters())
     if order_id is not None:
         order = query.filter(COrder.id == order_id).first()
         if order is None:
@@ -98,10 +103,7 @@ def _selected_order(db: Session, student: Student, order_id: int | None = None) 
         if order is not None:
             return order
     return (
-        query.filter(
-            COrder.product_id.isnot(None),
-            or_(COrder.order_effect_status == "VALID", COrder.status.in_(sorted(EFFECTIVE_ORDER_STATUSES))),
-        )
+        query
         .order_by(COrder.created_at.desc().nullslast(), COrder.id.desc())
         .first()
     )
@@ -587,7 +589,7 @@ def _serialize_service(db: Session, student: Student, order: COrder) -> dict[str
 def _service_status(order: COrder) -> tuple[str, str]:
     """Map order state to student-facing service state."""
     now = datetime.now(UTC)
-    if order.order_effect_status == "CANCELED" or order.status in {"CANCELED", "REFUNDED"}:
+    if order.order_effect_status != "VALID" or order.status in {"CANCELED", "CANCELLED", "REFUNDED"} or order.refund_status in {"REFUNDED", "REFUND_SUCCESS"}:
         return "CANCELED", "已取消"
     if order.expire_at and order.expire_at < now:
         return "EXPIRED", "已过期"

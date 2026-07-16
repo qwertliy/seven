@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Input, Picker, Text, View } from "@tarojs/components";
+import { Button, Input, Text, View } from "@tarojs/components";
 import ProfileAvatarPicker from "@/components/ProfileAvatarPicker";
+import RegionPicker from "@/components/RegionPicker";
 import { buildRegionPayload, normalizeRegionCodes } from "@/utils/region";
 
 type EditableFieldKey = "avatar" | "studentName" | "gender" | "householdRegion" | "email";
@@ -75,12 +76,7 @@ function ProfileEditSheet({ open, title, field, value, avatarName = "", currentA
               ))}
             </View>
           ) : field === "householdRegion" ? (
-            <Picker mode="region" value={regionValue} onChange={(event) => setRegionValue(event.detail.value.map(String))}>
-              <View className="profile-picker-trigger">
-                <Text>{regionText || "请选择地区"}</Text>
-                <Text className="profile-picker-arrow">›</Text>
-              </View>
-            </Picker>
+            <RegionPicker value={regionValue} placeholder={regionText || "请选择地区"} onChange={(next) => setRegionValue(next.codes)} />
           ) : (
             <Input
               className="profile-edit-input"
