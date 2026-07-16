@@ -1861,7 +1861,8 @@ page {
 }
 
 .learn-desc,
-.quiz-desc {
+.quiz-desc,
+.service-desc {
   display: block;
   margin-top: 6px;
   color: rgba(255, 255, 255, 0.88);
@@ -2237,26 +2238,33 @@ page {
 
 .service-filter-row {
   display: flex;
-  padding: 0 16px 12px;
-  overflow-x: auto;
+  margin: 0 16px 12px;
+  padding: 3px;
+  border-radius: 16px;
+  background: #eef3fb;
+  overflow: hidden;
 }
 
 .service-filter {
+  flex: 1;
+  min-width: 0;
   min-height: 32px;
-  margin-right: 8px;
-  padding: 0 13px;
-  border-radius: 16px;
-  background: #ffffff;
+  margin-right: 0;
+  padding: 0 4px;
+  border-radius: 13px;
+  background: transparent;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 12px;
   line-height: 32px;
+  text-align: center;
   white-space: nowrap;
 }
 
 .service-filter.active {
-  background: #eff6ff;
+  background: #ffffff;
   color: #4b7ef5;
   font-weight: 700;
+  box-shadow: 0 2px 8px rgba(39, 87, 166, 0.08);
 }
 
 .service-card.muted {
@@ -2275,7 +2283,7 @@ page {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
 .service-card-head-main {
@@ -2287,20 +2295,23 @@ page {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-top: 8px;
+  margin-top: 7px;
+}
+
+.service-card-subline .service-card-meta {
+  margin-left: 8px;
 }
 
 .service-card-tag {
   display: inline-flex;
   align-items: center;
-  min-height: 28px;
-  padding: 0 10px;
-  border-radius: 8px;
+  min-height: 22px;
+  padding: 0 8px;
+  border-radius: 11px;
   background: #eff6ff;
   color: #4b7ef5;
-  font-size: 12px;
-  line-height: 28px;
+  font-size: 11px;
+  line-height: 22px;
   font-weight: 600;
 }
 
@@ -2327,6 +2338,45 @@ page {
 .service-status.muted {
   background: #f3f5f9;
   color: #8b94a3;
+}
+
+.service-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 8px;
+  row-gap: 8px;
+  margin-top: 12px;
+}
+
+.service-summary-cell {
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #f7f9fc;
+  box-sizing: border-box;
+}
+
+.service-summary-label,
+.service-summary-value {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.service-summary-label {
+  color: #7b8493;
+  font-size: 10px;
+  line-height: 1.3;
+}
+
+.service-summary-value {
+  margin-top: 3px;
+  color: #4b5563;
+  font-size: 10px;
+  line-height: 1.35;
+  font-weight: 500;
 }
 
 .service-rights {
