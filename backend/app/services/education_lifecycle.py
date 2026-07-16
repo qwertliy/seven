@@ -3,7 +3,7 @@ import re
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import case, func, or_, text, tuple_
+from sqlalchemy import and_, case, func, or_, text, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -37,6 +37,7 @@ from app.schemas.education_lifecycle import (
     LifecycleScoreImportRowRequest,
     LifecycleAdvanceRequest,
     MaterialFieldRequest,
+    MaterialReviewRequest,
     MaterialSubmissionSaveRequest,
     PreRegistrationRequest,
     WorkMaterialTemplateRequest,
@@ -106,6 +107,13 @@ MATERIAL_STATUSES = {
     "REJECTED": "资料驳回",
     "READY_TO_SUBMIT": "待提交报名",
     "SUBMITTED": "已提交审核",
+}
+MATERIAL_REVIEW_STATUSES = {"PENDING", "APPROVED", "REJECTED"}
+MATERIAL_REVIEW_STATUS_LABELS = {
+    "PENDING_REVIEW": "待审核",
+    "WAIT_SUPPLEMENT": "待补充",
+    "APPROVED": "已通过",
+    "REJECTED": "已退回",
 }
 WARNING_STATUS_LABELS = {"NORMAL": "正常", "TIMEOUT": "超时预警", "ABNORMAL": "异常"}
 NODE_STATUS_LABELS = {"IN_PROGRESS": "进行中", "PENDING": "待处理", "COMPLETED": "已完成", "TIMEOUT": "超时", "ABNORMAL": "异常"}
@@ -3319,6 +3327,454 @@ def list_lifecycles(
         for flag_name, scoped_order_ids in action_order_ids.items():
             item[flag_name] = item["orderId"] in scoped_order_ids
     return paged, total
+
+
+def _material_review_status(
+    template_fields: list[dict[str, Any]],
+    submissions: list[StudentMaterialSubmission],
+) -> str:
+    """Return the review page status for one order's material package."""
+    required_ids = {field["fieldId"] for field in template_fields if field.get("isRequired") and field.get("allowStudentFill", True)}
+    filled_ids = {
+        item.field_id
+        for item in submissions
+        if _has_submission_value(item.value_text, item.value_json, item.file_items)
+    }
+    if required_ids and not required_ids.issubset(filled_ids):
+        return "WAIT_SUPPLEMENT"
+    if not submissions:
+        return "WAIT_SUPPLEMENT"
+    if any(item.review_status == "REJECTED" for item in submissions):
+        return "REJECTED"
+    reviewable_ids = {field["fieldId"] for field in template_fields if field.get("needReview")}
+    reviewable_submissions = [item for item in submissions if not reviewable_ids or item.field_id in reviewable_ids]
+    if reviewable_submissions and all(item.review_status == "APPROVED" for item in reviewable_submissions):
+        return "APPROVED"
+    return "PENDING_REVIEW"
+
+
+def _material_review_issue(submissions: list[StudentMaterialSubmission]) -> str | None:
+    """Return a compact issue summary for one material package."""
+    reasons = [item.issue_reason for item in submissions if item.issue_reason]
+    if reasons:
+        return "；".join(dict.fromkeys(reasons))
+    missing = [item.field_name for item in submissions if item.review_status == "REJECTED"]
+    if missing:
+        return "、".join(missing)
+    return None
+
+
+def _material_review_stay_hours(submissions: list[StudentMaterialSubmission], order: COrder) -> int:
+    """Return hours since the latest material activity for review sorting and display."""
+    latest = _latest_datetime([item.submitted_at or item.updated_at or item.created_at for item in submissions])
+    latest = latest or order.updated_at or order.created_at
+    if latest is None:
+        return 0
+    now = datetime.now(UTC)
+    if latest.tzinfo is None:
+        latest = latest.replace(tzinfo=UTC)
+    return max(int((now - latest).total_seconds() // 3600), 0)
+
+
+def _material_review_item_summary(item: StudentMaterialSubmission) -> dict[str, Any]:
+    """Serialize one material field summary for the review list."""
+    has_value = _has_submission_value(item.value_text, item.value_json, item.file_items)
+    file_count = len(item.file_items or [])
+    return {
+        "id": item.id,
+        "fieldId": item.field_id,
+        "fieldCode": item.field_code,
+        "fieldName": item.field_name,
+        "reviewStatus": item.review_status,
+        "issueReason": item.issue_reason,
+        "hasValue": has_value,
+        "fileCount": file_count,
+        "submittedAt": _serialize_timestamp(item.submitted_at),
+    }
+
+
+def _material_review_base_query(db: Session, current_user: UnifiedUser, work_type_id: int | None = None):
+    """Return scoped order rows that can appear in material review."""
+    _, visible_user_ids = _get_scope_user_ids(db, current_user, "education:student-material-review:menu")
+    query = (
+        db.query(COrder, Student, Certificate, WorkType, WorkMaterialTemplate)
+        .join(Student, COrder.student_id == Student.id)
+        .join(CourseProduct, COrder.product_id == CourseProduct.id)
+        .outerjoin(Certificate, COrder.certificate_id == Certificate.id)
+        .outerjoin(WorkType, Certificate.work_type_id == WorkType.id)
+        .join(
+            WorkMaterialTemplate,
+            (WorkMaterialTemplate.work_type_id == Certificate.work_type_id)
+            & (WorkMaterialTemplate.is_deleted.is_(False))
+            & (WorkMaterialTemplate.status == "ACTIVE"),
+        )
+        .filter(
+            *_active_lifecycle_order_conditions(),
+            Student.is_deleted.is_(False),
+            *_standard_class_order_conditions(),
+            (COrder.student_order_type.is_(None)) | (COrder.student_order_type != "APPRAISAL_FEE_PAYMENT"),
+        )
+    )
+    if work_type_id:
+        query = query.filter(Certificate.work_type_id == work_type_id)
+    return _apply_order_scope(query, visible_user_ids)
+
+
+def _load_material_review_rows(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    work_type_id: int | None = None,
+    offset: int | None = None,
+    limit: int | None = None,
+) -> list[tuple[COrder, Student, Certificate | None, WorkType | None, WorkMaterialTemplate]]:
+    """Load candidate material review order rows with SQL-side filters."""
+    query = _material_review_keyword_query(_material_review_base_query(db, current_user, work_type_id), keyword)
+    query = query.order_by(COrder.created_at.desc(), COrder.id.desc())
+    if offset is not None:
+        query = query.offset(offset)
+    if limit is not None:
+        query = query.limit(limit)
+    return query.all()
+
+
+def _count_material_review_candidates(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    work_type_id: int | None = None,
+) -> int:
+    """Count SQL-filtered material review candidates before computed status filters."""
+    query = _material_review_keyword_query(_material_review_base_query(db, current_user, work_type_id), keyword)
+    return int(query.with_entities(func.count(COrder.id)).scalar() or 0)
+
+
+def _material_review_keyword_query(query, keyword: str | None):
+    """Apply keyword filters shared by material review queries."""
+    if not keyword:
+        return query
+    like = f"%{keyword.strip()}%"
+    return query.filter(
+        or_(
+            Student.student_name.ilike(like),
+            Student.phone.ilike(like),
+            Student.id_card_no.ilike(like),
+            Student.student_no.ilike(like),
+            COrder.order_no.ilike(like),
+            COrder.product_name.ilike(like),
+            COrder.certificate_name.ilike(like),
+        )
+    )
+
+
+def _material_review_aggregate_stats(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    work_type_id: int | None = None,
+) -> dict[str, Any]:
+    """Return exact material review stats with SQL aggregation instead of full-row loading."""
+    base_query = _material_review_keyword_query(_material_review_base_query(db, current_user, work_type_id), keyword)
+    base = (
+        base_query.with_entities(
+            COrder.id.label("order_id"),
+            COrder.created_at.label("order_created_at"),
+            COrder.updated_at.label("order_updated_at"),
+            WorkMaterialTemplate.id.label("template_id"),
+        )
+        .subquery()
+    )
+    template_stats = (
+        db.query(
+            WorkMaterialTemplateField.template_id.label("template_id"),
+            func.count(
+                case(
+                    (
+                        and_(
+                            WorkMaterialTemplateField.is_required.is_(True),
+                            WorkMaterialTemplateField.allow_student_fill.is_(True),
+                            StudentMaterialField.is_deleted.is_(False),
+                        ),
+                        WorkMaterialTemplateField.field_id,
+                    )
+                )
+            ).label("required_count"),
+            func.count(
+                case(
+                    (
+                        and_(
+                            WorkMaterialTemplateField.need_review.is_(True),
+                            StudentMaterialField.is_deleted.is_(False),
+                        ),
+                        WorkMaterialTemplateField.field_id,
+                    )
+                )
+            ).label("reviewable_count"),
+        )
+        .join(StudentMaterialField, WorkMaterialTemplateField.field_id == StudentMaterialField.id)
+        .group_by(WorkMaterialTemplateField.template_id)
+        .subquery()
+    )
+    has_value = or_(
+        and_(StudentMaterialSubmission.value_text.isnot(None), StudentMaterialSubmission.value_text != ""),
+        StudentMaterialSubmission.value_json.isnot(None),
+        StudentMaterialSubmission.file_items.isnot(None),
+    )
+    submission_stats = (
+        db.query(
+            base.c.order_id.label("order_id"),
+            func.count(StudentMaterialSubmission.id).label("submission_count"),
+            func.count(case((StudentMaterialSubmission.review_status == "REJECTED", StudentMaterialSubmission.id))).label("rejected_count"),
+            func.count(case((StudentMaterialSubmission.review_status == "APPROVED", StudentMaterialSubmission.id))).label("approved_count"),
+            func.count(
+                func.distinct(
+                    case(
+                        (
+                            and_(
+                                WorkMaterialTemplateField.is_required.is_(True),
+                                WorkMaterialTemplateField.allow_student_fill.is_(True),
+                                has_value,
+                            ),
+                            StudentMaterialSubmission.field_id,
+                        )
+                    )
+                )
+            ).label("required_filled_count"),
+            func.count(case((WorkMaterialTemplateField.need_review.is_(True), StudentMaterialSubmission.id))).label("reviewable_submission_count"),
+            func.count(
+                case(
+                    (
+                        and_(WorkMaterialTemplateField.need_review.is_(True), StudentMaterialSubmission.review_status == "APPROVED"),
+                        StudentMaterialSubmission.id,
+                    )
+                )
+            ).label("approved_reviewable_count"),
+            func.max(func.coalesce(StudentMaterialSubmission.submitted_at, StudentMaterialSubmission.updated_at, StudentMaterialSubmission.created_at)).label("latest_activity_at"),
+        )
+        .select_from(base)
+        .outerjoin(StudentMaterialSubmission, StudentMaterialSubmission.order_id == base.c.order_id)
+        .outerjoin(
+            WorkMaterialTemplateField,
+            and_(
+                WorkMaterialTemplateField.template_id == base.c.template_id,
+                WorkMaterialTemplateField.field_id == StudentMaterialSubmission.field_id,
+            ),
+        )
+        .group_by(base.c.order_id)
+        .subquery()
+    )
+    required_count = func.coalesce(template_stats.c.required_count, 0)
+    reviewable_count = func.coalesce(template_stats.c.reviewable_count, 0)
+    submission_count = func.coalesce(submission_stats.c.submission_count, 0)
+    required_filled_count = func.coalesce(submission_stats.c.required_filled_count, 0)
+    rejected_count = func.coalesce(submission_stats.c.rejected_count, 0)
+    approved_count = func.coalesce(submission_stats.c.approved_count, 0)
+    reviewable_submission_count = func.coalesce(submission_stats.c.reviewable_submission_count, 0)
+    approved_reviewable_count = func.coalesce(submission_stats.c.approved_reviewable_count, 0)
+    status_expr = case(
+        (and_(required_count > 0, required_filled_count < required_count), "WAIT_SUPPLEMENT"),
+        (submission_count == 0, "WAIT_SUPPLEMENT"),
+        (rejected_count > 0, "REJECTED"),
+        (
+            or_(
+                and_(reviewable_count > 0, reviewable_submission_count > 0, approved_reviewable_count == reviewable_submission_count),
+                and_(reviewable_count == 0, submission_count > 0, approved_count == submission_count),
+            ),
+            "APPROVED",
+        ),
+        else_="PENDING_REVIEW",
+    )
+    latest_activity = func.coalesce(submission_stats.c.latest_activity_at, base.c.order_updated_at, base.c.order_created_at)
+    timeout_before = datetime.now(UTC) - timedelta(hours=24)
+    source = base.outerjoin(template_stats, template_stats.c.template_id == base.c.template_id).outerjoin(submission_stats, submission_stats.c.order_id == base.c.order_id)
+    rows = db.query(status_expr.label("status"), func.count().label("count")).select_from(source).group_by(status_expr).all()
+    timeout_count = (
+        db.query(func.count())
+        .select_from(source)
+        .filter(status_expr.in_(["PENDING_REVIEW", "WAIT_SUPPLEMENT", "REJECTED"]), latest_activity <= timeout_before)
+        .scalar()
+        or 0
+    )
+    counts = {key: 0 for key in MATERIAL_REVIEW_STATUS_LABELS}
+    for status, count in rows:
+        counts[status] = int(count or 0)
+    total = sum(counts.values())
+    return {
+        "total": total,
+        "pendingReview": counts.get("PENDING_REVIEW", 0),
+        "waitSupplement": counts.get("WAIT_SUPPLEMENT", 0),
+        "approved": counts.get("APPROVED", 0),
+        "rejected": counts.get("REJECTED", 0),
+        "timeout": int(timeout_count),
+    }
+
+
+def _serialize_material_review_rows(
+    db: Session,
+    rows: list[tuple[COrder, Student, Certificate | None, WorkType | None, WorkMaterialTemplate]],
+) -> list[dict[str, Any]]:
+    """Serialize loaded material review rows without querying unrelated orders."""
+    order_ids = [row[0].id for row in rows]
+    template_ids = list({row[4].id for row in rows})
+    template_field_map = _template_fields(db, template_ids)
+    submissions_map: dict[int, list[StudentMaterialSubmission]] = {}
+    if order_ids:
+        submissions = (
+            db.query(StudentMaterialSubmission)
+            .filter(StudentMaterialSubmission.order_id.in_(order_ids))
+            .order_by(StudentMaterialSubmission.order_id.asc(), StudentMaterialSubmission.created_at.desc(), StudentMaterialSubmission.id.desc())
+            .all()
+        )
+        for submission in submissions:
+            submissions_map.setdefault(submission.order_id, []).append(submission)
+    user_ids = {row[0].teacher_id for row in rows if row[0].teacher_id}
+    user_map = _get_user_profile_map(db, user_ids)
+    items: list[dict[str, Any]] = []
+    for order, student, certificate, work_type, template in rows:
+        template_fields = template_field_map.get(template.id, [])
+        submissions = submissions_map.get(order.id, [])
+        status = _material_review_status(template_fields, submissions)
+        stay_hours = _material_review_stay_hours(submissions, order)
+        is_timeout = status in {"PENDING_REVIEW", "WAIT_SUPPLEMENT", "REJECTED"} and stay_hours >= 24
+        items.append(
+            {
+                "id": order.id,
+                "orderId": order.id,
+                "orderNo": order.order_no,
+                "studentId": student.id,
+                "studentName": student.student_name,
+                "phone": student.phone,
+                "idCardNo": student.id_card_no,
+                "productName": order.product_name,
+                "certificateName": order.certificate_name or (certificate.certificate_name if certificate else None),
+                "workTypeId": certificate.work_type_id if certificate else None,
+                "workTypeName": work_type.name if work_type else None,
+                "batchName": None,
+                "reviewStatus": status,
+                "reviewStatusName": MATERIAL_REVIEW_STATUS_LABELS.get(status, status),
+                "issueReason": _material_review_issue(submissions),
+                "stayHours": stay_hours,
+                "warningStatus": "TIMEOUT" if is_timeout else "NORMAL",
+                "teacherId": order.teacher_id,
+                "teacherName": user_map.get(order.teacher_id or -1, {}).get("name"),
+                "materialItems": [_material_review_item_summary(item) for item in submissions],
+                "submittedAt": _serialize_timestamp(_latest_datetime([item.submitted_at for item in submissions])),
+                "updatedAt": _serialize_timestamp(order.updated_at),
+            }
+        )
+    return items
+
+
+def _material_review_stats(items: list[dict[str, Any]], total: int | None = None) -> dict[str, Any]:
+    """Build review status stats from already serialized rows."""
+    counts = {key: 0 for key in MATERIAL_REVIEW_STATUS_LABELS}
+    timeout_count = 0
+    for item in items:
+        counts[item["reviewStatus"]] = counts.get(item["reviewStatus"], 0) + 1
+        if item["warningStatus"] == "TIMEOUT":
+            timeout_count += 1
+    return {
+        "total": len(items) if total is None else total,
+        "pendingReview": counts.get("PENDING_REVIEW", 0),
+        "waitSupplement": counts.get("WAIT_SUPPLEMENT", 0),
+        "approved": counts.get("APPROVED", 0),
+        "rejected": counts.get("REJECTED", 0),
+        "timeout": timeout_count,
+    }
+
+
+def list_material_reviews(
+    db: Session,
+    current_user: UnifiedUser,
+    keyword: str | None = None,
+    work_type_id: int | None = None,
+    review_status: str | None = None,
+    warning_status: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+) -> tuple[list[dict[str, Any]], int, dict[str, Any]]:
+    """List student material review packages grouped by order."""
+    page = max(page, 1)
+    page_size = max(min(page_size, 100), 1)
+    offset = (page - 1) * page_size
+    needs_computed_filter = bool(review_status or warning_status)
+    stats = _material_review_aggregate_stats(db, current_user, keyword=keyword, work_type_id=work_type_id)
+    if not needs_computed_filter:
+        rows = _load_material_review_rows(db, current_user, keyword=keyword, work_type_id=work_type_id, offset=offset, limit=page_size)
+        items = _serialize_material_review_rows(db, rows)
+        return items, stats["total"], stats
+
+    scan_limit = max(offset + page_size, 200)
+    rows = _load_material_review_rows(db, current_user, keyword=keyword, work_type_id=work_type_id, offset=0, limit=min(scan_limit, 2000))
+    items = _serialize_material_review_rows(db, rows)
+    if review_status:
+        items = [item for item in items if item["reviewStatus"] == review_status.strip().upper()]
+    if warning_status == "TIMEOUT":
+        items = [item for item in items if item["warningStatus"] == "TIMEOUT"]
+    elif warning_status == "NORMAL":
+        items = [item for item in items if item["warningStatus"] != "TIMEOUT"]
+    if review_status:
+        key_map = {"PENDING_REVIEW": "pendingReview", "WAIT_SUPPLEMENT": "waitSupplement", "APPROVED": "approved", "REJECTED": "rejected"}
+        total = int(stats.get(key_map.get(review_status.strip().upper(), ""), len(items)))
+    elif warning_status == "TIMEOUT":
+        total = int(stats.get("timeout", len(items)))
+    else:
+        total = len(items)
+    page_items = items[(page - 1) * page_size : page * page_size]
+    return page_items, total, stats
+
+
+def get_material_review_detail(db: Session, current_user: UnifiedUser, order_id: int) -> dict[str, Any]:
+    """Return one material review package detail."""
+    if not _material_review_base_query(db, current_user).filter(COrder.id == order_id).first():
+        raise AppError("MATERIAL-REVIEW-NOT-FOUND", "资料审核记录不存在或无权查看", 404)
+    return get_material_submissions(db, current_user, order_id)
+
+
+def review_material_submissions(
+    db: Session,
+    current_user: UnifiedUser,
+    order_id: int,
+    payload: MaterialReviewRequest,
+    operation_scope: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Review material submissions for one order."""
+    _assert_order_operation_scope(
+        db,
+        current_user,
+        order_id,
+        operation_scope,
+        "MATERIAL-REVIEW-FORBIDDEN",
+        "当前数据不在资料审核权限范围内",
+    )
+    order, student, _certificate, _work_type = _order_context_or_404(db, order_id)
+    submissions = {item.field_id: item for item in _material_submissions(db, order.id)}
+    if not submissions:
+        raise AppError("MATERIAL-REVIEW-SUBMISSION-EMPTY", "该订单暂无可审核资料", 400)
+    now = datetime.now(UTC)
+    changed: list[dict[str, Any]] = []
+    for review_item in payload.items:
+        status = review_item.review_status.strip().upper()
+        if status not in MATERIAL_REVIEW_STATUSES:
+            raise AppError("MATERIAL-REVIEW-STATUS-INVALID", "资料审核状态不正确", 400)
+        if status == "REJECTED" and not _normalize_text(review_item.issue_reason):
+            raise AppError("MATERIAL-REVIEW-REASON-REQUIRED", "退回资料时必须填写问题说明", 400)
+        submission = submissions.get(review_item.field_id)
+        if submission is None:
+            raise AppError("MATERIAL-REVIEW-FIELD-NOT-FOUND", "审核字段不存在", 404)
+        before = {"fieldId": submission.field_id, "reviewStatus": submission.review_status, "issueReason": submission.issue_reason}
+        submission.review_status = status
+        submission.issue_reason = _normalize_text(review_item.issue_reason) if status == "REJECTED" else None
+        submission.reviewed_by = current_user.id
+        submission.reviewed_at = now
+        submission.updated_by = current_user.id
+        submission.remark = payload.remark
+        changed.append({"before": before, "after": {"fieldId": submission.field_id, "reviewStatus": status, "issueReason": submission.issue_reason}})
+    db.commit()
+    set_audit_target("student_material_submission", order.id, f"订单{order.order_no}资料审核")
+    set_audit_content(f"审核学员【{student.student_name}】订单【{order.order_no}】报名资料")
+    set_audit_diff({"orderId": order.id, "changed": changed, "remark": payload.remark})
+    return get_material_review_detail(db, current_user, order.id)
 
 
 def get_student_material_context(db: Session, current_user: UnifiedUser, student_id: int, order_id: int | None = None) -> dict[str, Any]:
