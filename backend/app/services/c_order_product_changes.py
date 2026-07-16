@@ -64,6 +64,7 @@ from app.services.crm_c import (
     _now_iso,
 )
 from app.services.course_products import ensure_product_fee_snapshot
+from app.services.c_order_events import order_status_snapshot, record_c_order_event
 from app.services.feishu_approval import sync_feishu_approval_instance_after_commit
 
 
@@ -1895,6 +1896,7 @@ def _create_product_change_refund(db: Session, item: COrderProductChangeApplicat
     refund.refund_status = "REFUND_SUCCESS" if result.get("refundStatus") == "SUCCESS" else "REFUNDING"
     item.payment_refund_id = refund.payment_refund_id
     if refund.refund_status == "REFUND_SUCCESS":
+        before_snapshot = order_status_snapshot(order)
         order.refunded_amount = _to_decimal(order.refunded_amount) + refund_amount
         order.refund_status = "PARTIAL_REFUNDED"
         order.updated_by = operator.id
@@ -1903,6 +1905,20 @@ def _create_product_change_refund(db: Session, item: COrderProductChangeApplicat
         item.change_status = "READY_TO_APPLY"
         db.add(order)
         _create_refund_performance_reversal(db, order, refund, operator)
+        record_c_order_event(
+            db,
+            order,
+            event_type="REFUND_SUCCESS",
+            title="退费成功",
+            content=f"产品变更原订单退款成功，金额：¥{refund_amount:.2f}",
+            before=before_snapshot,
+            operator=operator,
+            source="PRODUCT_CHANGE_REFUND",
+            source_table="c_order_refund_applications",
+            source_id=refund.id,
+            source_no=refund.refund_no,
+            occurred_at=refund.finance_processed_at,
+        )
         _apply_product_change(db, item, operator)
     db.add_all([refund, item])
 
@@ -2335,6 +2351,19 @@ def _apply_product_change(db: Session, item: COrderProductChangeApplication, ope
     if student is not None:
         target_order.student_id = student.id
         db.add(target_order)
+    record_c_order_event(
+        db,
+        target_order,
+        event_type="ORDER_CREATED",
+        title="订单创建",
+        content=f"产品变更生成新订单，原订单：{order.order_no}",
+        operator=operator,
+        operator_id=operator_id if operator is None else None,
+        source="PRODUCT_CHANGE",
+        source_table="c_order_product_change_applications",
+        source_id=item.id,
+        source_no=item.application_no,
+    )
     _bind_product_change_extra_payment_to_target_order(db, item, target_order, operator_id)
     item.change_status = "APPLIED"
     item.target_order_id = target_order.id

@@ -395,6 +395,42 @@ class COrder(AuditMixin, Base):
     remark: Mapped[str | None] = mapped_column(Text)
 
 
+class COrderEvent(AuditMixin, Base):
+    """Store append-only business events for one C-end order timeline."""
+
+    __tablename__ = "c_order_events"
+    __table_args__ = (
+        Index("ix_c_order_events_order_time", "order_id", "occurred_at", "id"),
+        Index("ix_c_order_events_order_type", "order_id", "event_type"),
+        {"comment": "订单事件流水表"},
+    )
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), nullable=False, index=True, comment="订单ID")
+    order_no: Mapped[str] = mapped_column(String(64), nullable=False, index=True, comment="订单编号")
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("students.id"), index=True, comment="学员ID")
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), index=True, comment="客户ID")
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True, comment="事件类型")
+    title: Mapped[str] = mapped_column(String(128), nullable=False, comment="事件标题")
+    content: Mapped[str | None] = mapped_column(Text, comment="事件内容")
+    from_status: Mapped[str | None] = mapped_column(String(32), comment="变更前订单状态")
+    to_status: Mapped[str | None] = mapped_column(String(32), comment="变更后订单状态")
+    from_payment_status: Mapped[str | None] = mapped_column(String(32), comment="变更前支付状态")
+    to_payment_status: Mapped[str | None] = mapped_column(String(32), comment="变更后支付状态")
+    from_refund_status: Mapped[str | None] = mapped_column(String(32), comment="变更前退费状态")
+    to_refund_status: Mapped[str | None] = mapped_column(String(32), comment="变更后退费状态")
+    operator_type: Mapped[str] = mapped_column(String(32), default="SYSTEM", nullable=False, comment="操作人类型")
+    operator_id: Mapped[int | None] = mapped_column(Integer, index=True, comment="操作人ID")
+    operator_name: Mapped[str | None] = mapped_column(String(128), comment="操作人姓名")
+    source: Mapped[str | None] = mapped_column(String(64), index=True, comment="事件来源")
+    source_table: Mapped[str | None] = mapped_column(String(64), comment="来源表")
+    source_id: Mapped[int | None] = mapped_column(Integer, index=True, comment="来源ID")
+    source_no: Mapped[str | None] = mapped_column(String(64), comment="来源编号")
+    change_summary: Mapped[dict | None] = mapped_column(JSON, comment="变更摘要")
+    snapshot: Mapped[dict | None] = mapped_column(JSON, comment="订单快照")
+    occurred_at: Mapped[DateTime] = mapped_column(DateTime(timezone=True), nullable=False, index=True, comment="事件发生时间")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否删除")
+
+
 class COrderSkuItem(AuditMixin, Base):
     __tablename__ = "c_order_sku_items"
     __table_args__ = (

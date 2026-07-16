@@ -42,6 +42,7 @@ from app.services.crm_c import (
     sync_customer_deal_status,
 )
 from app.services.course_products import sync_order_fee_item_refunds
+from app.services.c_order_events import order_status_snapshot, record_c_order_event
 from app.services.fund_ledger_allocation_release import release_order_fund_ledger_allocations_after_refund
 from app.services.feishu_approval import sync_feishu_approval_instance_after_commit
 
@@ -1251,6 +1252,7 @@ def _execute_auto_refund(db: Session, item: COrderRefundApplication, operator: U
         db.add(item)
         db.add(order)
         return
+    before_snapshot = order_status_snapshot(order)
     try:
         result = refund_chinaums_payment(
             db,
@@ -1295,6 +1297,19 @@ def _execute_auto_refund(db: Session, item: COrderRefundApplication, operator: U
     item.updated_by = operator.id
     if item.refund_status == "REFUND_SUCCESS":
         _mark_order_after_refund(db, order, item, operator.id)
+        record_c_order_event(
+            db,
+            order,
+            event_type="REFUND_SUCCESS",
+            title="退费成功",
+            content=f"线上退费成功，金额：¥{_money(item.refund_amount)}",
+            before=before_snapshot,
+            operator=operator,
+            source="REFUND",
+            source_table="c_order_refund_applications",
+            source_id=item.id,
+            source_no=item.application_no,
+        )
         from app.services.finance import auto_adjust_invoices_after_refund
 
         auto_adjust_invoices_after_refund(db, order_id=order.id, refund_amount=item.refund_amount, refund_application_no=item.application_no, operator=operator)
@@ -1630,7 +1645,21 @@ def confirm_finance_refund_application(db: Session, application_id: int, remark:
     item.updated_by = current_user.id
     db.add(item)
     db.flush()
+    before_snapshot = order_status_snapshot(order)
     _mark_order_after_refund(db, order, item, current_user.id)
+    record_c_order_event(
+        db,
+        order,
+        event_type="REFUND_SUCCESS",
+        title="退费成功",
+        content=f"财务确认退费成功，金额：¥{_money(item.refund_amount)}",
+        before=before_snapshot,
+        operator=current_user,
+        source="REFUND",
+        source_table="c_order_refund_applications",
+        source_id=item.id,
+        source_no=item.application_no,
+    )
     from app.services.finance import auto_adjust_invoices_after_refund
 
     auto_adjust_invoices_after_refund(db, order_id=order.id, refund_amount=item.refund_amount, refund_application_no=item.application_no, operator=current_user)
