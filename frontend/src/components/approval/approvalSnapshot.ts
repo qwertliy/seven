@@ -117,6 +117,10 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "invoiceItems",
   ],
   crm_c_free_service: [
+    "sourceTypeLabel",
+    "approvalTypeLabel",
+    "orderCount",
+    "totalAmount",
     "orderNo",
     "studentName",
     "phone",
@@ -126,6 +130,10 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "applicationReason",
   ],
   crm_c_order_low_price: [
+    "sourceTypeLabel",
+    "approvalTypeLabel",
+    "orderCount",
+    "totalAmount",
     "orderNo",
     "studentName",
     "phone",
@@ -143,6 +151,10 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "applicantName",
   ],
   crm_c_service_first: [
+    "sourceTypeLabel",
+    "approvalTypeLabel",
+    "orderCount",
+    "totalAmount",
     "orderNo",
     "studentName",
     "phone",
@@ -152,6 +164,7 @@ const QUICK_VIEW_FIELD_KEYS_BY_BIZ_TYPE: Record<string, string[]> = {
     "dealPayMethod",
     "channelName",
     "serviceFirstReason",
+    "serviceFirstAttachmentFiles",
   ],
   crm_c_order_fund_ledger: [
     "orderNo",
@@ -308,6 +321,8 @@ const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   feeDiffItems: "费用差额明细",
   serviceFirstReason: "申请原因",
   service_first_reason: "申请原因",
+  serviceFirstAttachmentFiles: "申请附件",
+  service_first_attachment_files: "申请附件",
   ledgerNo: "流水号",
   ledger_no: "流水号",
   ledgerAmount: "流水金额",
@@ -330,6 +345,12 @@ const COMMON_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   payee_account: "收款账户",
   supplierGroups: "供应商收款账户",
   supplier_groups: "供应商收款账户",
+  autoSubmit: "提交方式",
+  auto_submit: "提交方式",
+  submitSource: "提交来源",
+  submit_source: "提交来源",
+  latestAction: "最近动作",
+  latest_action: "最近动作",
   totalAmount: "总金额",
   total_amount: "总金额",
   supplierExpenseItems: "供应商支出明细",
@@ -397,6 +418,28 @@ const C_CONTRACT_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
 };
 
 const C_FREE_SERVICE_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+  sourceType: "来源类型",
+  sourceTypeLabel: "来源类型",
+  source_type_label: "来源类型",
+  approvalType: "审批类型编码",
+  approvalTypeLabel: "审批类型",
+  approval_type_label: "审批类型",
+  orderCount: "订单数量",
+  order_count: "订单数量",
+  orderIds: "订单ID",
+  order_ids: "订单ID",
+  orderNos: "订单编号",
+  order_nos: "订单编号",
+  totalAmount: "合计金额",
+  total_amount: "合计金额",
+  trainingFeeAmount: "培训费",
+  training_fee_amount: "培训费",
+  appraisalFeeAmount: "鉴定费",
+  appraisal_fee_amount: "鉴定费",
+  orderItems: "订单列表",
+  order_items: "订单列表",
+  orderId: "订单ID",
+  order_id: "订单ID",
   orderNo: "订单编号",
   order_no: "订单编号",
   studentName: "学员姓名",
@@ -446,6 +489,8 @@ const C_SERVICE_FIRST_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   amount: "成交金额",
   serviceFirstReason: "申请原因",
   service_first_reason: "申请原因",
+  serviceFirstAttachmentFiles: "申请附件",
+  service_first_attachment_files: "申请附件",
 };
 
 const C_ORDER_FUND_LEDGER_SNAPSHOT_FIELD_LABELS: Record<string, string> = {
@@ -897,6 +942,40 @@ const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
   rebate_rate: {
     "0.1": "10%",
   },
+  autoSubmit: {
+    AUTO_SUBMIT: "自动提交审批",
+    auto_submit: "自动提交审批",
+    AUTO: "自动提交",
+    MANUAL: "手动提交",
+  },
+  auto_submit: {
+    AUTO_SUBMIT: "自动提交审批",
+    auto_submit: "自动提交审批",
+    AUTO: "自动提交",
+    MANUAL: "手动提交",
+  },
+  submitSource: {
+    AUTO: "自动提交",
+    MANUAL: "手动提交",
+    AUTO_SUBMIT: "自动提交审批",
+    auto_submit: "自动提交审批",
+  },
+  submit_source: {
+    AUTO: "自动提交",
+    MANUAL: "手动提交",
+    AUTO_SUBMIT: "自动提交审批",
+    auto_submit: "自动提交审批",
+  },
+  latestAction: {
+    AUTO_SUBMIT: "自动提交审批",
+    auto_submit: "自动提交审批",
+    SUBMIT: "提交审批",
+  },
+  latest_action: {
+    AUTO_SUBMIT: "自动提交审批",
+    auto_submit: "自动提交审批",
+    SUBMIT: "提交审批",
+  },
   refundSourceType: {
     NEW_SYSTEM_PAYMENT: "系统原路退费",
     LEGACY_SYNC: "财务手动退费",
@@ -959,11 +1038,13 @@ const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
   },
   dealPayMethod: {
     ONLINE: "在线支付",
+    SCAN_PAY: "扫码支付",
     BANK_TRANSFER: "对公转账",
     FREE_SERVICE: "免费服务",
   },
   deal_pay_method: {
     ONLINE: "在线支付",
+    SCAN_PAY: "扫码支付",
     BANK_TRANSFER: "对公转账",
     FREE_SERVICE: "免费服务",
   },
@@ -998,12 +1079,14 @@ const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
   sourceType: {
     C_ORDER: "成交订单",
     C_ORDER_BATCH: "成交订单批量",
+    IMPORT_BATCH: "导入批量审批",
     CONTRACT_UNIFIED: "合同统一开票",
     CHANNEL_UNIFIED: "渠道统一开票",
   },
   source_type: {
     C_ORDER: "成交订单",
     C_ORDER_BATCH: "成交订单批量",
+    IMPORT_BATCH: "导入批量审批",
     CONTRACT_UNIFIED: "合同统一开票",
     CHANNEL_UNIFIED: "渠道统一开票",
   },
@@ -1353,6 +1436,8 @@ export function formatApprovalSnapshotValue(
           fieldKey === "attachments" ||
           fieldKey === "attachmentFiles" ||
           fieldKey === "attachment_files" ||
+          fieldKey === "serviceFirstAttachmentFiles" ||
+          fieldKey === "service_first_attachment_files" ||
           fieldKey === "invoiceFiles" ||
           fieldKey === "invoice_files" ||
           fieldKey === "unableRecoverRebateFiles" ||

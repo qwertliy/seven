@@ -40,7 +40,7 @@ type FormValues = {
   dealPrice?: number;
   discountAmount?: number;
   discountReason?: string;
-  dealPayMethod?: "ONLINE" | "BANK_TRANSFER";
+  dealPayMethod?: "ONLINE" | "SCAN_PAY" | "BANK_TRANSFER";
   businessSubjectId?: number;
   receiptAccountId?: number;
   fundLedgerId?: number;
@@ -48,7 +48,10 @@ type FormValues = {
   remark?: string;
 };
 
-function sourceDealPayMethod(order?: COrderItem | null): "ONLINE" | "BANK_TRANSFER" {
+function sourceDealPayMethod(order?: COrderItem | null): "ONLINE" | "SCAN_PAY" | "BANK_TRANSFER" {
+  if (order?.dealPayMethod === "SCAN_PAY") {
+    return "SCAN_PAY";
+  }
   if (order?.dealPayMethod === "BANK_TRANSFER" || order?.receiptAccountId || order?.receiptAccountSnapshot) {
     return "BANK_TRANSFER";
   }
@@ -156,12 +159,7 @@ function ProductChangeApplicationDrawer({
     form.setFieldsValue({ internalReferrerId: defaultInternalReferrerId, dealPayMethod: sourceDealPayMethod(order) });
     setPreview(null);
     setSelectedFundLedger(null);
-    fetchCDealProductOptions({
-      limit: 100,
-      studentId: order?.studentId,
-      phone: order?.phone,
-      idCardNo: order?.idCardNo,
-    })
+    fetchCDealProductOptions({ limit: 100 })
       .then(setProducts)
       .catch((error) => messageApi.error(error instanceof Error ? error.message : "加载产品失败"));
     fetchPaymentBusinessSubjectOptions()

@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>题目导入</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        /* 模板下载卡 */
+        .tpl-row { display:flex; gap:12px; flex-wrap:wrap; }
+        .tpl-card { flex:1; min-width:190px; border:1px solid #eef2f7; border-radius:10px; padding:14px 16px; background:#fff; display:flex; align-items:flex-start; gap:12px; }
+        .tpl-ico { width:40px; height:40px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:20px; flex-shrink:0; }
+        .tpl-ico.excel { background:#dcfce7; color:#16a34a; }
+        .tpl-ico.word { background:#dbeafe; color:#2563eb; }
+        .tpl-ico.pdf { background:#fee2e2; color:#dc2626; }
+        .tpl-name { font-size:14px; font-weight:600; color:#1a1f36; }
+        .tpl-desc { font-size:12px; color:#94a3b8; margin:4px 0 8px; line-height:1.4; }
+        /* 上传区 */
+        .upload-area { border:2px dashed #cbd5e1; border-radius:12px; padding:34px 20px; text-align:center; background:#f8fafc; cursor:pointer; transition:all .2s; }
+        .upload-area:hover, .upload-area.dragover { border-color:var(--primary-color); background:#eff6ff; }
+        .upload-icon { font-size:44px; color:var(--primary-color); margin-bottom:12px; }
+        .upload-text { font-size:15px; color:#1a1f36; margin-bottom:6px; }
+        .upload-hint { font-size:12px; color:#94a3b8; }
+        .picked-file { display:none; align-items:center; gap:10px; background:#fff; border:1px solid #eef2f7; border-radius:8px; padding:10px 14px; margin-top:12px; }
+        .picked-file .fi { color:#16a34a; font-size:18px; }
+        /* 步骤条 */
+        .steps { display:flex; align-items:center; gap:0; margin:0 0 4px; }
+        .step { display:flex; align-items:center; gap:8px; color:#94a3b8; font-size:13px; }
+        .step .dot { width:24px; height:24px; border-radius:50%; background:#e5e7eb; color:#64748b; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:600; }
+        .step.active { color:var(--primary-color); font-weight:600; }
+        .step.active .dot { background:var(--primary-color); color:#fff; }
+        .step.done .dot { background:#16a34a; color:#fff; }
+        .step-line { flex:1; height:2px; background:#e5e7eb; margin:0 10px; min-width:24px; }
+        /* 预览表格错误/重复行 */
+        .row-err { background:#fef2f2 !important; }
+        .row-dup { background:#fffbeb !important; }
+        .cell-err { color:#dc2626; font-size:12px; }
+        .stem-cell { max-width:280px; }
+        .stem-cell .stem-txt { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-size:13px; }
+        .lvl-badge { font-size:11px; padding:1px 7px; border-radius:9px; }
+        .lvl-q { background:#e0f2fe; color:#0369a1; }
+        .lvl-sp { background:#f3e8ff; color:#7c3aed; }
+        .lvl-ambi { background:#fef3c7; color:#b45309; }
+        /* 实操四层树 */
+        .tree { font-size:13px; }
+        .tree-cat { font-weight:600; color:#1a1f36; padding:8px 10px; background:#f1f5f9; border-radius:6px; margin-bottom:6px; display:flex; align-items:center; gap:8px; }
+        .tree-q { padding:6px 10px 6px 26px; border-left:2px solid #e0f2fe; margin:2px 0 2px 12px; display:flex; align-items:flex-start; gap:8px; }
+        .tree-sp { padding:4px 10px 4px 22px; margin-left:40px; font-size:12px; color:#64748b; display:flex; align-items:center; gap:6px; }
+        .tree-sp::before { content:'·'; color:#c084fc; font-weight:700; }
+        .forbidden-tag { font-size:10px; padding:1px 6px; border-radius:8px; background:#fee2e2; color:#dc2626; }
+        .block-tag { font-size:10px; padding:1px 6px; border-radius:8px; background:#fef3c7; color:#b45309; }
+        /* 弹窗大号 */
+        .modal-content.lg { max-width:760px; }
+        .modal-content.xl { max-width:920px; }
+        .panel-box { background:#f8fafc; border:1px solid #eef2f7; border-radius:8px; padding:12px 14px; margin-bottom:12px; }
+        .panel-box h6 { font-size:12px; color:#64748b; margin-bottom:8px; font-weight:600; display:flex; align-items:center; gap:6px; }
+        .tl { position:relative; padding-left:18px; }
+        .tl::before { content:''; position:absolute; left:5px; top:2px; bottom:2px; width:2px; background:#e5e7eb; }
+        .tl-item { position:relative; margin-bottom:10px; font-size:12px; }
+        .tl-item::before { content:''; position:absolute; left:-16px; top:3px; width:9px; height:9px; border-radius:50%; background:var(--primary-color); border:2px solid #fff; }
+        .tl-item.err::before { background:#dc2626; }
+        .tl-item .t { color:#94a3b8; font-size:11px; }
+        .dup-card { border:1px solid #eef2f7; border-radius:8px; padding:12px 14px; margin-bottom:12px; }
+        .dup-side { border:1px solid #eef2f7; border-radius:8px; padding:10px 12px; font-size:12px; line-height:1.6; }
+        .dup-new { background:#eff6ff; }
+        .dup-old { background:#f8fafc; }
+        .dup-choice { display:flex; gap:8px; margin-top:10px; }
+        .radio-pill { flex:1; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center; font-size:12px; cursor:pointer; }
+        .radio-pill.on { border-color:var(--primary-color); background:#eff6ff; color:var(--primary-color); font-weight:600; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div class="page-header">
+            <div class="page-title">题目导入</div>
+            <div class="page-actions">
+                <button class="btn btn-secondary" onclick="parent.loadPage('question-list.html','题目列表')"><i class="bi bi-list-ul"></i> 返回题目列表</button>
+                <button class="btn btn-secondary" onclick="openAiDraft()"><i class="bi bi-robot"></i> AI 生成草稿</button>
+            </div>
+        </div>
+
+        <!-- 统计 -->
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-value">7</div>
+                <div class="stat-label">近30天导入批次</div>
+                <div class="stat-change up"><i class="bi bi-arrow-up"></i> Excel 5 / Word 2</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" style="color:#16a34a;">1,024</div>
+                <div class="stat-label">累计入库题目</div>
+                <div class="stat-change">含 AI 草稿待审 46</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" style="color:#d97706;">1</div>
+                <div class="stat-label">待确认批次</div>
+                <div class="stat-change">解析完成待人工核对</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" style="color:#dc2626;">1</div>
+                <div class="stat-label">失败批次</div>
+                <div class="stat-change">可下载错误回执</div>
+            </div>
+        </div>
+
+        <!-- Tab -->
+        <div class="tab-nav">
+            <div class="tab-item active" onclick="switchTab(this,'new')"><i class="bi bi-cloud-arrow-up"></i> 新建导入</div>
+            <div class="tab-item" onclick="switchTab(this,'history')"><i class="bi bi-clock-history"></i> 历史批次 <span class="status-tag status-default" style="margin-left:4px;">7</span></div>
+        </div>
+
+        <!-- ========== Tab1 新建导入 ========== -->
+        <div id="panel-new">
+            <!-- 第①步 下模板 -->
+            <div class="detail-card">
+                <div class="detail-header"><div class="detail-title"><span class="lvl-badge lvl-q">步骤 1</span> 下载标准模板</div></div>
+                <div class="detail-body">
+                    <div class="tpl-row">
+                        <div class="tpl-card">
+                            <div class="tpl-ico excel"><i class="bi bi-file-earmark-spreadsheet"></i></div>
+                            <div>
+                                <div class="tpl-name">Excel 客观题模板</div>
+                                <div class="tpl-desc">单选/多选/判断/填空批量导入，列头固定：题型·题干·选项·答案·知识点·难度·分值·解析</div>
+                                <button class="btn btn-sm btn-primary" onclick="toast('已下载：客观题导入模板.xlsx')"><i class="bi bi-download"></i> 下载 Excel</button>
+                            </div>
+                        </div>
+                        <div class="tpl-card">
+                            <div class="tpl-ico word"><i class="bi bi-file-earmark-word"></i></div>
+                            <div>
+                                <div class="tpl-name">Word 实操题卡模板</div>
+                                <div class="tpl-desc">监控/维保实操题卡，按「系统大类→大项→设问→评分点」四层结构书写，系统自动解析建模</div>
+                                <button class="btn btn-sm btn-secondary" onclick="toast('已下载：实操题卡模板.docx')"><i class="bi bi-download"></i> 下载 Word</button>
+                            </div>
+                        </div>
+                        <div class="tpl-card">
+                            <div class="tpl-ico pdf"><i class="bi bi-file-earmark-pdf"></i></div>
+                            <div>
+                                <div class="tpl-name">PDF 说明 / 样例</div>
+                                <div class="tpl-desc">导入规则说明与实操题卡样例（虚拟灭火禁止性/阻断性错误标注示例）</div>
+                                <button class="btn btn-sm btn-secondary" onclick="toast('已下载：导入规则说明.pdf')"><i class="bi bi-download"></i> 下载 PDF</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 第②步 上传 -->
+            <div class="detail-card">
+                <div class="detail-header"><div class="detail-title"><span class="lvl-badge lvl-q">步骤 2</span> 上传文件</div></div>
+                <div class="detail-body">
+                    <div class="filter-row" style="margin-bottom:16px;">
+                        <div class="filter-item">
+                            <div class="filter-label">目标题库</div>
+                            <select class="filter-select">
+                                <option>消操中级监控题库（基础）</option>
+                                <option>消操中级监控题库（冲刺）</option>
+                                <option>消操中级维保题库（基础）</option>
+                                <option>消操中级维保题库（冲刺）</option>
+                            </select>
+                        </div>
+                        <div class="filter-item">
+                            <div class="filter-label">来源类型</div>
+                            <select class="filter-select" id="srcType" onchange="onSrcChange()">
+                                <option value="excel">Excel · 客观题</option>
+                                <option value="word">Word · 实操题卡</option>
+                                <option value="pdf">PDF · 实操题卡</option>
+                            </select>
+                        </div>
+                        <div class="filter-item">
+                            <div class="filter-label">重复题识别</div>
+                            <select class="filter-select">
+                                <option>开启（相似度 ≥85% 标疑似重复）</option>
+                                <option>关闭</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="upload-area" id="uploadArea" onclick="pickFile()">
+                        <div class="upload-icon"><i class="bi bi-cloud-arrow-up"></i></div>
+                        <div class="upload-text">点击选择，或拖拽文件到此处上传</div>
+                        <div class="upload-hint" id="uploadHint">支持 .xlsx / .xls，单次最多 1000 道题目 · 单文件 ≤ 20MB</div>
+                    </div>
+                    <div class="picked-file" id="pickedFile">
+                        <i class="bi bi-file-earmark-check-fill fi"></i>
+                        <div style="flex:1;">
+                            <div style="font-size:14px;font-weight:500;" id="pickedName">监控考_巴南校区_实操题卡.docx</div>
+                            <div style="font-size:12px;color:#94a3b8;">1.2MB · 待解析</div>
+                        </div>
+                        <button class="btn btn-sm btn-secondary" onclick="clearFile()"><i class="bi bi-x-lg"></i> 移除</button>
+                    </div>
+
+                    <div style="display:flex; gap:12px; margin-top:18px;">
+                        <button class="btn btn-primary" onclick="startParse()"><i class="bi bi-cpu"></i> 开始解析并预览</button>
+                        <button class="btn btn-secondary" onclick="clearFile()">取消</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 第③步 解析预览（默认展示，模拟解析完成） -->
+            <div class="detail-card" id="previewCard">
+                <div class="detail-header" style="justify-content:space-between; display:flex; align-items:center;">
+                    <div class="detail-title"><span class="lvl-badge lvl-q">步骤 3</span> 解析预览与人工确认</div>
+                    <div>
+                        <span class="status-tag status-info">批次 IMP20260702003</span>
+                        <span class="status-tag status-warning" style="margin-left:6px;">待确认</span>
+                    </div>
+                </div>
+                <div class="detail-body">
+                    <!-- 步骤条 -->
+                    <div class="steps" style="margin-bottom:14px;">
+                        <div class="step done"><span class="dot"><i class="bi bi-check"></i></span> 上传</div>
+                        <div class="step-line"></div>
+                        <div class="step done"><span class="dot"><i class="bi bi-check"></i></span> 解析</div>
+                        <div class="step-line"></div>
+                        <div class="step active"><span class="dot">3</span> 待确认</div>
+                        <div class="step-line"></div>
+                        <div class="step"><span class="dot">4</span> 入库</div>
+                    </div>
+
+                    <!-- 解析结果概览 -->
+                    <div class="filter-card" style="margin-bottom:14px;">
+                        <div style="display:flex; gap:24px; flex-wrap:wrap; font-size:13px;">
+                            <div><span style="color:#94a3b8;">解析总行数</span> <b style="font-size:16px;">48</b></div>
+                            <div><span style="color:#94a3b8;">校验正常</span> <b style="font-size:16px;color:#16a34a;">43</b></div>
+                            <div><span style="color:#94a3b8;">错误行</span> <b style="font-size:16px;color:#dc2626;">3</b></div>
+                            <div><span style="color:#94a3b8;">疑似重复</span> <b style="font-size:16px;color:#d97706;">2</b></div>
+                            <div><span style="color:#94a3b8;">需人工确认层级</span> <b style="font-size:16px;color:#b45309;">1</b></div>
+                            <div style="margin-left:auto;">
+                                <button class="btn btn-sm btn-secondary" onclick="toast('已下载错误回执 IMP20260702003_error.xlsx')"><i class="bi bi-download"></i> 下载错误回执</button>
+                                <button class="btn btn-sm btn-secondary" onclick="openTree()"><i class="bi bi-diagram-3"></i> 查看四层结构树</button>
+                            </div>
+                        </div>
+                        <div style="font-size:12px;color:#dc2626;margin-top:10px;">
+                            <i class="bi bi-exclamation-triangle"></i> 检测到 1 处列头/结构差异（E_TEMPLATE_MISMATCH）：第 5 列表头「参考答案」与模板「答案」不一致，已按位置容错映射，请确认。
+                        </div>
+                    </div>
+
+                    <!-- 逐行预览表 -->
+                    <div class="data-card" style="margin-bottom:14px;">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>行/编号</th>
+                                    <th>题型</th>
+                                    <th>题干摘要</th>
+                                    <th>层级判定</th>
+                                    <th>知识点</th>
+                                    <th>答案 / 评分点</th>
+                                    <th>分值</th>
+                                    <th>校验结果</th>
+                                    <th>操作</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>1</td>
+                                    <td><span class="status-tag status-info">单选</span></td>
+                                    <td class="stem-cell"><div class="stem-txt">火灾自动报警系统中，感烟探测器不宜设置在下列哪个场所？</div></td>
+                                    <td><span class="lvl-badge lvl-q">question</span></td>
+                                    <td>火灾自动报警系统</td>
+                                    <td>D</td>
+                                    <td>1.0</td>
+                                    <td><span class="status-tag status-success">正常</span></td>
+                                    <td><button class="btn btn-sm btn-secondary" onclick="toast('预览题目详情（原型占位）')">预览</button></td>
+                                </tr>
+                                <tr>
+                                    <td>2</td>
+                                    <td><span class="status-tag status-info">多选</span></td>
+                                    <td class="stem-cell"><div class="stem-txt">下列属于自动喷水灭火系统组件的有哪些？</div></td>
+                                    <td><span class="lvl-badge lvl-q">question</span></td>
+                                    <td>自动喷水灭火系统</td>
+                                    <td>A、B、C、E</td>
+                                    <td>2.0</td>
+                                    <td><span class="status-tag status-success">正常</span></td>
+                                    <td><button class="btn btn-sm btn-secondary" onclick="toast('预览题目详情（原型占位）')">预览</button></td>
+                                </tr>
+                                <tr class="row-err">
+                                    <td>7</td>
+                                    <td><span class="status-tag status-info">判断</span></td>
+                                    <td class="stem-cell"><div class="stem-txt">末端试水装置应设置在系统管网最不利处。</div></td>
+                                    <td><span class="lvl-badge lvl-q">question</span></td>
+                                    <td>自动喷水灭火系统</td>
+                                    <td class="cell-err">— 缺失</td>
+                                    <td>1.0</td>
+                                    <td><span class="status-tag status-danger">错误</span><div class="cell-err">答案列为空（E_OBJECTIVE_NO_ANSWER）</div></td>
+                                    <td><button class="btn btn-sm btn-primary" onclick="openFix(7)">修正</button></td>
+                                </tr>
+                                <tr class="row-err">
+                                    <td>13</td>
+                                    <td><span class="status-tag status-warning">口述</span></td>
+                                    <td class="stem-cell"><div class="stem-txt">②如何手动启停消防水泵？（大项2 电气控制柜操作）</div></td>
+                                    <td><span class="lvl-badge lvl-q">question</span></td>
+                                    <td>消防水泵控制</td>
+                                    <td class="cell-err">评分点 0 个</td>
+                                    <td>4.0</td>
+                                    <td><span class="status-tag status-danger">错误</span><div class="cell-err">主观题缺评分点（E_SUBJECTIVE_NO_POINT）</div></td>
+                                    <td><button class="btn btn-sm btn-primary" onclick="openFix(13)">修正</button></td>
+                                </tr>
+                                <tr class="row-err">
+                                    <td>21</td>
+                                    <td><span class="status-tag status-default">—</span></td>
+                                    <td class="stem-cell"><div class="stem-txt">（空行 / 无法识别题型的段落）</div></td>
+                                    <td><span class="lvl-badge lvl-ambi">跳过</span></td>
+                                    <td class="cell-err">—</td>
+                                    <td class="cell-err">—</td>
+                                    <td class="cell-err">—</td>
+                                    <td><span class="status-tag status-danger">错误</span><div class="cell-err">题型无法识别（E_INVALID_QTYPE）</div></td>
+                                    <td><button class="btn btn-sm btn-secondary" onclick="toast('该行将被跳过，不入库')">跳过</button></td>
+                                </tr>
+                                <tr class="row-dup">
+                                    <td>18</td>
+                                    <td><span class="status-tag status-info">单选</span></td>
+                                    <td class="stem-cell"><div class="stem-txt">火灾报警控制器处于自检状态时，下列说法正确的是？</div></td>
+                                    <td><span class="lvl-badge lvl-q">question</span></td>
+                                    <td>火灾自动报警系统</td>
+                                    <td>B</td>
+                                    <td>1.0</td>
+                                    <td><span class="status-tag status-warning">疑似重复</span><div style="font-size:12px;color:#d97706;">与 Q-2D-006 相似度 92%</div></td>
+                                    <td><button class="btn btn-sm btn-primary" onclick="openDup(18)">处理重复</button></td>
+                                </tr>
+                                <tr class="row-dup">
+                                    <td>26</td>
+                                    <td><span class="status-tag status-info">判断</span></td>
+                                    <td class="stem-cell"><div class="stem-txt">防火卷帘两侧应设置手动控制按钮。</div></td>
+                                    <td><span class="lvl-badge lvl-q">question</span></td>
+                                    <td>防排烟及防火分隔</td>
+                                    <td>对</td>
+                                    <td>1.0</td>
+                                    <td><span class="status-tag status-warning">疑似重复</span><div style="font-size:12px;color:#d97706;">与 Q-JD-118 相似度 88%</div></td>
+                                    <td><button class="btn btn-sm btn-primary" onclick="openDup(26)">处理重复</button></td>
+                                </tr>
+                                <tr style="background:#fffbeb;">
+                                    <td>31</td>
+                                    <td><span class="status-tag status-warning">操作步骤</span></td>
+                                    <td class="stem-cell"><div class="stem-txt">3. 消防设备末端配电装置工作状态判断</div></td>
+                                    <td><span class="lvl-badge lvl-ambi">需人工确认层级</span></td>
+                                    <td>末端配电装置</td>
+                                    <td>评分点 3 个</td>
+                                    <td>6.0</td>
+                                    <td><span class="status-tag status-warning">待确认</span><div style="font-size:12px;color:#b45309;">大项无子问，落 question 还是拆 score_point？</div></td>
+                                    <td><button class="btn btn-sm btn-primary" onclick="openLevel(31)">定层级</button></td>
+                                </tr>
+                                <tr>
+                                    <td>32</td>
+                                    <td><span class="status-tag status-warning">操作步骤</span></td>
+                                    <td class="stem-cell"><div class="stem-txt">①选对灭火器（虚拟灭火·厨房场景）</div></td>
+                                    <td><span class="lvl-badge lvl-q">question</span></td>
+                                    <td>虚拟灭火实操</td>
+                                    <td><span class="forbidden-tag">禁止性·选错清本题</span></td>
+                                    <td>8.0</td>
+                                    <td><span class="status-tag status-success">正常</span></td>
+                                    <td><button class="btn btn-sm btn-secondary" onclick="openTree()">看结构</button></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+                        <button class="btn btn-primary" onclick="openConfirm('all')"><i class="bi bi-check2-all"></i> 确认入库（仅 43 条正常行）</button>
+                        <button class="btn btn-secondary" onclick="openConfirm('partial')"><i class="bi bi-check2"></i> 部分入库并保留待修正</button>
+                        <button class="btn btn-secondary" onclick="toast('已下载错误回执 IMP20260702003_error.xlsx')"><i class="bi bi-download"></i> 下载错误回执</button>
+                        <span style="font-size:12px;color:#94a3b8;margin-left:auto;">
+                            <i class="bi bi-info-circle"></i> 入库题目状态为「草稿」，需在题目列表提交审核后方可发布引用
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ========== Tab2 历史批次 ========== -->
+        <div id="panel-history" style="display:none;">
+            <div class="filter-card">
+                <div class="filter-row">
+                    <div class="filter-item">
+                        <div class="filter-label">关键词</div>
+                        <input type="text" class="filter-input" placeholder="批次号 / 文件名">
+                    </div>
+                    <div class="filter-item">
+                        <div class="filter-label">来源类型</div>
+                        <select class="filter-select">
+                            <option>全部来源</option><option>Excel</option><option>Word</option><option>PDF</option>
+                        </select>
+                    </div>
+                    <div class="filter-item">
+                        <div class="filter-label">批次状态</div>
+                        <select class="filter-select">
+                            <option>全部状态</option>
+                            <option>待解析 pending</option>
+                            <option>解析中 parsing</option>
+                            <option>待确认 pending_confirm</option>
+                            <option>部分成功 partial</option>
+                            <option>已完成 completed</option>
+                            <option>失败 failed</option>
+                        </select>
+                    </div>
+                    <div class="filter-item">
+                        <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="data-card">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>批次号</th>
+                            <th>文件名 / 来源</th>
+                            <th>目标题库</th>
+                            <th>总行 / 成功 / 失败</th>
+                            <th>批次状态</th>
+                            <th>上传人</th>
+                            <th>时间</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>IMP20260702003</td>
+                            <td><div style="font-weight:500;">监控考_巴南校区_实操题卡.docx</div><span class="status-tag status-info" style="font-size:11px;">Word</span></td>
+                            <td>消操中级监控（基础）</td>
+                            <td>48 / — / 3</td>
+                            <td><span class="status-tag status-warning">待确认</span></td>
+                            <td>张三</td>
+                            <td>07-02 10:20</td>
+                            <td><button class="btn btn-sm btn-primary" onclick="switchToPreview()">继续确认</button></td>
+                        </tr>
+                        <tr>
+                            <td>IMP20260702002</td>
+                            <td><div style="font-weight:500;">中级客观题_第4批.xlsx</div><span class="status-tag status-success" style="font-size:11px;">Excel</span></td>
+                            <td>消操中级监控（基础）</td>
+                            <td>156 / — / —</td>
+                            <td><span class="status-tag status-info">解析中</span></td>
+                            <td>李四</td>
+                            <td>07-02 10:05</td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openBatch('IMP20260702002')">查看</button></td>
+                        </tr>
+                        <tr>
+                            <td>IMP20260701008</td>
+                            <td><div style="font-weight:500;">维保答题卡1.docx</div><span class="status-tag status-info" style="font-size:11px;">Word</span></td>
+                            <td>消操中级维保（基础）</td>
+                            <td>62 / 58 / 4</td>
+                            <td><span class="status-tag status-warning">部分成功</span></td>
+                            <td>张三</td>
+                            <td>07-01 16:30</td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openBatch('IMP20260701008')">查看</button> <button class="btn btn-sm btn-secondary" onclick="toast('已下载错误回执')">回执</button></td>
+                        </tr>
+                        <tr>
+                            <td>IMP20260701005</td>
+                            <td><div style="font-weight:500;">中级维保客观题.xlsx</div><span class="status-tag status-success" style="font-size:11px;">Excel</span></td>
+                            <td>消操中级维保（基础）</td>
+                            <td>210 / 210 / 0</td>
+                            <td><span class="status-tag status-success">已完成</span></td>
+                            <td>李四</td>
+                            <td>07-01 11:12</td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openBatch('IMP20260701005')">查看</button></td>
+                        </tr>
+                        <tr>
+                            <td>IMP20260630012</td>
+                            <td><div style="font-weight:500;">奥体校区_错版模板.xls</div><span class="status-tag status-success" style="font-size:11px;">Excel</span></td>
+                            <td>消操中级监控（冲刺）</td>
+                            <td>0 / 0 / —</td>
+                            <td><span class="status-tag status-danger">失败</span></td>
+                            <td>王五</td>
+                            <td>06-30 15:48</td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openBatch('IMP20260630012')">查看原因</button> <button class="btn btn-sm btn-secondary" onclick="toast('已下载错误回执')">回执</button></td>
+                        </tr>
+                        <tr>
+                            <td>IMP20260629003</td>
+                            <td><div style="font-weight:500;">虚拟灭火题卡.pdf</div><span class="status-tag status-danger" style="font-size:11px;">PDF</span></td>
+                            <td>消操中级监控（基础）</td>
+                            <td>6 / 6 / 0</td>
+                            <td><span class="status-tag status-success">已完成</span></td>
+                            <td>张三</td>
+                            <td>06-29 09:30</td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="openBatch('IMP20260629003')">查看</button></td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div class="pagination-area">
+                    <div class="pagination-info"><span>共 7 条记录</span><select class="page-size-select"><option>每页20条</option><option>每页50条</option></select></div>
+                    <div class="pagination-btns">
+                        <button class="page-btn" disabled>上一页</button>
+                        <button class="page-btn active">1</button>
+                        <button class="page-btn">下一页</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <p style="font-size:12px;color:#94a3b8;margin-top:12px;">
+            <i class="bi bi-info-circle"></i> 原型说明：题目导入支持 Excel（客观题标准模板）与 Word/PDF（实操题卡）。实操题卡按「系统大类→大项→设问→评分点」四层结构解析并预览，对每个大项标注「落 question / 落 score_point」供人工核对；错误行标红并可下载错误回执；相似度 ≥85% 标疑似重复，人工选择跳过/覆盖/新增；入库题目为「草稿」态，需人工审核后发布。批次状态：待解析→解析中→待确认→部分成功/已完成/失败。
+        </p>
+    </div>
+
+    <!-- 弹窗：错误行修正 -->
+    <div class="modal-overlay" id="fixModal" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title">修正错误行 · 第 <span id="fixRow">7</span> 行</div>
+                <button class="modal-close" onclick="closeModal('fixModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="panel-box" style="border-color:#fecaca;background:#fef2f2;">
+                    <h6 style="color:#dc2626;"><i class="bi bi-exclamation-octagon"></i> 校验错误</h6>
+                    <div id="fixReason" style="font-size:13px;color:#dc2626;">答案列为空（E_OBJECTIVE_NO_ANSWER）：客观题必须标注正确答案。</div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">题干</label>
+                    <textarea class="form-control form-textarea" style="min-height:56px;">末端试水装置应设置在系统管网最不利处。</textarea>
+                </div>
+                <div class="row">
+                    <div class="col-6 form-group">
+                        <label class="form-label">题型</label>
+                        <select class="form-control"><option>判断</option><option>单选</option><option>多选</option><option>填空</option></select>
+                    </div>
+                    <div class="col-6 form-group">
+                        <label class="form-label">分值</label>
+                        <input type="text" class="form-control" value="1.0">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" style="color:#dc2626;">答案（必填）<span id="fixField"></span></label>
+                    <input type="text" class="form-control" placeholder="判断题填「对」或「错」">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">知识点</label>
+                    <select class="form-control"><option>自动喷水灭火系统</option><option>火灾自动报警系统</option><option>防排烟及防火分隔</option></select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('fixModal')">取消</button>
+                <button class="btn btn-secondary" onclick="toast('该行已跳过，不入库');closeModal('fixModal')">跳过此行</button>
+                <button class="btn btn-primary" onclick="toast('第 '+document.getElementById('fixRow').textContent+' 行已修正，校验通过');closeModal('fixModal')">保存并重校验</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 弹窗：重复题处理 -->
+    <div class="modal-overlay" id="dupModal" style="display:none;">
+        <div class="modal-content lg">
+            <div class="modal-header">
+                <div class="modal-title">疑似重复题处理 · 第 <span id="dupRow">18</span> 行</div>
+                <button class="modal-close" onclick="closeModal('dupModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="dup-card" style="background:#fffbeb;border-color:#fde68a;">
+                    <div style="font-size:12px;color:#d97706;font-weight:600;"><i class="bi bi-files"></i> 相似度 92% · 命中题库已有题目 Q-2D-006</div>
+                </div>
+                <div class="row">
+                    <div class="col-6">
+                        <div class="dup-side dup-new">
+                            <div style="font-weight:600;margin-bottom:6px;color:#2563eb;">本次导入（第 18 行）</div>
+                            题干：火灾报警控制器处于自检状态时，下列说法正确的是？<br>
+                            题型：单选　答案：B　分值：1.0<br>
+                            知识点：火灾自动报警系统
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="dup-side dup-old">
+                            <div style="font-weight:600;margin-bottom:6px;color:#64748b;">题库已有（Q-2D-006 · v2）</div>
+                            题干：火灾报警控制器自检时，以下描述正确的是？<br>
+                            题型：单选　答案：B　分值：1.0<br>
+                            知识点：火灾自动报警系统
+                        </div>
+                    </div>
+                </div>
+                <div class="dup-choice">
+                    <div class="radio-pill on" onclick="pickDup(this)"><i class="bi bi-skip-forward"></i><br>跳过<br><span style="font-size:11px;color:#94a3b8;">不导入本行，保留已有题</span></div>
+                    <div class="radio-pill" onclick="pickDup(this)"><i class="bi bi-arrow-repeat"></i><br>覆盖<br><span style="font-size:11px;color:#94a3b8;">用本行更新已有题（生成新版本）</span></div>
+                    <div class="radio-pill" onclick="pickDup(this)"><i class="bi bi-plus-circle"></i><br>新增<br><span style="font-size:11px;color:#94a3b8;">作为新题并存入库</span></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('dupModal')">取消</button>
+                <button class="btn btn-primary" onclick="toast('已应用重复处理策略');closeModal('dupModal')">确认</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 弹窗：层级确认 -->
+    <div class="modal-overlay" id="levelModal" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title">确认题卡层级 · 第 <span id="lvlRow">31</span> 行</div>
+                <button class="modal-close" onclick="closeModal('levelModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="panel-box" style="background:#fffbeb;border-color:#fde68a;">
+                    <h6 style="color:#b45309;"><i class="bi bi-diagram-3"></i> 层级识别歧义</h6>
+                    <div style="font-size:13px;">
+                        大项「3. 消防设备末端配电装置工作状态判断」无并列子问（①②③），需人工判定其建模落点：
+                    </div>
+                </div>
+                <div class="dup-choice" style="flex-direction:column;gap:10px;">
+                    <div class="radio-pill on" style="text-align:left;padding:12px 14px;" onclick="pickDup(this)">
+                        <b><i class="bi bi-1-circle"></i> 大项本身即一条 question（叶子）</b>
+                        <div style="font-size:11px;color:#94a3b8;margin-top:4px;">整个大项作为一条设问，sub_no 为空，其判分动作作为该题的评分点（适用无子问大项）</div>
+                    </div>
+                    <div class="radio-pill" style="text-align:left;padding:12px 14px;" onclick="pickDup(this)">
+                        <b><i class="bi bi-2-circle"></i> 拆为多个 score_point（一问多得分点）</b>
+                        <div style="font-size:11px;color:#94a3b8;margin-top:4px;">该设问内部含多个独立判分动作，各建为一个 score_point 挂到本 question</div>
+                    </div>
+                </div>
+                <div style="font-size:12px;color:#94a3b8;margin-top:10px;">
+                    <i class="bi bi-info-circle"></i> 判定标准：能被单独判分/单独命中的最小设问单元 = 一条 question；设问内部还要拆的关键判分动作 = score_point。
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('levelModal')">取消</button>
+                <button class="btn btn-primary" onclick="toast('已确认层级判定');closeModal('levelModal')">确认层级</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 弹窗：四层结构树 -->
+    <div class="modal-overlay" id="treeModal" style="display:none;">
+        <div class="modal-content xl">
+            <div class="modal-header">
+                <div class="modal-title">实操题卡四层结构预览 · 系统大类 → 大项 → 设问 → 评分点</div>
+                <button class="modal-close" onclick="closeModal('treeModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="tree">
+                    <div class="tree-cat"><i class="bi bi-diagram-2"></i> 系统大类：自动喷水灭火系统 <span class="lvl-badge" style="background:#e2e8f0;color:#64748b;">exam_scene_category</span></div>
+                    <div class="tree-q">
+                        <span class="lvl-badge lvl-q">question</span>
+                        <div>2. 自动喷水灭火系统电气控制柜操作 <span style="color:#94a3b8;font-size:12px;">（大项含 7 个并列独立设问 → 每个①②③各建一条 question）</span></div>
+                    </div>
+                    <div class="tree-q" style="border-left-color:#f3e8ff;">
+                        <span class="lvl-badge lvl-q">question</span>
+                        <div>② 如何手动启停消防水泵？ <span style="color:#94a3b8;font-size:12px;">parent_item_no="2." · sub_no="②" · 4.0 分</span></div>
+                    </div>
+                    <div class="tree-sp">按下"手动启泵"按钮，泵组启动指示灯亮（operate · +1.5）</div>
+                    <div class="tree-sp">复述启泵后压力表读数变化并判断是否正常（oral · +1.5）</div>
+                    <div class="tree-sp">按"停泵"复位，确认无异常声光报警（operate · +1.0）</div>
+
+                    <div class="tree-cat" style="margin-top:16px;"><i class="bi bi-diagram-2"></i> 系统大类：虚拟灭火实操（厨房场景）<span class="lvl-badge" style="background:#e2e8f0;color:#64748b;">exam_scene_category</span></div>
+                    <div class="tree-q">
+                        <span class="lvl-badge lvl-q">question</span>
+                        <div>① 选对灭火器 <span class="forbidden-tag">禁止性 zero_question</span> <span style="color:#94a3b8;font-size:12px;">选错→本操作题清零</span></div>
+                    </div>
+                    <div class="tree-q" style="border-left-color:#f3e8ff;">
+                        <span class="lvl-badge lvl-q">question</span>
+                        <div>② 正确灭火操作 <span style="color:#94a3b8;font-size:12px;">含多个得分点</span></div>
+                    </div>
+                    <div class="tree-sp">按风向选站位（operate · keyword · +1.0）</div>
+                    <div class="tree-sp">侧身离火源 3-5 米 <span class="block-tag">阻断性 block_until_corrected</span>（未纠正则后续置灰）</div>
+                    <div class="tree-sp">正确手握勿握金属管 <span class="block-tag">阻断性 block_until_corrected</span></div>
+                    <div class="tree-sp">对准根部扫射 ≥10 秒（timing · duration≥10 · +2.0）</div>
+                    <div class="tree-sp">30 秒内灭火 <span class="forbidden-tag">禁止性 zero_question</span></div>
+                </div>
+                <div style="font-size:12px;color:#94a3b8;margin-top:14px;">
+                    <i class="bi bi-info-circle"></i> 预览允许人工调整"落 question / 落 score_point"及禁止性/阻断性标注，确认后按四层结构入库为草稿。
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('treeModal')">关闭</button>
+                <button class="btn btn-primary" onclick="toast('四层结构已确认');closeModal('treeModal')">确认结构</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 弹窗：确认入库 -->
+    <div class="modal-overlay" id="confirmModal" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title">确认入库</div>
+                <button class="modal-close" onclick="closeModal('confirmModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="panel-box">
+                    <h6><i class="bi bi-box-arrow-in-down"></i> 入库摘要</h6>
+                    <div class="tl">
+                        <div class="tl-item"><div>正常行 <b>43</b> 条 → 入库为「草稿」题目</div></div>
+                        <div class="tl-item err"><div id="confErr">错误行 <b>3</b> 条 → 生成错误回执，可修正后重导</div></div>
+                        <div class="tl-item"><div>疑似重复 <b>2</b> 条 → 按所选跳过/覆盖/新增策略处理</div></div>
+                        <div class="tl-item"><div>批次状态将变为 <span id="confStatus" class="status-tag status-warning">部分成功</span></div></div>
+                    </div>
+                </div>
+                <div style="font-size:12px;color:#94a3b8;">
+                    <i class="bi bi-info-circle"></i> 入库题目为草稿态，进入题目列表后需提交审核，由题库运营/管理员审核发布方可被试卷/练习引用。
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('confirmModal')">取消</button>
+                <button class="btn btn-primary" onclick="toast('已入库 43 条草稿题目，批次 IMP20260702003 更新为部分成功');closeModal('confirmModal')">确认入库</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 弹窗：批次详情 -->
+    <div class="modal-overlay" id="batchModal" style="display:none;">
+        <div class="modal-content lg">
+            <div class="modal-header">
+                <div class="modal-title">批次详情 · <span id="batchId">IMP20260701008</span></div>
+                <button class="modal-close" onclick="closeModal('batchModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="panel-box">
+                    <h6><i class="bi bi-info-circle"></i> 基本信息</h6>
+                    <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px 16px;font-size:13px;">
+                        <div><span style="color:#94a3b8;">文件名</span> 维保答题卡1.docx</div>
+                        <div><span style="color:#94a3b8;">来源类型</span> Word · 实操题卡</div>
+                        <div><span style="color:#94a3b8;">目标题库</span> 消操中级维保（基础）</div>
+                        <div><span style="color:#94a3b8;">上传人</span> 张三 · 巴南校区</div>
+                        <div><span style="color:#94a3b8;">总行 / 成功 / 失败</span> 62 / 58 / 4</div>
+                        <div><span style="color:#94a3b8;">批次状态</span> <span class="status-tag status-warning">部分成功</span></div>
+                    </div>
+                </div>
+                <div class="panel-box">
+                    <h6><i class="bi bi-clock-history"></i> 批次状态流转</h6>
+                    <div class="tl">
+                        <div class="tl-item"><div>文件上传完成，进入待解析 pending</div><div class="t">07-01 16:28</div></div>
+                        <div class="tl-item"><div>解析服务启动 parsing，按四层结构解析</div><div class="t">07-01 16:28</div></div>
+                        <div class="tl-item"><div>解析完成，58 行有效 + 4 行错误，进入待确认 pending_confirm</div><div class="t">07-01 16:29</div></div>
+                        <div class="tl-item"><div>张三 人工确认，58 条入库草稿，4 条错误保留，批次 partial</div><div class="t">07-01 16:30</div></div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="toast('已下载错误回执')"><i class="bi bi-download"></i> 下载错误回执</button>
+                <button class="btn btn-primary" onclick="closeModal('batchModal')">关闭</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 弹窗：AI 生成草稿 -->
+    <div class="modal-overlay" id="aiModal" style="display:none;">
+        <div class="modal-content lg">
+            <div class="modal-header">
+                <div class="modal-title"><i class="bi bi-robot"></i> AI 生成题目草稿</div>
+                <button class="modal-close" onclick="closeModal('aiModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div style="font-size:12px;color:#94a3b8;margin-bottom:12px;">
+                    <i class="bi bi-info-circle"></i> AI 依据所选知识点与知识库文档生成题目草稿，<b>仅入库为「待审核」草稿</b>，须人工审核确认后方可发布，不直接进入题库正式引用。
+                </div>
+                <div class="row">
+                    <div class="col-6 form-group">
+                        <label class="form-label">目标题库</label>
+                        <select class="form-control"><option>消操中级监控题库（基础）</option><option>消操中级维保题库（基础）</option></select>
+                    </div>
+                    <div class="col-6 form-group">
+                        <label class="form-label">知识点</label>
+                        <select class="form-control"><option>火灾自动报警系统</option><option>自动喷水灭火系统</option><option>防排烟及防火分隔</option></select>
+                    </div>
+                    <div class="col-4 form-group">
+                        <label class="form-label">题型</label>
+                        <select class="form-control"><option>单选</option><option>多选</option><option>判断</option><option>填空</option></select>
+                    </div>
+                    <div class="col-4 form-group">
+                        <label class="form-label">难度</label>
+                        <select class="form-control"><option>中等</option><option>简单</option><option>困难</option></select>
+                    </div>
+                    <div class="col-4 form-group">
+                        <label class="form-label">生成数量</label>
+                        <input type="text" class="form-control" value="10">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">补充要求（可选）</label>
+                    <textarea class="form-control form-textarea" placeholder="如：结合 2026 版考纲、贴近巴南校区实操场景、避免与已有题重复等"></textarea>
+                </div>
+                <div class="panel-box" style="margin-bottom:0;background:#eff6ff;border-color:#dbeafe;">
+                    <h6 style="color:#2563eb;"><i class="bi bi-journal-text"></i> 知识库引用</h6>
+                    <div style="font-size:12px;color:#475569;">仅引用 status=published 且未停用的知识文档：《消操中级监控考纲 v3》《火灾自动报警系统操作规程》。生成结果标注引用来源，供审核核对。</div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('aiModal')">取消</button>
+                <button class="btn btn-primary" onclick="toast('已生成 10 道草稿题，进入题目列表「待审核」，审核后发布');closeModal('aiModal')"><i class="bi bi-magic"></i> 生成草稿</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" style="display:none;position:fixed;bottom:32px;left:50%;transform:translateX(-50%);background:#1a1f36;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;z-index:2000;box-shadow:0 8px 24px rgba(0,0,0,0.2);"></div>
+
+    <script>
+        function switchTab(el, key){
+            document.querySelectorAll('.tab-item').forEach(t=>t.classList.remove('active'));
+            el.classList.add('active');
+            document.getElementById('panel-new').style.display = key==='new' ? 'block' : 'none';
+            document.getElementById('panel-history').style.display = key==='history' ? 'block' : 'none';
+        }
+        function switchToPreview(){
+            document.querySelectorAll('.tab-item').forEach(t=>t.classList.remove('active'));
+            document.querySelectorAll('.tab-item')[0].classList.add('active');
+            document.getElementById('panel-new').style.display='block';
+            document.getElementById('panel-history').style.display='none';
+            document.getElementById('previewCard').scrollIntoView({behavior:'smooth'});
+        }
+        function onSrcChange(){
+            var v=document.getElementById('srcType').value;
+            var hint=document.getElementById('uploadHint');
+            if(v==='excel'){ hint.textContent='支持 .xlsx / .xls，单次最多 1000 道题目 · 单文件 ≤ 20MB'; }
+            else if(v==='word'){ hint.textContent='支持 .docx 实操题卡，按四层结构解析 · 单文件 ≤ 20MB'; }
+            else { hint.textContent='支持 .pdf 实操题卡，OCR + 结构识别 · 单文件 ≤ 20MB'; }
+        }
+        function pickFile(){ document.getElementById('pickedFile').style.display='flex'; toast('已选择示例文件（原型占位）'); }
+        function clearFile(){ document.getElementById('pickedFile').style.display='none'; }
+        function startParse(){ toast('解析完成，请在下方预览核对'); document.getElementById('previewCard').scrollIntoView({behavior:'smooth'}); }
+
+        function openFix(row){
+            document.getElementById('fixRow').textContent=row;
+            var reason=document.getElementById('fixReason');
+            if(row===13){ reason.textContent='主观/口述题缺评分点（E_SUBJECTIVE_NO_POINT）：解答/口述/操作题至少需 1 个评分点。'; }
+            else { reason.textContent='答案列为空（E_OBJECTIVE_NO_ANSWER）：客观题必须标注正确答案。'; }
+            document.getElementById('fixModal').style.display='flex';
+        }
+        function openDup(row){ document.getElementById('dupRow').textContent=row; document.getElementById('dupModal').style.display='flex'; }
+        function openLevel(row){ document.getElementById('lvlRow').textContent=row; document.getElementById('levelModal').style.display='flex'; }
+        function openTree(){ document.getElementById('treeModal').style.display='flex'; }
+        function openConfirm(mode){
+            var s=document.getElementById('confStatus'); var e=document.getElementById('confErr');
+            if(mode==='all'){ s.textContent='部分成功'; s.className='status-tag status-warning'; }
+            else { s.textContent='部分成功'; s.className='status-tag status-warning'; }
+            document.getElementById('confirmModal').style.display='flex';
+        }
+        function openBatch(id){ document.getElementById('batchId').textContent=id; document.getElementById('batchModal').style.display='flex'; }
+        function openAiDraft(){ document.getElementById('aiModal').style.display='flex'; }
+        function closeModal(id){ document.getElementById(id).style.display='none'; }
+
+        function pickDup(el){
+            el.parentNode.querySelectorAll('.radio-pill').forEach(p=>p.classList.remove('on'));
+            el.classList.add('on');
+        }
+
+        // 拖拽视觉反馈
+        var ua=document.getElementById('uploadArea');
+        ['dragenter','dragover'].forEach(ev=>ua.addEventListener(ev,e=>{e.preventDefault();ua.classList.add('dragover');}));
+        ['dragleave','drop'].forEach(ev=>ua.addEventListener(ev,e=>{e.preventDefault();ua.classList.remove('dragover');}));
+        ua.addEventListener('drop',e=>{ document.getElementById('pickedFile').style.display='flex'; toast('已接收拖拽文件（原型占位）'); });
+
+        let toastTimer;
+        function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.style.display='none',1800); }
+    </script>
+</body>
+</html>

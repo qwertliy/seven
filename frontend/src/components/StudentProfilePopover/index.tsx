@@ -277,16 +277,6 @@ function StudentProfilePopover({
               </div>
             </div>
 
-            <section>
-              <div className="mb-2 font-semibold text-slate-900">学习情况</div>
-              <StudentLearningTabs certificates={detail?.learningCertificates ?? []} loading={loading} compact />
-            </section>
-
-            <section>
-              <div className="mb-2 font-semibold text-slate-900">证书信息</div>
-              <CertificateList certificates={detail?.certificates ?? []} hideOrderCount={hideOrderRecords} />
-            </section>
-
             {!hideOrderRecords ? (
               <section>
                 <div className="mb-2 font-semibold text-slate-900">订单记录</div>
@@ -327,6 +317,16 @@ function StudentProfilePopover({
                 />
               </section>
             ) : null}
+
+            <section>
+              <div className="mb-2 font-semibold text-slate-900">学习情况</div>
+              <StudentLearningTabs certificates={detail?.learningCertificates ?? []} loading={loading} compact />
+            </section>
+
+            <section>
+              <div className="mb-2 font-semibold text-slate-900">证书信息</div>
+              <CertificateList certificates={detail?.certificates ?? []} hideOrderCount={hideOrderRecords} />
+            </section>
           </div>
         )}
       </Modal>

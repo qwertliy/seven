@@ -17,6 +17,12 @@ from app.services.data_scope import resolve_operation_data_scope
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
+CLASS_ASSIGNMENT_VIEW_PERMISSIONS = {
+    "PENDING": "education:class-assignment:pending:view",
+    "PENDING_CONFIRM": "education:class-assignment:pending-confirm:view",
+    "ASSIGNED": "education:class-assignment:assigned:view",
+}
+
 
 def get_request_id_header(x_request_id: str | None = Header(default=None, alias="X-Request-Id")) -> str:
     return x_request_id or get_request_id()
@@ -108,6 +114,28 @@ def _get_user_permission_codes(db: Session, user: UnifiedUser) -> set[str]:
         .all()
     )
     return {row[1].code for row in rows}
+
+
+def class_assignment_view_permission(assignment_scope: str | None) -> str:
+    """Return the permission code required for one class-assignment view."""
+    permission_code = CLASS_ASSIGNMENT_VIEW_PERMISSIONS.get(assignment_scope or "")
+    if permission_code is None:
+        raise AppError("EDU-CLASS-ASSIGNMENT-SCOPE-INVALID-001", "分班视图参数无效", 400)
+    return permission_code
+
+
+def require_class_assignment_view(db: Session, user: UnifiedUser, assignment_scope: str | None) -> str:
+    """Require access to one class-assignment view and return its permission code."""
+    permission_code = class_assignment_view_permission(assignment_scope)
+    if permission_code not in _get_user_permission_codes(db, user):
+        raise AppError("AUTH-FORBIDDEN-002", f"缺少权限：{permission_code}", 403)
+    return permission_code
+
+
+def class_assignment_accessible_scopes(db: Session, user: UnifiedUser) -> set[str]:
+    """Return the class-assignment views the current user may access."""
+    permission_codes = _get_user_permission_codes(db, user)
+    return {scope for scope, code in CLASS_ASSIGNMENT_VIEW_PERMISSIONS.items() if code in permission_codes}
 
 
 class _RequirePermission:

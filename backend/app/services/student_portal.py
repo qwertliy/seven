@@ -47,6 +47,8 @@ MIGRATED_BASIC_PROFILE_MATERIAL_FIELD_CODES = {
     "fire_signup_graduation_date",
     "fire_signup_education_certificate",
 }
+STUDENT_PORTAL_EXCLUDED_ORDER_STATUSES = {"CANCELED", "CANCELLED", "REFUNDED"}
+STUDENT_PORTAL_EXCLUDED_REFUND_STATUSES = {"REFUNDED", "REFUND_SUCCESS"}
 _CODE_RANDOM = SystemRandom()
 _SMS_CODES: dict[str, dict[str, Any]] = {}
 
@@ -184,15 +186,26 @@ def _build_student_token_payload(student: Student) -> dict[str, Any]:
     }
 
 
+def _student_portal_active_order_filters() -> tuple[Any, ...]:
+    """Return common filters for orders that still grant student portal service access."""
+    return (
+        COrder.is_deleted.is_(False),
+        COrder.product_id.isnot(None),
+        COrder.order_effect_status == "VALID",
+        COrder.status.in_(sorted(EFFECTIVE_ORDER_STATUSES)),
+        or_(COrder.status.is_(None), COrder.status.notin_(sorted(STUDENT_PORTAL_EXCLUDED_ORDER_STATUSES))),
+        or_(COrder.payment_status.is_(None), COrder.payment_status.notin_(sorted(STUDENT_PORTAL_EXCLUDED_ORDER_STATUSES))),
+        or_(COrder.refund_status.is_(None), COrder.refund_status.notin_(sorted(STUDENT_PORTAL_EXCLUDED_REFUND_STATUSES))),
+    )
+
+
 def _student_login_order_previews(db: Session, student: Student) -> list[dict[str, Any]]:
     """Return effective student order previews used by the login selection flow."""
     rows = (
         db.query(COrder)
         .filter(
             COrder.student_id == student.id,
-            COrder.is_deleted.is_(False),
-            COrder.product_id.isnot(None),
-            or_(COrder.order_effect_status == "VALID", COrder.status.in_(sorted(EFFECTIVE_ORDER_STATUSES))),
+            *_student_portal_active_order_filters(),
         )
         .order_by(COrder.created_at.desc().nullslast(), COrder.id.desc())
         .all()
@@ -317,6 +330,8 @@ def _home_progress_step(value: str | None) -> int:
 def _home_todo_items(db: Session, student: Student, order: COrder | None, learning_data: dict[str, Any], unread_count: int) -> list[dict[str, Any]]:
     """Build the home todo snippets from existing student data."""
     items: list[dict[str, Any]] = []
+    if order is None:
+        return items
     material_status = _student_material_status(db, student, order.id) if order else "NOT_STARTED"
     if material_status != "COMPLETED":
         items.append(
@@ -393,7 +408,15 @@ def get_student_home_payload(db: Session, student: Student) -> dict[str, Any]:
     orders = _student_login_order_previews(db, student)
     active_order = None
     if student.latest_order_id:
-        active_order = db.query(COrder).filter(COrder.id == student.latest_order_id, COrder.is_deleted.is_(False)).first()
+        active_order = (
+            db.query(COrder)
+            .filter(
+                COrder.id == student.latest_order_id,
+                COrder.student_id == student.id,
+                *_student_portal_active_order_filters(),
+            )
+            .first()
+        )
     if active_order is None and orders:
         active_order = (
             db.query(COrder)
@@ -416,16 +439,18 @@ def get_student_home_payload(db: Session, student: Student) -> dict[str, Any]:
             "certificateCount": str(len(learning_data.get("learningCertificates") or [])),
         },
         "service": {
-            "title": active_order.product_name if active_order else (orders[0].get("productName") if orders else student.student_name),
+            "title": active_order.product_name,
             "sub": orders[0].get("selectionSubtitle") if orders else material_status,
             "progressStep": _home_progress_step(material_status),
             "currentProgress": material_status,
-        },
+        }
+        if active_order
+        else None,
         "todoItems": _home_todo_items(db, student, active_order, learning_data, unread_count),
         "todoCount": len(_home_todo_items(db, student, active_order, learning_data, unread_count)),
         "nextLesson": next_lesson,
         "practice": {
-            "title": f"{active_order.product_name if active_order else '学员'} · 今日练习建议",
+            "title": f"{active_order.product_name} · 今日练习建议" if active_order else "今日练习建议",
             "summary": f"已学习 {int(stats.get('studiedLessons') or 0)} 课时 · 学习时长 {int(stats.get('learningDurationHours') or 0)} 小时",
         },
         "notices": {"count": unread_count, "items": []},
@@ -780,8 +805,7 @@ def _student_order_for_materials(db: Session, student: Student, order_id: int | 
     """Return the latest material order for one student."""
     query = db.query(COrder).filter(
         COrder.student_id == student.id,
-        COrder.is_deleted.is_(False),
-        or_(COrder.order_effect_status.is_(None), COrder.order_effect_status == "VALID"),
+        *_student_portal_active_order_filters(),
     )
     if order_id is not None:
         selected = query.filter(COrder.id == order_id).first()

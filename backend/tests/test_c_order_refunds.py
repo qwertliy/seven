@@ -5,9 +5,11 @@ import sys
 from types import ModuleType, SimpleNamespace
 
 import app.models.approval  # noqa: F401
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from app.core.exceptions import AppError
 from app.db.base import Base
 from app.models.auth import UnifiedRole, UnifiedUser, UnifiedUserRole
 from app.models.business import (
@@ -103,7 +105,8 @@ def _install_lark_stub() -> None:
 
 _install_lark_stub()
 
-from app.services.c_order_refunds import _execute_auto_refund, confirm_finance_refund_application, count_pending_finance_refund_applications, get_c_order_refundable, get_finance_refund_application_detail, list_finance_refund_applications, retry_finance_refund_application
+from app.schemas.crm import COrderRefundApplicationCreateRequest
+from app.services.c_order_refunds import _execute_auto_refund, confirm_finance_refund_application, count_pending_finance_refund_applications, create_c_order_refund_application, get_c_order_refundable, get_finance_refund_application_detail, list_finance_refund_applications, retry_finance_refund_application
 from app.services.crm_c import serialize_c_order
 from app.services.finance import _sync_order_invoice_status
 
@@ -277,7 +280,125 @@ def test_refundable_uses_existing_invoice_no_without_requiring_manual_input() ->
         result = get_c_order_refundable(db, order.id, user)
 
         assert result["needsOriginalInvoiceNo"] is False
+        assert result["needsOriginalInvoiceFile"] is False
         assert result["originalInvoiceNo"] == "25081919842717921280"
+    finally:
+        db.close()
+
+
+def test_create_refund_requires_original_invoice_file_for_legacy_offline_invoice() -> None:
+    """Verify legacy orders with offline invoices require original invoice files."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_paid_order(db, order_amount=7800.0)
+        order.order_no = "CO202606230009"
+        order.invoice_status = "INVOICED"
+        order.source_type = "legacy_student"
+        order.legacy_student_id = 99001
+        order.legacy_student_num = "LGC99001"
+        invoice = FinanceInvoiceApplication(
+            application_no="KP202606230004",
+            request_id=1,
+            application_mode="SINGLE",
+            source_type="C_ORDER",
+            source_table="c_orders",
+            source_id=order.id,
+            source_no=order.order_no,
+            order_id=order.id,
+            customer_id=order.customer_id,
+            invoice_title=order.customer_name,
+            title_type="PERSONAL",
+            invoice_type="NORMAL",
+            invoice_amount=7800,
+            issued_amount=7800,
+            status="ISSUED",
+            invoice_no="25081919842717921281",
+            external_platform="LEGACY_OFFLINE",
+            external_serial_no="KP202606230004",
+            external_status="SUCCEEDED",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([order, invoice])
+        db.commit()
+        payload = COrderRefundApplicationCreateRequest.model_validate(
+            {
+                "refundMethod": "FULL",
+                "refundReason": "学员申请退款",
+                "attachmentFiles": [],
+                "convertToRefundStudent": True,
+            }
+        )
+
+        with pytest.raises(AppError) as exc_info:
+            create_c_order_refund_application(db, order.id, payload, user)
+
+        assert exc_info.value.code == "C-ORDER-REFUND-ORIGINAL-FILE-001"
+        assert exc_info.value.message == "当前订单已开票，请先上传原发票文件"
+    finally:
+        db.close()
+
+
+def test_create_refund_does_not_require_original_invoice_file_for_fapiaoyun_invoice(monkeypatch) -> None:
+    """Verify Fapiaoyun automatic invoices can submit refunds without re-uploading invoice files."""
+    db = _make_db()
+    try:
+        user = _seed_user(db)
+        order, _payment_order = _seed_paid_order(db, order_amount=7800.0)
+        order.order_no = "CO202606230010"
+        order.invoice_status = "INVOICED"
+        order.source_type = "legacy_student"
+        order.legacy_student_id = 99002
+        order.legacy_student_num = "LGC99002"
+        invoice = FinanceInvoiceApplication(
+            application_no="KP202606230005",
+            request_id=1,
+            application_mode="SINGLE",
+            source_type="C_ORDER",
+            source_table="c_orders",
+            source_id=order.id,
+            source_no=order.order_no,
+            order_id=order.id,
+            customer_id=order.customer_id,
+            invoice_title=order.customer_name,
+            title_type="PERSONAL",
+            invoice_type="NORMAL",
+            invoice_amount=7800,
+            issued_amount=7800,
+            status="ISSUED",
+            invoice_no="25081919842717921282",
+            external_platform="FAPIAOYUN",
+            external_serial_no="KP202606230005",
+            external_status="SUCCEEDED",
+            e_invoice_url="https://api-dev.piaozone.com/doc/free/fileInfo/preview/nf1519001549389615105",
+            is_deleted=False,
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db.add_all([order, invoice])
+        db.commit()
+        payload = COrderRefundApplicationCreateRequest.model_validate(
+            {
+                "refundMethod": "FULL",
+                "refundReason": "学员申请退款",
+                "attachmentFiles": [],
+                "convertToRefundStudent": True,
+            }
+        )
+
+        def fake_submit_refund_approval(_db, item, _applicant):
+            item.approval_status = "APPROVED"
+            item.refund_status = "FINANCE_PENDING"
+            return SimpleNamespace(id=1, status="APPROVED")
+
+        monkeypatch.setattr("app.services.c_order_refunds._submit_refund_approval", fake_submit_refund_approval)
+
+        result = create_c_order_refund_application(db, order.id, payload, user)
+
+        assert result["applicationNo"].startswith("RA")
+        assert result["attachmentFiles"] == []
     finally:
         db.close()
 

@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Input, message } from "antd";
 import { CheckCircle2, Search } from "lucide-react";
 import { formatCurrency } from "@/components/crm/crmShared";
 import { dateTimeOrDash } from "@/pages/crm/cCrmShared";
 import type { FinanceFundLedgerItem } from "@/api/crm";
+
+const EXACT_LEDGER_NO_PATTERN = /^FL\d{12}$/i;
 
 type FundLedgerExactSearchProps = {
   value?: FinanceFundLedgerItem | null;
@@ -32,12 +34,13 @@ function FundLedgerExactSearch({
   const [searched, setSearched] = useState(false);
   const [matchedLedger, setMatchedLedger] = useState<FinanceFundLedgerItem | null>(null);
   const [loading, setLoading] = useState(false);
+  const lastAutoSearchLedgerNoRef = useRef("");
   const insufficientAmount = Boolean(
     matchedLedger && minUnsettledAmount !== undefined && Number(matchedLedger.unsettledAmount || 0) < minUnsettledAmount,
   );
 
-  const search = async () => {
-    const normalizedLedgerNo = ledgerNo.trim();
+  const search = useCallback(async (searchLedgerNo = ledgerNo) => {
+    const normalizedLedgerNo = searchLedgerNo.trim().toUpperCase();
     if (!normalizedLedgerNo) {
       messageApi.warning("请输入流水号后再搜索");
       return;
@@ -62,7 +65,24 @@ function FundLedgerExactSearch({
     } finally {
       setLoading(false);
     }
-  };
+  }, [ledgerNo, loadLedgers, messageApi, minUnsettledAmount, onChange]);
+
+  useEffect(() => {
+    const normalizedLedgerNo = ledgerNo.trim().toUpperCase();
+    if (
+      disabled ||
+      loading ||
+      !EXACT_LEDGER_NO_PATTERN.test(normalizedLedgerNo) ||
+      lastAutoSearchLedgerNoRef.current === normalizedLedgerNo
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      lastAutoSearchLedgerNoRef.current = normalizedLedgerNo;
+      void search(normalizedLedgerNo);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [disabled, ledgerNo, loading, search]);
 
   return (
     <div className="space-y-3">
@@ -73,8 +93,21 @@ function FundLedgerExactSearch({
           disabled={disabled || loading}
           value={ledgerNo}
           placeholder={placeholder}
-          onChange={(event) => setLedgerNo(event.target.value)}
-          onPressEnter={() => void search()}
+          onChange={(event) => {
+            const nextLedgerNo = event.target.value.trim().toUpperCase();
+            if (nextLedgerNo !== lastAutoSearchLedgerNoRef.current) {
+              lastAutoSearchLedgerNoRef.current = "";
+              setMatchedLedger(null);
+              setSearched(false);
+              onChange(null);
+            }
+            setLedgerNo(nextLedgerNo);
+          }}
+          onPressEnter={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            void search();
+          }}
         />
         <Button icon={<Search size={16} />} loading={loading} disabled={disabled} onClick={() => void search()}>
           搜索

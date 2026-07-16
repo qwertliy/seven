@@ -20,6 +20,9 @@ if str(BACKEND_DIR) not in sys.path:
 from app.db.session import SessionLocal
 from app.models.business import (
     COrder,
+    COrderFeeItem,
+    FinanceAppraisalFeeApplication,
+    FinanceAppraisalFeeApplicationItem,
     FinanceFundLedger,
     FinanceFundLedgerAllocation,
     FinanceInvoiceAdjustmentRecord,
@@ -28,12 +31,14 @@ from app.models.business import (
     FinanceInvoiceApprovalRequest,
     FinanceInvoiceApprovalRequestItem,
     FinanceInvoiceExternalRecord,
+    SystemReceiptAccount,
     SystemInvoiceSubject,
 )
+from app.models.product import CourseProductFeeComponent
 from app.services.fund_ledger_allocation_release import release_order_fund_ledger_allocations_after_refund
 
 
-DEFAULT_OPERATOR_ID = 1
+DEFAULT_OPERATOR_ID = 4
 DEFAULT_LEGACY_INVOICE_TITLE = "个人"
 DEFAULT_LEGACY_INVOICE_TYPE = "NORMAL"
 DEFAULT_LEGACY_TITLE_TYPE = "PERSONAL"
@@ -74,6 +79,24 @@ def _money(value: object | None) -> Decimal:
 def _money_text(value: object | None) -> str:
     """Return a stable two-decimal money string."""
     return f"{_money(value):.2f}"
+
+
+def _normalize_text(value: str | None) -> str | None:
+    """Trim text and convert blank strings to None."""
+    if value is None:
+        return None
+    normalized = value.strip()
+    return normalized or None
+
+
+def _mask_account_no(value: str | None) -> str | None:
+    """Mask one receipt account number for ledger and order snapshots."""
+    normalized = "".join(str(value or "").split())
+    if not normalized:
+        return None
+    if len(normalized) <= 8:
+        return normalized[:1] + "*" * max(len(normalized) - 2, 0) + normalized[-1:]
+    return f"{normalized[:4]}{'*' * (len(normalized) - 8)}{normalized[-4:]}"
 
 
 def _today_compact() -> str:
@@ -392,6 +415,89 @@ def _invoice_status_from_totals(order: COrder, *, issued: Decimal, approving: De
 def _parse_csv_values(value: str | None) -> list[str]:
     """Parse a comma-separated CLI value and drop blank items."""
     return [item.strip() for item in (value or "").split(",") if item.strip()]
+
+
+def _parse_required_datetime(value: str, field_label: str) -> datetime:
+    """Parse a required ISO datetime CLI value."""
+    normalized = _normalize_text(value)
+    if not normalized:
+        raise ValueError(f"必须提供{field_label}")
+    try:
+        return datetime.fromisoformat(normalized)
+    except ValueError as exc:
+        raise ValueError(f"{field_label}格式不正确，请使用 ISO 格式，例如 2026-07-13T10:30:00+08:00") from exc
+
+
+def _get_receipt_account(db: Session, receipt_account_id: int) -> SystemReceiptAccount:
+    """Return one active receipt account by ID."""
+    account = (
+        db.query(SystemReceiptAccount)
+        .filter(
+            SystemReceiptAccount.id == receipt_account_id,
+            SystemReceiptAccount.is_deleted.is_(False),
+            SystemReceiptAccount.status == "ACTIVE",
+        )
+        .first()
+    )
+    if account is None:
+        raise ValueError(f"未找到启用中的到账账户：{receipt_account_id}")
+    return account
+
+
+def _receipt_account_snapshot(account: SystemReceiptAccount) -> dict[str, Any]:
+    """Build the standard order receipt account snapshot."""
+    return {
+        "id": account.id,
+        "accountName": account.account_name,
+        "bankName": account.bank_name,
+        "accountNoMasked": account.account_no_masked or _mask_account_no(account.account_no),
+        "accountType": account.account_type,
+        "businessSubjectId": account.business_subject_id,
+        "businessSubjectName": account.business_subject_name,
+        "businessSubjectSnapshot": account.business_subject_snapshot,
+    }
+
+
+def _resolve_order_receipt_account(
+    db: Session,
+    order: COrder,
+    receipt_account_id: int | None,
+    operator_id: int,
+) -> tuple[SystemReceiptAccount, bool]:
+    """Resolve and optionally backfill one order's receipt account."""
+    if order.receipt_account_id:
+        account = _get_receipt_account(db, order.receipt_account_id)
+        if receipt_account_id is not None and receipt_account_id != account.id:
+            raise ValueError(
+                f"订单【{order.order_no}】已有到账账户 ID={account.id}，不能通过本次补流水改为 ID={receipt_account_id}"
+            )
+        if not isinstance(order.receipt_account_snapshot, dict) or order.receipt_account_snapshot.get("id") != account.id:
+            order.receipt_account_snapshot = _receipt_account_snapshot(account)
+            order.updated_by = operator_id
+            db.add(order)
+            return account, True
+        return account, False
+    if receipt_account_id is None:
+        raise ValueError(f"订单【{order.order_no}】没有到账账户，必须提供 --receipt-account-id")
+    account = _get_receipt_account(db, receipt_account_id)
+    order.receipt_account_id = account.id
+    order.receipt_account_snapshot = _receipt_account_snapshot(account)
+    order.updated_by = operator_id
+    db.add(order)
+    return account, True
+
+
+def _receipt_account_info(account: SystemReceiptAccount, *, order_updated: bool) -> dict[str, Any]:
+    """Return a compact receipt account result payload."""
+    return {
+        "id": account.id,
+        "accountName": account.account_name,
+        "bankName": account.bank_name,
+        "accountNoMasked": account.account_no_masked or _mask_account_no(account.account_no),
+        "businessSubjectId": account.business_subject_id,
+        "businessSubjectName": account.business_subject_name,
+        "orderReceiptAccountUpdated": order_updated,
+    }
 
 
 def _get_invoice_application(
@@ -1010,6 +1116,611 @@ def delete_ledger(
         else:
             db.commit()
         return _result_to_dict(result)
+    finally:
+        db.close()
+
+
+def add_order_ledger(
+    *,
+    order_id: int | None = None,
+    order_no: str | None = None,
+    amount: str,
+    occurred_at: str,
+    receipt_account_id: int | None = None,
+    transaction_no: str | None = None,
+    pay_method: str = "BANK_TRANSFER",
+    pay_channel: str = "BANK_TRANSFER",
+    counterparty_name: str | None = None,
+    remark: str | None = None,
+    operator_id: int = DEFAULT_OPERATOR_ID,
+    dry_run: bool = True,
+) -> dict[str, Any]:
+    """Create one legacy repair income ledger and allocate it to a C-order."""
+    db = SessionLocal()
+    try:
+        order = _get_order(db, order_id=order_id, order_no=order_no)
+        ledger_amount = _money(amount)
+        if ledger_amount <= Decimal("0.00"):
+            raise ValueError("流水金额必须大于 0")
+        parsed_occurred_at = _parse_required_datetime(occurred_at, "流水时间")
+        before_orders = [_order_snapshot(order)]
+        account, order_account_updated = _resolve_order_receipt_account(db, order, receipt_account_id, operator_id)
+        if transaction_no:
+            existing = (
+                db.query(FinanceFundLedger)
+                .filter(
+                    FinanceFundLedger.source_table == "c_orders",
+                    FinanceFundLedger.source_id == order.id,
+                    FinanceFundLedger.transaction_no == transaction_no,
+                    FinanceFundLedger.is_deleted.is_(False),
+                )
+                .first()
+            )
+            if existing is not None:
+                raise ValueError(f"订单【{order.order_no}】已存在相同交易号流水【{existing.ledger_no}】")
+
+        outstanding = max(_money(order.amount) - _money(order.paid_amount), Decimal("0.00"))
+
+        account_no_masked = account.account_no_masked or _mask_account_no(account.account_no)
+        ledger = FinanceFundLedger(
+            ledger_no=_generate_biz_no(db, FinanceFundLedger, "ledger_no", "FL"),
+            direction="INCOME",
+            amount=float(ledger_amount),
+            occurred_at=parsed_occurred_at,
+            biz_type="LEGACY_REPAIR_INCOME",
+            source_table="c_orders",
+            source_id=order.id,
+            source_no=order.order_no,
+            counterparty_type="CUSTOMER",
+            counterparty_id=order.customer_id,
+            counterparty_name=_normalize_text(counterparty_name) or order.customer_name,
+            student_id=order.student_id,
+            customer_id=order.customer_id,
+            order_id=order.id,
+            channel_id=order.channel_id,
+            pay_method=_normalize_text(pay_method) or "BANK_TRANSFER",
+            pay_channel=_normalize_text(pay_channel) or "BANK_TRANSFER",
+            account_name=account.account_name,
+            account_no_masked=account_no_masked,
+            transaction_no=_normalize_text(transaction_no),
+            match_status="MATCHED",
+            confirm_status="CONFIRMED",
+            settled_amount=float(ledger_amount),
+            unsettled_amount=0,
+            raw_payload={
+                "receiptAccountId": account.id,
+                "bankName": account.bank_name,
+                "businessSubjectId": account.business_subject_id,
+                "businessSubjectName": account.business_subject_name,
+                "repairSource": "repair_legacy_fund_ledger_data.add_order_ledger",
+            },
+            owner_id=order.owner_id,
+            created_by=operator_id,
+            updated_by=operator_id,
+            remark=_normalize_text(remark) or f"历史补录订单收款流水，订单号：{order.order_no}",
+        )
+        db.add(ledger)
+        db.flush()
+
+        allocation = FinanceFundLedgerAllocation(
+            fund_ledger_id=ledger.id,
+            target_type="C_ORDER",
+            target_id=order.id,
+            target_no=order.order_no,
+            allocated_amount=float(ledger_amount),
+            allocated_at=parsed_occurred_at,
+            allocated_by=operator_id,
+            allocation_source_type="LEGACY_REPAIR",
+            allocation_source_id=ledger.id,
+            ledger_amount_snapshot=float(ledger_amount),
+            ledger_unsettled_before=float(ledger_amount),
+            ledger_unsettled_after=0,
+            target_outstanding_before=float(outstanding),
+            target_outstanding_after=float(max(outstanding - ledger_amount, Decimal("0.00"))),
+            source_snapshot={
+                "ledgerNo": ledger.ledger_no,
+                "orderNo": order.order_no,
+                "receiptAccountId": account.id,
+                "repairSource": "repair_legacy_fund_ledger_data.add_order_ledger",
+            },
+            owner_id=order.owner_id,
+            created_by=operator_id,
+            updated_by=operator_id,
+            remark=_normalize_text(remark) or "历史补录订单收款流水",
+        )
+        db.add(allocation)
+        db.flush()
+
+        _sync_ledger_match_from_allocations(db, ledger, operator_id)
+        _sync_order_payment_from_allocations(db, order, operator_id)
+        db.flush()
+
+        result = RepairResult(
+            dry_run=dry_run,
+            action="add-order-ledger",
+            message=f"已给订单【{order.order_no}】新增收款流水【{ledger.ledger_no}】，金额 {ledger_amount:.2f}",
+            ledgers=[_ledger_info(ledger)],
+            allocations=[_allocation_info(allocation)],
+            before_orders=before_orders,
+            after_orders=[_order_snapshot(order)],
+        )
+        payload = _result_to_dict(result)
+        payload["receipt_account"] = _receipt_account_info(account, order_updated=order_account_updated)
+        if dry_run:
+            db.rollback()
+        else:
+            db.commit()
+        return payload
+    finally:
+        db.close()
+
+
+def _fee_item_info(item: COrderFeeItem) -> dict[str, Any]:
+    """Return a compact fee item result payload."""
+    return {
+        "id": item.id,
+        "orderId": item.order_id,
+        "productId": item.product_id,
+        "sourceComponentId": item.source_component_id,
+        "componentCode": item.component_code,
+        "componentName": item.component_name,
+        "componentType": item.component_type,
+        "amount": _money_text(item.amount),
+        "paidAmount": _money_text(item.paid_amount),
+        "revenueIncluded": item.revenue_included,
+        "commissionIncluded": item.commission_included,
+        "payableRequired": item.payable_required,
+        "payableType": item.payable_type,
+        "payableStatus": item.payable_status,
+        "isDeleted": item.is_deleted,
+    }
+
+
+def _active_order_fee_items(db: Session, order_id: int) -> list[COrderFeeItem]:
+    """Return active order fee items ordered by ID."""
+    return (
+        db.query(COrderFeeItem)
+        .filter(COrderFeeItem.order_id == order_id, COrderFeeItem.is_deleted.is_(False))
+        .order_by(COrderFeeItem.id.asc())
+        .all()
+    )
+
+
+def _active_product_fee_components(db: Session, product_id: int | None, training_only: bool) -> list[CourseProductFeeComponent]:
+    """Return active product fee components for order fee rebuilding."""
+    if product_id is None or training_only:
+        return []
+    return (
+        db.query(CourseProductFeeComponent)
+        .filter(
+            CourseProductFeeComponent.product_id == product_id,
+            CourseProductFeeComponent.is_deleted.is_(False),
+            CourseProductFeeComponent.status == "ACTIVE",
+        )
+        .order_by(CourseProductFeeComponent.sort.asc(), CourseProductFeeComponent.id.asc())
+        .all()
+    )
+
+
+def _legacy_fee_component_code(order: COrder, component_type: str, fallback_code: str | None = None) -> str:
+    """Return the legacy fee item code used by imported historical orders."""
+    if component_type == "COURSE_FEE":
+        return f"LPTRAIN{order.id}"
+    if component_type == "APPRAISAL_FEE":
+        return f"LPAPPRAISAL{order.id}"
+    return fallback_code or f"LPFEE{order.id}"
+
+
+def _create_training_fee_item(db: Session, order: COrder, amount: Decimal, operator_id: int, *, source: str) -> COrderFeeItem:
+    """Create one fallback training fee item for an order."""
+    item = COrderFeeItem(
+        order_id=order.id,
+        product_id=order.product_id,
+        source_component_id=None,
+        component_code=_legacy_fee_component_code(order, "COURSE_FEE"),
+        component_name="培训费",
+        component_type="COURSE_FEE",
+        amount=float(amount),
+        paid_amount=0,
+        refunded_amount=0,
+        revenue_included=True,
+        commission_included=True,
+        refundable=True,
+        payable_required=False,
+        payable_type="NONE",
+        payable_status="NONE",
+        payout_limit=1,
+        payout_count=0,
+        payout_status="NONE",
+        owner_id=order.owner_id,
+        created_by=operator_id,
+        updated_by=operator_id,
+        remark="历史订单费用项重建",
+        snapshot_json={
+            "source": source,
+            "orderAmount": _money_text(order.amount),
+            "repairSource": "repair_legacy_fund_ledger_data.rebuild_order_fee_items",
+        },
+    )
+    db.add(item)
+    db.flush()
+    return item
+
+
+def _create_fee_item_from_component(
+    db: Session,
+    order: COrder,
+    component: CourseProductFeeComponent,
+    amount: Decimal,
+    operator_id: int,
+) -> COrderFeeItem:
+    """Create one order fee item from a product fee component."""
+    item = COrderFeeItem(
+        order_id=order.id,
+        product_id=order.product_id,
+        source_component_id=component.id,
+        component_code=_legacy_fee_component_code(order, component.component_type, component.component_code),
+        component_name=component.component_name,
+        component_type=component.component_type,
+        amount=float(amount),
+        paid_amount=0,
+        refunded_amount=0,
+        revenue_included=component.revenue_included,
+        commission_included=component.commission_included,
+        refundable=component.refundable,
+        payable_required=component.payable_required,
+        payable_type=component.payable_type,
+        payable_status="PENDING" if component.payable_required else "NONE",
+        payout_limit=component.payout_limit if component.component_type == "APPRAISAL_FEE" else 1,
+        payout_count=0,
+        payout_status="NONE",
+        payee_type=component.payee_type,
+        payee_id=component.payee_id,
+        payee_name=component.payee_name,
+        payee_snapshot=component.payee_snapshot or {},
+        owner_id=order.owner_id,
+        created_by=operator_id,
+        updated_by=operator_id,
+        remark="历史订单费用项重建",
+        snapshot_json={
+            "sourceComponentId": component.id,
+            "componentCode": component.component_code,
+            "componentName": component.component_name,
+            "componentType": component.component_type,
+            "pricingMode": component.pricing_mode,
+            "revenueIncluded": component.revenue_included,
+            "commissionIncluded": component.commission_included,
+            "refundable": component.refundable,
+            "payableRequired": component.payable_required,
+            "payableType": component.payable_type,
+            "payoutLimit": component.payout_limit if component.component_type == "APPRAISAL_FEE" else 1,
+            "repairSource": "repair_legacy_fund_ledger_data.rebuild_order_fee_items",
+        },
+    )
+    db.add(item)
+    db.flush()
+    return item
+
+
+def _sync_fee_item_paid_amounts(fee_items: list[COrderFeeItem], paid_amount: Decimal, operator_id: int) -> None:
+    """Allocate one order paid amount across rebuilt fee items in display order."""
+    remaining = max(paid_amount, Decimal("0.00"))
+    for item in fee_items:
+        item_amount = _money(item.amount)
+        allocated = min(item_amount, remaining)
+        item.paid_amount = float(allocated)
+        item.updated_by = operator_id
+        remaining = max(remaining - allocated, Decimal("0.00"))
+
+
+def rebuild_order_fee_items(
+    *,
+    order_id: int | None = None,
+    order_no: str | None = None,
+    training_only: bool = False,
+    operator_id: int = DEFAULT_OPERATOR_ID,
+    dry_run: bool = True,
+) -> dict[str, Any]:
+    """Rebuild one order's fee item details from product components and order amount."""
+    db = SessionLocal()
+    try:
+        order = _get_order(db, order_id=order_id, order_no=order_no)
+        before_orders = [_order_snapshot(order)]
+        old_items = _active_order_fee_items(db, order.id)
+        before_fee_items = [_fee_item_info(item) for item in old_items]
+        for item in old_items:
+            item.is_deleted = True
+            item.updated_by = operator_id
+            item.remark = "历史订单费用项重建：旧费用项已软删除"
+            db.add(item)
+
+        order_amount = _money(order.amount)
+        components = _active_product_fee_components(db, order.product_id, training_only)
+        created: list[COrderFeeItem] = []
+        if training_only or not components:
+            created.append(_create_training_fee_item(db, order, order_amount, operator_id, source="training_only" if training_only else "fallback"))
+        else:
+            non_training_amount = sum(
+                (_money(component.amount) for component in components if component.component_type != "COURSE_FEE"),
+                Decimal("0.00"),
+            )
+            resolved_training_amount = order_amount - non_training_amount
+            if resolved_training_amount <= Decimal("0.00"):
+                resolved_training_amount = order_amount
+            has_training_fee = False
+            for component in components:
+                amount = _money(component.amount)
+                if component.component_type == "COURSE_FEE":
+                    amount = resolved_training_amount
+                    has_training_fee = True
+                created.append(_create_fee_item_from_component(db, order, component, amount, operator_id))
+            if not has_training_fee:
+                created.insert(0, _create_training_fee_item(db, order, resolved_training_amount, operator_id, source="fallback_missing_training_fee"))
+
+        revenue_amount = sum((_money(item.amount) for item in created if item.revenue_included), Decimal("0.00"))
+        commission_amount = sum((_money(item.amount) for item in created if item.commission_included), Decimal("0.00"))
+        _sync_fee_item_paid_amounts(created, _money(order.paid_amount), operator_id)
+        order.revenue_amount = float(revenue_amount)
+        order.commission_base_amount = float(commission_amount)
+        order.updated_by = operator_id
+        db.add(order)
+        db.flush()
+
+        payload = {
+            "dry_run": dry_run,
+            "action": "rebuild-order-fee-items",
+            "message": f"已重建订单【{order.order_no}】费用项明细，生成 {len(created)} 条",
+            "mode": "training_only" if training_only else "product_components",
+            "before_orders": [asdict(item) for item in before_orders],
+            "after_orders": [asdict(_order_snapshot(order))],
+            "before_fee_items": before_fee_items,
+            "after_fee_items": [_fee_item_info(item) for item in created],
+        }
+        if dry_run:
+            db.rollback()
+            payload["message"] = f"[DRY-RUN 未写库] {payload['message']}；确认无误后请追加 --execute 再执行。"
+        else:
+            db.commit()
+            payload["message"] = f"[已写库] {payload['message']}"
+        return payload
+    finally:
+        db.close()
+
+
+def _payment_subject_snapshot_from_order(order: COrder) -> dict[str, Any]:
+    """Return the payment business subject snapshot available on one order."""
+    subject_id = order.payment_business_subject_id
+    subject_name = order.payment_business_subject_name
+    if subject_id is None and isinstance(order.receipt_account_snapshot, dict):
+        value = order.receipt_account_snapshot.get("businessSubjectId") or order.receipt_account_snapshot.get("business_subject_id")
+        try:
+            subject_id = int(value) if value else None
+        except (TypeError, ValueError):
+            subject_id = None
+        subject_name = subject_name or order.receipt_account_snapshot.get("businessSubjectName") or order.receipt_account_snapshot.get("business_subject_name")
+    return {"id": subject_id, "name": subject_name}
+
+
+def _appraisal_fee_item_for_order(db: Session, order: COrder) -> COrderFeeItem:
+    """Return the active appraisal-fee item for one order."""
+    item = (
+        db.query(COrderFeeItem)
+        .filter(
+            COrderFeeItem.order_id == order.id,
+            COrderFeeItem.component_type == "APPRAISAL_FEE",
+            COrderFeeItem.component_code == f"LPAPPRAISAL{order.id}",
+            COrderFeeItem.is_deleted.is_(False),
+        )
+        .first()
+    )
+    if item is None:
+        item = (
+            db.query(COrderFeeItem)
+            .filter(
+                COrderFeeItem.order_id == order.id,
+                COrderFeeItem.component_type == "APPRAISAL_FEE",
+                COrderFeeItem.is_deleted.is_(False),
+            )
+            .order_by(COrderFeeItem.id.asc())
+            .first()
+        )
+    if item is None:
+        raise ValueError(f"订单【{order.order_no}】没有有效鉴定费费用项，请先重建费用项明细")
+    if _money(item.amount) <= Decimal("0.00"):
+        raise ValueError(f"订单【{order.order_no}】鉴定费金额必须大于 0")
+    return item
+
+
+def _application_info(application: FinanceAppraisalFeeApplication) -> dict[str, Any]:
+    """Return a compact appraisal application payload."""
+    return {
+        "id": application.id,
+        "applicationNo": application.application_no,
+        "orderId": application.order_id,
+        "orderNo": application.order_no,
+        "feeAmount": _money_text(application.fee_amount),
+        "totalAmount": _money_text(application.total_amount),
+        "approvalStatus": application.approval_status,
+        "paymentStatus": application.payment_status,
+        "paidAmount": _money_text(application.paid_amount),
+        "paidAt": application.paid_at.isoformat() if application.paid_at else None,
+        "fundLedgerId": application.fund_ledger_id,
+    }
+
+
+def _appraisal_item_info(item: FinanceAppraisalFeeApplicationItem) -> dict[str, Any]:
+    """Return a compact appraisal application item payload."""
+    return {
+        "id": item.id,
+        "applicationId": item.application_id,
+        "orderFeeItemId": item.order_fee_item_id,
+        "feeComponentCode": item.fee_component_code,
+        "feeAmount": _money_text(item.fee_amount),
+        "paymentStatus": item.payment_status,
+        "paidAt": item.paid_at.isoformat() if item.paid_at else None,
+    }
+
+
+def add_appraisal_fee_expense(
+    *,
+    order_id: int | None = None,
+    order_no: str | None = None,
+    paid_at: str,
+    appraisal_org_name: str | None = None,
+    transaction_no: str | None = None,
+    operator_id: int = DEFAULT_OPERATOR_ID,
+    dry_run: bool = True,
+) -> dict[str, Any]:
+    """Create one paid historical appraisal-fee application and expense ledger."""
+    db = SessionLocal()
+    try:
+        order = _get_order(db, order_id=order_id, order_no=order_no)
+        paid_datetime = _parse_required_datetime(paid_at, "支出时间")
+        fee_item = _appraisal_fee_item_for_order(db, order)
+        amount = _money(fee_item.amount)
+        existing_item = (
+            db.query(FinanceAppraisalFeeApplicationItem)
+            .join(FinanceAppraisalFeeApplication, FinanceAppraisalFeeApplication.id == FinanceAppraisalFeeApplicationItem.application_id)
+            .filter(
+                FinanceAppraisalFeeApplicationItem.order_fee_item_id == fee_item.id,
+                FinanceAppraisalFeeApplicationItem.is_deleted.is_(False),
+                FinanceAppraisalFeeApplication.is_deleted.is_(False),
+                FinanceAppraisalFeeApplication.payment_status == "PAID",
+            )
+            .first()
+        )
+        if existing_item is not None:
+            raise ValueError(f"订单【{order.order_no}】鉴定费费用项【{fee_item.component_code}】已有已付款支出记录")
+
+        subject = _payment_subject_snapshot_from_order(order)
+        org_name = _normalize_text(appraisal_org_name) or "历史台账鉴定费"
+        source_snapshot = {
+            "orderId": order.id,
+            "orderNo": order.order_no,
+            "orderFeeItemId": fee_item.id,
+            "feeComponentCode": fee_item.component_code,
+            "paidAt": paid_datetime.isoformat(),
+            "repairSource": "repair_legacy_fund_ledger_data.add_appraisal_fee_expense",
+        }
+        application = FinanceAppraisalFeeApplication(
+            application_no=_generate_biz_no(db, FinanceAppraisalFeeApplication, "application_no", "AF"),
+            source_type="LEGACY_REPAIR",
+            fee_type="APPRAISAL_FEE",
+            student_id=order.student_id,
+            student_name=order.customer_name,
+            student_phone=order.phone,
+            order_id=order.id,
+            order_no=order.order_no,
+            certificate_id=order.certificate_id,
+            certificate_name=order.certificate_name,
+            appraisal_org_name=org_name,
+            business_subject_id=subject["id"],
+            business_subject_name=subject["name"],
+            payee_type="APPRAISAL_ORG",
+            payee_name=org_name,
+            fee_amount=float(amount),
+            total_amount=float(amount),
+            item_count=1,
+            apply_reason="历史订单鉴定费支出补录",
+            approval_status="APPROVED",
+            payment_status="PAID",
+            paid_amount=float(amount),
+            paid_at=paid_datetime,
+            processor_id=operator_id,
+            owner_id=order.owner_id,
+            source_snapshot=source_snapshot,
+            created_by=operator_id,
+            updated_by=operator_id,
+            remark="历史订单鉴定费支出补录",
+        )
+        db.add(application)
+        db.flush()
+
+        application_item = FinanceAppraisalFeeApplicationItem(
+            application_id=application.id,
+            source_type="ORDER_FEE_ITEM",
+            order_id=order.id,
+            order_no=order.order_no,
+            student_id=order.student_id,
+            student_name_snapshot=order.customer_name,
+            phone_snapshot=order.phone,
+            product_id=order.product_id,
+            product_name_snapshot=order.product_name,
+            order_fee_item_id=fee_item.id,
+            fee_component_code=fee_item.component_code,
+            fee_amount=float(amount),
+            payout_round_no=int((fee_item.payout_count or 0) + 1),
+            appraisal_org_name=org_name,
+            validation_status="PASSED",
+            payment_status="PAID",
+            paid_at=paid_datetime,
+            source_snapshot=source_snapshot,
+            created_by=operator_id,
+            updated_by=operator_id,
+            remark="历史订单鉴定费支出明细补录",
+        )
+        db.add(application_item)
+        db.flush()
+
+        ledger = FinanceFundLedger(
+            ledger_no=_generate_biz_no(db, FinanceFundLedger, "ledger_no", "FL"),
+            direction="EXPENSE",
+            amount=float(amount),
+            occurred_at=paid_datetime,
+            biz_type="APPRAISAL_FEE_PAYMENT",
+            source_table="finance_appraisal_fee_applications",
+            source_id=application.id,
+            source_no=application.application_no,
+            counterparty_type="APPRAISAL_ORG",
+            counterparty_name=org_name,
+            student_id=order.student_id,
+            customer_id=order.customer_id,
+            order_id=order.id,
+            pay_method="LEGACY",
+            pay_channel="LEGACY",
+            transaction_no=_normalize_text(transaction_no) or f"LEGACYAPPRAISAL{application.id}",
+            match_status="MATCHED",
+            confirm_status="CONFIRMED",
+            settled_amount=float(amount),
+            unsettled_amount=0,
+            raw_payload=source_snapshot,
+            owner_id=order.owner_id,
+            created_by=operator_id,
+            updated_by=operator_id,
+            remark="历史订单鉴定费付款补录",
+        )
+        db.add(ledger)
+        db.flush()
+
+        application.fund_ledger_id = ledger.id
+        fee_item.payout_count = int(fee_item.payout_count or 0) + 1
+        fee_item.payout_status = "PAID" if int(fee_item.payout_count or 0) >= int(fee_item.payout_limit or 1) else "PARTIAL"
+        fee_item.payable_status = "PAID" if fee_item.payout_status == "PAID" else "PENDING"
+        fee_item.payable_biz_type = None
+        fee_item.payable_biz_id = None
+        fee_item.last_appraisal_application_id = application.id
+        fee_item.last_paid_at = paid_datetime
+        fee_item.updated_by = operator_id
+        db.add(application)
+        db.add(fee_item)
+        db.flush()
+
+        payload = {
+            "dry_run": dry_run,
+            "action": "add-appraisal-fee-expense",
+            "message": f"已给订单【{order.order_no}】生成鉴定费支出【{application.application_no}】和支出流水【{ledger.ledger_no}】",
+            "application": _application_info(application),
+            "application_item": _appraisal_item_info(application_item),
+            "ledger": _ledger_info(ledger),
+            "fee_item": _fee_item_info(fee_item),
+        }
+        if dry_run:
+            db.rollback()
+            payload["message"] = f"[DRY-RUN 未写库] {payload['message']}；确认无误后请追加 --execute 再执行。"
+        else:
+            db.commit()
+            payload["message"] = f"[已写库] {payload['message']}"
+        return payload
     finally:
         db.close()
 
@@ -1779,6 +2490,36 @@ def _parse_args() -> argparse.Namespace:
     deleted.add_argument("--operator-id", type=int, default=DEFAULT_OPERATOR_ID, help="Operator user ID")
     deleted.add_argument("--execute", action="store_true", help="Commit changes; omitted means dry-run")
 
+    add_ledger = subparsers.add_parser("add-order-ledger", help="Create one legacy repair income ledger for a C-order")
+    add_ledger.add_argument("--order-id", type=int, help="Order ID")
+    add_ledger.add_argument("--order-no", help="Order number")
+    add_ledger.add_argument("--amount", required=True, help="Ledger amount")
+    add_ledger.add_argument("--occurred-at", required=True, help="Ledger occurred datetime, for example 2026-07-13T10:30:00+08:00")
+    add_ledger.add_argument("--receipt-account-id", type=int, help="Required when the order has no receipt account")
+    add_ledger.add_argument("--transaction-no", help="Transaction number")
+    add_ledger.add_argument("--pay-method", default="BANK_TRANSFER", help="Pay method; defaults to BANK_TRANSFER")
+    add_ledger.add_argument("--pay-channel", default="BANK_TRANSFER", help="Pay channel; defaults to BANK_TRANSFER")
+    add_ledger.add_argument("--counterparty-name", help="Counterparty name; defaults to order customer name")
+    add_ledger.add_argument("--remark", help="Ledger and allocation remark")
+    add_ledger.add_argument("--operator-id", type=int, default=DEFAULT_OPERATOR_ID, help="Operator user ID")
+    add_ledger.add_argument("--execute", action="store_true", help="Commit changes; omitted means dry-run")
+
+    rebuild_fees = subparsers.add_parser("rebuild-order-fee-items", help="Rebuild fee item details for one C-order")
+    rebuild_fees.add_argument("--order-id", type=int, help="Order ID")
+    rebuild_fees.add_argument("--order-no", help="Order number")
+    rebuild_fees.add_argument("--training-only", action="store_true", help="Only generate one training fee item with order amount")
+    rebuild_fees.add_argument("--operator-id", type=int, default=DEFAULT_OPERATOR_ID, help="Operator user ID")
+    rebuild_fees.add_argument("--execute", action="store_true", help="Commit changes; omitted means dry-run")
+
+    appraisal_expense = subparsers.add_parser("add-appraisal-fee-expense", help="Create paid appraisal-fee application and expense ledger for one C-order")
+    appraisal_expense.add_argument("--order-id", type=int, help="Order ID")
+    appraisal_expense.add_argument("--order-no", help="Order number")
+    appraisal_expense.add_argument("--paid-at", required=True, help="Expense paid datetime, for example 2026-07-13T10:30:00+08:00")
+    appraisal_expense.add_argument("--appraisal-org-name", help="Appraisal organization name; defaults to 历史台账鉴定费")
+    appraisal_expense.add_argument("--transaction-no", help="Expense transaction number")
+    appraisal_expense.add_argument("--operator-id", type=int, default=DEFAULT_OPERATOR_ID, help="Operator user ID")
+    appraisal_expense.add_argument("--execute", action="store_true", help="Commit changes; omitted means dry-run")
+
     revenue = subparsers.add_parser("sync-revenue-amount", help="Rebuild one order's revenue amount from income ledgers")
     revenue.add_argument("--order-id", type=int, help="Order ID")
     revenue.add_argument("--order-no", help="Order number")
@@ -1853,6 +2594,39 @@ def main() -> None:
         result = delete_ledger(
             ledger_id=args.ledger_id,
             ledger_no=args.ledger_no,
+            operator_id=args.operator_id,
+            dry_run=not args.execute,
+        )
+    elif args.action == "add-order-ledger":
+        result = add_order_ledger(
+            order_id=args.order_id,
+            order_no=args.order_no,
+            amount=args.amount,
+            occurred_at=args.occurred_at,
+            receipt_account_id=args.receipt_account_id,
+            transaction_no=args.transaction_no,
+            pay_method=args.pay_method,
+            pay_channel=args.pay_channel,
+            counterparty_name=args.counterparty_name,
+            remark=args.remark,
+            operator_id=args.operator_id,
+            dry_run=not args.execute,
+        )
+    elif args.action == "rebuild-order-fee-items":
+        result = rebuild_order_fee_items(
+            order_id=args.order_id,
+            order_no=args.order_no,
+            training_only=args.training_only,
+            operator_id=args.operator_id,
+            dry_run=not args.execute,
+        )
+    elif args.action == "add-appraisal-fee-expense":
+        result = add_appraisal_fee_expense(
+            order_id=args.order_id,
+            order_no=args.order_no,
+            paid_at=args.paid_at,
+            appraisal_org_name=args.appraisal_org_name,
+            transaction_no=args.transaction_no,
             operator_id=args.operator_id,
             dry_run=not args.execute,
         )

@@ -100,7 +100,6 @@ function validateTaxNoFormat(value?: string) {
 
 function validateInvoiceInfoComplete(
   info: InvoiceInfoValues,
-  options?: { skipPersonIdNo?: boolean },
 ) {
   if (!info.invoiceTitle?.trim()) {
     return "请填写发票抬头";
@@ -113,13 +112,6 @@ function validateInvoiceInfoComplete(
   }
   const invoiceType = String(info.invoiceType).toUpperCase();
   const titleType = String(info.titleType).toUpperCase();
-  if (
-    titleType === "PERSONAL" &&
-    !options?.skipPersonIdNo &&
-    !info.personIdNo?.trim()
-  ) {
-    return "个人抬头必须填写身份证号";
-  }
   if (titleType === "ENTERPRISE" && !info.taxNo?.trim()) {
     return "企业抬头必须填写纳税识别号";
   }
@@ -821,9 +813,7 @@ function InvoiceApprovalSubmitDrawer({
           }
         }
         if (!isIndependentMode) {
-          const invalidMessage = validateInvoiceInfoComplete(values, {
-            skipPersonIdNo: isUnifiedBatchMode,
-          });
+          const invalidMessage = validateInvoiceInfoComplete(values);
           if (invalidMessage) {
             messageApi.warning(invalidMessage);
             return;
@@ -1079,7 +1069,6 @@ function InvoiceApprovalSubmitDrawer({
                       preserve={false}
                       className={isBatchOrderMode ? "xl:col-span-2" : undefined}
                       rules={[
-                        { required: true, message: "请输入身份证号" },
                         { max: 64, message: "身份证号不能超过 64 个字符" },
                       ]}
                     >

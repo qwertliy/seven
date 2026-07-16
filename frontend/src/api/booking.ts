@@ -1,6 +1,6 @@
 import { apiClient } from "./client";
 import type { OperationLogListResponse } from "./operationLogs";
-import type { FileAsset } from "./storage";
+import { sanitizeFileAssetsForSubmit, type FileAsset } from "./storage";
 import type { StudentListItem, StudentStatus } from "./students";
 
 type ApiResponse<T> = {
@@ -92,8 +92,11 @@ export type TeachingPlanStudent = {
   studentId: number;
   studentName: string;
   phone?: string;
+  idCardNo?: string;
   studentNo?: string;
   productName?: string;
+  classId?: number;
+  className?: string;
   academicTeacherId?: number;
   academicTeacherName?: string;
   attendanceStatus: TeachingPlanStudentAttendanceStatus;
@@ -761,7 +764,7 @@ export async function updateTeachingPlanStudentAttendance(
 export async function saveTeachingPlanPaperSheet(id: number, paperSignSheetFiles: FileAsset[]) {
   const response = await apiClient.put<ApiResponse<EducationScheduleItem>>(
     `/api/admin/education/teaching-plans/${id}/paper-sign-sheet`,
-    { paperSignSheetFiles },
+    { paperSignSheetFiles: sanitizeFileAssetsForSubmit(paperSignSheetFiles) },
   );
   return response.data.data;
 }

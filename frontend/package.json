@@ -26,6 +26,7 @@
     "bootstrap": "^5.3.8",
     "bootstrap-icons": "^1.13.1",
     "china-division": "^2.7.0",
+    "html2pdf.js": "^0.14.0",
     "pinyin-pro": "^3.28.1",
     "postcss": "^8.5.10",
     "radix-ui": "^1.4.3",

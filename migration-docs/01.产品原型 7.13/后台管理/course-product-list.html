@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>产品套餐</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .sku-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 12px; background: #f3f4f6; color: #4b5563; font-size: 12px; margin: 2px 4px 2px 0; }
+        .sku-chip.online { background: #dbeafe; color: #2563eb; }
+        .sku-chip.cert { background: #fef3c7; color: #d97706; }
+        .sku-chip.offline { background: #dcfce7; color: #16a34a; }
+        .sku-chip.exam { background: #ede9fe; color: #7c3aed; }
+        .flow-card { background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); padding: 16px; margin-bottom: 16px; }
+        .flow-steps { display: flex; align-items: center; gap: 8px; overflow-x: auto; }
+        .flow-step { min-width: 124px; padding: 10px 12px; border-radius: 8px; background: #f8fafc; border: 1px solid #eef2f7; }
+        .flow-step-title { font-size: 13px; font-weight: 600; color: #1a1f36; }
+        .flow-step-desc { font-size: 12px; color: #666; margin-top: 3px; }
+        .product-name { font-weight: 600; color: #1a1f36; }
+        .product-sub { font-size: 12px; color: #666; margin-top: 3px; }
+        .modal-content { max-width: 760px; }
+    </style>
+</head>
+<body style="background: #f5f7fa; padding: 16px;">
+    <div class="page-header">
+        <div class="page-title">产品套餐</div>
+        <div class="page-actions">
+            <button class="btn btn-secondary"><i class="bi bi-download"></i> 导出</button>
+            <button class="btn btn-primary" onclick="openModal('productModal')"><i class="bi bi-plus-lg"></i> 新增产品</button>
+        </div>
+    </div>
+
+    <div class="stats-row">
+        <div class="stat-card">
+            <div class="stat-value">18</div>
+            <div class="stat-label">产品总数</div>
+            <div class="stat-change up">本周新增 3 个</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">12</div>
+            <div class="stat-label">已上架</div>
+            <div class="stat-change up">转化产品 8 个</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">42</div>
+            <div class="stat-label">可用 SKU</div>
+            <div class="stat-change">证书服务 14 个</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">6</div>
+            <div class="stat-label">待完善交付规则</div>
+            <div class="stat-change down">需产品确认</div>
+        </div>
+    </div>
+
+    <div class="flow-card">
+        <div style="font-size: 14px; font-weight: 600; margin-bottom: 12px;">产品配置流程</div>
+        <div class="flow-steps">
+            <div class="flow-step">
+                <div class="flow-step-title"><i class="bi bi-award" style="color:#4A90E2;"></i> 证书</div>
+                <div class="flow-step-desc">消防设施操作员</div>
+            </div>
+            <i class="bi bi-chevron-right" style="color:#bbb;"></i>
+            <div class="flow-step">
+                <div class="flow-step-title"><i class="bi bi-box-seam" style="color:#4A90E2;"></i> SKU</div>
+                <div class="flow-step-desc">资料、课程、题库、实操</div>
+            </div>
+            <i class="bi bi-chevron-right" style="color:#bbb;"></i>
+            <div class="flow-step">
+                <div class="flow-step-title"><i class="bi bi-tags" style="color:#4A90E2;"></i> 产品</div>
+                <div class="flow-step-desc">基础班、冲刺班、专班</div>
+            </div>
+            <i class="bi bi-chevron-right" style="color:#bbb;"></i>
+            <div class="flow-step">
+                <div class="flow-step-title"><i class="bi bi-receipt" style="color:#4A90E2;"></i> 订单</div>
+                <div class="flow-step-desc">支付后固化权益快照</div>
+            </div>
+            <i class="bi bi-chevron-right" style="color:#bbb;"></i>
+            <div class="flow-step">
+                <div class="flow-step-title"><i class="bi bi-truck" style="color:#4A90E2;"></i> 交付</div>
+                <div class="flow-step-desc">按 SKU 品类生成任务</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="filter-card">
+        <div class="filter-row">
+            <div class="filter-item">
+                <div class="filter-label">关键词</div>
+                <input type="text" class="filter-input" placeholder="产品名称/SKU">
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">证书</div>
+                <select class="filter-select">
+                    <option>全部证书</option>
+                    <option>消防设施操作员</option>
+                    <option>应急救援员</option>
+                    <option>注册安全工程师</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">产品类型</div>
+                <select class="filter-select">
+                    <option>全部类型</option>
+                    <option>标准班型</option>
+                    <option>单项服务</option>
+                    <option>企业专班</option>
+                    <option>组合产品</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">销售渠道</div>
+                <select class="filter-select">
+                    <option>全部渠道</option>
+                    <option>ToC</option>
+                    <option>ToB</option>
+                    <option>P端企业</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">状态</div>
+                <select class="filter-select">
+                    <option>全部状态</option>
+                    <option>已上架</option>
+                    <option>草稿</option>
+                    <option>已下架</option>
+                </select>
+            </div>
+            <div class="filter-item" style="flex-direction: row; gap: 8px; align-items: flex-end;">
+                <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                <button class="btn btn-secondary">重置</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="data-card">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th style="width: 38px;"><input type="checkbox" class="checkbox"></th>
+                    <th style="width: 220px;">产品名称</th>
+                    <th style="width: 120px;">证书/方向</th>
+                    <th style="width: 100px;">产品类型</th>
+                    <th>SKU组合</th>
+                    <th style="width: 110px;">售价</th>
+                    <th style="width: 150px;">交付摘要</th>
+                    <th style="width: 90px;">状态</th>
+                    <th style="width: 160px;">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>
+                        <a class="link product-name" href="course-product-detail.html?id=P001">消防设施操作员基础班</a>
+                        <div class="product-sub">P001 · ToC 标准产品</div>
+                    </td>
+                    <td>消防设施操作员</td>
+                    <td><span class="status-tag status-info">标准班型</span></td>
+                    <td>
+                        <span class="sku-chip cert">资料收集</span>
+                        <span class="sku-chip cert">报名服务</span>
+                        <span class="sku-chip online">视频课</span>
+                        <span class="sku-chip online">基础题库</span>
+                        <span class="sku-chip offline">实操2次</span>
+                    </td>
+                    <td style="color:#16a34a; font-weight:600;">¥3,000</td>
+                    <td>开通课程 · 生成约课权益</td>
+                    <td><span class="status-tag status-success">已上架</span></td>
+                    <td>
+                        <button class="action-btn action-btn-primary" onclick="location.href='course-product-detail.html?id=P001'">配置</button>
+                        <button class="action-btn action-btn-secondary" onclick="openModal('previewModal')">预览</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>
+                        <a class="link product-name" href="course-product-detail.html?id=P002">消防设施操作员冲刺班</a>
+                        <div class="product-sub">P002 · 考前冲刺</div>
+                    </td>
+                    <td>消防设施操作员</td>
+                    <td><span class="status-tag status-info">标准班型</span></td>
+                    <td>
+                        <span class="sku-chip online">视频课</span>
+                        <span class="sku-chip online">基础题库</span>
+                        <span class="sku-chip exam">冲刺题库</span>
+                        <span class="sku-chip offline">实操不限次</span>
+                        <span class="sku-chip exam">模拟考</span>
+                    </td>
+                    <td style="color:#16a34a; font-weight:600;">¥4,800</td>
+                    <td>考前10天开通冲刺题</td>
+                    <td><span class="status-tag status-success">已上架</span></td>
+                    <td>
+                        <button class="action-btn action-btn-primary" onclick="location.href='course-product-detail.html?id=P002'">配置</button>
+                        <button class="action-btn action-btn-secondary" onclick="openModal('previewModal')">预览</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>
+                        <a class="link product-name" href="course-product-detail.html?id=P003">消防设施操作员强化班</a>
+                        <div class="product-sub">P003 · 专属老师带班</div>
+                    </td>
+                    <td>消防设施操作员</td>
+                    <td><span class="status-tag status-info">标准班型</span></td>
+                    <td>
+                        <span class="sku-chip online">视频课</span>
+                        <span class="sku-chip exam">冲刺题库</span>
+                        <span class="sku-chip offline">实操不限次</span>
+                        <span class="sku-chip offline">专属老师</span>
+                        <span class="sku-chip exam">模拟考</span>
+                    </td>
+                    <td style="color:#16a34a; font-weight:600;">¥5,800</td>
+                    <td>独立老师 · 周期约课</td>
+                    <td><span class="status-tag status-warning">草稿</span></td>
+                    <td>
+                        <button class="action-btn action-btn-primary" onclick="location.href='course-product-detail.html?id=P003'">配置</button>
+                        <button class="action-btn action-btn-success">上架</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>
+                        <a class="link product-name" href="course-product-detail.html?id=P004">应急救援员初级基础班</a>
+                        <div class="product-sub">P004 · 单证书基础产品</div>
+                    </td>
+                    <td>应急救援员</td>
+                    <td><span class="status-tag status-info">标准班型</span></td>
+                    <td>
+                        <span class="sku-chip cert">资料收集</span>
+                        <span class="sku-chip cert">报名服务</span>
+                        <span class="sku-chip online">视频课</span>
+                        <span class="sku-chip online">基础题库</span>
+                        <span class="sku-chip offline">线下实操</span>
+                    </td>
+                    <td style="color:#16a34a; font-weight:600;">¥2,600</td>
+                    <td>资料报名 · 课程开通</td>
+                    <td><span class="status-tag status-success">已上架</span></td>
+                    <td>
+                        <button class="action-btn action-btn-primary" onclick="location.href='course-product-detail.html?id=P004'">配置</button>
+                        <button class="action-btn action-btn-secondary">下架</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>
+                        <a class="link product-name" href="course-product-detail.html?id=P005">国网消防专班</a>
+                        <div class="product-sub">P005 · P端企业定制</div>
+                    </td>
+                    <td>消防设施操作员</td>
+                    <td><span class="status-tag status-warning">企业专班</span></td>
+                    <td>
+                        <span class="sku-chip cert">批量资料</span>
+                        <span class="sku-chip online">视频课</span>
+                        <span class="sku-chip offline">企业排课</span>
+                        <span class="sku-chip offline">专属老师</span>
+                    </td>
+                    <td style="color:#16a34a; font-weight:600;">协议价</td>
+                    <td>企业排班 · 批量交付</td>
+                    <td><span class="status-tag status-warning">草稿</span></td>
+                    <td>
+                        <button class="action-btn action-btn-primary" onclick="location.href='course-product-detail.html?id=P005'">配置</button>
+                        <button class="action-btn action-btn-secondary">复制</button>
+                    </td>
+                </tr>
+                <tr>
+                    <td><input type="checkbox" class="checkbox"></td>
+                    <td>
+                        <a class="link product-name" href="course-product-detail.html?id=P006">消操报名服务</a>
+                        <div class="product-sub">P006 · 单项服务</div>
+                    </td>
+                    <td>消防设施操作员</td>
+                    <td><span class="status-tag status-default">单项服务</span></td>
+                    <td><span class="sku-chip cert">报名服务</span></td>
+                    <td style="color:#16a34a; font-weight:600;">¥200</td>
+                    <td>生成报名处理任务</td>
+                    <td><span class="status-tag status-success">已上架</span></td>
+                    <td>
+                        <button class="action-btn action-btn-primary" onclick="location.href='course-product-detail.html?id=P006'">配置</button>
+                        <button class="action-btn action-btn-secondary">下架</button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+        <div class="pagination-area">
+            <div class="pagination-info">
+                <span>共 18 条记录</span>
+                <select class="page-size-select">
+                    <option>每页20条</option>
+                    <option>每页50条</option>
+                </select>
+            </div>
+            <div class="pagination-btns">
+                <button class="page-btn" disabled>上一页</button>
+                <button class="page-btn active">1</button>
+                <button class="page-btn">下一页</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="productModal" class="modal-overlay" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title">新增产品</div>
+                <button class="modal-close" onclick="closeModal('productModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            <label class="form-label">产品名称 <span class="required">*</span></label>
+                            <input class="form-control" value="消防设施操作员冲刺班">
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            <label class="form-label">产品类型</label>
+                            <select class="form-control">
+                                <option>标准班型</option>
+                                <option>单项服务</option>
+                                <option>企业专班</option>
+                                <option>组合产品</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            <label class="form-label">主证书</label>
+                            <select class="form-control">
+                                <option>消防设施操作员</option>
+                                <option>应急救援员</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            <label class="form-label">销售价</label>
+                            <input class="form-control" value="4800">
+                        </div>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">默认 SKU 组合</label>
+                    <div style="border:1px solid #e5e7eb; border-radius:8px; padding:12px; background:#f8fafc;">
+                        <span class="sku-chip online">视频课</span>
+                        <span class="sku-chip online">基础题库</span>
+                        <span class="sku-chip exam">冲刺题库</span>
+                        <span class="sku-chip offline">实操不限次</span>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('productModal')">取消</button>
+                <button class="btn btn-primary" onclick="location.href='course-product-detail.html?new=1'">继续配置</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="previewModal" class="modal-overlay" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title">交付清单预览</div>
+                <button class="modal-close" onclick="closeModal('previewModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="detail-grid" style="grid-template-columns: repeat(3, 1fr); margin-bottom: 16px;">
+                    <div class="detail-item">
+                        <div class="detail-item-label">购买产品</div>
+                        <div class="detail-item-value">消防设施操作员冲刺班</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-item-label">生成交付项</div>
+                        <div class="detail-item-value">5 项</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="detail-item-label">订单快照</div>
+                        <div class="detail-item-value">产品 + SKU</div>
+                    </div>
+                </div>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>交付项</th>
+                            <th>品类</th>
+                            <th>触发规则</th>
+                            <th>学员端展示</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>线上视频课</td>
+                            <td>线上课</td>
+                            <td>支付成功立即开通</td>
+                            <td><span class="status-tag status-success">已开通</span></td>
+                        </tr>
+                        <tr>
+                            <td>冲刺题库</td>
+                            <td>题库</td>
+                            <td>考前10天自动开通</td>
+                            <td><span class="status-tag status-warning">待开通</span></td>
+                        </tr>
+                        <tr>
+                            <td>线下实操约课</td>
+                            <td>线下课</td>
+                            <td>按周期不限次预约</td>
+                            <td><span class="status-tag status-info">可预约</span></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('previewModal')">关闭</button>
+                <button class="btn btn-primary" onclick="location.href='course-delivery-list.html'">查看交付服务</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function openModal(id) {
+            document.getElementById(id).style.display = 'flex';
+        }
+        function closeModal(id) {
+            document.getElementById(id).style.display = 'none';
+        }
+    </script>
+</body>
+</html>

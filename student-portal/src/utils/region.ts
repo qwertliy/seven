@@ -37,6 +37,19 @@ function buildOptions(nodes: RegionNode[]): RegionOption[] {
 
 export const regionOptions = buildOptions(regionTree as RegionNode[]);
 
+function findByName(options: RegionOption[] | undefined, name?: unknown) {
+  const text = String(name || "").trim();
+  if (!text || !options?.length) return null;
+  return options.find((item) => item.label === text) || null;
+}
+
+function normalizeNamedRegionCodes(record: Record<string, unknown>): RegionCodePath {
+  const province = findByName(regionOptions, record.province);
+  const city = findByName(province?.children, record.city);
+  const district = findByName(city?.children, record.district);
+  return [province?.value, city?.value, district?.value].filter((item): item is string => Boolean(item));
+}
+
 /** Normalize persisted region data into a cascader code path. */
 export function normalizeRegionCodes(value?: unknown): RegionCodePath {
   if (!value) return [];
@@ -45,6 +58,7 @@ export function normalizeRegionCodes(value?: unknown): RegionCodePath {
     const record = value as Record<string, unknown>;
     if (Array.isArray(record.codes)) return normalizeRegionCodes(record.codes);
     if (Array.isArray(record.value)) return normalizeRegionCodes(record.value);
+    return normalizeNamedRegionCodes(record);
   }
   return [];
 }

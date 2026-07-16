@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>项目利润</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <link href="css/finance.css" rel="stylesheet">
+    <style>
+        .profit-layout { display:grid; grid-template-columns:1.7fr 1fr; gap:16px; }
+        .waterfall { display:flex; align-items:flex-end; gap:14px; height:220px; padding:16px 8px; }
+        .wf-item { flex:1; display:flex; flex-direction:column; align-items:center; gap:8px; }
+        .wf-bar { width:100%; border-radius:6px 6px 0 0; min-height:24px; }
+        .wf-label { font-size:12px; color:#64748b; text-align:center; }
+        .wf-value { font-size:12px; font-weight:700; }
+        @media (max-width:1180px){ .profit-layout{grid-template-columns:1fr;} }
+    </style>
+</head>
+<body style="padding:16px;">
+    <div class="page-header">
+        <div>
+            <div class="page-title">项目利润</div>
+            <div class="page-subtitle">按项目、合同、校区、工种分析实收、确收、开票、应收、成本和毛利</div>
+        </div>
+        <div class="page-actions">
+            <button class="btn btn-secondary" onclick="go('report.html')"><i class="bi bi-bar-chart"></i> 数据报表</button>
+            <button class="btn btn-secondary" onclick="financeAction('export')"><i class="bi bi-download"></i> 导出</button>
+        </div>
+    </div>
+
+    <div class="stats-row">
+        <div class="stat-card"><div class="stat-value">¥1,860,000</div><div class="stat-label">项目实收</div></div>
+        <div class="stat-card"><div class="stat-value">¥1,260,000</div><div class="stat-label">已确收收入</div></div>
+        <div class="stat-card"><div class="stat-value">¥426,000</div><div class="stat-label">已确认成本</div></div>
+        <div class="stat-card"><div class="stat-value">66.2%</div><div class="stat-label">项目毛利率</div></div>
+    </div>
+
+    <div class="filter-card">
+        <div class="filter-row">
+            <div class="filter-item"><div class="filter-label">项目/合同</div><input class="filter-input" placeholder="项目名称/合同号/企业"></div>
+            <div class="filter-item"><div class="filter-label">校区</div><select class="filter-select"><option>全部校区</option><option>重庆校区</option><option>成都校区</option></select></div>
+            <div class="filter-item"><div class="filter-label">工种</div><select class="filter-select"><option>全部工种</option><option>消防设施操作员</option><option>应急救援员</option></select></div>
+            <div class="filter-item"><div class="filter-label">期间</div><input type="month" class="filter-input" value="2026-05"></div>
+            <div class="filter-item" style="flex-direction:row;gap:8px;align-items:flex-end;"><button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button><button class="btn btn-secondary">重置</button></div>
+        </div>
+    </div>
+
+    <div class="profit-layout">
+        <div>
+            <div class="detail-card">
+                <div class="detail-header"><div class="detail-title">利润桥</div><span class="status-tag status-info">确收口径</span></div>
+                <div class="detail-body">
+                    <div class="waterfall">
+                        <div class="wf-item"><div class="wf-value amount-positive">¥1,260k</div><div class="wf-bar" style="height:180px;background:#10b981;"></div><div class="wf-label">确收收入</div></div>
+                        <div class="wf-item"><div class="wf-value amount-danger">-¥186k</div><div class="wf-bar" style="height:70px;background:#ef4444;"></div><div class="wf-label">鉴定/外培</div></div>
+                        <div class="wf-item"><div class="wf-value amount-danger">-¥128k</div><div class="wf-bar" style="height:48px;background:#f97316;"></div><div class="wf-label">场地/师资</div></div>
+                        <div class="wf-item"><div class="wf-value amount-danger">-¥112k</div><div class="wf-bar" style="height:42px;background:#f59e0b;"></div><div class="wf-label">项目杂费</div></div>
+                        <div class="wf-item"><div class="wf-value amount-positive">¥834k</div><div class="wf-bar" style="height:128px;background:#2563eb;"></div><div class="wf-label">项目毛利</div></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="data-card">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>项目/合同</th>
+                            <th>企业</th>
+                            <th>实收</th>
+                            <th>确收</th>
+                            <th>应收</th>
+                            <th>开票</th>
+                            <th>成本</th>
+                            <th>毛利率</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><a class="object-link" onclick="go('b-project-detail.html')">PX-2026-018 消防培训项目</a></td>
+                            <td>重庆XX物业有限公司</td>
+                            <td class="money-cell amount-positive">¥580,000</td>
+                            <td class="money-cell">¥398,000</td>
+                            <td class="money-cell amount-warning">¥145,000</td>
+                            <td class="money-cell">¥145,000</td>
+                            <td class="money-cell amount-danger">¥126,600</td>
+                            <td><span class="status-tag status-success">68.2%</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="financeAction('profit-detail')">详情</button></td>
+                        </tr>
+                        <tr>
+                            <td><a class="object-link" onclick="go('b-project-detail.html')">PX-2026-012 企业专班</a></td>
+                            <td>重庆安信物业</td>
+                            <td class="money-cell amount-positive">¥360,000</td>
+                            <td class="money-cell">¥240,000</td>
+                            <td class="money-cell amount-warning">¥100,000</td>
+                            <td class="money-cell">¥180,000</td>
+                            <td class="money-cell amount-danger">¥92,400</td>
+                            <td><span class="status-tag status-success">61.5%</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="financeAction('profit-detail')">详情</button></td>
+                        </tr>
+                        <tr>
+                            <td><a class="object-link" onclick="go('b-project-detail.html')">PX-2026-006 外培项目</a></td>
+                            <td>某保安服务公司</td>
+                            <td class="money-cell amount-positive">¥220,000</td>
+                            <td class="money-cell">¥188,000</td>
+                            <td class="money-cell">¥0</td>
+                            <td class="money-cell">¥220,000</td>
+                            <td class="money-cell amount-danger">¥98,000</td>
+                            <td><span class="status-tag status-warning">47.9%</span></td>
+                            <td><button class="btn btn-sm btn-secondary" onclick="financeAction('profit-detail')">详情</button></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div>
+            <div class="workbench-card" style="margin-bottom:16px;">
+                <div class="workbench-title">口径说明</div>
+                <div class="rule-source">
+                    <div><strong>实收：</strong>收款流水已确认金额。</div>
+                    <div><strong>确收：</strong>按规则确认收入，不含代收代付。</div>
+                    <div><strong>应收：</strong>合同/订单已生成但未回款金额。</div>
+                    <div><strong>成本：</strong>供应链结算确认金额和人工成本调整。</div>
+                    <div><strong>毛利：</strong>确收收入 - 已确认成本。</div>
+                </div>
+            </div>
+            <div class="workbench-card" style="margin-bottom:16px;">
+                <div class="workbench-title">成本分摊队列</div>
+                <div class="todo-item"><div class="todo-icon" style="background:#fef3c7;color:#d97706;"><i class="bi bi-diagram-3"></i></div><div class="todo-main"><div class="todo-title">3 个项目成本待分摊</div><div class="todo-desc">场地费用缺少批次归属</div></div><button class="btn btn-sm btn-primary" onclick="financeAction('profit-allocation')">处理</button></div>
+                <div class="todo-item"><div class="todo-icon" style="background:#fee2e2;color:#dc2626;"><i class="bi bi-exclamation-triangle"></i></div><div class="todo-main"><div class="todo-title">1 个项目毛利异常</div><div class="todo-desc">成本率高于 60%</div></div><button class="btn btn-sm btn-secondary" onclick="financeAction('profit-detail')">查看</button></div>
+            </div>
+            <div class="workbench-card">
+                <div class="workbench-title">关联入口</div>
+                <div class="d-grid gap-2">
+                    <button class="btn btn-secondary" onclick="go('supply-settlement-list.html')"><i class="bi bi-receipt-cutoff"></i> 供应商结算</button>
+                    <button class="btn btn-secondary" onclick="go('fin-receivables.html')"><i class="bi bi-hourglass-split"></i> 应收账款</button>
+                    <button class="btn btn-secondary" onclick="go('fin-revenue-confirmation.html')"><i class="bi bi-check2-circle"></i> 收入确认</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>function go(page){ location.href = page; }</script>
+    <script src="js/finance-prototype.js"></script>
+</body>
+</html>

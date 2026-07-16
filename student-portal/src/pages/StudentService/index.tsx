@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import { Text, View } from "@tarojs/components";
-import Taro from "@tarojs/taro";
 import AppPage from "@/components/AppPage";
 import StudentTabBar from "@/components/StudentTabBar";
 import Toast from "@/components/Toast";
@@ -25,7 +24,7 @@ const filters: Array<{ key: ServiceFilter; label: string }> = [
   { key: "ALL", label: "全部" },
   { key: "ACTIVE", label: "进行中" },
   { key: "COMPLETED", label: "已完成" },
-  { key: "INACTIVE", label: "取消/过期" },
+  { key: "INACTIVE", label: "已结束" },
 ];
 
 const rightIconMap: Record<string, string> = {
@@ -91,6 +90,10 @@ function getBookingRightDisplay(rights: StudentBookingRightsSummary | null, fall
   const remaining = Math.max(0, Number(rights.remainingCount || 0));
   const percent = total ? Math.round((remaining / total) * 100) : 0;
   return { value: `剩 ${remaining} / ${total} 次`, percent: Math.max(0, Math.min(100, percent)) };
+}
+
+function findRightSummary(service: StudentServiceItem, code: string, fallback: string) {
+  return service.rights.find((right) => right.code === code)?.summary || fallback;
 }
 
 /** Render current student's service list and detail modal. */
@@ -202,8 +205,8 @@ function StudentServicePage() {
       <Toast message={toast} />
       <View className="service-shell">
         <View className="service-hero">
-          <Text className="service-eyebrow">我的服务</Text>
-          <Text className="service-title">{payload?.displayName || "学员"} 的报名服务</Text>
+          <Text className="service-title">我的服务</Text>
+          <Text className="service-desc">查看每项已购服务的权益、进度与学习结果</Text>
           <View className="service-stat-row">
             <View className="service-stat">
               <Text className="service-stat-value">{payload?.stats.total || 0}</Text>
@@ -238,48 +241,52 @@ function StudentServicePage() {
             </View>
           ) : null}
 
-          {services.map((service) => (
-            <View key={service.id} className={`service-card ${getStatusTone(service.statusCode)}`}>
-              <View className="service-card-top">
-                <View className="service-card-head-main">
-                  <Text className="service-card-title">{service.serviceName}</Text>
-                  <View className="service-card-subline">
-                    {service.classTag ? <Text className="service-card-tag">{service.classTag}</Text> : null}
-                    <Text className="service-card-meta">{formatServiceExpireText(service.expireAt)}</Text>
-                  </View>
-                </View>
-                <Text className={`service-status ${getStatusTone(service.statusCode)}`}>{service.statusText}</Text>
-              </View>
-
-              <View className="service-rights">
-                {service.rights.map((right) => (
-                  <View
-                    key={right.code}
-                    className={`service-right-tag ${right.enabled ? "enabled" : "disabled"}`}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      if (right.enabled) goAction(service, right.code);
-                      else showToast("当前服务暂不可操作");
-                    }}
-                  >
-                    <Text className={`iconfont ${rightIconMap[right.code] || "icon-fuwu"} service-right-tag-icon`} />
-                    <View className="service-right-tag-body">
-                      <Text className="service-right-tag-title">{right.title}</Text>
-                      <Text className="service-right-tag-sub">{right.summary || "去查看"}</Text>
+          {services.map((service) => {
+            const courseSummary = findRightSummary(service, "COURSE", "课程待更新");
+            const bookingSummary = findRightSummary(service, "BOOKING", "约课待更新");
+            const quizSummary = findRightSummary(service, "QUIZ", "题库待更新");
+            const progressSummary = service.materialStatus || service.statusText || "进度待更新";
+            return (
+              <View key={service.id} className={`service-card ${getStatusTone(service.statusCode)}`}>
+                <View className="service-card-top">
+                  <View className="service-card-head-main">
+                    <Text className="service-card-title">{service.serviceName}</Text>
+                    <View className="service-card-subline">
+                      {service.classTag ? <Text className="service-card-tag">{service.classTag}</Text> : null}
+                      <Text className="service-card-meta">{formatServiceExpireText(service.expireAt)}</Text>
                     </View>
-                    <Text className="service-right-tag-arrow">›</Text>
                   </View>
-                ))}
-              </View>
+                  <Text className={`service-status ${getStatusTone(service.statusCode)}`}>{service.statusText}</Text>
+                </View>
 
-              <View className="service-card-footer">
-                <View className="service-card-link" onClick={() => openServiceDetail(service)}>
-                  <Text className="service-card-link-text">查看服务详情</Text>
-                  <Text className="service-card-link-arrow">›</Text>
+                <View className="service-summary-grid">
+                  <View className="service-summary-cell">
+                    <Text className="service-summary-label">课程</Text>
+                    <Text className="service-summary-value">{courseSummary}</Text>
+                  </View>
+                  <View className="service-summary-cell">
+                    <Text className="service-summary-label">约课</Text>
+                    <Text className="service-summary-value">{bookingSummary}</Text>
+                  </View>
+                  <View className="service-summary-cell">
+                    <Text className="service-summary-label">题库</Text>
+                    <Text className="service-summary-value">{quizSummary}</Text>
+                  </View>
+                  <View className="service-summary-cell">
+                    <Text className="service-summary-label">进度</Text>
+                    <Text className="service-summary-value">{progressSummary}</Text>
+                  </View>
+                </View>
+
+                <View className="service-card-footer">
+                  <View className="service-card-link" onClick={() => openServiceDetail(service)}>
+                    <Text className="service-card-link-text">查看服务详情</Text>
+                    <Text className="service-card-link-arrow">›</Text>
+                  </View>
                 </View>
               </View>
-            </View>
-          ))}
+            );
+          })}
         </View>
 
         {selected ? (

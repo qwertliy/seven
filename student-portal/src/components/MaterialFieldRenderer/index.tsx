@@ -1,6 +1,7 @@
 import { Input, Picker, Switch, Text, View } from "@tarojs/components";
 import MaterialTextareaField from "@/components/MaterialTextareaField";
 import MaterialUploadField from "@/components/MaterialUploadField";
+import RegionPicker from "@/components/RegionPicker";
 import { formatDate } from "@/utils/date";
 import { formatRegion } from "@/utils/region";
 import type { FileAsset, MaterialField, MaterialValue } from "@/types/material";
@@ -62,21 +63,6 @@ function toSelectedValues(value: MaterialValue) {
 function selectIndex(options: FieldOption[], value: MaterialValue) {
   const index = options.findIndex((item) => item.value === stringValue(value));
   return index >= 0 ? index : 0;
-}
-
-function regionValue(value: MaterialValue): string[] {
-  const text = addressText(value);
-  return text ? text.split(" / ").filter(Boolean).slice(0, 3) : [];
-}
-
-function regionPayload(names: string[]) {
-  return {
-    codes: [],
-    province: names[0] || "",
-    city: names[1] || "",
-    district: names[2] || "",
-    detail: names.filter(Boolean).join(" / "),
-  };
 }
 
 type MobileInputFieldProps = {
@@ -206,17 +192,13 @@ function MaterialFieldRenderer({ field, value, disabled = false, onChange, onBus
 
   if (field.fieldType === "ADDRESS") {
     return (
-      <Picker
-        mode="region"
-        value={regionValue(value)}
+      <RegionPicker
+        value={value}
+        placeholder={addressText(value) || placeholder}
         disabled={disabled}
-        onChange={(event) => onChange(regionPayload(event.detail.value.map(String)))}
-      >
-        <View className={`material-picker-trigger ${disabled ? "disabled" : ""}`}>
-          <Text className={addressText(value) ? "" : "placeholder"}>{addressText(value) || placeholder}</Text>
-          <Text className="picker-arrow">›</Text>
-        </View>
-      </Picker>
+        className="material-region-picker"
+        onChange={(nextValue) => onChange(nextValue)}
+      />
     );
   }
 

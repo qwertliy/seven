@@ -76,6 +76,18 @@ PROJECT_STAGE_OPTIONS = [
     {"code": "terminated", "label": "已终止"},
 ]
 
+APPROVAL_ACTION_LABELS = {
+    "SUBMIT": "提交审批",
+    "AUTO_SUBMIT": "自动提交审批",
+    "AUTO_APPROVE": "自动通过",
+    "APPROVE": "审批通过",
+    "REJECT": "审批驳回",
+    "TRANSFER": "审批转交",
+    "CANCEL": "撤回审批",
+    "SYNC_FEISHU": "同步飞书",
+    "SYNC_FEISHU_FAILED": "同步飞书失败",
+}
+
 BIDDING_STATUS_OPTIONS = [
     {"code": "PENDING", "label": "准备中"},
     {"code": "SUBMITTED", "label": "已投标"},
@@ -2029,6 +2041,7 @@ def get_contract_detail(db: Session, contract_id: int, current_user: UnifiedUser
                 "submittedAt": approval.submitted_at,
                 "finishedAt": approval.finished_at,
                 "latestAction": approval.latest_action,
+                "latestActionLabel": APPROVAL_ACTION_LABELS.get(approval.latest_action or ""),
                 "latestActionAt": approval.latest_action_at,
                 "createdAt": _serialize_timestamp(approval.created_at),
             }

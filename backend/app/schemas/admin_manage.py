@@ -141,6 +141,10 @@ class FinanceInvoiceOnlineRedFlushRequest(BaseModel):
     reason: str = Field(default="财务手动发起线上红冲", min_length=1, max_length=1000)
 
 
+class FinanceMyInvoiceReissueRequest(FinanceInvoiceApprovalSubmitBaseRequest):
+    reason: str = Field(default="用户申请发票重开", min_length=1, max_length=1000)
+
+
 class FinanceInvoiceVoidRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=1000)
     files: list[dict] = Field(default_factory=list)
@@ -197,6 +201,7 @@ class SystemBusinessSubjectStatusRequest(BaseModel):
 
 class SystemPaymentChannelConfigSaveRequest(BaseModel):
     business_subject_id: int = Field(alias="businessSubjectId")
+    receipt_account_id: int | None = Field(default=None, alias="receiptAccountId")
     config_code: str | None = Field(default=None, alias="configCode", max_length=64)
     config_name: str = Field(alias="configName", min_length=1, max_length=128)
     channel_type: str = Field(default="CHINAUMS_BILLS_QR", alias="channelType", max_length=32)

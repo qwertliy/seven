@@ -5,7 +5,26 @@ import app.models  # noqa: F401
 from app.db.base import Base
 from app.models.auth import UnifiedUser
 from app.models.business import COrder, Student
-from app.services.students import get_student_detail, list_students
+from app.services.students import _file_asset_payload, get_student_detail, list_students
+
+
+def test_file_asset_payload_drops_blob_preview_urls() -> None:
+    """Verify persisted student file assets never store browser object URLs."""
+    payload = _file_asset_payload(
+        {
+            "name": "身份证正面.png",
+            "key": "education/id-card/front.png",
+            "url": "blob:http://localhost:5173/local-only",
+            "previewUrl": "blob:http://localhost:5173/preview-only",
+            "visibility": "PRIVATE",
+        }
+    )
+
+    assert payload == {
+        "name": "身份证正面.png",
+        "key": "education/id-card/front.png",
+        "visibility": "PRIVATE",
+    }
 
 
 def _db_session():

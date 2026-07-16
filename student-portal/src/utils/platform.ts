@@ -6,6 +6,7 @@ export const ROUTES = {
   courseLearn: "/pages/CourseLearn/index",
   quizHome: "/pages/QuizHome/index",
   studentService: "/pages/StudentService/index",
+  myOrder: "/pages/Order/index",
   myBooking: "/pages/Booking/index",
   myInvoice: "/pages/Invoice/index",
   mine: "/pages/Mine/index",

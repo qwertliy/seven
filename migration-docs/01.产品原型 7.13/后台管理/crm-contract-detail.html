@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>合同详情</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .contract-header { background: linear-gradient(135deg, #1e3a5f 0%, #2d5a87 100%); border-radius: 8px; padding: 24px; margin-bottom: 16px; color: #fff; }
+        .contract-id { font-size: 14px; opacity: 0.8; margin-bottom: 8px; }
+        .contract-name { font-size: 24px; font-weight: 600; margin-bottom: 16px; }
+        .contract-meta { display: flex; gap: 32px; }
+        .meta-item { font-size: 14px; opacity: 0.9; }
+        .meta-item i { margin-right: 6px; }
+        .amount-box { background: #f8fafc; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+        .amount-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #e5e7eb; }
+        .amount-row:last-child { border-bottom: none; font-weight: 600; }
+        .amount-label { color: #666; }
+        .amount-value { color: #333; }
+        .amount-row:last-child .amount-value { color: #16a34a; font-size: 18px; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div style="margin-bottom: 16px;">
+            <a href="crm-contract-b2b-list.html" class="link"><i class="bi bi-arrow-left"></i> 返回合同列表</a>
+        </div>
+
+        <div class="contract-header">
+            <div class="contract-id">合同编号：HT-2026-001</div>
+            <div class="contract-name">2026年度消防培训框架合同</div>
+            <div class="contract-meta">
+                <div class="meta-item"><i class="bi bi-building"></i> 重庆XX物业有限公司</div>
+                <div class="meta-item"><i class="bi bi-calendar"></i> 有效期：2026-01-01 ~ 2026-12-31</div>
+                <div class="meta-item"><i class="bi bi-person"></i> 负责人：张伟</div>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-lg-8">
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">合同条款</div>
+                    </div>
+                    <div class="detail-body" style="padding: 20px;">
+                        <div style="font-size: 14px; line-height: 2; color: #333;">
+                            <p><strong>第一条 服务内容</strong></p>
+                            <p style="color: #666; padding-left: 16px;">甲方委托乙方提供消防设施操作员培训服务，包括理论培训、实操培训、考试辅导等内容。</p>
+                            <p><strong>第二条 服务期限</strong></p>
+                            <p style="color: #666; padding-left: 16px;">本合同有效期为一年，自2026年1月1日起至2026年12月31日止。</p>
+                            <p><strong>第三条 费用及支付</strong></p>
+                            <p style="color: #666; padding-left: 16px;">合同总金额为人民币伍拾捌万元整（¥580,000.00），分两期支付：首期50%于合同签订后7日内支付，尾款50%于培训结束后7日内支付。</p>
+                            <p><strong>第四条 双方权利义务</strong></p>
+                            <p style="color: #666; padding-left: 16px;">甲方应按时支付培训费用，配合乙方开展培训工作；乙方应保证培训质量，确保学员通过率达到约定标准。</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">收款记录</div>
+                        <div class="page-actions">
+                            <button class="btn btn-sm btn-secondary" onclick="location.href='fin-contract-finance.html'"><i class="bi bi-building-check"></i> 合同财务</button>
+                            <button class="btn btn-sm btn-primary"><i class="bi bi-plus"></i> 新增收款</button>
+                        </div>
+                    </div>
+                    <div class="detail-body" style="padding: 0;">
+                        <table class="data-table" style="margin: 0;">
+                            <thead>
+                                <tr>
+                                    <th>收款单号</th>
+                                    <th>收款金额</th>
+                                    <th>收款方式</th>
+                                    <th>收款时间</th>
+                                    <th>状态</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>SK-2026-001-01</td>
+                                    <td style="font-weight: 600; color: #16a34a;">¥290,000</td>
+                                    <td><i class="bi bi-bank text-warning"></i> 银行转账</td>
+                                    <td>2026-01-05 14:30</td>
+                                    <td><span class="status-tag status-success">已确认</span></td>
+                                </tr>
+                                <tr>
+                                    <td colspan="5" style="text-align: center; color: #888;">
+                                        <i class="bi bi-clock"></i> 尾款 ¥290,000 待收取
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">培训执行记录</div>
+                    </div>
+                    <div class="detail-body" style="padding: 0;">
+                        <table class="data-table" style="margin: 0;">
+                            <thead>
+                                <tr>
+                                    <th>培训项目</th>
+                                    <th>培训人数</th>
+                                    <th>培训时间</th>
+                                    <th>通过人数</th>
+                                    <th>状态</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>消操初级培训（第一期）</td>
+                                    <td>35人</td>
+                                    <td>2026-03-01 ~ 2026-03-15</td>
+                                    <td>32人</td>
+                                    <td><span class="status-tag status-success">已完成</span></td>
+                                </tr>
+                                <tr>
+                                    <td>消操中级培训</td>
+                                    <td>28人</td>
+                                    <td>2026-04-10 ~ 2026-04-25</td>
+                                    <td>-</td>
+                                    <td><span class="status-tag status-info">进行中</span></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">合同文件</div>
+                    </div>
+                    <div class="detail-body" style="padding: 16px;">
+                        <div style="display: flex; align-items: center; gap: 12px; padding: 12px; background: #f8fafc; border-radius: 8px; margin-bottom: 8px;">
+                            <i class="bi bi-file-earmark-pdf text-danger" style="font-size: 24px;"></i>
+                            <div style="flex: 1;">
+                                <div style="font-weight: 500;">合同扫描件.pdf</div>
+                                <div style="font-size: 12px; color: #888;">2.5MB · 2026-01-03上传</div>
+                            </div>
+                            <button class="btn btn-sm btn-secondary">查看</button>
+                            <button class="btn btn-sm btn-secondary">下载</button>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 12px; padding: 12px; background: #f8fafc; border-radius: 8px;">
+                            <i class="bi bi-file-earmark-pdf text-danger" style="font-size: 24px;"></i>
+                            <div style="flex: 1;">
+                                <div style="font-weight: 500;">营业执照副本.pdf</div>
+                                <div style="font-size: 12px; color: #888;">1.2MB · 2026-01-03上传</div>
+                            </div>
+                            <button class="btn btn-sm btn-secondary">查看</button>
+                            <button class="btn btn-sm btn-secondary">下载</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-4">
+                <div class="amount-box">
+                    <div class="amount-row">
+                        <span class="amount-label">合同金额</span>
+                        <span class="amount-value">¥580,000</span>
+                    </div>
+                    <div class="amount-row">
+                        <span class="amount-label">已收款</span>
+                        <span class="amount-value" style="color: #16a34a;">¥290,000</span>
+                    </div>
+                    <div class="amount-row">
+                        <span class="amount-label">待收款</span>
+                        <span class="amount-value" style="color: #f59e0b;">¥290,000</span>
+                    </div>
+                    <div class="amount-row">
+                        <span class="amount-label">收款进度</span>
+                        <span class="amount-value">50%</span>
+                    </div>
+                    <button class="btn btn-sm btn-secondary" style="width: 100%; margin-top: 12px;" onclick="location.href='fin-contract-finance.html'"><i class="bi bi-building-check"></i> 查看合同财务明细</button>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">合同信息</div>
+                    </div>
+                    <div class="detail-body">
+                        <div class="detail-grid" style="grid-template-columns: 1fr;">
+                            <div class="detail-item">
+                                <div class="detail-item-label">合同编号</div>
+                                <div class="detail-item-value">HT-2026-001</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">合同类型</div>
+                                <div class="detail-item-value">年度框架合同</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">合同状态</div>
+                                <div class="detail-item-value"><span class="status-tag status-success">执行中</span></div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">签订日期</div>
+                                <div class="detail-item-value">2026-01-01</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">生效日期</div>
+                                <div class="detail-item-value">2026-01-01</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">到期日期</div>
+                                <div class="detail-item-value">2026-12-31</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">甲方信息</div>
+                    </div>
+                    <div class="detail-body">
+                        <div class="detail-grid" style="grid-template-columns: 1fr;">
+                            <div class="detail-item">
+                                <div class="detail-item-label">企业名称</div>
+                                <div class="detail-item-value">重庆XX物业有限公司</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">联系人</div>
+                                <div class="detail-item-value">刘经理</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">联系电话</div>
+                                <div class="detail-item-value">138****5678</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-item-label">地址</div>
+                                <div class="detail-item-value">重庆市渝北区XX路XX号</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="detail-card">
+                    <div class="detail-header">
+                        <div class="detail-title">审批记录</div>
+                    </div>
+                    <div class="detail-body" style="padding: 16px;">
+                        <div style="padding: 8px 0; border-bottom: 1px solid #f0f0f0;">
+                            <div style="display: flex; justify-content: space-between;">
+                                <span style="font-weight: 500;">张经理</span>
+                                <span class="status-tag status-success">已通过</span>
+                            </div>
+                            <div style="font-size: 12px; color: #888; margin-top: 4px;">2026-01-02 10:00 · 审批通过</div>
+                        </div>
+                        <div style="padding: 8px 0;">
+                            <div style="display: flex; justify-content: space-between;">
+                                <span style="font-weight: 500;">财务部</span>
+                                <span class="status-tag status-success">已通过</span>
+                            </div>
+                            <div style="font-size: 12px; color: #888; margin-top: 4px;">2026-01-02 14:30 · 审批通过</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

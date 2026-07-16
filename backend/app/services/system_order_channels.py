@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
@@ -20,9 +20,10 @@ from app.models.business import (
     SystemOrderChannelChangeRequest,
     SystemOrderChannelProductPrice,
 )
-from app.models.product import CourseProduct
+from app.models.product import CourseProduct, CourseProductFeeComponent
 from app.services.crm import _get_user_profile_map
 from app.services.crm_c import _apply_c_order_scope, _generate_biz_no, _money, _normalize_text
+from app.services.feishu_approval import sync_feishu_approval_instance_after_commit
 from app.services.system_order_channel_approval import submit_channel_approval
 
 
@@ -101,17 +102,20 @@ def _serialize_product_price(
 ) -> dict[str, Any]:
     """Serialize one channel product price row."""
     product = getattr(item, "_product", None)
-    price_amount = product.sale_price if product is not None else None
+    training_fee_amount = getattr(item, "_training_fee_amount", None)
+    if training_fee_amount is None and product is not None:
+        training_fee_amount = product.sale_price
     rebate_amount = None
-    if price_amount is not None:
-        rebate_amount = max(0.0, _money(price_amount) - _money(item.base_price))
+    if training_fee_amount is not None:
+        rebate_amount = max(0.0, _money(training_fee_amount) - _money(item.base_price))
     return {
         "id": item.id,
         "channelId": item.channel_id,
         "productId": item.product_id,
         "productNameSnapshot": item.product_name_snapshot,
         "basePrice": _money(item.base_price),
-        "originalPrice": _money(price_amount) if price_amount is not None else None,
+        "originalPrice": _money(training_fee_amount) if training_fee_amount is not None else None,
+        "trainingFeeOriginalPrice": _money(training_fee_amount) if training_fee_amount is not None else None,
         "rebateAmount": rebate_amount,
         "sourceType": item.source_type,
         "sourceId": item.source_id,
@@ -307,11 +311,32 @@ def _product_map_for_prices(db: Session, prices: list[SystemOrderChannelProductP
     }
 
 
+def _training_fee_amount_map_for_prices(db: Session, prices: list[SystemOrderChannelProductPrice]) -> dict[int, Decimal]:
+    """Return active training fee totals keyed by product id."""
+    product_ids = {price.product_id for price in prices if price.product_id}
+    if not product_ids:
+        return {}
+    rows = (
+        db.query(CourseProductFeeComponent.product_id, func.coalesce(func.sum(CourseProductFeeComponent.amount), 0))
+        .filter(
+            CourseProductFeeComponent.product_id.in_(product_ids),
+            CourseProductFeeComponent.component_type == "COURSE_FEE",
+            CourseProductFeeComponent.status == "ACTIVE",
+            CourseProductFeeComponent.is_deleted.is_(False),
+        )
+        .group_by(CourseProductFeeComponent.product_id)
+        .all()
+    )
+    return {int(product_id): _to_decimal(amount) for product_id, amount in rows if product_id is not None}
+
+
 def _attach_products_to_prices(db: Session, prices: list[SystemOrderChannelProductPrice]) -> list[SystemOrderChannelProductPrice]:
     """Attach product objects to price rows for serialization."""
     product_map = _product_map_for_prices(db, prices)
+    training_fee_map = _training_fee_amount_map_for_prices(db, prices)
     for price in prices:
         setattr(price, "_product", product_map.get(price.product_id))
+        setattr(price, "_training_fee_amount", training_fee_map.get(price.product_id))
     return prices
 
 
@@ -684,6 +709,11 @@ def create_system_order_channel(db: Session, payload, current_user: UnifiedUser)
     item.approval_instance_id = instance.id
     db.add(item)
     db.commit()
+    sync_feishu_approval_instance_after_commit(
+        db,
+        instance_id=instance.id,
+        source="system_order_channel",
+    )
     db.refresh(item)
     set_audit_target("system_order_channel", item.id, item.channel_name)
     set_audit_content(f"提交渠道审核【{item.channel_name}】")
@@ -765,6 +795,11 @@ def save_system_order_channel_prices(
     db.flush()
     instance = submit_channel_approval(db, request, current_user)
     db.commit()
+    sync_feishu_approval_instance_after_commit(
+        db,
+        instance_id=instance.id,
+        source="system_order_channel",
+    )
     set_audit_target("system_order_channel", channel.id, channel.channel_name)
     set_audit_content(f"提交渠道底价审核【{channel.channel_name}】")
     set_audit_diff({"requestNo": request.request_no, "approvalInstanceId": instance.id, "priceCount": len(price_payloads)})
@@ -840,6 +875,11 @@ def resubmit_system_order_channel_price_request(
     db.flush()
     instance = submit_channel_approval(db, request, current_user)
     db.commit()
+    sync_feishu_approval_instance_after_commit(
+        db,
+        instance_id=instance.id,
+        source="system_order_channel",
+    )
     set_audit_target("system_order_channel", channel.id, channel.channel_name)
     set_audit_content(f"重新提交渠道底价审核【{channel.channel_name}】")
     set_audit_diff({"sourceRequestNo": source_request.request_no, "requestNo": request.request_no, "approvalInstanceId": instance.id, "priceCount": len(price_payloads)})

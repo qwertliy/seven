@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>客户详情</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .customer-header { background: #fff; border-radius: 8px; padding: 24px; margin-bottom: 0; display: flex; gap: 24px; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+        .customer-avatar { width: 80px; height: 80px; border-radius: 50%; background: #4A90E2; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 32px; font-weight: 600; }
+        .customer-basic { flex: 1; }
+        .customer-name { font-size: 24px; font-weight: 600; margin-bottom: 8px; }
+        .customer-tags { display: flex; gap: 8px; margin-bottom: 12px; }
+        .customer-contact { display: flex; gap: 24px; color: #666; font-size: 14px; }
+        .customer-actions { display: flex; flex-direction: column; gap: 8px; }
+        .tab-nav { display: flex; gap: 0; background: #fff; border-bottom: 2px solid #e5e7eb; margin-bottom: 16px; padding: 0 24px; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+        .tab-item { padding: 12px 20px; font-size: 14px; font-weight: 500; color: #666; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -2px; transition: all 0.2s; white-space: nowrap; }
+        .tab-item:hover { color: #4A90E2; }
+        .tab-item.active { color: #4A90E2; border-bottom-color: #4A90E2; font-weight: 600; }
+        .tab-content-panel { display: none; }
+        .tab-content-panel.active { display: block; }
+        .timeline-item { position: relative; padding-left: 28px; padding-bottom: 20px; border-left: 2px solid #e5e7eb; margin-left: 8px; }
+        .timeline-item:last-child { border-left: 2px solid transparent; }
+        .timeline-dot { position: absolute; left: -7px; top: 0; width: 12px; height: 12px; border-radius: 50%; background: #4A90E2; border: 2px solid #fff; }
+        .timeline-content { background: #f8fafc; border-radius: 6px; padding: 12px; }
+        .timeline-time { font-size: 12px; color: #888; margin-bottom: 4px; }
+        .timeline-title { font-size: 13px; font-weight: 500; margin-bottom: 4px; }
+        .timeline-desc { font-size: 12px; color: #666; }
+        .lead-card { border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; margin-bottom: 12px; transition: box-shadow 0.2s; }
+        .lead-card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+        .lead-card-high { border-left: 4px solid #dc2626; }
+        .lead-card-medium { border-left: 4px solid #f59e0b; }
+        .lead-card-low { border-left: 4px solid #eab308; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid p-4">
+        <div style="margin-bottom: 16px;">
+            <a href="crm-customer-list.html" class="link"><i class="bi bi-arrow-left"></i> 返回客户列表</a>
+        </div>
+
+        <div class="customer-header">
+            <div class="customer-avatar">张</div>
+            <div class="customer-basic">
+                <div class="customer-name">张三</div>
+                <div class="customer-tags">
+                    <span class="status-tag status-danger">高意向</span>
+                    <span class="status-tag status-warning">VIP</span>
+                    <span class="status-tag status-success">转介绍</span>
+                </div>
+                <div class="customer-contact">
+                    <span><i class="bi bi-telephone"></i> 138****5678</span>
+                    <span><i class="bi bi-wechat"></i> zhangsan_wx</span>
+                    <span><i class="bi bi-geo-alt"></i> 重庆市渝北区</span>
+                    <span><i class="bi bi-clock"></i> 创建于 2026-03-15</span>
+                </div>
+            </div>
+            <div class="customer-actions">
+                <button class="btn btn-primary"><i class="bi bi-chat-dots"></i> 添加跟进</button>
+                <button class="btn btn-success"><i class="bi bi-check-circle"></i> 确认成交</button>
+                <button class="btn btn-secondary"><i class="bi bi-telephone"></i> 拨打电话</button>
+            </div>
+        </div>
+
+        <!-- Tab Navigation -->
+        <div class="tab-nav">
+            <div class="tab-item" data-tab="basic">基本信息</div>
+            <div class="tab-item" data-tab="leads">关联线索</div>
+            <div class="tab-item active" data-tab="follow">跟进记录</div>
+            <div class="tab-item" data-tab="contract">合同</div>
+            <div class="tab-item" data-tab="payment">收款</div>
+        </div>
+
+        <!-- Tab: 基本信息 -->
+        <div class="tab-content-panel" id="tab-basic">
+            <div class="row">
+                <div class="col-lg-8">
+                    <div class="detail-card">
+                        <div class="detail-header">
+                            <div class="detail-title">基本信息</div>
+                        </div>
+                        <div class="detail-body">
+                            <div class="detail-grid" style="grid-template-columns: 1fr 1fr;">
+                                <div class="detail-item">
+                                    <div class="detail-item-label">客户姓名</div>
+                                    <div class="detail-item-value">张三</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">客户类型</div>
+                                    <div class="detail-item-value">物业监控室</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">手机号</div>
+                                    <div class="detail-item-value">138****5678</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">微信号</div>
+                                    <div class="detail-item-value">zhangsan_wx</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">来源渠道</div>
+                                    <div class="detail-item-value">抖音</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">所在地区</div>
+                                    <div class="detail-item-value">重庆市渝北区</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">意向证书</div>
+                                    <div class="detail-item-value">消操、注安</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">意向班型</div>
+                                    <div class="detail-item-value">VIP班</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">预算范围</div>
+                                    <div class="detail-item-value">5000-8000元</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">决策因素</div>
+                                    <div class="detail-item-value">通过率、服务质量</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">预计成交金额</div>
+                                    <div class="detail-item-value" style="color: #16a34a; font-weight: 600;">¥5,800</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">创建时间</div>
+                                    <div class="detail-item-value">2026-03-15</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-4">
+                    <div class="detail-card">
+                        <div class="detail-header">
+                            <div class="detail-title">跟进信息</div>
+                        </div>
+                        <div class="detail-body">
+                            <div class="detail-grid" style="grid-template-columns: 1fr;">
+                                <div class="detail-item">
+                                    <div class="detail-item-label">归属销售</div>
+                                    <div class="detail-item-value">王小明</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">跟进状态</div>
+                                    <div class="detail-item-value"><span class="status-tag status-success">跟进中</span></div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">跟进次数</div>
+                                    <div class="detail-item-value">8次</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">最近跟进</div>
+                                    <div class="detail-item-value">3天前</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">下次跟进</div>
+                                    <div class="detail-item-value" style="color: #f59e0b; font-weight: 500;">2026-03-30 10:00</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tab: 关联线索 -->
+        <div class="tab-content-panel" id="tab-leads">
+            <div class="row">
+                <div class="col-lg-8">
+                    <div class="detail-card">
+                        <div class="detail-header">
+                            <div class="detail-title">关联线索 <span style="font-size: 13px; color: #999; font-weight: 400; margin-left: 8px;">共 3 条</span></div>
+                            <button class="btn btn-sm btn-primary"><i class="bi bi-plus"></i> 新增线索关联</button>
+                        </div>
+                        <div class="detail-body" style="padding: 20px;">
+                            <!-- Lead 1: 消操证 - 高意向 -->
+                            <div class="lead-card lead-card-high">
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                                    <span style="font-size: 16px; font-weight: 600;">消操证</span>
+                                    <span class="status-tag status-danger">高意向</span>
+                                </div>
+                                <div style="display: flex; gap: 16px; font-size: 13px; color: #666; margin-bottom: 8px;">
+                                    <span>来源：抖音</span><span>创建：2026-03-15</span><span>归属：王小明</span>
+                                </div>
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span class="status-tag status-warning">跟进中</span>
+                                    <span style="font-size: 12px; color: #888;">最近跟进：2026-04-02 电话沟通，已确认报名意向</span>
+                                </div>
+                            </div>
+
+                            <!-- Lead 2: 注安证 - 中意向 -->
+                            <div class="lead-card lead-card-medium">
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                                    <span style="font-size: 16px; font-weight: 600;">注安证</span>
+                                    <span class="status-tag status-warning">中意向</span>
+                                </div>
+                                <div style="display: flex; gap: 16px; font-size: 13px; color: #666; margin-bottom: 8px;">
+                                    <span>来源：小红书</span><span>创建：2026-03-28</span><span>归属：李丽</span>
+                                </div>
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span class="status-tag status-info">待首次联系</span>
+                                    <span style="font-size: 12px; color: #888;">暂无跟进记录</span>
+                                </div>
+                            </div>
+
+                            <!-- Lead 3: 一消证 - 低意向 -->
+                            <div class="lead-card lead-card-low">
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                                    <span style="font-size: 16px; font-weight: 600;">一消证</span>
+                                    <span class="status-tag" style="background: #fef9c3; color: #a16207;">低意向</span>
+                                </div>
+                                <div style="display: flex; gap: 16px; font-size: 13px; color: #666; margin-bottom: 8px;">
+                                    <span>来源：转介绍</span><span>创建：2026-04-01</span><span>归属：王小明</span>
+                                </div>
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span class="status-tag status-warning">跟进中</span>
+                                    <span style="font-size: 12px; color: #888;">暂无跟进记录</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-4">
+                    <div class="detail-card">
+                        <div class="detail-header">
+                            <div class="detail-title">基本信息</div>
+                        </div>
+                        <div class="detail-body">
+                            <div class="detail-grid" style="grid-template-columns: 1fr;">
+                                <div class="detail-item">
+                                    <div class="detail-item-label">客户类型</div>
+                                    <div class="detail-item-value">物业监控室</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">来源渠道</div>
+                                    <div class="detail-item-value">抖音</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">意向证书</div>
+                                    <div class="detail-item-value">消操、注安</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">意向班型</div>
+                                    <div class="detail-item-value">VIP班</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">预算范围</div>
+                                    <div class="detail-item-value">5000-8000元</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">决策因素</div>
+                                    <div class="detail-item-value">通过率、服务质量</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">预计成交金额</div>
+                                    <div class="detail-item-value" style="color: #16a34a; font-weight: 600;">¥5,800</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="detail-card">
+                        <div class="detail-header">
+                            <div class="detail-title">跟进信息</div>
+                        </div>
+                        <div class="detail-body">
+                            <div class="detail-grid" style="grid-template-columns: 1fr;">
+                                <div class="detail-item">
+                                    <div class="detail-item-label">归属销售</div>
+                                    <div class="detail-item-value">王小明</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">跟进状态</div>
+                                    <div class="detail-item-value"><span class="status-tag status-success">跟进中</span></div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">跟进次数</div>
+                                    <div class="detail-item-value">8次</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">最近跟进</div>
+                                    <div class="detail-item-value">3天前</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">下次跟进</div>
+                                    <div class="detail-item-value" style="color: #f59e0b; font-weight: 500;">2026-03-30 10:00</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tab: 跟进记录 (default active) -->
+        <div class="tab-content-panel active" id="tab-follow">
+            <div class="row">
+                <div class="col-lg-8">
+                    <div class="detail-card">
+                        <div class="detail-header">
+                            <div class="detail-title">跟进记录</div>
+                            <button class="btn btn-sm btn-primary"><i class="bi bi-plus"></i> 添加</button>
+                        </div>
+                        <div class="detail-body" style="padding: 20px;">
+                            <div class="timeline-item">
+                                <div class="timeline-dot"></div>
+                                <div class="timeline-time">2026-03-29 14:30 · 王小明</div>
+                                <div class="timeline-content">
+                                    <div class="timeline-title"><i class="bi bi-telephone text-primary"></i> 电话跟进</div>
+                                    <div class="timeline-desc">客户对VIP班很感兴趣，询问了通过率和师资情况，已发送详细资料，约定下周二再联系确认报名。</div>
+                                </div>
+                            </div>
+                            <div class="timeline-item">
+                                <div class="timeline-dot" style="background: #10b981;"></div>
+                                <div class="timeline-time">2026-03-26 10:00 · 王小明</div>
+                                <div class="timeline-content">
+                                    <div class="timeline-title"><i class="bi bi-wechat text-success"></i> 微信跟进</div>
+                                    <div class="timeline-desc">添加微信成功，发送了课程介绍和优惠活动，客户表示会认真考虑。</div>
+                                </div>
+                            </div>
+                            <div class="timeline-item">
+                                <div class="timeline-dot" style="background: #f59e0b;"></div>
+                                <div class="timeline-time">2026-03-22 15:30 · 王小明</div>
+                                <div class="timeline-content">
+                                    <div class="timeline-title"><i class="bi bi-telephone text-primary"></i> 首次联系</div>
+                                    <div class="timeline-desc">通过抖音渠道获取线索，首次电话联系，客户有消操和注安两个证书的培训需求，预算5000-8000元。</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-4">
+                    <div class="detail-card">
+                        <div class="detail-header">
+                            <div class="detail-title">基本信息</div>
+                        </div>
+                        <div class="detail-body">
+                            <div class="detail-grid" style="grid-template-columns: 1fr;">
+                                <div class="detail-item">
+                                    <div class="detail-item-label">客户类型</div>
+                                    <div class="detail-item-value">物业监控室</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">来源渠道</div>
+                                    <div class="detail-item-value">抖音</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">意向证书</div>
+                                    <div class="detail-item-value">消操、注安</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">意向班型</div>
+                                    <div class="detail-item-value">VIP班</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">预算范围</div>
+                                    <div class="detail-item-value">5000-8000元</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">决策因素</div>
+                                    <div class="detail-item-value">通过率、服务质量</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">预计成交金额</div>
+                                    <div class="detail-item-value" style="color: #16a34a; font-weight: 600;">¥5,800</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="detail-card">
+                        <div class="detail-header">
+                            <div class="detail-title">跟进信息</div>
+                        </div>
+                        <div class="detail-body">
+                            <div class="detail-grid" style="grid-template-columns: 1fr;">
+                                <div class="detail-item">
+                                    <div class="detail-item-label">归属销售</div>
+                                    <div class="detail-item-value">王小明</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">跟进状态</div>
+                                    <div class="detail-item-value"><span class="status-tag status-success">跟进中</span></div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">跟进次数</div>
+                                    <div class="detail-item-value">8次</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">最近跟进</div>
+                                    <div class="detail-item-value">3天前</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">下次跟进</div>
+                                    <div class="detail-item-value" style="color: #f59e0b; font-weight: 500;">2026-03-30 10:00</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tab: 合同 -->
+        <div class="tab-content-panel" id="tab-contract">
+            <div class="row">
+                <div class="col-lg-8">
+                    <div class="detail-card">
+                        <div class="detail-header">
+                            <div class="detail-title">合同记录</div>
+                            <button class="btn btn-sm btn-primary"><i class="bi bi-plus"></i> 新建合同</button>
+                        </div>
+                        <div class="detail-body" style="padding: 40px; text-align: center; color: #999;">
+                            <i class="bi bi-file-earmark-text" style="font-size: 48px; display: block; margin-bottom: 12px;"></i>
+                            暂无合同记录
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-4">
+                    <div class="detail-card">
+                        <div class="detail-header">
+                            <div class="detail-title">基本信息</div>
+                        </div>
+                        <div class="detail-body">
+                            <div class="detail-grid" style="grid-template-columns: 1fr;">
+                                <div class="detail-item">
+                                    <div class="detail-item-label">客户类型</div>
+                                    <div class="detail-item-value">物业监控室</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">来源渠道</div>
+                                    <div class="detail-item-value">抖音</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">意向证书</div>
+                                    <div class="detail-item-value">消操、注安</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">预计成交金额</div>
+                                    <div class="detail-item-value" style="color: #16a34a; font-weight: 600;">¥5,800</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tab: 收款 -->
+        <div class="tab-content-panel" id="tab-payment">
+            <div class="row">
+                <div class="col-lg-8">
+                    <div class="detail-card">
+                        <div class="detail-header">
+                            <div class="detail-title">收款记录</div>
+                            <button class="btn btn-sm btn-primary"><i class="bi bi-plus"></i> 新增收款</button>
+                        </div>
+                        <div class="detail-body" style="padding: 40px; text-align: center; color: #999;">
+                            <i class="bi bi-cash-stack" style="font-size: 48px; display: block; margin-bottom: 12px;"></i>
+                            暂无收款记录
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-4">
+                    <div class="detail-card">
+                        <div class="detail-header">
+                            <div class="detail-title">基本信息</div>
+                        </div>
+                        <div class="detail-body">
+                            <div class="detail-grid" style="grid-template-columns: 1fr;">
+                                <div class="detail-item">
+                                    <div class="detail-item-label">客户类型</div>
+                                    <div class="detail-item-value">物业监控室</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">来源渠道</div>
+                                    <div class="detail-item-value">抖音</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">意向证书</div>
+                                    <div class="detail-item-value">消操、注安</div>
+                                </div>
+                                <div class="detail-item">
+                                    <div class="detail-item-label">预计成交金额</div>
+                                    <div class="detail-item-value" style="color: #16a34a; font-weight: 600;">¥5,800</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Tab switching logic
+        document.querySelectorAll('.tab-item').forEach(function(tab) {
+            tab.addEventListener('click', function() {
+                // Remove active from all tabs
+                document.querySelectorAll('.tab-item').forEach(function(t) { t.classList.remove('active'); });
+                // Remove active from all panels
+                document.querySelectorAll('.tab-content-panel').forEach(function(p) { p.classList.remove('active'); });
+                // Activate clicked tab
+                this.classList.add('active');
+                // Activate corresponding panel
+                var tabId = 'tab-' + this.getAttribute('data-tab');
+                document.getElementById(tabId).classList.add('active');
+            });
+        });
+    </script>
+</body>
+</html>

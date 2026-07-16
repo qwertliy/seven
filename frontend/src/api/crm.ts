@@ -10,7 +10,7 @@ function filenameFromContentDisposition(value?: string) {
   const disposition = value || "";
   const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
   if (utf8Match?.[1]) {
-    return decodeURIComponent(utf8Match[1].replace(/\"/g, ""));
+    return decodeURIComponent(utf8Match[1].replace(/"/g, ""));
   }
   const plainMatch = /filename="?([^";]+)"?/i.exec(disposition);
   return plainMatch?.[1] ? decodeURIComponent(plainMatch[1]) : "电子合同.pdf";
@@ -472,6 +472,8 @@ export type COrderItem = {
   certificateName?: string;
   productDetail?: CDealProductDetail;
   feeItems?: COrderFeeItem[];
+  skuItems?: COrderSkuItem[];
+  relatedSkuPurchaseItems?: COrderSkuItem[];
   amount: number;
   paidAmount: number;
   depositEnabled?: boolean;
@@ -518,6 +520,35 @@ export type COrderItem = {
     wechatQrCodeUrl?: string | null;
   } | null;
   latestApproval?: COrderApprovalItem | null;
+};
+
+export type COrderSkuItem = {
+  id: number;
+  orderId: number;
+  skuId: number;
+  skuCode?: string;
+  skuName?: string;
+  category?: string;
+  certificateId?: number;
+  certificateName?: string;
+  deliveryTemplate?: string;
+  activationRuleType?: string;
+  activationRule?: Record<string, unknown>;
+  resourceRefs?: Array<Record<string, unknown>>;
+  quantity: number;
+  unitPrice: number;
+  amount: number;
+  paidAmount: number;
+  refundedAmount: number;
+  entitlementStatus?: string;
+  activatedAt?: string;
+  status?: string;
+  snapshot?: Record<string, unknown>;
+  purchaseOrderId?: number;
+  purchaseOrderNo?: string;
+  purchaseOrderStatus?: string;
+  purchasePaymentStatus?: string;
+  purchaseCreatedAt?: string;
 };
 
 export type CDealProductSkuItem = {
@@ -781,6 +812,7 @@ export type COrderRefundable = {
   refundableAmount: number;
   refundSourceType: string;
   needsOriginalInvoiceNo?: boolean;
+  needsOriginalInvoiceFile?: boolean;
   originalInvoiceNo?: string;
   skuItems: COrderRefundSkuItem[];
   hasRebate?: boolean;
@@ -1314,7 +1346,7 @@ export type COrderProductChangeApplication = COrderProductChangePreview & {
   extraPaymentOrderId?: number;
   extraFundLedgerId?: number;
   extraPaymentPaid?: boolean;
-  dealPayMethod?: "ONLINE" | "BANK_TRANSFER";
+  dealPayMethod?: "ONLINE" | "SCAN_PAY" | "BANK_TRANSFER";
   paymentBusinessSubjectId?: number;
   paymentBusinessSubjectName?: string;
   receiptAccountId?: number;
@@ -1484,7 +1516,7 @@ export type CConfirmDealPayload = {
   productId: number;
   channelId?: number;
   supplierProductPriceId?: number;
-  dealPayMethod?: "ONLINE" | "BANK_TRANSFER" | "FREE_SERVICE";
+  dealPayMethod?: "ONLINE" | "SCAN_PAY" | "BANK_TRANSFER" | "FREE_SERVICE";
   depositEnabled?: boolean;
   depositAmount?: number;
   businessSubjectId?: number;
@@ -1494,12 +1526,38 @@ export type CConfirmDealPayload = {
   fundLedgerAllocatedAmount?: number;
   serviceFirst?: boolean;
   serviceFirstReason?: string;
+  serviceFirstAttachmentFiles?: FileAsset[];
   selectedFeeComponentIds?: number[];
   trainingFeeAmount?: number;
   contractTemplateId?: number;
   amount: number;
   specialTerms?: string;
   remark: string;
+};
+
+export type COrderSkuPurchasePayload = {
+  sourceType?: string;
+  sourceId?: number;
+  sourceOrderId?: number;
+  studentId?: number;
+  customerId?: number;
+  customerName?: string;
+  phone?: string;
+  idCardNo?: string;
+  sex?: string;
+  wechat?: string;
+  education?: string;
+  city?: RegionCodePath;
+  address?: string;
+  siteId?: number;
+  certificateId?: number;
+  skuId: number;
+  quantity?: number;
+  amount?: number;
+  dealPayMethod?: "ONLINE" | "SCAN_PAY" | "BANK_TRANSFER";
+  businessSubjectId?: number;
+  receiptAccountId?: number;
+  remark?: string;
 };
 
 export type CDealStudentMatchItem = {
@@ -2230,6 +2288,10 @@ export type ReceiptAccountPayload = {
   remark?: string;
 };
 
+export type ReceiptAccountUpdatePayload = Omit<ReceiptAccountPayload, "accountNo"> & {
+  accountNo?: string;
+};
+
 export type ReceiptAccountListResponse = {
   items: ReceiptAccountItem[];
   page: number;
@@ -2292,6 +2354,9 @@ export type PaymentChannelConfigItem = {
   id?: number;
   businessSubjectId: number;
   businessSubjectName?: string;
+  receiptAccountId?: number;
+  receiptAccountName?: string;
+  receiptAccountSnapshot?: Record<string, unknown>;
   configCode?: string;
   configName: string;
   channelType: string;
@@ -2447,6 +2512,7 @@ export type ContractApprovalRecordItem = {
   submittedAt?: string;
   finishedAt?: string;
   latestAction?: string;
+  latestActionLabel?: string;
   latestActionAt?: string;
   createdAt?: string;
 };
@@ -3157,6 +3223,15 @@ export async function confirmCDeal(payload: CConfirmDealPayload) {
   return response.data.data;
 }
 
+export async function createCOrderSkuPurchase(payload: COrderSkuPurchasePayload) {
+  const response = await apiClient.post<ApiResponse<{
+    order: COrderItem;
+    customer?: CCustomerItem;
+    studentId?: number;
+  }>>("/api/admin/crm/c-deals/sku-purchases", payload);
+  return response.data.data;
+}
+
 export async function fetchCDealProductOptions(params?: {
   keyword?: string;
   studentId?: number;
@@ -3184,6 +3259,7 @@ export type CDealQueryParams = {
   status?: string;
   paymentStatus?: string;
   invoiceStatus?: string;
+  paymentBusinessSubjectId?: number;
   companyId?: number;
   siteId?: number;
   channelId?: number;
@@ -3221,11 +3297,65 @@ export async function exportCDeals(params?: Omit<CDealQueryParams, "page" | "pag
   return response.data;
 }
 
+export type CDealImportRowPayload = {
+  rowNo: number;
+  customerName?: string;
+  phone?: string;
+  idCardNo?: string;
+  sexLabel?: string;
+  education?: string;
+  studentRegionTypeLabel?: string;
+  isEmployed?: boolean;
+  siteName?: string;
+  channelName?: string;
+  trainingFeeAmount?: number;
+  appraisalFeeAmount?: number;
+  productName?: string;
+  dealPayMethodLabel?: string;
+  businessSubjectName?: string;
+  serviceFirst?: boolean;
+  fundLedgerNo?: string;
+  remark?: string;
+};
+
+export type CDealImportResultRow = {
+  rowNo: number;
+  status: "PENDING" | "SUCCESS" | "FAILED";
+  orderId?: number;
+  orderNo?: string;
+  errors: string[];
+};
+
+export type CDealImportResult = {
+  total: number;
+  successCount: number;
+  failedCount: number;
+  importedOrderIds: number[];
+  approvalInstanceIds?: number[];
+  rows: CDealImportResultRow[];
+};
+
+export async function downloadCDealImportTemplate() {
+  const response = await apiClient.get<Blob>("/api/admin/crm/c-deals/import-template", {
+    responseType: "blob",
+  });
+  return response.data;
+}
+
+export async function importCDeals(rows: CDealImportRowPayload[]) {
+  const response = await apiClient.post<ApiResponse<CDealImportResult>>(
+    "/api/admin/crm/c-deals/import",
+    { rows },
+  );
+  return response.data.data;
+}
+
 export async function fetchCDealDetail(id: number) {
   const response = await apiClient.get<ApiResponse<{
     order: COrderItem;
     feeItems: COrderFeeItem[];
     productDetail?: CDealProductDetail;
+    relatedSkuPurchaseItems?: COrderSkuItem[];
     advancePayments?: AppraisalFeeAdvancePaymentItem[];
     advancePaymentOrders?: AppraisalFeeAdvancePaymentItem[];
     studentReplacement?: COrderStudentReplacementSummary | null;
@@ -3383,7 +3513,7 @@ export async function createCOrderProductChangeApplication(
     discountAmount?: number;
     discountReason?: string;
     changeReason: string;
-    dealPayMethod?: "ONLINE" | "BANK_TRANSFER";
+    dealPayMethod?: "ONLINE" | "SCAN_PAY" | "BANK_TRANSFER";
     businessSubjectId?: number;
     receiptAccountId?: number;
     fundLedgerId?: number;
@@ -3888,6 +4018,8 @@ export async function createIncomeFundLedger(payload: FinanceFundLedgerIncomePay
 
 export async function fetchMatchableFundLedgers(params?: {
   receiptAccountId?: number;
+  businessSubjectId?: number;
+  accountType?: string;
   channelId?: number;
   keyword?: string;
   ledgerNo?: string;
@@ -4154,7 +4286,7 @@ export async function createReceiptAccount(payload: ReceiptAccountPayload) {
   return response.data.data;
 }
 
-export async function updateReceiptAccount(id: number, payload: ReceiptAccountPayload) {
+export async function updateReceiptAccount(id: number, payload: ReceiptAccountUpdatePayload) {
   const response = await apiClient.put<ApiResponse<ReceiptAccountItem>>(
     `/api/admin/settings/receipt-accounts/${id}`,
     payload,

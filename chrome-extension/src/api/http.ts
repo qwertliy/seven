@@ -4,10 +4,11 @@ import type { ApiEnvelope } from "../types/chromePlugin";
 const API_BASE_URL_KEY = "jhEduApiBaseUrl";
 const ACCESS_TOKEN_KEY = "jhEduAccessToken";
 const REFRESH_TOKEN_KEY = "jhEduRefreshToken";
+const DEFAULT_API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "https://bns.hlxfjy.cn").replace(/\/$/, "");
 
 export async function getApiBaseUrl() {
   const stored = await chrome.storage.local.get(API_BASE_URL_KEY);
-  return String(stored[API_BASE_URL_KEY] || "http://127.0.0.1:8000").replace(/\/$/, "");
+  return String(stored[API_BASE_URL_KEY] || DEFAULT_API_BASE_URL).replace(/\/$/, "");
 }
 
 export async function setApiBaseUrl(baseUrl: string) {

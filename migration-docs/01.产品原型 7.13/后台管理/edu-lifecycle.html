@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>工种生命周期管理</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="css/common.css" rel="stylesheet">
+    <style>
+        .lifecycle-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 16px; }
+        .node-card { cursor: pointer; transition: transform 0.2s, box-shadow 0.2s; }
+        .node-card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(15,23,42,0.08); }
+        .stage-tag { font-size: 11px; color: #64748b; margin-top: 4px; }
+        .evidence-text { font-size: 12px; color: #64748b; margin-top: 3px; line-height: 1.4; }
+        .modal-content { max-width: 820px; }
+        .process-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 16px; }
+        .process-box { border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; background: #f8fafc; }
+        .process-label { font-size: 12px; color: #64748b; margin-bottom: 4px; }
+        .process-value { font-size: 14px; font-weight: 600; color: #1a1f36; }
+        .material-list { border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; }
+        .material-row { display: grid; grid-template-columns: 1.2fr 0.8fr 1fr 90px; gap: 12px; padding: 10px 12px; border-bottom: 1px solid #f0f0f0; font-size: 13px; align-items: center; }
+        .material-row:last-child { border-bottom: 0; }
+        .toast-note { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #1a1f36; color: #fff; padding: 10px 14px; border-radius: 8px; font-size: 13px; display: none; z-index: 1200; box-shadow: 0 8px 24px rgba(15,23,42,0.25); }
+        @media (max-width: 1100px) {
+            .lifecycle-summary { grid-template-columns: repeat(2, 1fr); }
+            .process-grid { grid-template-columns: 1fr; }
+            .material-row { grid-template-columns: 1fr; gap: 4px; }
+        }
+    </style>
+</head>
+<body style="background: #f5f7fa; padding: 16px;">
+    <!-- 页面标题 -->
+    <div class="page-header">
+        <div class="page-title">工种生命周期管理</div>
+        <div class="page-actions">
+            <button class="btn btn-secondary" onclick="showToast('已生成生命周期台账导出任务')"><i class="bi bi-download"></i> 导出</button>
+            <button class="btn btn-primary" onclick="openLifecycleModal('批量推进', '选中的学员将按当前节点进入下一步处理。')"><i class="bi bi-arrow-repeat"></i> 批量推进</button>
+        </div>
+    </div>
+
+    <!-- 工种Tab -->
+    <div class="tab-nav" style="margin-bottom: 16px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+        <div class="tab-item active" data-tab="xiaofang">消防设施操作员</div>
+        <div class="tab-item" data-tab="zhuce">注册消防工程师</div>
+        <div class="tab-item" data-tab="anquan">注册安全工程师</div>
+        <div class="tab-item" data-tab="yingji">应急救援员</div>
+    </div>
+
+    <div class="lifecycle-summary">
+        <div class="stat-card">
+            <div class="stat-value">38</div>
+            <div class="stat-label">生命周期在办</div>
+            <div class="stat-change up">本周新增 11 人</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">12</div>
+            <div class="stat-label">资料待补</div>
+            <div class="stat-change down">5 人超时</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">24</div>
+            <div class="stat-label">已分班待上课</div>
+            <div class="stat-change up">覆盖 4 个班级</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">71.8%</div>
+            <div class="stat-label">报名到通过率</div>
+            <div class="stat-change up">较上批 +4.6%</div>
+        </div>
+    </div>
+
+    <!-- 流程总览 -->
+    <div style="background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+        <div style="font-size: 14px; font-weight: 600; margin-bottom: 16px;">流程总览 — <span id="flowTitle">消防设施操作员</span></div>
+        <div style="display: flex; align-items: center; gap: 4px; overflow-x: auto;">
+            <div class="node-card" onclick="showToast('已筛选：资料收集节点')" style="flex: 1; text-align: center; padding: 12px 8px; background: #dbeafe; border-radius: 8px; min-width: 100px;">
+                <div style="font-size: 20px; font-weight: 700; color: #2563eb;">12</div>
+                <div style="font-size: 12px; color: #666; margin-top: 2px;">资料收集</div>
+                <div class="stage-tag">5 人超时</div>
+            </div>
+            <i class="bi bi-chevron-right" style="color: #ccc;"></i>
+            <div class="node-card" onclick="showToast('已筛选：报名提交节点')" style="flex: 1; text-align: center; padding: 12px 8px; background: #fef3c7; border-radius: 8px; min-width: 100px;">
+                <div style="font-size: 20px; font-weight: 700; color: #d97706;">8</div>
+                <div style="font-size: 12px; color: #666; margin-top: 2px;">报名提交</div>
+                <div class="stage-tag">3 人待回填</div>
+            </div>
+            <i class="bi bi-chevron-right" style="color: #ccc;"></i>
+            <div class="node-card" onclick="showToast('已筛选：入围确认节点')" style="flex: 1; text-align: center; padding: 12px 8px; background: #dcfce7; border-radius: 8px; min-width: 100px;">
+                <div style="font-size: 20px; font-weight: 700; color: #16a34a;">6</div>
+                <div style="font-size: 12px; color: #666; margin-top: 2px;">入围确认</div>
+                <div class="stage-tag">名单待核对</div>
+            </div>
+            <i class="bi bi-chevron-right" style="color: #ccc;"></i>
+            <div class="node-card" onclick="showToast('已筛选：缴费确认节点')" style="flex: 1; text-align: center; padding: 12px 8px; background: #e0e7ff; border-radius: 8px; min-width: 100px;">
+                <div style="font-size: 20px; font-weight: 700; color: #4f46e5;">6</div>
+                <div style="font-size: 12px; color: #666; margin-top: 2px;">缴费确认</div>
+                <div class="stage-tag">2 人待代付</div>
+            </div>
+            <i class="bi bi-chevron-right" style="color: #ccc;"></i>
+            <div class="node-card" onclick="showToast('已筛选：考试安排节点')" style="flex: 1; text-align: center; padding: 12px 8px; background: #fce4ec; border-radius: 8px; min-width: 100px;">
+                <div style="font-size: 20px; font-weight: 700; color: #c62828;">4</div>
+                <div style="font-size: 12px; color: #666; margin-top: 2px;">考试安排</div>
+                <div class="stage-tag">补考 1 人</div>
+            </div>
+            <i class="bi bi-chevron-right" style="color: #ccc;"></i>
+            <div class="node-card" onclick="showToast('已筛选：取证节点')" style="flex: 1; text-align: center; padding: 12px 8px; background: #f3f4f6; border-radius: 8px; min-width: 100px;">
+                <div style="font-size: 20px; font-weight: 700; color: #6b7280;">2</div>
+                <div style="font-size: 12px; color: #666; margin-top: 2px;">取证</div>
+                <div class="stage-tag">待发放 2 本</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 筛选区域 -->
+    <div class="filter-card">
+        <div class="filter-row">
+            <div class="filter-item">
+                <div class="filter-label">学员姓名/电话</div>
+                <input type="text" class="filter-input" placeholder="输入姓名或电话">
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">当前节点</div>
+                <select class="filter-select">
+                    <option value="">全部</option>
+                    <option>资料收集</option>
+                    <option>报名提交</option>
+                    <option>入围确认</option>
+                    <option>缴费确认</option>
+                    <option>考试安排</option>
+                    <option>取证</option>
+                </select>
+            </div>
+            <div class="filter-item">
+                <div class="filter-label">预警状态</div>
+                <select class="filter-select">
+                    <option value="">全部</option>
+                    <option>正常</option>
+                    <option>超时预警</option>
+                    <option>异常</option>
+                </select>
+            </div>
+            <div class="filter-item" style="flex-direction: row; gap: 8px; align-items: flex-end;">
+                <button class="btn btn-primary"><i class="bi bi-search"></i> 查询</button>
+                <button class="btn btn-secondary">重置</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 学员生命周期表格 -->
+    <div class="data-card">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>学员姓名</th>
+                    <th>联系电话</th>
+                    <th>工种</th>
+                    <th>当前节点</th>
+                    <th>节点状态</th>
+                    <th>停留天数</th>
+                    <th>预警</th>
+                    <th>班级/考试批次</th>
+                    <th>下一步操作</th>
+                    <th>教务老师</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><a class="link">张三</a></td>
+                    <td>138****5678</td>
+                    <td>消操</td>
+                    <td>缴费确认</td>
+                    <td><span class="status-tag status-info">进行中</span></td>
+                    <td>2天</td>
+                    <td>—</td>
+                    <td>
+                        <div>消操中级 6月周末班</div>
+                        <div class="evidence-text">8月第2批</div>
+                    </td>
+                    <td style="font-size: 12px; color: #999;">确认鉴定费缴纳</td>
+                    <td>王老师</td>
+                    <td>
+                        <div class="action-btns">
+                            <button class="action-btn action-btn-primary" onclick="openLifecycleModal('推进节点', '张三当前在缴费确认节点，请确认鉴定费缴纳状态后推进到考试安排。')">推进</button>
+                            <button class="action-btn action-btn-secondary" onclick="openLifecycleModal('生命周期详情', '张三已完成资料收集、报名提交和入围确认，当前等待缴费确认。')">详情</button>
+                        </div>
+                    </td>
+                </tr>
+                <tr>
+                    <td><a class="link">李四</a></td>
+                    <td>139****1234</td>
+                    <td>消操</td>
+                    <td>资料收集</td>
+                    <td><span class="status-tag status-danger">超时</span></td>
+                    <td>5天</td>
+                    <td><i class="bi bi-exclamation-triangle-fill" style="color: #f59e0b; font-size: 16px;"></i></td>
+                    <td>
+                        <div>待分班</div>
+                        <div class="evidence-text">7月第4批</div>
+                    </td>
+                    <td style="font-size: 12px; color: #999;">催促提交身份证照片</td>
+                    <td>王老师</td>
+                    <td>
+                        <div class="action-btns">
+                            <button class="action-btn action-btn-warning" onclick="openLifecycleModal('资料催办', '李四身份证正反面照片缺失，已超时 2 天，可发送微信服务通知和短信。')">催办</button>
+                            <button class="action-btn action-btn-secondary" onclick="openLifecycleModal('生命周期详情', '李四资料收集节点停留 5 天，缺失身份证正反面照片。')">详情</button>
+                        </div>
+                    </td>
+                </tr>
+                <tr>
+                    <td><a class="link">王五</a></td>
+                    <td>137****9876</td>
+                    <td>消操</td>
+                    <td>考试安排</td>
+                    <td><span class="status-tag status-warning">待补考</span></td>
+                    <td>0天</td>
+                    <td>—</td>
+                    <td>
+                        <div>消操中级补考班</div>
+                        <div class="evidence-text">9月第1批</div>
+                    </td>
+                    <td style="font-size: 12px; color: #999;">安排补考时间</td>
+                    <td>李老师</td>
+                    <td>
+                        <div class="action-btns">
+                            <button class="action-btn action-btn-primary" onclick="openLifecycleModal('安排补考', '王五需进入补考班，并确认 9 月第 1 批考试时间。')">安排</button>
+                            <button class="action-btn action-btn-secondary" onclick="openLifecycleModal('生命周期详情', '王五理论已通过，实操待补考。')">详情</button>
+                        </div>
+                    </td>
+                </tr>
+                <tr>
+                    <td><a class="link">赵六</a></td>
+                    <td>136****5432</td>
+                    <td>消操</td>
+                    <td>入围确认</td>
+                    <td><span class="status-tag status-info">进行中</span></td>
+                    <td>1天</td>
+                    <td>—</td>
+                    <td>
+                        <div>消操初级 6月晚间班</div>
+                        <div class="evidence-text">7月第4批</div>
+                    </td>
+                    <td style="font-size: 12px; color: #999;">等待鉴定站公布名单</td>
+                    <td>王老师</td>
+                    <td>
+                        <div class="action-btns">
+                            <button class="action-btn action-btn-secondary" onclick="openLifecycleModal('生命周期详情', '赵六报名已提交，当前等待鉴定站公布入围名单。')">详情</button>
+                        </div>
+                    </td>
+                </tr>
+                <tr>
+                    <td><a class="link">孙七</a></td>
+                    <td>135****8765</td>
+                    <td>消操</td>
+                    <td>取证</td>
+                    <td><span class="status-tag status-success">已完成</span></td>
+                    <td>0天</td>
+                    <td><i class="bi bi-check-circle-fill" style="color: #10b981; font-size: 16px;"></i></td>
+                    <td>
+                        <div>消操初级 5月周末班</div>
+                        <div class="evidence-text">已通过</div>
+                    </td>
+                    <td style="font-size: 12px; color: #999;">证书已发放</td>
+                    <td>李老师</td>
+                    <td>
+                        <div class="action-btns">
+                            <button class="action-btn action-btn-secondary" onclick="openLifecycleModal('生命周期详情', '孙七已取证，证书发放记录已完成。')">详情</button>
+                        </div>
+                    </td>
+                </tr>
+                <tr>
+                    <td><a class="link">周八</a></td>
+                    <td>134****4321</td>
+                    <td>消操</td>
+                    <td>报名提交</td>
+                    <td><span class="status-tag status-info">进行中</span></td>
+                    <td>3天</td>
+                    <td>—</td>
+                    <td>
+                        <div>待分班</div>
+                        <div class="evidence-text">8月第2批</div>
+                    </td>
+                    <td style="font-size: 12px; color: #999;">在鉴定站官网提交报名</td>
+                    <td>李老师</td>
+                    <td>
+                        <div class="action-btns">
+                            <button class="action-btn action-btn-primary" onclick="openLifecycleModal('推进节点', '周八报名资料已齐，可提交鉴定站并回填报名流水号。')">推进</button>
+                            <button class="action-btn action-btn-secondary" onclick="openLifecycleModal('生命周期详情', '周八报名提交节点停留 3 天，资料齐全，待外部提交。')">详情</button>
+                        </div>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+        <!-- 分页 -->
+        <div class="pagination-area">
+            <div class="pagination-info">共 38 条记录，第 1/4 页</div>
+            <div class="pagination-btns">
+                <button class="page-btn" disabled>&lt;</button>
+                <button class="page-btn active">1</button>
+                <button class="page-btn">2</button>
+                <button class="page-btn">3</button>
+                <button class="page-btn">4</button>
+                <button class="page-btn">&gt;</button>
+                <select class="page-size-select">
+                    <option>10条/页</option>
+                    <option>20条/页</option>
+                    <option>50条/页</option>
+                </select>
+            </div>
+        </div>
+    </div>
+
+    <div id="lifecycleModal" class="modal-overlay" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-title" id="lifecycleModalTitle">生命周期处理</div>
+                <button class="modal-close" onclick="closeModal('lifecycleModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="process-grid">
+                    <div class="process-box">
+                        <div class="process-label">当前学员</div>
+                        <div class="process-value">张三 · 消防设施操作员中级</div>
+                    </div>
+                    <div class="process-box">
+                        <div class="process-label">当前节点</div>
+                        <div class="process-value">缴费确认</div>
+                    </div>
+                    <div class="process-box">
+                        <div class="process-label">负责人</div>
+                        <div class="process-value">王老师</div>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">处理提示</label>
+                    <div class="process-box" id="lifecycleModalDesc">确认鉴定费缴纳状态后推进到考试安排。</div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">材料与依据</label>
+                    <div class="material-list">
+                        <div class="material-row">
+                            <div>身份证正反面</div>
+                            <div><span class="status-tag status-success">已通过</span></div>
+                            <div>学员上传 · 2026-06-08</div>
+                            <button class="action-btn action-btn-secondary">查看</button>
+                        </div>
+                        <div class="material-row">
+                            <div>学历证明</div>
+                            <div><span class="status-tag status-success">已通过</span></div>
+                            <div>教务复核 · 王老师</div>
+                            <button class="action-btn action-btn-secondary">查看</button>
+                        </div>
+                        <div class="material-row">
+                            <div>鉴定费缴纳凭证</div>
+                            <div><span class="status-tag status-warning">待确认</span></div>
+                            <div>财务流水待匹配</div>
+                            <button class="action-btn action-btn-primary">匹配</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">处理备注</label>
+                    <textarea class="form-control form-textarea" placeholder="记录本次核对、催办或推进结果"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('lifecycleModal')">关闭</button>
+                <button class="btn btn-warning" onclick="closeModal('lifecycleModal'); showToast('已发送提醒')">发送提醒</button>
+                <button class="btn btn-primary" onclick="closeModal('lifecycleModal'); showToast('节点状态已更新')">确认处理</button>
+            </div>
+        </div>
+    </div>
+    <div id="toastNote" class="toast-note"></div>
+
+    <script>
+        // Tab 切换
+        const tabNames = {
+            xiaofang: '消防设施操作员',
+            zhuce: '注册消防工程师',
+            anquan: '注册安全工程师',
+            yingji: '应急救援员'
+        };
+
+        document.querySelectorAll('.tab-item').forEach(tab => {
+            tab.addEventListener('click', function() {
+                document.querySelectorAll('.tab-item').forEach(t => t.classList.remove('active'));
+                this.classList.add('active');
+                const key = this.getAttribute('data-tab');
+                document.getElementById('flowTitle').textContent = tabNames[key] || '';
+                showToast('已切换工种：' + (tabNames[key] || ''));
+            });
+        });
+        function openLifecycleModal(title, desc) {
+            document.getElementById('lifecycleModalTitle').textContent = title;
+            document.getElementById('lifecycleModalDesc').textContent = desc;
+            document.getElementById('lifecycleModal').style.display = 'flex';
+        }
+        function closeModal(id) {
+            document.getElementById(id).style.display = 'none';
+        }
+        function showToast(text) {
+            const toast = document.getElementById('toastNote');
+            toast.textContent = text;
+            toast.style.display = 'block';
+            clearTimeout(window.toastTimer);
+            window.toastTimer = setTimeout(() => toast.style.display = 'none', 1800);
+        }
+    </script>
+</body>
+</html>

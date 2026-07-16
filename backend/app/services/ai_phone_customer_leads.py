@@ -170,6 +170,7 @@ def list_ai_phone_customer_leads(
     tag: str | None = None,
     interest_item: str | None = None,
     source: str | None = None,
+    sources: list[str] | None = None,
     owner_employee_id: str | None = None,
     start_time: str | None = None,
     end_time: str | None = None,
@@ -203,6 +204,7 @@ def list_ai_phone_customer_leads(
         tag=tag,
         interest_item=interest_item,
         source=source,
+        sources=sources,
         owner_employee_id=owner_employee_id,
         start_time=start_time,
         end_time=end_time,
@@ -762,7 +764,10 @@ def _apply_common_filters(query: Any, **filters: Any) -> Any:
     interest_item = (filters.get("interest_item") or "").strip()
     if interest_item:
         query = query.filter(_json_array_text_ilike("interest_items", interest_item, "lead_interest_keyword"))
-    if filters.get("source"):
+    sources = [str(item).strip() for item in filters.get("sources") or [] if str(item).strip()]
+    if sources:
+        query = query.filter(AiPhoneCustomer.source.in_(sources))
+    elif filters.get("source"):
         query = query.filter(AiPhoneCustomer.source == filters["source"])
     owner_employee_id = (filters.get("owner_employee_id") or "").strip()
     if owner_employee_id:
