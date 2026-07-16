@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, Image, Text, View } from "@tarojs/components";
 import AppPage from "@/components/AppPage";
+import StudentIcon, { type StudentIconName } from "@/components/StudentIcon";
 import StudentTabBar from "@/components/StudentTabBar";
 import Toast from "@/components/Toast";
 import { fetchCurrentStudent, logoutStudent } from "@/api/auth";
@@ -9,6 +10,7 @@ import { clearAuthSession, readStudent } from "@/stores/authStore";
 import type { StudentLoginArchive } from "@/types/material";
 import type { FileAsset } from "@/types/material";
 import type { StudentUser } from "@/types/auth";
+import { formatDate } from "@/utils/date";
 import { resolveFileAssetUrl } from "@/utils/fileAsset";
 import { maskPhoneNumber } from "@/utils/phone";
 import {
@@ -27,7 +29,7 @@ import {
 type MineMenuItem = {
   title: string;
   desc?: string;
-  icon: string;
+  icon: StudentIconName;
   tone: "blue" | "orange" | "green" | "purple" | "cyan" | "pink" | "gold" | "gray" | "teal";
   badge?: string;
   tag?: string;
@@ -47,6 +49,17 @@ function resolveStage(text?: string | null) {
   if (!text) return "办理中";
   const parts = text.split("·").map((item) => item.trim()).filter(Boolean);
   return parts[1] || parts[0] || "办理中";
+}
+
+/** Calculate remaining natural days for a service expiration date. */
+function calculateRemainingDays(expireAt?: string | null) {
+  if (!expireAt) return null;
+  const parsed = new Date(expireAt);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const today = new Date();
+  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  const expireDate = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()).getTime();
+  return Math.max(0, Math.ceil((expireDate - startOfToday) / 86400000));
 }
 
 /** Render the student mine center with profile, services and account actions. */
@@ -127,13 +140,17 @@ function MinePage() {
     return found ? normalizeArchive(found) : null;
   }, [activeId, payload]);
 
-  const displayName = loading ? "-" : payload?.displayName || currentStudent?.studentName || payload?.student.studentName || "-";
+  const displayName = loading ? "-" : payload?.student.studentName || currentStudent?.studentName || payload?.displayName || "-";
   const displayPhone = loading ? "-" : maskPhoneNumber(currentStudent?.phone || payload?.student.phone || "") || "-";
+  const studentNo = payload?.student.studentNo || currentStudent?.studentNo || "";
   const serviceTitle = payload?.service?.title || activeArchive?.displayTitle || "暂无服务";
   const serviceMeta = payload?.service?.sub || activeArchive?.displayMeta || "服务信息待更新";
-  const stageText = payload?.service?.currentProgress || resolveStage(activeArchive?.displayMeta);
-  const noticeCount = payload?.notices.count || payload?.noticeItems.length || 0;
+  const serviceExpireText = formatDate(activeArchive?.expireAt);
+  const serviceRemainingDays = calculateRemainingDays(activeArchive?.expireAt);
   const materialTodoCount = payload?.todoItems.filter((item) => item.title.includes("资料")).length || 0;
+  const todoCount = payload?.todoCount || materialTodoCount || 0;
+  const payTodoCount = payload?.todoItems.filter((item) => item.title.includes("支付") || item.title.includes("订单")).length || 0;
+  const activeServiceCount = payload?.archives.length || (payload?.service ? 1 : 0);
 
   function emitToast(message: string) {
     setToast(message);
@@ -161,38 +178,36 @@ function MinePage() {
   }
 
   const serviceMenus: MineMenuItem[] = [
-    { title: "我的服务", desc: serviceMeta, icon: "icon-fuwu", tone: "blue", action: () => void replaceTo(ROUTES.studentService) },
+    { title: "我的服务", desc: serviceMeta || "按服务查看权益与学习安排", icon: "serviceCenter", tone: "blue", action: () => void replaceTo(ROUTES.studentService) },
+    { title: "我的订单", desc: "查看订单与支付进度", icon: "order", tone: "blue", action: () => emitToast("我的订单功能待完善") },
     {
-      title: "资料收集",
+      title: "报名资料",
       desc: materialTodoCount ? `待处理 ${materialTodoCount} 项` : payload?.materialStatus || "资料状态待更新",
-      icon: "icon-daiban",
+      icon: "material",
       tone: "orange",
       badge: materialTodoCount ? String(materialTodoCount) : "",
       action: () => void replaceTo(ROUTES.materialProfile),
     },
-    { title: "我的约课", desc: payload?.nextLesson ? "有待上课节" : "暂无待上课节", icon: "icon-yueke", tone: "green", action: () => void navigateTo(ROUTES.myBooking) },
-    { title: "学习报考进度", desc: stageText, icon: "icon-dangqianzhuangtai", tone: "purple", action: () => emitToast("学习报考进度待接入") },
-    { title: "我的发票", desc: "订单与开票记录", icon: "icon-fapiao", tone: "cyan", action: () => void navigateTo(ROUTES.myInvoice) },
-    { title: "消息通知", desc: noticeCount ? `${noticeCount} 条未读或待查看` : "暂无新通知", icon: "icon-lingdang", tone: "pink", badge: noticeCount ? String(noticeCount) : "", action: () => emitToast("消息通知页待接入") },
-    { title: "推荐有礼", icon: "icon-gengxintixing", tone: "purple", tag: "待商务开放", disabled: true, action: () => emitToast("推荐有礼即将上线") },
-    { title: "证书查询", desc: `${payload?.stats.certificateCount || "0"} 本可查`, icon: "icon-shouquan", tone: "gold", action: () => emitToast("证书查询待接入") },
-    { title: "在线客服 / AI 助理", desc: "7x24 在线", icon: "icon-gongzhonghao", tone: "blue", action: () => emitToast("在线客服待接入") },
+    { title: "我的预约", desc: payload?.nextLesson ? "有待上课节" : "暂无待上课节", icon: "booking", tone: "green", action: () => void navigateTo(ROUTES.myBooking) },
+    { title: "发票与开票", desc: "查看申请记录与电子发票", icon: "invoice", tone: "cyan", action: () => void navigateTo(ROUTES.myInvoice) },
   ];
 
   const otherMenus: MineMenuItem[] = [
-    { title: "设置", icon: "icon-bianji", tone: "gray", action: () => emitToast("设置页待接入") },
-    { title: "隐私与授权", icon: "icon-shouquan", tone: "teal", action: () => emitToast("隐私与授权待接入") },
-    { title: "关于我们", desc: "v1.0.0", icon: "icon-zhuyi", tone: "gray", action: () => emitToast("关于瀚联教育待接入") },
+    { title: "账号与实名信息", desc: "查看绑定手机号和基础资料", icon: "profile", tone: "teal", action: () => void replaceTo(ROUTES.profile) },
+    { title: "隐私与授权", desc: "资料仅用于课程与考试服务", icon: "privacy", tone: "gray", action: () => emitToast("隐私与授权说明待接入") },
+    { title: "联系教务", desc: "工作日 09:00-18:00", icon: "contact", tone: "blue", action: () => emitToast("教务联系方式待接入") },
   ];
 
   function renderMenuItem(item: MineMenuItem) {
     return (
       <View key={item.title} className={`mine-menu-item ${item.disabled ? "disabled" : ""}`} onClick={item.action}>
         <View className={`mine-menu-icon ${item.tone}`}>
-          <Text className={`iconfont ${item.icon} mine-menu-icon-glyph`} />
+          <StudentIcon name={item.icon} className="mine-menu-icon-glyph" />
         </View>
-        <Text className="mine-menu-text">{item.title}</Text>
-        {item.desc ? <Text className="mine-menu-desc">{item.desc}</Text> : null}
+        <View className="mine-menu-content">
+          <Text className="mine-menu-text">{item.title}</Text>
+          {item.desc ? <Text className="mine-menu-desc">{item.desc}</Text> : null}
+        </View>
         {item.badge ? <Text className="mine-menu-badge">{item.badge}</Text> : null}
         {item.tag ? <Text className="mine-menu-tag">{item.tag}</Text> : null}
         <Text className="mine-menu-arrow">›</Text>
@@ -205,66 +220,74 @@ function MinePage() {
       <Toast message={toast} />
       <View className="mine-shell">
         <View className="mine-header">
-          <View className="mine-header-top">
-            <Text className="mine-title">我的</Text>
-            <View className="mine-header-actions">
-              <View className="mine-header-icon" onClick={() => emitToast("消息通知页待接入")}>
-                <Text className="iconfont icon-lingdang mine-header-icon-glyph" />
-                {noticeCount ? <Text className="mine-header-badge">{noticeCount > 99 ? "99+" : noticeCount}</Text> : null}
-              </View>
-              <View className="mine-header-icon" onClick={() => emitToast("设置页待接入")}>
-                <Text className="iconfont icon-bianji mine-header-icon-glyph" />
-              </View>
-            </View>
-          </View>
-
           <View className="mine-user">
             <View className="mine-avatar" onClick={() => void replaceTo(ROUTES.profile)}>
               {currentStudent?.avatar ? (
                 <Image className="mine-avatar-image" src={avatarUrl || currentStudent.avatar} mode="aspectFill" />
               ) : (
-                <Text className="iconfont icon-yonghu mine-avatar-icon" />
+                <StudentIcon name="user" className="mine-avatar-icon" />
               )}
             </View>
             <View className="mine-user-info">
               <View className="mine-name-row">
                 <Text className="mine-name">{displayName}</Text>
-                <Text className="mine-vip">正式学员</Text>
               </View>
-              <Text className="mine-phone">{displayPhone}</Text>
+              <Text className="mine-phone">
+                {displayPhone}
+                {` · 学员编号 ${studentNo || "-"}`}
+              </Text>
+            </View>
+            <Text className="mine-vip">已实名</Text>
+          </View>
+
+          <View className="mine-stats-row">
+            <View className="mine-stat-item">
+              <Text className="mine-stat-value">{loading ? "-" : activeServiceCount}</Text>
+              <Text className="mine-stat-label">进行中服务</Text>
+            </View>
+            <View className="mine-stat-item">
+              <Text className="mine-stat-value">{loading ? "-" : todoCount}</Text>
+              <Text className="mine-stat-label">待处理事项</Text>
+            </View>
+            <View className="mine-stat-item">
+              <Text className="mine-stat-value">{loading ? "-" : payTodoCount}</Text>
+              <Text className="mine-stat-label">待支付订单</Text>
             </View>
           </View>
         </View>
 
-        <View className="mine-identity-bar" onClick={() => setSwitchVisible(true)}>
-          <View className="mine-identity-icon">
-            <Text className={`iconfont ${serviceTitle.includes("消防") ? "icon-huo" : "icon-fuwu"} mine-identity-icon-glyph`} />
-          </View>
-          <View className="mine-identity-info">
-            <Text className="mine-identity-label">当前身份 · 服务</Text>
-            <Text className="mine-identity-name">{serviceTitle}</Text>
-            <Text className="mine-identity-meta">{serviceMeta}</Text>
-          </View>
-          <Text className="mine-identity-switch">切换</Text>
-        </View>
-
-        <View className="mine-stats-row">
-          <View className="mine-stat-item">
-            <Text className="mine-stat-value">{loading ? "-" : payload?.stats.studyCount || "0"}</Text>
-            <Text className="mine-stat-label">在学课程</Text>
-          </View>
-          <View className="mine-stat-item">
-            <Text className="mine-stat-value">{loading ? "-" : payload?.stats.studyHours || "0"}</Text>
-            <Text className="mine-stat-label">学习时长(h)</Text>
-          </View>
-          <View className="mine-stat-item">
-            <Text className="mine-stat-value">{loading ? "-" : payload?.stats.certificateCount || "0"}</Text>
-            <Text className="mine-stat-label">获得证书</Text>
-          </View>
+        <View className="mine-identity-bar">
+          {loading ? (
+            <>
+              <View className="mine-identity-info">
+                <View className="mine-identity-skeleton title" />
+                <View className="mine-identity-meta-row">
+                  <View className="mine-identity-skeleton meta" />
+                  <View className="mine-identity-skeleton meta short" />
+                </View>
+              </View>
+              <View className="mine-identity-skeleton action" />
+            </>
+          ) : (
+            <>
+              <View className="mine-identity-info">
+                <Text className="mine-identity-name">{serviceTitle}</Text>
+                {serviceExpireText ? (
+                  <View className="mine-identity-meta-row">
+                    <Text className="mine-identity-meta">有效至 {serviceExpireText}</Text>
+                    {serviceRemainingDays !== null ? <Text className="mine-identity-meta">剩余：{serviceRemainingDays}天</Text> : null}
+                  </View>
+                ) : (
+                  <Text className="mine-identity-meta">{serviceMeta}</Text>
+                )}
+              </View>
+              <Text className="mine-identity-switch" onClick={() => setSwitchVisible(true)}>切换</Text>
+            </>
+          )}
         </View>
 
         <View className="mine-menu-section">
-          <Text className="mine-menu-title">我的服务</Text>
+          <Text className="mine-menu-title">学习与服务</Text>
           {serviceMenus.map(renderMenuItem)}
         </View>
 
@@ -290,9 +313,6 @@ function MinePage() {
                   const active = identity.id === activeArchive?.id;
                   return (
                     <View key={identity.id} className={`mine-switch-item ${active ? "active" : ""}`} onClick={() => changeIdentity(identity)}>
-                      <View className={`mine-switch-icon ${normalized.displayTitle.includes("消防") ? "fire" : "shield"}`}>
-                        <Text className={`iconfont ${normalized.displayTitle.includes("消防") ? "icon-huo" : "icon-shouquan"} mine-switch-icon-glyph`} />
-                      </View>
                       <View className="mine-switch-info">
                         <Text className="mine-switch-name">
                           {displayName} · {normalized.displayTitle}
@@ -301,7 +321,7 @@ function MinePage() {
                         <Text className="mine-switch-meta">{normalized.displayMeta}</Text>
                         <Text className="mine-switch-stage">{resolveStage(normalized.displayMeta)}</Text>
                       </View>
-                      <View className={`mine-switch-check ${active ? "active" : ""}`}>{active ? "✓" : ""}</View>
+                      <View className={`mine-switch-check ${active ? "active" : ""}`} />
                     </View>
                   );
                 })}
