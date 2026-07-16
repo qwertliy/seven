@@ -18,6 +18,7 @@ from app.schemas.education_lifecycle import (
     AppraisalFeeApplicationPreviewRequest,
     LifecycleAdvanceRequest,
     MaterialFieldRequest,
+    MaterialReviewRequest,
     MaterialSubmissionSaveRequest,
     PreRegistrationRequest,
     WorkMaterialTemplateRequest,
@@ -32,6 +33,7 @@ from app.services.education_lifecycle import (
     get_exam_rule_detail,
     get_lifecycle_score_import_template,
     get_material_submissions,
+    get_material_review_detail,
     lifecycle_overview,
     list_lifecycle_work_types,
     list_exam_scores,
@@ -39,11 +41,13 @@ from app.services.education_lifecycle import (
     list_lifecycles,
     list_sync_tasks,
     list_material_fields,
+    list_material_reviews,
     list_work_material_templates,
     import_exam_time_shortlist,
     import_lifecycle_exam_scores,
     register_pre_registration,
     save_material_submissions,
+    review_material_submissions,
     save_exam_rule,
     save_exam_scores,
     save_certificate_receive_info,
@@ -113,6 +117,59 @@ def lifecycle_list_route(
         page_size=page_size,
     )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/education/student-material-reviews")
+def list_material_reviews_route(
+    keyword: str | None = Query(default=None, max_length=100),
+    work_type_id: int | None = Query(default=None, alias="workTypeId"),
+    review_status: str | None = Query(default=None, alias="reviewStatus", max_length=32),
+    warning_status: str | None = Query(default=None, alias="warningStatus", max_length=32),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, alias="pageSize", ge=1, le=100),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student-material-review:view")),
+):
+    """List student material review packages."""
+    items, total, stats = list_material_reviews(
+        db,
+        current_user,
+        keyword=keyword,
+        work_type_id=work_type_id,
+        review_status=review_status,
+        warning_status=warning_status,
+        page=page,
+        page_size=page_size,
+    )
+    return success_response({"items": items, "page": page, "pageSize": page_size, "total": total, "stats": stats}, get_request_id())
+
+
+@router.get("/education/student-material-reviews/{order_id}")
+def get_material_review_detail_route(
+    order_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student-material-review:view")),
+):
+    """Get one student material review detail."""
+    return success_response(get_material_review_detail(db, current_user, order_id), get_request_id())
+
+
+@router.post("/education/student-material-reviews/{order_id}/review")
+@audit_log(module="education", module_name="教务管理", operation_type="REVIEW", action="education:student-material-review:review", default_content="审核报名资料")
+def review_material_submissions_route(
+    order_id: int,
+    payload: MaterialReviewRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:student-material-review:review")),
+    operation_scope: dict = Depends(
+        require_operation_data_scope(
+            "education:student-material-review:review",
+            fallback_module="education:student-material-review:menu",
+        )
+    ),
+):
+    """Review one student's material submissions."""
+    return success_response(review_material_submissions(db, current_user, order_id, payload, operation_scope=operation_scope), get_request_id())
 
 
 @router.post("/education/lifecycle/students/{order_id}/advance")

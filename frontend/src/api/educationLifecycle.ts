@@ -321,6 +321,71 @@ export type MaterialSubmissionItemPayload = {
   fileItems?: Array<Record<string, unknown>>;
 };
 
+export type MaterialReviewStatus =
+  | "PENDING_REVIEW"
+  | "WAIT_SUPPLEMENT"
+  | "APPROVED"
+  | "REJECTED";
+
+export type MaterialReviewListItem = {
+  id: number;
+  orderId: number;
+  orderNo: string;
+  studentId: number;
+  studentName: string;
+  phone?: string;
+  idCardNo?: string;
+  productName?: string;
+  certificateName?: string;
+  workTypeId?: number;
+  workTypeName?: string;
+  batchName?: string | null;
+  reviewStatus: MaterialReviewStatus;
+  reviewStatusName: string;
+  issueReason?: string | null;
+  stayHours: number;
+  warningStatus: "NORMAL" | "TIMEOUT";
+  teacherId?: number;
+  teacherName?: string;
+  materialItems: Array<{
+    id: number;
+    fieldId: number;
+    fieldCode: string;
+    fieldName: string;
+    reviewStatus: string;
+    issueReason?: string | null;
+    hasValue: boolean;
+    fileCount: number;
+    submittedAt?: string | null;
+  }>;
+  submittedAt?: string | null;
+  updatedAt?: string | null;
+};
+
+export type MaterialReviewListResponse = {
+  items: MaterialReviewListItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+  stats: {
+    total: number;
+    pendingReview: number;
+    waitSupplement: number;
+    approved: number;
+    rejected: number;
+    timeout: number;
+  };
+};
+
+export type MaterialReviewPayload = {
+  items: Array<{
+    fieldId: number;
+    reviewStatus: "APPROVED" | "REJECTED" | "PENDING";
+    issueReason?: string;
+  }>;
+  remark?: string;
+};
+
 export type LifecycleOverview = {
   total: number;
   flowType?: LifecycleFlowType;
@@ -460,6 +525,54 @@ export type LifecycleListResponse = PagedResponse<LifecycleStudent>;
 export async function fetchLifecycleWorkTypes() {
   const response = await apiClient.get<ApiResponse<LifecycleWorkType[]>>(
     "/api/admin/education/lifecycle/work-types",
+  );
+  return response.data.data;
+}
+
+export async function fetchMaterialReviews(params: {
+  keyword?: string;
+  workTypeId?: number;
+  reviewStatus?: string;
+  warningStatus?: string;
+  page?: number;
+  pageSize?: number;
+}) {
+  const response = await apiClient.get<ApiResponse<MaterialReviewListResponse>>(
+    "/api/admin/education/student-material-reviews",
+    { params },
+  );
+  return response.data.data;
+}
+
+export async function fetchMaterialReviewDetail(orderId: number) {
+  const response = await apiClient.get<ApiResponse<{
+    lifecycleId: number;
+    studentId: number;
+    orderId: number;
+    materialStatus: string;
+    currentNode: string;
+    template: WorkMaterialTemplate | null;
+    items: Array<{
+      id: number;
+      fieldId: number;
+      fieldCode: string;
+      fieldName: string;
+      valueText?: string | null;
+      valueJson?: unknown;
+      fileItems?: Array<Record<string, unknown>>;
+      reviewStatus?: string;
+      issueReason?: string | null;
+      submittedAt?: string | null;
+      reviewedAt?: string | null;
+    }>;
+  }>>(`/api/admin/education/student-material-reviews/${orderId}`);
+  return response.data.data;
+}
+
+export async function reviewMaterialSubmissions(orderId: number, payload: MaterialReviewPayload) {
+  const response = await apiClient.post<ApiResponse<unknown>>(
+    `/api/admin/education/student-material-reviews/${orderId}/review`,
+    payload,
   );
   return response.data.data;
 }

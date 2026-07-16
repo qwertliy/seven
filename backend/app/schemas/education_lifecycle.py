@@ -93,6 +93,17 @@ class MaterialSubmissionSaveRequest(BaseModel):
     items: list[MaterialSubmissionItemRequest] = Field(default_factory=list)
 
 
+class MaterialReviewItemRequest(BaseModel):
+    field_id: int = Field(alias="fieldId", ge=1)
+    review_status: str = Field(alias="reviewStatus", min_length=1, max_length=32)
+    issue_reason: str | None = Field(default=None, alias="issueReason", max_length=500)
+
+
+class MaterialReviewRequest(BaseModel):
+    items: list[MaterialReviewItemRequest] = Field(min_length=1)
+    remark: str | None = Field(default=None, max_length=500)
+
+
 class LifecycleAdvanceRequest(BaseModel):
     to_node: str = Field(alias="toNode", min_length=1, max_length=40)
     reason: str | None = Field(default=None, max_length=500)
