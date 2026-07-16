@@ -5296,7 +5296,7 @@ page {
 .mine-header {
   padding: 42px 16px 20px;
   color: #ffffff;
-  background: linear-gradient(135deg, #4a90e2 0%, #2868b2 100%);
+  background: linear-gradient(135deg, #58a8ff 0%, #4b7ef5 62%, #6ea9ff 100%);
 }
 
 .mine-user,
