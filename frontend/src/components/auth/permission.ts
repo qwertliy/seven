@@ -7,11 +7,11 @@ type PathPermissionRule = {
 };
 
 const knownAdminPathPrefixes = [
+  "/ai-assistant",
   "/approval",
   "/ai",
   "/auth",
   "/ai-phone",
-  "/ai-assistant",
   "/crm",
   "/education",
   "/finance",
@@ -63,6 +63,7 @@ const pathPermissionRules: PathPermissionRule[] = [
   },
   { path: "/ai-phone/messages/visits", permission: "ai-phone:message:visit:list" },
   { path: "/ai/action-pending", permission: "ai:action-pending:menu" },
+  { path: "/ai-assistant/request-queue", permission: "ai-assistant:request-queue:menu" },
   { path: "/system/operation-logs", permission: "system:operation-log" },
   { path: "/system/scheduled-jobs", permission: "system:scheduled-job" },
   { path: "/system/order-channels", permission: "system:order-channel:menu" },
@@ -155,6 +156,11 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/education/exam-scores", permission: "education:exam-score:menu" },
 ];
 
+/** 判断当前用户是否为超级管理员角色。 */
+function isSuperAdmin(user: AuthUser | null) {
+  return user?.roleCodes.includes("SUPER_ADMIN") ?? false;
+}
+
 function matchesPath(normalizedPath: string, rulePath: string) {
   return normalizedPath === rulePath || normalizedPath.startsWith(`${rulePath}/`);
 }
@@ -168,6 +174,10 @@ function isKnownAdminPath(normalizedPath: string) {
 /** 判断当前用户是否拥有指定权限码。 */
 export function hasPermission(user: AuthUser | null, permissionCode: string) {
   if (!permissionCode) {
+    return true;
+  }
+
+  if (isSuperAdmin(user)) {
     return true;
   }
 
@@ -192,6 +202,10 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
 
   if (!user) {
     return false;
+  }
+
+  if (isSuperAdmin(user)) {
+    return true;
   }
 
   if (normalizedPath === "/403") {

@@ -330,6 +330,13 @@ export const navigationSections: NavigationSection[] = [
         badge: "14",
         permission: "ai:action-pending:menu",
       },
+      {
+        label: "AI请求队列",
+        icon: "bi-robot",
+        path: "/ai-assistant/request-queue",
+        permission: "ai-assistant:request-queue:menu",
+        badge: "18",
+      },
     ],
   },
   {

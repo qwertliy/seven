@@ -123,6 +123,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/ai/action-pending": {
     title: "待确认动作",
   },
+  "/ai-assistant/request-queue": {
+    title: "AI请求队列",
+  },
   "/settings": {
     title: "系统设置",
   },
