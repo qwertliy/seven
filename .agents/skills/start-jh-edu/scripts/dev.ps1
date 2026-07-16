@@ -153,6 +153,28 @@ function Wait-ForHttp([string]$Uri, [string]$Service, [int]$TimeoutSeconds) {
     throw "$Service did not return a successful HTTP response from $Uri. Check $LogDir."
 }
 
+function Get-PrimaryIPv4Address {
+    $defaultRoute = Get-NetRoute -DestinationPrefix "0.0.0.0/0" -ErrorAction SilentlyContinue |
+        Where-Object { $_.NextHop -and $_.NextHop -ne "0.0.0.0" } |
+        Sort-Object RouteMetric, InterfaceMetric |
+        Select-Object -First 1
+    if ($defaultRoute) {
+        $primaryAddress = Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $defaultRoute.InterfaceIndex -ErrorAction SilentlyContinue |
+            Where-Object { $_.IPAddress -notlike "127.*" -and $_.AddressState -eq "Preferred" } |
+            Select-Object -First 1
+        if ($primaryAddress) { return $primaryAddress.IPAddress }
+    }
+    $fallbackAddress = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object {
+            $_.IPAddress -notlike "127.*" `
+                -and $_.AddressState -eq "Preferred" `
+                -and $_.InterfaceAlias -notmatch "vEthernet|VMware|VirtualBox|Loopback"
+        } |
+        Select-Object -First 1
+    if ($fallbackAddress) { return $fallbackAddress.IPAddress }
+    return ""
+}
+
 function Show-Status($Config) {
     $backendPid = Get-ListeningProcessId ([int]$Config.backendPort)
     $frontendPid = Get-ListeningProcessId ([int]$Config.frontendPort)
@@ -179,14 +201,33 @@ Assert-PortAvailable ([int]$config.studentPortalPort) "StudentPortal"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 Initialize-WorktreeDependencies
 Import-DotEnv (Resolve-BackendEnvFile)
+$localIpv4 = Get-PrimaryIPv4Address
+$frontendHosts = @("localhost", "127.0.0.1")
+$studentPortalHosts = @("localhost", "127.0.0.1")
+if ($localIpv4) {
+    $frontendHosts += $localIpv4
+    $studentPortalHosts += $localIpv4
+}
+$corsOrigins = @()
+foreach ($hostName in $frontendHosts) {
+    $corsOrigins += "http://${hostName}:$($config.frontendPort)"
+}
+foreach ($hostName in $studentPortalHosts) {
+    $corsOrigins += "http://${hostName}:$($config.studentPortalPort)"
+}
+$studentPortalApiBaseUrl = if ($localIpv4) {
+    "http://${localIpv4}:$($config.backendPort)"
+} else {
+    "http://127.0.0.1:$($config.backendPort)"
+}
 $env:APP_PORT = [string]$config.backendPort
-$env:APP_CORS_ORIGINS = "http://localhost:$($config.frontendPort),http://127.0.0.1:$($config.frontendPort),http://localhost:$($config.studentPortalPort),http://127.0.0.1:$($config.studentPortalPort)"
+$env:APP_CORS_ORIGINS = ($corsOrigins | Select-Object -Unique) -join ","
 $env:VITE_API_BASE_URL = ""
 $env:VITE_API_PROXY_TARGET = "http://127.0.0.1:$($config.backendPort)"
-$env:TARO_APP_API_BASE_URL = "http://127.0.0.1:$($config.backendPort)"
+$env:TARO_APP_API_BASE_URL = $studentPortalApiBaseUrl
 $studentPortalEnvLocal = Join-Path $ProjectRoot "student-portal\.env.local"
 @(
-    "TARO_APP_API_BASE_URL=http://127.0.0.1:$($config.backendPort)"
+    "TARO_APP_API_BASE_URL=$studentPortalApiBaseUrl"
     "TARO_APP_REQUEST_TIMEOUT=30000"
 ) | Set-Content -Encoding utf8 $studentPortalEnvLocal
 
