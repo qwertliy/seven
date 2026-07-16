@@ -215,6 +215,32 @@ class OperationNotification(AuditMixin, Base):
     updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
 
 
+class OperationCoupon(AuditMixin, Base):
+    __tablename__ = "operation_coupons"
+    __table_args__ = (
+        UniqueConstraint("coupon_no", name="uq_operation_coupons_coupon_no"),
+        {"comment": "运营优惠券表"},
+    )
+
+    coupon_no: Mapped[str] = mapped_column(String(64), nullable=False, comment="优惠券编号")
+    coupon_name: Mapped[str] = mapped_column(String(128), index=True, nullable=False, comment="优惠券名称")
+    coupon_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False, comment="优惠券类型")
+    discount_type: Mapped[str] = mapped_column(String(32), nullable=False, comment="优惠方式")
+    amount_value: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False, comment="优惠金额或折扣")
+    threshold_type: Mapped[str] = mapped_column(String(32), nullable=False, comment="使用门槛类型")
+    threshold_amount: Mapped[float | None] = mapped_column(Numeric(12, 2), comment="使用门槛金额")
+    issued_quantity: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="发放数量")
+    used_quantity: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="已使用数量")
+    status: Mapped[str] = mapped_column(String(32), index=True, default="IN_PROGRESS", nullable=False, comment="优惠券状态")
+    valid_start: Mapped[DateTime] = mapped_column(DateTime(timezone=True), index=True, nullable=False, comment="有效期开始时间")
+    valid_end: Mapped[DateTime] = mapped_column(DateTime(timezone=True), index=True, nullable=False, comment="有效期结束时间")
+    rule_config: Mapped[dict | None] = mapped_column(JSON, comment="优惠券规则配置")
+    description: Mapped[str | None] = mapped_column(Text, comment="优惠券描述")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否删除")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+
+
 class FeishuDealSuccessNotification(AuditMixin, Base):
     __tablename__ = "feishu_deal_success_notifications"
     __table_args__ = (UniqueConstraint("event_key", name="uq_feishu_deal_success_notifications_event_key"),)

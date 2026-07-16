@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel, Field
 
 
@@ -14,6 +16,23 @@ class OperationNotificationSaveRequest(BaseModel):
     target_type: str = Field(alias="targetType", min_length=1, max_length=32)
     target_user_ids: list[int] = Field(default_factory=list, alias="targetUserIds", max_length=10000)
     link_url: str | None = Field(default=None, alias="linkUrl", max_length=500)
+
+
+class OperationCouponSaveRequest(BaseModel):
+    """Validate one operation coupon create or update request."""
+
+    coupon_name: str = Field(alias="couponName", min_length=1, max_length=128)
+    coupon_type: str = Field(alias="couponType", min_length=1, max_length=32)
+    discount_type: str = Field(alias="discountType", min_length=1, max_length=32)
+    amount_value: float = Field(alias="amountValue", gt=0)
+    threshold_type: str = Field(alias="thresholdType", min_length=1, max_length=32)
+    threshold_amount: float | None = Field(default=None, alias="thresholdAmount", ge=0)
+    issued_quantity: int = Field(alias="issuedQuantity", ge=1, le=1_000_000)
+    valid_start: datetime = Field(alias="validStart")
+    valid_end: datetime = Field(alias="validEnd")
+    enabled: bool = True
+    rule_config: dict | None = Field(default=None, alias="ruleConfig")
+    description: str | None = Field(default=None, max_length=500)
 
 
 class AssignRolePermissionsRequest(BaseModel):
