@@ -8,6 +8,7 @@ type PathPermissionRule = {
 
 const knownAdminPathPrefixes = [
   "/approval",
+  "/ai",
   "/auth",
   "/ai-phone",
   "/ai-assistant",
@@ -61,6 +62,7 @@ const pathPermissionRules: PathPermissionRule[] = [
     permission: "ai-phone:message:wechat-call:list",
   },
   { path: "/ai-phone/messages/visits", permission: "ai-phone:message:visit:list" },
+  { path: "/ai/action-pending", permission: "ai:action-pending:menu" },
   { path: "/system/operation-logs", permission: "system:operation-log" },
   { path: "/system/scheduled-jobs", permission: "system:scheduled-job" },
   { path: "/system/order-channels", permission: "system:order-channel:menu" },

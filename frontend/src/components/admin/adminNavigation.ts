@@ -323,6 +323,13 @@ export const navigationSections: NavigationSection[] = [
         path: "/ai-assistant/config",
         permission: "ai-assistant:config:menu",
       },
+      {
+        label: "待确认动作",
+        icon: "bi-check2-square",
+        path: "/ai/action-pending",
+        badge: "14",
+        permission: "ai:action-pending:menu",
+      },
     ],
   },
   {

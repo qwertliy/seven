@@ -120,6 +120,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/ai-phone/customer-tags": {
     title: "标签管理",
   },
+  "/ai/action-pending": {
+    title: "待确认动作",
+  },
   "/settings": {
     title: "系统设置",
   },
