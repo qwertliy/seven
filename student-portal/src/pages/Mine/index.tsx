@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Image, Text, View } from "@tarojs/components";
 import AppPage from "@/components/AppPage";
 import StudentIcon, { type StudentIconName } from "@/components/StudentIcon";
@@ -76,35 +76,42 @@ function MinePage() {
     return Number.isFinite(storageOrderId) && storageOrderId > 0 ? storageOrderId : 0;
   });
 
+  const applyHomePayload = useCallback((data: StudentHomePayload) => {
+    setPayload(data);
+    const archiveId = data.selectedArchive?.id || data.archives[0]?.id || 0;
+    setActiveId(archiveId);
+    if (data.selectedArchive) {
+      setStorageText(STUDENT_PORTAL_SELECTED_ORDER_ID_KEY, String(data.selectedArchive.id));
+      setStorageText(STUDENT_PORTAL_SELECTED_ARCHIVE_KEY, JSON.stringify(data.selectedArchive));
+    } else {
+      removeStorageItem(STUDENT_PORTAL_SELECTED_ORDER_ID_KEY);
+      removeStorageItem(STUDENT_PORTAL_SELECTED_ARCHIVE_KEY);
+    }
+    setError("");
+  }, []);
+
+  const loadHome = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await fetchStudentHome();
+      applyHomePayload(data);
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : "";
+      setError(errorMessage || "我的页面数据加载失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [applyHomePayload]);
+
   useEffect(() => {
     let mounted = true;
-    setLoading(true);
-    fetchStudentHome()
-      .then((data) => {
-        if (!mounted) return;
-        setPayload(data);
-        const archiveId = data.selectedArchive?.id || data.archives[0]?.id || 0;
-        setActiveId((current) => current || archiveId);
-        if (data.selectedArchive) {
-          setStorageText(STUDENT_PORTAL_SELECTED_ORDER_ID_KEY, String(data.selectedArchive.id));
-          setStorageText(STUDENT_PORTAL_SELECTED_ARCHIVE_KEY, JSON.stringify(data.selectedArchive));
-        } else {
-          removeStorageItem(STUDENT_PORTAL_SELECTED_ORDER_ID_KEY);
-          removeStorageItem(STUDENT_PORTAL_SELECTED_ARCHIVE_KEY);
-        }
-        setError("");
-      })
-      .catch((err: Error) => {
-        if (!mounted) return;
-        setError(err.message || "我的页面数据加载失败");
-      })
-      .finally(() => {
-        if (mounted) setLoading(false);
-      });
+    loadHome().catch(() => {
+      if (mounted) setLoading(false);
+    });
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [loadHome]);
 
   useEffect(() => {
     let mounted = true;
@@ -157,12 +164,13 @@ function MinePage() {
     showToast(message);
   }
 
-  function changeIdentity(identity: StudentLoginArchive) {
+  async function changeIdentity(identity: StudentLoginArchive) {
     setActiveId(identity.id);
     setStorageText(STUDENT_PORTAL_SELECTED_ORDER_ID_KEY, String(identity.id));
     setStorageText(STUDENT_PORTAL_SELECTED_ARCHIVE_KEY, JSON.stringify(identity));
-    setToast(`已切换身份：${identity.certificateName || identity.productName}`);
     setSwitchVisible(false);
+    setToast(`已切换身份：${identity.certificateName || identity.productName}`);
+    await loadHome();
   }
 
   async function handleLogout() {

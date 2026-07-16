@@ -1,4 +1,5 @@
 import { apiRequest, type ApiEnvelope } from "@/api/client";
+import { getStorageText, STUDENT_PORTAL_SELECTED_ORDER_ID_KEY } from "@/utils/platform";
 import type { StudentLoginArchive } from "@/types/material";
 
 export type StudentHomeTodoItem = {
@@ -52,8 +53,13 @@ export type StudentHomePayload = {
   materialStatus: string;
 };
 
+function selectedOrderQuery() {
+  const orderId = getStorageText(STUDENT_PORTAL_SELECTED_ORDER_ID_KEY);
+  return orderId ? `?orderId=${encodeURIComponent(orderId)}` : "";
+}
+
 /** Fetch the current student home dashboard payload. */
 export async function fetchStudentHome() {
-  const response = await apiRequest<ApiEnvelope<StudentHomePayload>>({ url: "/api/student/home" });
+  const response = await apiRequest<ApiEnvelope<StudentHomePayload>>({ url: `/api/student/home${selectedOrderQuery()}` });
   return response.data;
 }

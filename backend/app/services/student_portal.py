@@ -308,10 +308,10 @@ def refresh_student_login(db: Session, refresh_token: str) -> dict[str, Any]:
     }
 
 
-def current_student_payload(db: Session, student: Student) -> dict[str, Any]:
+def current_student_payload(db: Session, student: Student, order_id: int | None = None) -> dict[str, Any]:
     """Return current student profile summary."""
     payload = serialize_student(student)
-    order = _student_order_for_materials(db, student)
+    order = _student_order_for_materials(db, student, order_id)
     payload["materialStatus"] = _student_material_status(db, student, order.id) if order else "NOT_STARTED"
     return payload
 
@@ -403,35 +403,32 @@ def _home_next_lesson(db: Session, student: Student, learning_data: dict[str, An
     }
 
 
-def get_student_home_payload(db: Session, student: Student) -> dict[str, Any]:
+def get_student_home_payload(db: Session, student: Student, order_id: int | None = None) -> dict[str, Any]:
     """Return the student home dashboard payload."""
     orders = _student_login_order_previews(db, student)
-    active_order = None
-    if student.latest_order_id:
+    active_order = _student_order_for_materials(db, student, order_id)
+    selected_archive = next((item for item in orders if active_order and item["id"] == active_order.id), None)
+    if selected_archive is None and orders:
+        selected_archive = orders[0]
+    if active_order is None and selected_archive:
         active_order = (
             db.query(COrder)
             .filter(
-                COrder.id == student.latest_order_id,
+                COrder.id == int(selected_archive["id"]),
                 COrder.student_id == student.id,
                 *_student_portal_active_order_filters(),
             )
             .first()
         )
-    if active_order is None and orders:
-        active_order = (
-            db.query(COrder)
-            .filter(COrder.id == int(orders[0]["id"]), COrder.is_deleted.is_(False))
-            .first()
-        )
     learning_data = _student_learning_payload(db, student.id)
-    material_status = current_student_payload(db, student).get("materialStatus", "NOT_STARTED")
+    material_status = current_student_payload(db, student, active_order.id if active_order else order_id).get("materialStatus", "NOT_STARTED")
     unread_count = 0
     next_lesson = _home_next_lesson(db, student, learning_data, active_order)
     stats = learning_data.get("learningStats") or {}
     return {
         "student": serialize_student(student),
         "displayName": _student_display_name(student),
-        "selectedArchive": orders[0] if orders else None,
+        "selectedArchive": selected_archive,
         "archives": orders,
         "stats": {
             "studyCount": str(len(orders)),
@@ -440,7 +437,7 @@ def get_student_home_payload(db: Session, student: Student) -> dict[str, Any]:
         },
         "service": {
             "title": active_order.product_name,
-            "sub": orders[0].get("selectionSubtitle") if orders else material_status,
+            "sub": selected_archive.get("selectionSubtitle") if selected_archive else material_status,
             "progressStep": _home_progress_step(material_status),
             "currentProgress": material_status,
         }

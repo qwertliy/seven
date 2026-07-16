@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 from fastapi import Depends
+from fastapi import Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, get_current_student
@@ -37,8 +38,9 @@ def get_me_route(
 
 @router.get("/home")
 def get_home_route(
+    order_id: int | None = Query(default=None, alias="orderId"),
     db: Session = Depends(db_dependency),
     current_student: Student = Depends(get_current_student),
 ):
     """Return current student home dashboard payload."""
-    return success_response(get_student_home_payload(db, current_student), get_request_id())
+    return success_response(get_student_home_payload(db, current_student, order_id), get_request_id())
