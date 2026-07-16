@@ -5,14 +5,18 @@ import DataTable from "@/components/DataTable";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import {
+  createOperationCoupon,
   fetchOperationCoupons,
+  updateOperationCoupon,
   type OperationCouponItem,
   type OperationCouponListResponse,
+  type OperationCouponPayload,
   type OperationCouponStats,
   type OperationCouponStatus,
 } from "@/api/operation";
 import { formatPrintDate } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
+import CouponFormModal from "./CouponFormModal";
 
 const couponTypeOptions = [
   { label: "满减券", value: "FULL_REDUCTION" },
@@ -109,6 +113,9 @@ function CouponManagementPage() {
   const [queryKey, setQueryKey] = useState(0);
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [previewRecord, setPreviewRecord] = useState<OperationCouponItem | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingRecord, setEditingRecord] = useState<OperationCouponItem | null>(null);
+  const [formSubmitting, setFormSubmitting] = useState(false);
   const [pausedCouponIds, setPausedCouponIds] = useState<Set<number>>(() => new Set());
 
   const loadData = useCallback(async () => {
@@ -161,13 +168,55 @@ function CouponManagementPage() {
     setQueryKey((value) => value + 1);
   };
 
-  const previewCreate = () => {
-    messageApi.info("新增优惠券");
+  const openCreate = () => {
+    setEditingRecord(null);
+    setFormOpen(true);
   };
 
-  const previewEdit = useCallback((record: OperationCouponItem) => {
-    messageApi.info(`编辑：${record.couponName}`);
-  }, [messageApi]);
+  const openEdit = useCallback((record: OperationCouponItem) => {
+    setEditingRecord(record);
+    setFormOpen(true);
+  }, []);
+
+  const closeForm = () => {
+    if (formSubmitting) {
+      return;
+    }
+    setFormOpen(false);
+    setEditingRecord(null);
+  };
+
+  const submitCoupon = async (payload: OperationCouponPayload) => {
+    setFormSubmitting(true);
+    try {
+      if (editingRecord) {
+        await updateOperationCoupon(editingRecord.id, payload);
+        messageApi.success("优惠券编辑成功");
+      } else {
+        await createOperationCoupon(payload);
+        messageApi.success("优惠券新增成功");
+      }
+      setFormOpen(false);
+      setEditingRecord(null);
+      setPausedCouponIds((previous) => {
+        if (!editingRecord) {
+          return previous;
+        }
+        const next = new Set(previous);
+        next.delete(editingRecord.id);
+        return next;
+      });
+      if (!editingRecord && page !== 1) {
+        setPage(1);
+      } else {
+        setQueryKey((value) => value + 1);
+      }
+    } catch (error) {
+      messageApi.error(error instanceof Error ? error.message : "保存优惠券失败");
+    } finally {
+      setFormSubmitting(false);
+    }
+  };
 
   const pauseCoupon = useCallback((record: OperationCouponItem) => {
     setPausedCouponIds((previous) => new Set(previous).add(record.id));
@@ -258,7 +307,7 @@ function CouponManagementPage() {
                   color="default"
                   variant="filled"
                   icon={<Pencil size={14} />}
-                  onClick={() => previewEdit(record)}
+                  onClick={() => openEdit(record)}
                 >
                   编辑
                 </Button>
@@ -277,7 +326,7 @@ function CouponManagementPage() {
         ),
       },
     ],
-    [pauseCoupon, previewEdit],
+    [openEdit, pauseCoupon],
   );
 
   const statCards = [
@@ -293,7 +342,7 @@ function CouponManagementPage() {
       <PageHeader
         title="优惠券管理"
         actions={
-          <Button type="primary" icon={<Plus size={16} />} onClick={previewCreate}>
+          <Button type="primary" icon={<Plus size={16} />} onClick={openCreate}>
             新增优惠券
           </Button>
         }
@@ -408,6 +457,15 @@ function CouponManagementPage() {
           </div>
         ) : null}
       </Modal>
+
+      <CouponFormModal
+        open={formOpen}
+        mode={editingRecord ? "edit" : "create"}
+        record={editingRecord}
+        submitting={formSubmitting}
+        onCancel={closeForm}
+        onSubmit={submitCoupon}
+      />
     </div>
   );
 }
