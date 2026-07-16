@@ -7,6 +7,9 @@ import useAuth from "@/components/auth/useAuth";
 import AdminLayout from "@/layouts/AdminLayout";
 
 const LoginPage = lazy(() => import("@/pages/auth/LoginPage"));
+const AiAssistantConfigPage = lazy(
+  () => import("@/pages/aiAssistant/AiAssistantConfigPage")
+);
 const AiPhoneDevicePage = lazy(
   () => import("@/pages/aiPhone/AiPhoneDevicePage")
 );
@@ -214,7 +217,7 @@ const SystemSupplierDetailPage = lazy(
 
 const pageLoadingFallback = (
   <div className="flex min-h-[240px] items-center justify-center text-slate-500">
-    <Spin tip="页面加载中" />
+    <Spin description="页面加载中" />
   </div>
 );
 
@@ -278,6 +281,10 @@ function AppRouter() {
             {
               path: "dashboard",
               element: renderPage(<DashboardPage />),
+            },
+            {
+              path: "ai-assistant/config",
+              element: renderPage(<AiAssistantConfigPage />),
             },
             {
               path: "profile",

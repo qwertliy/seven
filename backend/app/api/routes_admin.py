@@ -5,6 +5,7 @@ from app.api.admin.ai_phone_customer_config import router as ai_phone_customer_c
 from app.api.admin.ai_phone_customer_fields import router as ai_phone_customer_fields_router
 from app.api.admin.ai_phone_customer_leads import router as ai_phone_customer_leads_router
 from app.api.admin.ai_phone_messages import router as ai_phone_messages_router
+from app.api.admin.ai_assistant_config import router as ai_assistant_config_router
 from app.api.admin.badge_counts import router as badge_counts_router
 from app.api.admin.booking import router as booking_router
 from app.api.admin.approvals import router as approvals_router
@@ -41,6 +42,7 @@ router.include_router(ai_phone_customer_config_router)
 router.include_router(ai_phone_customer_fields_router)
 router.include_router(ai_phone_customer_leads_router)
 router.include_router(ai_phone_messages_router)
+router.include_router(ai_assistant_config_router)
 router.include_router(badge_counts_router)
 router.include_router(booking_router)
 router.include_router(users_router)

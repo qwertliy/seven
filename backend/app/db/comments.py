@@ -6,6 +6,9 @@ from sqlalchemy import MetaData
 
 
 TABLE_COMMENTS: Mapping[str, str] = {
+    "ai_action_whitelists": "AI助理动作白名单表",
+    "ai_intent_configs": "AI助理意图配置表",
+    "ai_knowledge_sources": "AI助理知识源范围配置表",
     "approval_action_logs": "审批动作日志表",
     "approval_cc_records": "审批抄送记录表",
     "approval_definition_versions": "审批定义版本表",

@@ -190,6 +190,7 @@ function AdminSidebar({
               const isActive =
                 item.path === pathname || hasActiveChild(item, pathname);
               const itemBadge = resolveItemBadge(item, todoBadgeCount, badgeCountsByPath);
+              const LucideIcon = item.lucideIcon;
               const tooltip = isSidebarCollapsed ? itemLabel : undefined;
               const childrenTooltip = isSidebarCollapsed
                 ? findChildrenTooltip(item)
@@ -212,7 +213,7 @@ function AdminSidebar({
                       translate="no"
                     >
                       <span className="prototype-nav-item-main">
-                        {item.icon ? <i className={`bi ${item.icon}`} /> : null}
+                        {LucideIcon ? <LucideIcon size={17} /> : item.icon ? <i className={`bi ${item.icon}`} /> : null}
                         {lockedMenuLabel(itemLabel, "prototype-nav-item-label")}
                       </span>
                       {itemBadge ? (
@@ -286,7 +287,7 @@ function AdminSidebar({
                       translate="no"
                     >
                       <span className="prototype-nav-item-main">
-                        {item.icon ? <i className={`bi ${item.icon}`} /> : null}
+                        {LucideIcon ? <LucideIcon size={17} /> : item.icon ? <i className={`bi ${item.icon}`} /> : null}
                         {lockedMenuLabel(itemLabel, "prototype-nav-item-label")}
                       </span>
                       {itemBadge ? (
@@ -311,7 +312,7 @@ function AdminSidebar({
                     translate="no"
                   >
                     <span className="prototype-nav-item-main">
-                      {item.icon ? <i className={`bi ${item.icon}`} /> : null}
+                      {LucideIcon ? <LucideIcon size={17} /> : item.icon ? <i className={`bi ${item.icon}`} /> : null}
                       {lockedMenuLabel(itemLabel, "prototype-nav-item-label")}
                     </span>
                     {itemBadge ? (

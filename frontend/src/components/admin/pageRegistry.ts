@@ -6,6 +6,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/dashboard": {
     title: "数据看板",
   },
+  "/ai-assistant/config": {
+    title: "AI 意图与知识配置",
+  },
   "/profile": {
     title: "个人中心",
   },

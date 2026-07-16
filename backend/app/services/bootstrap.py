@@ -763,6 +763,43 @@ def seed_initial_data(db: Session) -> None:
     permissions = [
         # ── Top-level MENU nodes ──────────────────────────────────────
         ("dashboard:view",     "数据看板",   "MENU",   "/dashboard",          "Dashboard",   None,              0),
+        ("ai-assistant:menu", "AI 助理", "MENU", None, "AiAssistant", None, 60),
+        (
+            "ai-assistant:config:menu",
+            "意图与知识配置",
+            "MENU",
+            "/ai-assistant/config",
+            "AiAssistantConfig",
+            "ai-assistant:menu",
+            1,
+        ),
+        (
+            "ai-assistant:config:view",
+            "查看意图与知识配置",
+            "BUTTON",
+            None,
+            None,
+            "ai-assistant:config:menu",
+            1,
+        ),
+        (
+            "ai-assistant:config:create",
+            "新增AI意图",
+            "BUTTON",
+            None,
+            None,
+            "ai-assistant:config:menu",
+            2,
+        ),
+        (
+            "ai-assistant:config:update",
+            "修改意图与知识配置",
+            "BUTTON",
+            None,
+            None,
+            "ai-assistant:config:menu",
+            3,
+        ),
         ("operation:management:menu", "运营管理", "MENU", None, None, None, 70),
         (
             "operation:notification:menu",

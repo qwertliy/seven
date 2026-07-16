@@ -10,6 +10,7 @@ const knownAdminPathPrefixes = [
   "/approval",
   "/auth",
   "/ai-phone",
+  "/ai-assistant",
   "/crm",
   "/education",
   "/finance",
@@ -23,6 +24,7 @@ const knownAdminPathPrefixes = [
 
 const pathPermissionRules: PathPermissionRule[] = [
   { path: "/dashboard", permission: "dashboard:view" },
+  { path: "/ai-assistant/config", permission: "ai-assistant:config:menu" },
   { path: "/crm/leads", permission: "crm:c-lead:list" },
   { path: "/crm/lead-pool", permission: "crm:c-lead:pool" },
   { path: "/crm/lead-assignments", permission: "crm:c-lead:assign-manage" },

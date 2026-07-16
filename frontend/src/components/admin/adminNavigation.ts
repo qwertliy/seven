@@ -1,6 +1,9 @@
+import { SlidersHorizontal, type LucideIcon } from "lucide-react";
+
 export type NavigationItem = {
   label: string;
   icon?: string;
+  lucideIcon?: LucideIcon;
   badge?: string;
   disabled?: boolean;
   permission?: string;
@@ -308,6 +311,17 @@ export const navigationSections: NavigationSection[] = [
         label: "工种生命周期",
         icon: "bi-arrow-repeat",
         path: "/education/lifecycle",
+      },
+    ],
+  },
+  {
+    title: "AI 助理",
+    items: [
+      {
+        label: "意图与知识配置",
+        lucideIcon: SlidersHorizontal,
+        path: "/ai-assistant/config",
+        permission: "ai-assistant:config:menu",
       },
     ],
   },
