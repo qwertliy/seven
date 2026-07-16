@@ -47,6 +47,14 @@ def build_login_payload(db: Session, user: UnifiedUser) -> dict:
         role_codes = [item.code for item in roles]
         role_names = [item.name for item in roles]
 
+    if "SUPER_ADMIN" in role_codes:
+        active_permission_rows = (
+            db.query(UnifiedPermission.code)
+            .filter(UnifiedPermission.is_deleted.is_(False), UnifiedPermission.status == "ACTIVE")
+            .all()
+        )
+        permission_codes = sorted(set(permission_codes) | {row[0] for row in active_permission_rows})
+
     department = None
     company = None
     if user.department_id:

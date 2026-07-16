@@ -14,6 +14,11 @@ from app.services.notifications import unread_notification_count
 from app.services.supplier_finance import count_pending_supplier_refund_receivables
 
 
+def count_pending_ai_assistant_request_queue() -> int:
+    """Return pending AI assistant request queue count for the prototype page."""
+    return 18
+
+
 def get_admin_badge_counts(db: Session, current_user: UnifiedUser) -> dict[str, int]:
     """Return global admin badge counts for the current user."""
     permission_codes = _get_user_permission_codes(db, current_user)
@@ -46,6 +51,10 @@ def get_admin_badge_counts(db: Session, current_user: UnifiedUser) -> dict[str, 
     if "finance:supplier-refund-receivable:confirm" in permission_codes:
         supplier_refund_receivable_pending_count = count_pending_supplier_refund_receivables(db, current_user)
 
+    ai_assistant_request_queue_pending_count = 0
+    if "ai-assistant:request-queue:menu" in permission_codes:
+        ai_assistant_request_queue_pending_count = count_pending_ai_assistant_request_queue()
+
     return {
         "approvalTodoCount": approval_todo_count,
         "financeRefundPendingCount": finance_refund_pending_count,
@@ -55,4 +64,5 @@ def get_admin_badge_counts(db: Session, current_user: UnifiedUser) -> dict[str, 
         "supplierRefundReceivablePendingCount": supplier_refund_receivable_pending_count,
         "unreadNotificationCount": unread_notification_count(db, current_user),
         "aiPhoneEmployeeUnboundCount": ai_phone_employee_unbound_count,
+        "aiAssistantRequestQueuePendingCount": ai_assistant_request_queue_pending_count,
     }

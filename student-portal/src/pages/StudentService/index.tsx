@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import { Text, View } from "@tarojs/components";
-import Taro from "@tarojs/taro";
 import AppPage from "@/components/AppPage";
 import StudentTabBar from "@/components/StudentTabBar";
 import Toast from "@/components/Toast";

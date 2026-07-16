@@ -1,0 +1,2456 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>瀚联教育 - AI请求队列</title>
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js" defer></script>
+  <style>
+    :root {
+      --primary: #2f6df6;
+      --primary-dark: #1f55d6;
+      --sidebar: #172039;
+      --sidebar-2: #222d4b;
+      --surface: #ffffff;
+      --page: #f4f7fb;
+      --line: #e6edf7;
+      --line-2: #edf2f8;
+      --text: #172033;
+      --muted: #66758a;
+      --faint: #96a3b7;
+      --green: #16a34a;
+      --red: #ef4444;
+      --orange: #d97706;
+      --blue-soft: #eaf2ff;
+      --shadow: 0 10px 30px rgba(36, 54, 94, 0.08);
+      --shadow-2: 0 18px 60px rgba(18, 29, 58, 0.22);
+      --radius: 8px;
+      --sidebar-width: 252px;
+      --ai-width: 380px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--page);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      font-size: 14px;
+      letter-spacing: 0;
+    }
+
+    button,
+    input,
+    select,
+    textarea {
+      font: inherit;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    .app {
+      min-height: 100vh;
+      display: flex;
+      background:
+        radial-gradient(circle at 76% 7%, rgba(47, 109, 246, 0.12), transparent 24rem),
+        linear-gradient(180deg, #f8fbff 0, #f4f7fb 19rem, #f4f7fb 100%);
+    }
+
+    .sidebar {
+      position: fixed;
+      inset: 0 auto 0 0;
+      width: var(--sidebar-width);
+      background: linear-gradient(180deg, var(--sidebar) 0%, var(--sidebar-2) 100%);
+      color: rgba(255, 255, 255, 0.78);
+      overflow-y: auto;
+      z-index: 20;
+      box-shadow: 8px 0 26px rgba(14, 20, 38, 0.12);
+    }
+
+    .brand {
+      height: 80px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 18px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .brand-mark,
+    .ai-logo,
+    .bot-dot {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      flex: none;
+    }
+
+    .brand-mark {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #4f8cff, #2f6df6);
+      box-shadow: 0 8px 24px rgba(47, 109, 246, 0.28);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      line-height: 1.2;
+      color: #fff;
+      font-weight: 700;
+    }
+
+    .brand p {
+      margin: 4px 0 0;
+      color: rgba(255, 255, 255, 0.48);
+      font-size: 12px;
+    }
+
+    .nav-section {
+      padding: 12px 0;
+    }
+
+    .nav-title {
+      padding: 10px 18px 8px;
+      color: rgba(255, 255, 255, 0.42);
+      font-size: 12px;
+    }
+
+    .nav-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 46px;
+      padding: 0 18px;
+      color: rgba(255, 255, 255, 0.76);
+      text-decoration: none;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    .nav-item:hover,
+    .nav-item.active {
+      color: #fff;
+      background: rgba(65, 119, 224, 0.25);
+    }
+
+    .nav-item.active::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 7px;
+      bottom: 7px;
+      width: 3px;
+      border-radius: 0 2px 2px 0;
+      background: #4f8cff;
+    }
+
+    .nav-icon {
+      width: 20px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+      color: rgba(255, 255, 255, 0.72);
+    }
+
+    .nav-item.active .nav-icon {
+      color: #fff;
+    }
+
+    .nav-text {
+      min-width: 0;
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 600;
+    }
+
+    .nav-badge,
+    .mini-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 24px;
+      height: 18px;
+      padding: 0 7px;
+      border-radius: 999px;
+      background: #ef4444;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 18px;
+    }
+
+    .nav-caret {
+      color: rgba(255, 255, 255, 0.45);
+    }
+
+    .main {
+      width: 100%;
+      min-width: 0;
+      margin-left: var(--sidebar-width);
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      height: 76px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 0 32px;
+      background: rgba(255, 255, 255, 0.88);
+      border-bottom: 1px solid var(--line);
+      backdrop-filter: blur(16px);
+    }
+
+    .breadcrumb {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .notice {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+      color: #526074;
+    }
+
+    .notice .dot {
+      position: absolute;
+      top: 2px;
+      right: 1px;
+      width: 17px;
+      height: 17px;
+      border-radius: 50%;
+      background: #ef4444;
+      color: #fff;
+      font-size: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid #fff;
+    }
+
+    .profile {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .avatar {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #528dff, #2f6df6);
+      box-shadow: 0 8px 24px rgba(47, 109, 246, 0.24);
+    }
+
+    .profile strong {
+      display: block;
+      font-size: 14px;
+    }
+
+    .profile span {
+      display: block;
+      margin-top: 2px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .content {
+      padding: 56px 58px 96px;
+    }
+
+    .page-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+
+    .title-wrap h2 {
+      margin: 0;
+      font-size: 26px;
+      line-height: 1.25;
+      color: #11182b;
+      font-weight: 800;
+    }
+
+    .title-wrap p {
+      margin: 8px 0 0;
+      color: #68788f;
+      font-size: 14px;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .btn {
+      min-height: 38px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 0 14px;
+      background: #fff;
+      color: #334155;
+      font-weight: 650;
+      font-size: 13px;
+      box-shadow: 0 1px 0 rgba(18, 32, 63, 0.04);
+      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+    }
+
+    .btn:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 9px 18px rgba(36, 54, 94, 0.09);
+    }
+
+    .btn-primary {
+      border-color: var(--primary);
+      background: var(--primary);
+      color: #fff;
+      box-shadow: 0 9px 22px rgba(47, 109, 246, 0.22);
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-dark);
+      border-color: var(--primary-dark);
+    }
+
+    .btn-secondary {
+      border-color: #d9e3f2;
+      background: #fff;
+      color: #41516a;
+    }
+
+    .btn-danger {
+      border-color: #fecaca;
+      background: #fff5f5;
+      color: #dc2626;
+    }
+
+    .btn-small {
+      min-height: 32px;
+      padding: 0 12px;
+      font-size: 12px;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 18px;
+      margin-bottom: 20px;
+    }
+
+    .stat-card {
+      min-height: 118px;
+      border: 1px solid var(--line-2);
+      border-radius: var(--radius);
+      background: rgba(255, 255, 255, 0.96);
+      box-shadow: var(--shadow);
+      padding: 24px 26px;
+    }
+
+    .stat-value {
+      font-size: 31px;
+      line-height: 1;
+      font-weight: 850;
+      color: #11182b;
+    }
+
+    .stat-label {
+      margin-top: 14px;
+      color: #4e5e75;
+      font-size: 14px;
+    }
+
+    .stat-change {
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .stat-change.good {
+      color: #10915d;
+    }
+
+    .stat-change.warn {
+      color: #ef4444;
+    }
+
+    .queue-card {
+      border: 1px solid var(--line-2);
+      border-radius: var(--radius);
+      background: #fff;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .tabs {
+      display: flex;
+      align-items: center;
+      gap: 26px;
+      min-height: 64px;
+      padding: 0 20px;
+      border-bottom: 1px solid var(--line);
+      overflow-x: auto;
+    }
+
+    .tab {
+      position: relative;
+      height: 64px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      border: 0;
+      background: transparent;
+      color: #46556d;
+      white-space: nowrap;
+      font-weight: 750;
+    }
+
+    .tab.active {
+      color: var(--primary);
+    }
+
+    .tab.active::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      background: var(--primary);
+      border-radius: 2px 2px 0 0;
+    }
+
+    .count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 28px;
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 999px;
+      background: #eef4ff;
+      color: #6a7b91;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .count.warning {
+      background: #fff3cf;
+      color: #d97706;
+    }
+
+    .count.info {
+      background: #deebff;
+      color: #2f6df6;
+    }
+
+    .count.danger {
+      background: #ffe1e7;
+      color: #ef4444;
+    }
+
+    .count.success {
+      background: #dff9ec;
+      color: #16a34a;
+    }
+
+    .filters {
+      display: grid;
+      grid-template-columns: minmax(190px, 1.1fr) minmax(150px, 0.8fr) minmax(150px, 0.8fr) minmax(150px, 0.8fr) minmax(150px, 0.8fr) auto auto;
+      gap: 14px;
+      align-items: end;
+      padding: 20px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .field label {
+      display: block;
+      margin-bottom: 8px;
+      color: #53647d;
+      font-size: 12px;
+      font-weight: 650;
+    }
+
+    .field input,
+    .field select,
+    .field textarea {
+      width: 100%;
+      min-height: 44px;
+      border: 1px solid #d9e3f2;
+      border-radius: 7px;
+      background: #fff;
+      color: #233149;
+      padding: 0 13px;
+      outline: none;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .field textarea {
+      min-height: 94px;
+      resize: vertical;
+      padding: 10px 13px;
+      line-height: 1.55;
+    }
+
+    .field input:focus,
+    .field select:focus,
+    .field textarea:focus {
+      border-color: rgba(47, 109, 246, 0.8);
+      box-shadow: 0 0 0 3px rgba(47, 109, 246, 0.12);
+    }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      min-width: 1180px;
+      border-collapse: collapse;
+    }
+
+    th,
+    td {
+      padding: 18px 20px;
+      text-align: left;
+      border-bottom: 1px solid var(--line);
+      vertical-align: middle;
+    }
+
+    th {
+      background: #f8fbff;
+      color: #324258;
+      font-size: 13px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    td {
+      color: #26354b;
+      font-size: 13px;
+    }
+
+    tbody tr:hover {
+      background: #fbfdff;
+    }
+
+    tr.warn-row {
+      background: #fffafa;
+    }
+
+    .checkbox {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--primary);
+    }
+
+    .type-stack {
+      display: grid;
+      gap: 7px;
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: fit-content;
+      min-height: 24px;
+      border-radius: 999px;
+      padding: 0 9px;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .tag-yellow {
+      background: #fff1c2;
+      color: #c56a04;
+    }
+
+    .tag-purple {
+      background: #eee7ff;
+      color: #7c3aed;
+    }
+
+    .tag-red {
+      background: #ffe3e7;
+      color: #e23c4d;
+    }
+
+    .tag-blue {
+      background: #e8f1ff;
+      color: #2f6df6;
+    }
+
+    .tag-green {
+      background: #e0f8ea;
+      color: #159454;
+    }
+
+    .tag-gray {
+      background: #eef2f6;
+      color: #64748b;
+    }
+
+    .tag-orange {
+      background: #fff1dc;
+      color: #d97706;
+    }
+
+    .person strong,
+    .summary strong {
+      display: block;
+      color: #18233a;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    .person span,
+    .summary span,
+    .meta {
+      display: block;
+      margin-top: 3px;
+      color: #7b8aa0;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .suggestion {
+      color: #46556d;
+      line-height: 1.55;
+    }
+
+    .suggestion b {
+      color: #2563eb;
+    }
+
+    .confidence {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 116px;
+    }
+
+    .bar {
+      position: relative;
+      width: 68px;
+      height: 6px;
+      overflow: hidden;
+      background: #e8edf5;
+      border-radius: 999px;
+    }
+
+    .bar span {
+      display: block;
+      height: 100%;
+      border-radius: inherit;
+      background: var(--green);
+    }
+
+    .confidence strong {
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .row-actions {
+      display: flex;
+      gap: 8px;
+      white-space: nowrap;
+    }
+
+    .pagination {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 20px;
+      color: #637189;
+      font-size: 13px;
+    }
+
+    .pager {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .page-btn {
+      min-width: 32px;
+      height: 32px;
+      border: 1px solid #d9e3f2;
+      border-radius: 6px;
+      background: #fff;
+      color: #526174;
+      font-weight: 650;
+    }
+
+    .page-btn.active {
+      color: #fff;
+      border-color: var(--primary);
+      background: var(--primary);
+    }
+
+    .launcher {
+      position: fixed;
+      right: 25px;
+      bottom: 26px;
+      z-index: 30;
+      width: 68px;
+      height: 68px;
+      border: 0;
+      border-radius: 50%;
+      background: #4b86f5;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 14px 36px rgba(47, 109, 246, 0.38);
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .launcher:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 18px 42px rgba(47, 109, 246, 0.44);
+    }
+
+    .launcher-badge {
+      position: absolute;
+      top: -6px;
+      right: -4px;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 6px;
+      border: 3px solid #fff;
+      border-radius: 999px;
+      background: #ef4444;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .ai-panel {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 40;
+      width: var(--ai-width);
+      height: min(760px, calc(100vh - 40px));
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+      border: 1px solid rgba(210, 222, 240, 0.98);
+      border-radius: 10px;
+      background: #fff;
+      box-shadow: var(--shadow-2);
+    }
+
+    .ai-panel.open {
+      display: flex;
+    }
+
+    .ai-header {
+      min-height: 92px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 18px 18px;
+      background: #172039;
+      color: #fff;
+    }
+
+    .ai-logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      border: 2px solid #fff;
+      color: #fff;
+    }
+
+    .ai-title {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .ai-title h3 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 850;
+    }
+
+    .ai-title p {
+      margin: 6px 0 0;
+      color: rgba(255, 255, 255, 0.76);
+      font-size: 13px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .ai-close {
+      width: 42px;
+      height: 42px;
+      border: 0;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.14);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .ai-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 18px 14px;
+      background: linear-gradient(180deg, #f8fbff, #f4f7fb);
+    }
+
+    .ai-search {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .ai-search input {
+      flex: 1;
+      min-width: 0;
+      height: 36px;
+      border: 1px solid #cfe0fb;
+      border-radius: 18px;
+      padding: 0 12px;
+      outline: none;
+      color: #2c3b52;
+      background: #fff;
+    }
+
+    .ai-search button {
+      width: 38px;
+      height: 36px;
+      border: 1px solid #cfe0fb;
+      border-radius: 18px;
+      background: #fff;
+      color: var(--primary);
+    }
+
+    .context-pill {
+      width: fit-content;
+      max-width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 30px;
+      padding: 0 11px;
+      border: 1px solid #cfe0fb;
+      border-radius: 999px;
+      background: #fff;
+      color: #536783;
+      font-size: 13px;
+      margin-bottom: 12px;
+    }
+
+    .ai-card {
+      display: grid;
+      grid-template-columns: 34px 1fr auto;
+      gap: 12px;
+      align-items: center;
+      min-height: 86px;
+      padding: 12px;
+      margin-bottom: 12px;
+      border: 1px solid #dce7f8;
+      border-radius: 8px;
+      background: #fff;
+      box-shadow: 0 8px 24px rgba(47, 65, 103, 0.05);
+    }
+
+    .ai-card.highlight {
+      border-color: #99c1ff;
+      box-shadow: 0 0 0 1px rgba(47, 109, 246, 0.12), 0 8px 24px rgba(47, 65, 103, 0.05);
+    }
+
+    .ai-card-icon {
+      width: 34px;
+      height: 34px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--primary);
+    }
+
+    .ai-card strong {
+      display: block;
+      color: #172033;
+      font-size: 14px;
+    }
+
+    .ai-card span {
+      display: block;
+      margin-top: 5px;
+      color: #66758a;
+      font-size: 13px;
+      line-height: 1.35;
+    }
+
+    .ai-line {
+      height: 1px;
+      background: #e2e9f4;
+      margin: 6px 0 14px;
+    }
+
+    .messages {
+      display: grid;
+      gap: 12px;
+    }
+
+    .message {
+      display: flex;
+      gap: 9px;
+      align-items: flex-start;
+    }
+
+    .message.user {
+      justify-content: flex-end;
+    }
+
+    .bot-dot {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: #3474f6;
+      box-shadow: 0 8px 16px rgba(47, 109, 246, 0.24);
+    }
+
+    .user-dot {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #64748b;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+    }
+
+    .bubble {
+      max-width: 286px;
+      border: 1px solid #d9e3f2;
+      border-radius: 8px;
+      padding: 11px 13px;
+      background: #fff;
+      color: #27364d;
+      font-size: 13px;
+      line-height: 1.55;
+      box-shadow: 0 6px 18px rgba(42, 60, 96, 0.05);
+    }
+
+    .message.user .bubble {
+      color: #fff;
+      border-color: var(--primary);
+      border-radius: 12px;
+      background: var(--primary);
+      font-weight: 750;
+      box-shadow: 0 8px 20px rgba(47, 109, 246, 0.24);
+    }
+
+    .thinking {
+      border-color: #c7dbff;
+      background: #f2f7ff;
+      color: #36537a;
+    }
+
+    .thinking b {
+      color: #1f55d6;
+    }
+
+    .ai-footer {
+      padding: 12px 16px 14px;
+      border-top: 1px solid #dfe7f2;
+      background: #fff;
+    }
+
+    .mode-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+      overflow-x: auto;
+      padding-bottom: 1px;
+    }
+
+    .chip {
+      min-height: 30px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid #cfe0fb;
+      border-radius: 999px;
+      padding: 0 10px;
+      background: #fff;
+      color: #526783;
+      white-space: nowrap;
+      font-size: 13px;
+    }
+
+    .chip.active {
+      border-color: var(--primary);
+      background: #edf4ff;
+      color: var(--primary);
+      font-weight: 750;
+    }
+
+    .composer {
+      display: grid;
+      grid-template-columns: 1fr 52px;
+      gap: 8px;
+    }
+
+    .composer input {
+      min-width: 0;
+      height: 50px;
+      border: 1px solid #a9c7ff;
+      border-radius: 9px;
+      padding: 0 12px;
+      outline: none;
+      color: #27364d;
+      background: #fff;
+    }
+
+    .composer input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(47, 109, 246, 0.12);
+    }
+
+    .send {
+      border: 0;
+      border-radius: 10px;
+      background: #3d7df4;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 10px 22px rgba(47, 109, 246, 0.28);
+    }
+
+    .modal-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: rgba(15, 23, 42, 0.42);
+    }
+
+    .modal-layer.open {
+      display: flex;
+    }
+
+    .modal {
+      width: min(1046px, 100%);
+      max-height: min(88vh, 780px);
+      overflow: hidden;
+      border-radius: 12px;
+      background: #fff;
+      box-shadow: 0 26px 70px rgba(15, 23, 42, 0.24);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .modal.narrow {
+      width: min(760px, 100%);
+    }
+
+    .modal-head {
+      min-height: 70px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 0 32px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .modal-head h3 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 850;
+    }
+
+    .modal-close {
+      width: 36px;
+      height: 36px;
+      border: 0;
+      background: transparent;
+      color: #8a93a3;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .modal-body {
+      overflow-y: auto;
+      padding: 0;
+    }
+
+    .modal-foot {
+      min-height: 66px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+      padding: 0 28px;
+      border-top: 1px solid var(--line);
+      background: #fff;
+    }
+
+    .detail-table {
+      margin: 0 32px 26px;
+      display: grid;
+      grid-template-columns: 148px 1fr 148px 1fr;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    .detail-cell {
+      min-height: 54px;
+      display: flex;
+      align-items: center;
+      padding: 14px 20px;
+      border-right: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      color: #35445c;
+      line-height: 1.5;
+    }
+
+    .detail-cell.label {
+      background: #fbfcfe;
+      color: #7a8798;
+      font-size: 16px;
+    }
+
+    .detail-cell:nth-child(4n) {
+      border-right: 0;
+    }
+
+    .detail-full-label {
+      grid-column: span 1;
+    }
+
+    .detail-full {
+      grid-column: span 3;
+      border-right: 0;
+    }
+
+    .detail-cell:nth-last-child(-n + 2) {
+      border-bottom: 0;
+    }
+
+    .code-box {
+      width: 100%;
+      min-height: 56px;
+      display: flex;
+      align-items: center;
+      border-radius: 6px;
+      background: #f8fafc;
+      color: #29364c;
+      padding: 10px 14px;
+      font-family: Consolas, Monaco, monospace;
+      font-size: 13px;
+      white-space: pre-wrap;
+    }
+
+    .section-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 26px 32px 14px;
+      color: #172033;
+      font-size: 15px;
+      font-weight: 850;
+    }
+
+    .panel-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin: 0 32px 26px;
+    }
+
+    .mini-panel {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fbfdff;
+      padding: 15px;
+    }
+
+    .mini-panel h4 {
+      margin: 0 0 9px;
+      color: #53647d;
+      font-size: 12px;
+    }
+
+    .mini-panel p {
+      margin: 0;
+      color: #27364d;
+      line-height: 1.6;
+      font-size: 13px;
+    }
+
+    .process-box {
+      margin: 24px 28px 16px;
+      border: 1px solid #dbeafe;
+      border-radius: 8px;
+      background: #f1f6ff;
+      padding: 16px;
+      color: #2d4772;
+      line-height: 1.6;
+    }
+
+    .process-box strong {
+      color: #1f55d6;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin: 0 28px 16px;
+    }
+
+    .form-grid .field.full {
+      grid-column: 1 / -1;
+    }
+
+    .action-cards {
+      display: grid;
+      gap: 12px;
+      margin: 0 28px 28px;
+    }
+
+    .action-card {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+      padding: 14px;
+    }
+
+    .action-card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 9px;
+    }
+
+    .action-card strong {
+      display: block;
+      margin-bottom: 4px;
+      color: #172033;
+    }
+
+    .action-card p {
+      margin: 0;
+      color: #5f6f84;
+      line-height: 1.55;
+      font-size: 13px;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 32px;
+      z-index: 90;
+      transform: translateX(-50%) translateY(18px);
+      opacity: 0;
+      pointer-events: none;
+      min-height: 42px;
+      display: flex;
+      align-items: center;
+      border-radius: 999px;
+      padding: 0 18px;
+      background: rgba(18, 28, 52, 0.94);
+      color: #fff;
+      box-shadow: 0 12px 26px rgba(15, 23, 42, 0.24);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .empty {
+      padding: 54px 20px;
+      text-align: center;
+      color: #7b8aa0;
+      font-size: 14px;
+    }
+
+    .mobile-menu {
+      display: none;
+    }
+
+    @media (max-width: 1280px) {
+      .content {
+        padding: 42px 28px 88px;
+      }
+
+      .filters {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      .stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 860px) {
+      :root {
+        --sidebar-width: 0px;
+        --ai-width: min(380px, calc(100vw - 22px));
+      }
+
+      .sidebar {
+        transform: translateX(-100%);
+      }
+
+      .main {
+        margin-left: 0;
+      }
+
+      .mobile-menu {
+        display: inline-flex;
+      }
+
+      .topbar {
+        height: auto;
+        min-height: 66px;
+        padding: 12px 16px;
+      }
+
+      .profile div {
+        display: none;
+      }
+
+      .content {
+        padding: 26px 14px 92px;
+      }
+
+      .page-head {
+        display: block;
+      }
+
+      .toolbar {
+        justify-content: flex-start;
+        margin-top: 16px;
+      }
+
+      .stats,
+      .filters,
+      .panel-grid,
+      .form-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .detail-table {
+        grid-template-columns: 116px 1fr;
+        margin: 0 16px 20px;
+      }
+
+      .detail-cell:nth-child(4n) {
+        border-right: 1px solid var(--line);
+      }
+
+      .detail-cell:nth-child(2n) {
+        border-right: 0;
+      }
+
+      .detail-full-label,
+      .detail-full {
+        grid-column: span 1;
+      }
+
+      .modal-head {
+        padding: 0 18px;
+      }
+
+      .section-title,
+      .panel-grid {
+        margin-left: 16px;
+        margin-right: 16px;
+      }
+
+      .ai-panel {
+        right: 11px;
+        bottom: 11px;
+        height: min(760px, calc(100vh - 22px));
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" aria-label="后台侧边栏">
+      <div class="brand">
+        <div class="brand-mark"><i data-lucide="graduation-cap" width="21" height="21"></i></div>
+        <div>
+          <h1>教务管理</h1>
+          <p>瀚联教育后台系统</p>
+        </div>
+      </div>
+
+      <nav class="nav-section">
+        <div class="nav-title">教务管理</div>
+        <a class="nav-item" href="javascript:void(0)"><span class="nav-icon"><i data-lucide="layout-dashboard" width="18"></i></span><span class="nav-text">教务工作台</span><span class="nav-badge">74</span></a>
+        <a class="nav-item" href="javascript:void(0)"><span class="nav-icon"><i data-lucide="users" width="18"></i></span><span class="nav-text">学员管理</span><span class="nav-caret">⌄</span></a>
+        <a class="nav-item" href="javascript:void(0)"><span class="nav-icon"><i data-lucide="calendar-check" width="18"></i></span><span class="nav-text">约课管理</span><span class="nav-caret">⌄</span></a>
+        <a class="nav-item" href="javascript:void(0)"><span class="nav-icon"><i data-lucide="clipboard-check" width="18"></i></span><span class="nav-text">考试管理</span><span class="nav-caret">⌄</span></a>
+        <a class="nav-item" href="javascript:void(0)"><span class="nav-icon"><i data-lucide="refresh-cw" width="18"></i></span><span class="nav-text">工种生命周期</span><span class="nav-caret">⌄</span></a>
+      </nav>
+
+      <nav class="nav-section">
+        <div class="nav-title">AI 助理</div>
+        <a class="nav-item active" href="javascript:void(0)"><span class="nav-icon"><i data-lucide="bot" width="18"></i></span><span class="nav-text">AI请求队列</span><span class="nav-badge">18</span></a>
+        <a class="nav-item" href="javascript:void(0)" onclick="openAssistantWithMode('action')"><span class="nav-icon"><i data-lucide="check-square" width="18"></i></span><span class="nav-text">待确认动作</span><span class="nav-badge">14</span></a>
+        <a class="nav-item" href="javascript:void(0)" onclick="openKnowledge()"><span class="nav-icon"><i data-lucide="sliders-horizontal" width="18"></i></span><span class="nav-text">意图与知识配置</span></a>
+      </nav>
+
+      <nav class="nav-section">
+        <div class="nav-title">运营管理</div>
+        <a class="nav-item" href="javascript:void(0)"><span class="nav-icon"><i data-lucide="megaphone" width="18"></i></span><span class="nav-text">活动管理</span></a>
+        <a class="nav-item" href="javascript:void(0)"><span class="nav-icon"><i data-lucide="ticket" width="18"></i></span><span class="nav-text">优惠券</span></a>
+        <a class="nav-item" href="javascript:void(0)"><span class="nav-icon"><i data-lucide="bell" width="18"></i></span><span class="nav-text">消息通知</span></a>
+      </nav>
+
+      <nav class="nav-section">
+        <div class="nav-title">财务管理</div>
+        <a class="nav-item" href="javascript:void(0)"><span class="nav-icon"><i data-lucide="receipt" width="18"></i></span><span class="nav-text">订单与收款</span></a>
+        <a class="nav-item" href="javascript:void(0)"><span class="nav-icon"><i data-lucide="file-spreadsheet" width="18"></i></span><span class="nav-text">发票管理</span></a>
+      </nav>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="breadcrumb">
+          <button class="btn btn-secondary btn-small mobile-menu" onclick="toast('移动端原型展示已收起侧边栏')"><i data-lucide="menu" width="16"></i></button>
+          <i data-lucide="home" width="18"></i>
+          <span>/</span>
+          <span>AI 请求队列</span>
+        </div>
+        <div class="header-actions">
+          <button class="notice" onclick="toast('通知中心：当前 3 条待办提醒')">
+            <i data-lucide="bell" width="20"></i>
+            <span class="dot">3</span>
+          </button>
+          <div class="profile">
+            <div class="avatar"></div>
+            <div>
+              <strong>张经理</strong>
+              <span>管理员</span>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <section class="content">
+        <div class="page-head">
+          <div class="title-wrap">
+            <h2>AI 请求处理队列</h2>
+            <p>受控意图、置信度、关联对象和处理留痕统一进入队列，人工确认后再执行高风险动作。</p>
+          </div>
+          <div class="toolbar">
+            <button class="btn btn-secondary" onclick="exportQueue()"><i data-lucide="download" width="16"></i>导出</button>
+            <button class="btn btn-secondary" onclick="openKnowledge()"><i data-lucide="book-open-check" width="16"></i>知识源配置</button>
+          </div>
+        </div>
+
+        <div class="stats" aria-label="AI请求队列统计">
+          <div class="stat-card">
+            <div class="stat-value">62</div>
+            <div class="stat-label">今日新增请求</div>
+            <div class="stat-change good">↑ 较昨日 +9</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value" style="color:#d97706">18</div>
+            <div class="stat-label">待处理</div>
+            <div class="stat-change warn">其中超时 4 条</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value" style="color:#dc2626">7</div>
+            <div class="stat-label">AI 低置信度 / 已转人工</div>
+            <div class="stat-change">需人工确认</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value" style="color:#16a34a">71%</div>
+            <div class="stat-label">AI 自动解决率</div>
+            <div class="stat-change good">↑ 较上周 +5%</div>
+          </div>
+        </div>
+
+        <div class="queue-card">
+          <div class="tabs" role="tablist" aria-label="请求状态筛选">
+            <button class="tab active" data-tab="all" onclick="switchTab('all')">全部 <span class="count">62</span></button>
+            <button class="tab" data-tab="pending" onclick="switchTab('pending')">待处理 <span class="count warning">18</span></button>
+            <button class="tab" data-tab="doing" onclick="switchTab('doing')">处理中 <span class="count info">9</span></button>
+            <button class="tab" data-tab="human" onclick="switchTab('human')">已转人工 <span class="count danger">7</span></button>
+            <button class="tab" data-tab="done" onclick="switchTab('done')">已完成 <span class="count success">28</span></button>
+          </div>
+
+          <div class="filters">
+            <div class="field">
+              <label for="keyword">关键词</label>
+              <input id="keyword" type="search" placeholder="请求编号/学员/老师">
+            </div>
+            <div class="field">
+              <label for="typeFilter">请求类型</label>
+              <select id="typeFilter">
+                <option value="">全部类型</option>
+                <option value="资料补交">资料补交</option>
+                <option value="退费咨询">退费咨询</option>
+                <option value="约课请求">约课请求</option>
+                <option value="开票申请">开票申请</option>
+                <option value="流程答疑">流程答疑</option>
+                <option value="答题资料处理">答题资料处理</option>
+                <option value="教务排班">教务排班</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="sourceFilter">来源</label>
+              <select id="sourceFilter">
+                <option value="">全部来源</option>
+                <option value="学员端">学员端 AI</option>
+                <option value="老师端">老师/后台 AI</option>
+                <option value="系统任务">系统任务</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="confidenceFilter">AI 置信度</label>
+              <select id="confidenceFilter">
+                <option value="">全部</option>
+                <option value="high">高（≥80%）</option>
+                <option value="medium">中（60-79%）</option>
+                <option value="low">低（＜60%）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ownerFilter">负责人</label>
+              <select id="ownerFilter">
+                <option value="">全部</option>
+                <option value="未分配">未分配</option>
+                <option value="教务-王老师">教务-王老师</option>
+                <option value="教务-李老师">教务-李老师</option>
+                <option value="财务-赵老师">财务-赵老师</option>
+                <option value="AI 自动">AI 自动</option>
+              </select>
+            </div>
+            <button class="btn btn-primary" onclick="searchQueue()"><i data-lucide="search" width="16"></i>搜索</button>
+            <button class="btn btn-secondary" onclick="resetQueue()"><i data-lucide="rotate-ccw" width="16"></i>重置</button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th><input class="checkbox" type="checkbox" id="checkAll" onchange="toggleAll(this.checked)"></th>
+                  <th>请求编号</th>
+                  <th>类型 / 来源</th>
+                  <th>发起人</th>
+                  <th>请求摘要</th>
+                  <th>AI 理解与建议</th>
+                  <th>AI 置信度</th>
+                  <th>状态</th>
+                  <th>负责人</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="queueBody"></tbody>
+            </table>
+          </div>
+
+          <div class="pagination">
+            <span id="pageInfo">共 0 条，默认每页 10 条</span>
+            <div class="pager">
+              <button class="page-btn" onclick="toast('原型分页：当前已在第一页')">‹</button>
+              <button class="page-btn active">1</button>
+              <button class="page-btn" onclick="toast('原型分页：可接入后端分页参数 page=2&pageSize=10')">2</button>
+              <button class="page-btn" onclick="toast('原型分页：可接入后端分页参数 page=3&pageSize=10')">3</button>
+              <button class="page-btn" onclick="toast('原型分页：下一页')">›</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <button class="launcher" id="aiLauncher" onclick="toggleAssistant(true)" aria-label="打开AI智能体">
+    <i data-lucide="headphones" width="32" height="32"></i>
+    <span class="launcher-badge">4</span>
+  </button>
+
+  <aside class="ai-panel" id="aiPanel" aria-label="瀚联AI助理">
+    <div class="ai-header">
+      <div class="ai-logo"><i data-lucide="bot" width="21" height="21"></i></div>
+      <div class="ai-title">
+        <h3>瀚联 AI 助理</h3>
+        <p>教务、老师答疑、资料处理、后台流程</p>
+      </div>
+      <button class="ai-close" onclick="toggleAssistant(false)" aria-label="关闭AI助理"><i data-lucide="x" width="20"></i></button>
+    </div>
+
+    <div class="ai-body" id="assistantBody">
+      <div class="ai-search">
+        <input id="assistantSearch" type="search" placeholder="搜索请求、学员、知识点">
+        <button onclick="assistantSearchQueue()" aria-label="搜索"><i data-lucide="search" width="17"></i></button>
+      </div>
+      <div class="context-pill"><i data-lucide="link" width="15"></i>引用当前页对象：AI 请求队列</div>
+
+      <div class="ai-card">
+        <div class="ai-card-icon"><i data-lucide="clipboard-clock" width="22"></i></div>
+        <div>
+          <strong>待处理请求 18 条</strong>
+          <span>超时 4 条，集中在消防设施操作员报名</span>
+        </div>
+        <button class="btn btn-secondary btn-small" onclick="switchTab('pending'); toast('已筛选待处理请求')">处理</button>
+      </div>
+
+      <div class="ai-card">
+        <div class="ai-card-icon"><i data-lucide="check-square" width="22"></i></div>
+        <div>
+          <strong>待确认动作 14 条</strong>
+          <span>高风险 2 条，需人工确认后执行</span>
+        </div>
+        <button class="btn btn-secondary btn-small" onclick="openAssistantWithMode('action')">确认</button>
+      </div>
+
+      <div class="ai-card highlight">
+        <div class="ai-card-icon"><i data-lucide="calendar-days" width="22"></i></div>
+        <div>
+          <strong>今日预约待确认 28 条</strong>
+          <span>线下实操 18 条，直播课 10 条</span>
+        </div>
+        <button class="btn btn-secondary btn-small" onclick="openAssistantWithMode('edu')">查看</button>
+      </div>
+
+      <div class="ai-line"></div>
+      <div class="messages" id="messages">
+        <div class="message">
+          <div class="bot-dot"><i data-lucide="bot" width="14"></i></div>
+          <div class="bubble">你好，我已关联当前「AI 请求队列」页面。你可以让我汇总待处理请求、筛出低置信度记录，或生成预约确认建议。</div>
+        </div>
+        <div class="message user">
+          <div class="bubble">666</div>
+          <div class="user-dot"><i data-lucide="user" width="15"></i></div>
+        </div>
+        <div class="message">
+          <div class="bot-dot"><i data-lucide="bot" width="14"></i></div>
+          <div class="bubble">根据当前 AI 请求队列页面，我可以围绕「待确认预约」生成受控建议卡，包括意图、置信度、关联对象和建议动作。你可以继续输入具体请求，或点击上方卡片查看明细。</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="ai-footer">
+      <div class="mode-row">
+        <button class="chip" id="thinkingChip" onclick="toggleThinking()"><i data-lucide="brain" width="14"></i>思考</button>
+        <button class="chip" onclick="openAssistantWithMode('edu')"><i data-lucide="school" width="14"></i>教务</button>
+        <button class="chip" onclick="openAssistantWithMode('material')"><i data-lucide="file-check-2" width="14"></i>答题资料处理</button>
+      </div>
+      <div class="composer">
+        <input id="assistantInput" type="text" placeholder="输入问题或处理请求" onkeydown="if(event.key==='Enter') sendAssistantMessage()">
+        <button class="send" onclick="sendAssistantMessage()" aria-label="发送"><i data-lucide="send" width="25"></i></button>
+      </div>
+    </div>
+  </aside>
+
+  <div class="modal-layer" id="modalLayer"></div>
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const queueItems = [
+      {
+        id: "AIR2607160018",
+        type: "资料补交",
+        source: "学员端",
+        sourceMeta: "学员端 AI（ToC）",
+        initiator: "张三",
+        role: "报名学员",
+        summary: "上传了身份证照片，询问还差什么材料",
+        meta: "关联对象 SO2607160018",
+        suggestion: "识别为报名材料补交，缺「学历证明」「2寸白底照」，可生成资料补交单并提醒。",
+        confidence: 88,
+        status: "待处理",
+        owner: "未分配",
+        priority: "高",
+        createdAt: "2026-07-16 09:12",
+        risk: "中",
+        businessObject: "订单 SO2607160018 / 消防中级冲刺班",
+        rule: "{\"intent\":\"material_supplement\",\"missing\":[\"学历证明\",\"2寸白底照\"],\"confirm_required\":true}",
+        description: "学员已上传身份证照片，AI 已完成 OCR 识别并比对报名资料清单，建议由教务确认后生成补交单。",
+        timeline: ["09:12 学员提交附件", "09:12 AI 识别身份证照片", "09:13 生成待确认动作 create_material_supplement"]
+      },
+      {
+        id: "AIR2607160015",
+        type: "退费咨询",
+        source: "学员端",
+        sourceMeta: "学员端 AI（ToC）",
+        initiator: "李四",
+        role: "报名学员",
+        summary: "报名失败想退全款，情绪较激动",
+        meta: "涉及金额 ¥3,500 / 敏感",
+        suggestion: "涉及退款与费用规则，建议转人工；AI 仅提供退费政策摘要参考。",
+        confidence: 42,
+        status: "已转人工",
+        owner: "财务-赵老师",
+        priority: "高",
+        createdAt: "2026-07-16 08:58",
+        risk: "高",
+        businessObject: "订单 SO2607160015 / 注安强化班",
+        rule: "{\"intent\":\"refund_consult\",\"amount\":3500,\"route\":\"human\"}",
+        description: "学员表达强烈退款诉求，AI 识别为资金敏感场景，已转人工并附带政策引用。",
+        timeline: ["08:58 学员发起退费咨询", "08:59 AI 置信度低于阈值", "09:00 自动转交财务老师"]
+      },
+      {
+        id: "AIR2607160012",
+        type: "约课请求",
+        source: "学员端",
+        sourceMeta: "学员端 AI（ToC）",
+        initiator: "王五",
+        role: "报名学员",
+        summary: "想约本周六的线下实操课",
+        meta: "剩余实操权益 2 次",
+        suggestion: "权益充足且周六巴南校区有名额，可生成预约待确认。",
+        confidence: 91,
+        status: "处理中",
+        owner: "教务-王老师",
+        priority: "中",
+        createdAt: "2026-07-16 08:47",
+        risk: "中",
+        businessObject: "预约 BK2607160012 / 巴南校区",
+        rule: "{\"intent\":\"booking_create\",\"campus\":\"巴南校区\",\"quota_ok\":true}",
+        description: "AI 已比对权益和班次容量，生成预约草稿，等待教务确认场次。",
+        timeline: ["08:47 学员提交约课意向", "08:48 AI 检查权益", "08:49 生成预约草稿"]
+      },
+      {
+        id: "AIR2607160009",
+        type: "流程答疑",
+        source: "老师端",
+        sourceMeta: "老师/后台 AI（ToB）",
+        initiator: "王老师",
+        role: "教务老师",
+        summary: "消防中级报名材料怎么核对？",
+        meta: "知识库问答",
+        suggestion: "引用《消防中级报名材料清单 v3》，列出 6 项必交材料与审核要点。",
+        confidence: 95,
+        status: "已完成",
+        owner: "AI 自动",
+        priority: "低",
+        createdAt: "2026-07-16 08:35",
+        risk: "低",
+        businessObject: "知识库 KB-MAT-2026-03",
+        rule: "{\"intent\":\"teacher_faq\",\"answer_mode\":\"knowledge\"}",
+        description: "AI 已给出知识库引用答案，不涉及写动作。",
+        timeline: ["08:35 老师提问", "08:35 命中知识库", "08:36 AI 自动回答并留痕"]
+      },
+      {
+        id: "AIR2607160007",
+        type: "异常处理",
+        source: "老师端",
+        sourceMeta: "老师/后台 AI（ToB）",
+        initiator: "李老师",
+        role: "教务老师",
+        summary: "这批 9 个学员资料退回，怎么批量催办？",
+        meta: "同节点学员 / 批量任务",
+        suggestion: "建议生成批量催办，附每人缺失材料明细，可一键发送提醒。",
+        confidence: 83,
+        status: "待处理",
+        owner: "教务-李老师",
+        priority: "中",
+        createdAt: "2026-07-16 08:05",
+        risk: "中",
+        businessObject: "资料收集节点 / 9 名学员",
+        rule: "{\"intent\":\"batch_remind\",\"count\":9,\"confirm_required\":true}",
+        description: "AI 已聚合同一节点被退回的资料记录，建议由教务确认后批量催办。",
+        timeline: ["08:05 老师发起批量处理", "08:06 AI 聚合同节点学员", "08:07 生成批量催办草稿"]
+      },
+      {
+        id: "AIR2607160006",
+        type: "开票申请",
+        source: "学员端",
+        sourceMeta: "学员端 AI（ToC）",
+        initiator: "赵敏",
+        role: "报名学员",
+        summary: "需要开具企业抬头发票",
+        meta: "可开票金额 ¥4,800",
+        suggestion: "抬头与税号完整，申请金额未超可开票金额，可提交财务开票确认。",
+        confidence: 86,
+        status: "待处理",
+        owner: "财务-赵老师",
+        priority: "中",
+        createdAt: "2026-07-16 07:56",
+        risk: "中",
+        businessObject: "订单 SO2607160006 / 发票申请",
+        rule: "{\"intent\":\"invoice_request\",\"amount\":4800,\"confirm_required\":true}",
+        description: "AI 已校验订单可开票金额和企业抬头字段，等待财务确认。",
+        timeline: ["07:56 学员提交发票信息", "07:57 AI 校验金额", "07:58 生成开票申请"]
+      },
+      {
+        id: "AIR2607160005",
+        type: "答题资料处理",
+        source: "系统任务",
+        sourceMeta: "系统任务",
+        initiator: "题库助手",
+        role: "AI 任务",
+        summary: "学员上传 3 份错题截图，需要整理为答题资料",
+        meta: "关联学员 陈晨 / 消防维保",
+        suggestion: "可提取题干、选项和错因，生成错题整理卡，需老师复核后入库。",
+        confidence: 79,
+        status: "处理中",
+        owner: "教务-王老师",
+        priority: "中",
+        createdAt: "2026-07-16 07:31",
+        risk: "中",
+        businessObject: "错题资料 QA2607160005",
+        rule: "{\"intent\":\"question_material_extract\",\"review_required\":true}",
+        description: "AI 正在从截图中抽取题干和解析，结果只作为草稿。",
+        timeline: ["07:31 学员上传截图", "07:32 AI OCR 抽题", "07:34 生成资料草稿"]
+      },
+      {
+        id: "AIR2607160004",
+        type: "教务排班",
+        source: "老师端",
+        sourceMeta: "老师/后台 AI（ToB）",
+        initiator: "刘教务",
+        role: "排班专员",
+        summary: "周六实操课缺一名助教，能否自动推荐？",
+        meta: "巴南校区 / 线下实操",
+        suggestion: "推荐 3 名具备资质且无冲突老师，建议优先联系张老师。",
+        confidence: 82,
+        status: "待处理",
+        owner: "教务-王老师",
+        priority: "中",
+        createdAt: "2026-07-16 07:20",
+        risk: "低",
+        businessObject: "排班 SCH2607160004",
+        rule: "{\"intent\":\"schedule_assistant\",\"recommend_count\":3}",
+        description: "AI 已按资质、校区距离和冲突时间推荐候选助教。",
+        timeline: ["07:20 教务发起排班请求", "07:21 AI 检查冲突", "07:22 输出候选老师"]
+      },
+      {
+        id: "AIR2607160003",
+        type: "资料审核",
+        source: "学员端",
+        sourceMeta: "学员端 AI（ToC）",
+        initiator: "周倩",
+        role: "报名学员",
+        summary: "上传学历证明后提示不清晰",
+        meta: "关联对象 SO2607160003",
+        suggestion: "图片分辨率较低，建议重新上传或人工审核原图。",
+        confidence: 58,
+        status: "已转人工",
+        owner: "教务-李老师",
+        priority: "高",
+        createdAt: "2026-07-16 07:08",
+        risk: "中",
+        businessObject: "资料 MAT2607160003",
+        rule: "{\"intent\":\"material_review\",\"confidence\":58,\"route\":\"human\"}",
+        description: "图像质量不足导致 OCR 结果不稳定，AI 已转人工确认。",
+        timeline: ["07:08 学员上传学历证明", "07:09 AI 检测清晰度不足", "07:10 转交教务复核"]
+      },
+      {
+        id: "AIR2607160002",
+        type: "流程答疑",
+        source: "老师端",
+        sourceMeta: "老师/后台 AI（ToB）",
+        initiator: "孙老师",
+        role: "班主任",
+        summary: "模拟考试成绩导出后如何同步学习记录？",
+        meta: "后台流程问答",
+        suggestion: "已引用学习记录同步规则，给出导出、核对、导入三步流程。",
+        confidence: 92,
+        status: "已完成",
+        owner: "AI 自动",
+        priority: "低",
+        createdAt: "2026-07-16 06:55",
+        risk: "低",
+        businessObject: "知识库 KB-EXAM-2026-07",
+        rule: "{\"intent\":\"exam_record_help\",\"answer_mode\":\"knowledge\"}",
+        description: "AI 自动回答后台流程问题并记录引用知识库。",
+        timeline: ["06:55 老师提问", "06:56 命中知识库", "06:56 自动回答"]
+      }
+    ];
+
+    const state = {
+      tab: "all",
+      selected: new Set(),
+      thinking: false,
+      lastRows: []
+    };
+
+    const statusMap = {
+      pending: "待处理",
+      doing: "处理中",
+      human: "已转人工",
+      done: "已完成"
+    };
+
+    const typeClassMap = {
+      "资料补交": "tag-yellow",
+      "退费咨询": "tag-red",
+      "约课请求": "tag-blue",
+      "开票申请": "tag-purple",
+      "流程答疑": "tag-gray",
+      "异常处理": "tag-orange",
+      "答题资料处理": "tag-green",
+      "教务排班": "tag-blue",
+      "资料审核": "tag-yellow"
+    };
+
+    const statusClassMap = {
+      "待处理": "tag-yellow",
+      "处理中": "tag-blue",
+      "已转人工": "tag-red",
+      "已完成": "tag-green"
+    };
+
+    /** 对用户输入和表格文本做基础转义，避免静态原型插入异常。 */
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    /** 获取当前筛选条件下应展示的请求列表。 */
+    function getFilteredRows() {
+      const keyword = document.getElementById("keyword").value.trim().toLowerCase();
+      const type = document.getElementById("typeFilter").value;
+      const source = document.getElementById("sourceFilter").value;
+      const confidence = document.getElementById("confidenceFilter").value;
+      const owner = document.getElementById("ownerFilter").value;
+
+      return queueItems.filter((item) => {
+        const tabStatus = statusMap[state.tab];
+        const hitTab = state.tab === "all" || item.status === tabStatus;
+        const searchText = [item.id, item.type, item.source, item.initiator, item.role, item.summary, item.owner, item.meta].join(" ").toLowerCase();
+        const hitKeyword = !keyword || searchText.includes(keyword);
+        const hitType = !type || item.type === type;
+        const hitSource = !source || item.source === source;
+        const hitOwner = !owner || item.owner === owner;
+        const hitConfidence =
+          !confidence ||
+          (confidence === "high" && item.confidence >= 80) ||
+          (confidence === "medium" && item.confidence >= 60 && item.confidence < 80) ||
+          (confidence === "low" && item.confidence < 60);
+        return hitTab && hitKeyword && hitType && hitSource && hitOwner && hitConfidence;
+      });
+    }
+
+    /** 渲染队列表格和分页提示。 */
+    function renderQueue() {
+      const rows = getFilteredRows();
+      state.lastRows = rows;
+      const tbody = document.getElementById("queueBody");
+      const checkAll = document.getElementById("checkAll");
+
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="10"><div class="empty">暂无匹配的 AI 请求，请调整筛选条件。</div></td></tr>`;
+        checkAll.checked = false;
+        document.getElementById("pageInfo").textContent = "共 0 条，默认每页 10 条";
+        refreshIcons();
+        return;
+      }
+
+      tbody.innerHTML = rows.map((item) => {
+        const isLow = item.confidence < 60 || item.status === "已转人工";
+        const color = item.confidence >= 80 ? "#16a34a" : item.confidence >= 60 ? "#d97706" : "#ef4444";
+        return `
+          <tr class="${isLow ? "warn-row" : ""}">
+            <td><input class="checkbox" type="checkbox" ${state.selected.has(item.id) ? "checked" : ""} onchange="toggleSelected('${item.id}', this.checked)"></td>
+            <td>${escapeHtml(item.id)}</td>
+            <td>
+              <div class="type-stack">
+                <span class="tag ${typeClassMap[item.type] || "tag-gray"}">${escapeHtml(item.type)}</span>
+                <span class="tag ${item.source === "学员端" ? "tag-purple" : item.source === "老师端" ? "tag-blue" : "tag-gray"}">${escapeHtml(item.source)}</span>
+              </div>
+            </td>
+            <td><div class="person"><strong>${escapeHtml(item.initiator)}</strong><span>${escapeHtml(item.role)}</span></div></td>
+            <td><div class="summary"><strong>${escapeHtml(item.summary)}</strong><span>${escapeHtml(item.meta)}</span></div></td>
+            <td><div class="suggestion"><b>${item.confidence < 60 ? "低置信：" : "建议："}</b>${escapeHtml(item.suggestion)}</div></td>
+            <td>
+              <div class="confidence">
+                <div class="bar"><span style="width:${item.confidence}%;background:${color}"></span></div>
+                <strong style="color:${color}">${item.confidence}%</strong>
+              </div>
+            </td>
+            <td><span class="tag ${statusClassMap[item.status] || "tag-gray"}">${escapeHtml(item.status)}</span></td>
+            <td>${escapeHtml(item.owner)}</td>
+            <td>
+              <div class="row-actions">
+                <button class="btn btn-primary btn-small" onclick="openProcess('${item.id}')">${item.status === "已完成" ? "查看" : "处理"}</button>
+                <button class="btn btn-secondary btn-small" onclick="openDetail('${item.id}')">详情</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join("");
+
+      checkAll.checked = rows.every((item) => state.selected.has(item.id));
+      document.getElementById("pageInfo").textContent = `共 ${rows.length} 条，默认每页 10 条`;
+      refreshIcons();
+    }
+
+    /** 切换状态页签。 */
+    function switchTab(tab) {
+      state.tab = tab;
+      document.querySelectorAll(".tab").forEach((node) => node.classList.toggle("active", node.dataset.tab === tab));
+      renderQueue();
+    }
+
+    /** 执行搜索筛选。 */
+    function searchQueue() {
+      renderQueue();
+      toast(`已按当前条件筛选出 ${state.lastRows.length} 条请求`);
+    }
+
+    /** 重置所有筛选条件。 */
+    function resetQueue() {
+      ["keyword", "typeFilter", "sourceFilter", "confidenceFilter", "ownerFilter"].forEach((id) => {
+        document.getElementById(id).value = "";
+      });
+      state.selected.clear();
+      switchTab("all");
+      toast("已重置筛选条件");
+    }
+
+    /** 勾选或取消勾选单条请求。 */
+    function toggleSelected(id, checked) {
+      if (checked) {
+        state.selected.add(id);
+      } else {
+        state.selected.delete(id);
+      }
+      renderQueue();
+    }
+
+    /** 勾选或取消勾选当前结果中的全部请求。 */
+    function toggleAll(checked) {
+      state.lastRows.forEach((item) => {
+        if (checked) {
+          state.selected.add(item.id);
+        } else {
+          state.selected.delete(item.id);
+        }
+      });
+      renderQueue();
+    }
+
+    /** 按 ID 查找请求对象。 */
+    function findItem(id) {
+      const item = queueItems.find((row) => row.id === id);
+      if (!item) {
+        toast("未找到该请求记录");
+      }
+      return item;
+    }
+
+    /** 打开与图二风格一致的详情弹窗。 */
+    function openDetail(id) {
+      const item = findItem(id);
+      if (!item) return;
+      const modal = document.getElementById("modalLayer");
+      modal.innerHTML = `
+        <div class="modal" role="dialog" aria-modal="true" aria-label="AI请求详情">
+          <div class="modal-head">
+            <h3>AI请求详情</h3>
+            <button class="modal-close" onclick="closeModal()" aria-label="关闭"><i data-lucide="x" width="24"></i></button>
+          </div>
+          <div class="modal-body">
+            <div class="section-title"><i data-lucide="list-checks" width="17"></i>基础信息</div>
+            <div class="detail-table">
+              <div class="detail-cell label">请求编号</div><div class="detail-cell">${escapeHtml(item.id)}</div>
+              <div class="detail-cell label">请求类型</div><div class="detail-cell">${escapeHtml(item.type)}</div>
+              <div class="detail-cell label">来源渠道</div><div class="detail-cell">${escapeHtml(item.sourceMeta)}</div>
+              <div class="detail-cell label">当前状态</div><div class="detail-cell"><span class="tag ${statusClassMap[item.status] || "tag-gray"}">${escapeHtml(item.status)}</span></div>
+              <div class="detail-cell label">发起人</div><div class="detail-cell">${escapeHtml(item.initiator)} / ${escapeHtml(item.role)}</div>
+              <div class="detail-cell label">负责人</div><div class="detail-cell">${escapeHtml(item.owner)}</div>
+              <div class="detail-cell label">创建时间</div><div class="detail-cell">${escapeHtml(item.createdAt)}</div>
+              <div class="detail-cell label">AI 置信度</div><div class="detail-cell">${escapeHtml(item.confidence)}%</div>
+              <div class="detail-cell label">业务对象</div><div class="detail-cell detail-full">${escapeHtml(item.businessObject)}</div>
+              <div class="detail-cell label detail-full-label">意图规则</div><div class="detail-cell detail-full"><div class="code-box">${escapeHtml(item.rule)}</div></div>
+              <div class="detail-cell label detail-full-label">请求描述</div><div class="detail-cell detail-full">${escapeHtml(item.description)}</div>
+            </div>
+
+            <div class="section-title"><i data-lucide="brain" width="17"></i>AI 理解与处理留痕</div>
+            <div class="panel-grid">
+              <div class="mini-panel">
+                <h4>AI 建议</h4>
+                <p>${escapeHtml(item.suggestion)}</p>
+              </div>
+              <div class="mini-panel">
+                <h4>处理时间线</h4>
+                <p>${item.timeline.map(escapeHtml).join("<br>")}</p>
+              </div>
+            </div>
+          </div>
+          <div class="modal-foot">
+            <button class="btn btn-secondary" onclick="closeModal()">关闭</button>
+            <button class="btn btn-primary" onclick="closeModal(); openProcess('${item.id}')">进入处理</button>
+          </div>
+        </div>
+      `;
+      modal.classList.add("open");
+      refreshIcons();
+    }
+
+    /** 打开请求处理弹窗。 */
+    function openProcess(id) {
+      const item = findItem(id);
+      if (!item) return;
+      const modal = document.getElementById("modalLayer");
+      modal.innerHTML = `
+        <div class="modal narrow" role="dialog" aria-modal="true" aria-label="AI请求处理">
+          <div class="modal-head">
+            <h3>处理 AI 请求 · ${escapeHtml(item.id)}</h3>
+            <button class="modal-close" onclick="closeModal()" aria-label="关闭"><i data-lucide="x" width="24"></i></button>
+          </div>
+          <div class="modal-body">
+            <div class="process-box">
+              <strong>AI 理解：</strong>${escapeHtml(item.suggestion)}<br>
+              <strong>风险判断：</strong>${escapeHtml(item.risk)}风险；${item.risk === "高" ? "必须转人工复核，不允许直接自动落库。" : "可由负责人确认后执行受控动作。"}
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label>请求类型</label>
+                <input value="${escapeHtml(item.type)}" readonly>
+              </div>
+              <div class="field">
+                <label>负责人</label>
+                <select id="processOwner">
+                  ${["未分配", "教务-王老师", "教务-李老师", "财务-赵老师", "AI 自动"].map((owner) => `<option ${owner === item.owner ? "selected" : ""}>${owner}</option>`).join("")}
+                </select>
+              </div>
+              <div class="field full">
+                <label>处理备注</label>
+                <textarea id="processRemark" placeholder="补充处理说明、与学员沟通要点、驳回原因等">${item.status === "已转人工" ? "该请求涉及敏感费用或低置信判断，建议继续由人工跟进。" : ""}</textarea>
+              </div>
+            </div>
+            <div class="action-cards">
+              <div class="action-card">
+                <div class="action-card-head">
+                  <div>
+                    <strong>建议动作：${escapeHtml(actionName(item.type))}</strong>
+                    <p>目标对象：${escapeHtml(item.businessObject)}；执行前保留操作日志、业务对象、中文操作内容和变更摘要。</p>
+                  </div>
+                  <span class="tag ${item.risk === "高" ? "tag-red" : item.risk === "中" ? "tag-yellow" : "tag-green"}">风险：${escapeHtml(item.risk)}</span>
+                </div>
+                <p>入参摘要：${escapeHtml(item.rule)}</p>
+              </div>
+            </div>
+          </div>
+          <div class="modal-foot">
+            <button class="btn btn-danger" onclick="applyProcess('${item.id}', 'reject')">驳回建议</button>
+            <button class="btn btn-secondary" onclick="applyProcess('${item.id}', 'human')">转人工</button>
+            <button class="btn btn-primary" onclick="applyProcess('${item.id}', 'execute')">采纳并执行</button>
+          </div>
+        </div>
+      `;
+      modal.classList.add("open");
+      refreshIcons();
+    }
+
+    /** 根据请求类型生成动作中文名称。 */
+    function actionName(type) {
+      const map = {
+        "资料补交": "创建资料补交单",
+        "退费咨询": "转交财务人工跟进",
+        "约课请求": "创建预约待确认",
+        "开票申请": "创建开票申请",
+        "流程答疑": "沉淀知识库问答",
+        "异常处理": "批量生成催办",
+        "答题资料处理": "生成答题资料草稿",
+        "教务排班": "生成助教推荐",
+        "资料审核": "创建人工复核任务"
+      };
+      return map[type] || "生成处理建议";
+    }
+
+    /** 执行处理动作并刷新列表。 */
+    function applyProcess(id, mode) {
+      const item = findItem(id);
+      if (!item) return;
+      const ownerSelect = document.getElementById("processOwner");
+      if (ownerSelect) {
+        item.owner = ownerSelect.value;
+      }
+      if (mode === "execute") {
+        if (item.risk === "高") {
+          item.status = "已转人工";
+          item.owner = item.owner === "未分配" ? "财务-赵老师" : item.owner;
+          toast("高风险请求已转人工复核，未直接执行");
+        } else {
+          item.status = "已完成";
+          toast(`已采纳并执行：${actionName(item.type)}`);
+        }
+      }
+      if (mode === "human") {
+        item.status = "已转人工";
+        if (item.owner === "未分配" || item.owner === "AI 自动") {
+          item.owner = item.type === "退费咨询" || item.type === "开票申请" ? "财务-赵老师" : "教务-王老师";
+        }
+        toast("已转人工并记录处理留痕");
+      }
+      if (mode === "reject") {
+        item.status = "待处理";
+        toast("已驳回 AI 建议，等待重新处理");
+      }
+      closeModal();
+      renderQueue();
+    }
+
+    /** 打开知识源配置弹窗。 */
+    function openKnowledge() {
+      const modal = document.getElementById("modalLayer");
+      modal.innerHTML = `
+        <div class="modal narrow" role="dialog" aria-modal="true" aria-label="知识源配置">
+          <div class="modal-head">
+            <h3>知识源配置</h3>
+            <button class="modal-close" onclick="closeModal()" aria-label="关闭"><i data-lucide="x" width="24"></i></button>
+          </div>
+          <div class="modal-body">
+            <div class="process-box">
+              <strong>当前启用：</strong>报名材料清单、退费政策、约课规则、发票规则、题库解析规范、教务排班规则。
+            </div>
+            <div class="action-cards">
+              ${["消防中级报名材料清单 v3", "退费与费用规则 2026-07", "线下实操课预约容量规则", "题库错题资料抽取规范", "教务排班资质与冲突规则"].map((name, index) => `
+                <div class="action-card">
+                  <div class="action-card-head">
+                    <div>
+                      <strong>${name}</strong>
+                      <p>命中次数 ${42 - index * 6} 次；最近更新 2026-07-${16 - index}；低置信触发人工复核阈值 ${index === 1 ? "80%" : "60%"}。</p>
+                    </div>
+                    <span class="tag ${index === 1 ? "tag-yellow" : "tag-green"}">${index === 1 ? "需复核" : "已启用"}</span>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+          <div class="modal-foot">
+            <button class="btn btn-secondary" onclick="closeModal()">关闭</button>
+            <button class="btn btn-primary" onclick="toast('已保存知识源配置（原型模拟）'); closeModal()">保存配置</button>
+          </div>
+        </div>
+      `;
+      modal.classList.add("open");
+      refreshIcons();
+    }
+
+    /** 关闭当前弹窗。 */
+    function closeModal() {
+      const modal = document.getElementById("modalLayer");
+      modal.classList.remove("open");
+      modal.innerHTML = "";
+    }
+
+    /** 导出当前筛选结果或已勾选结果为 CSV。 */
+    function exportQueue() {
+      const rows = state.selected.size
+        ? queueItems.filter((item) => state.selected.has(item.id))
+        : state.lastRows.length
+          ? state.lastRows
+          : getFilteredRows();
+      if (!rows.length) {
+        toast("没有可导出的记录");
+        return;
+      }
+      const headers = ["请求编号", "请求类型", "来源", "发起人", "摘要", "AI建议", "置信度", "状态", "负责人", "创建时间"];
+      const csvRows = rows.map((item) => [
+        item.id,
+        item.type,
+        item.source,
+        item.initiator,
+        item.summary,
+        item.suggestion,
+        `${item.confidence}%`,
+        item.status,
+        item.owner,
+        item.createdAt
+      ]);
+      const csv = [headers, ...csvRows]
+        .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
+        .join("\n");
+      const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `AI请求队列_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast(`已导出 ${rows.length} 条 AI 请求`);
+    }
+
+    /** 打开或关闭右下角 AI 助理。 */
+    function toggleAssistant(open) {
+      const panel = document.getElementById("aiPanel");
+      const launcher = document.getElementById("aiLauncher");
+      panel.classList.toggle("open", open);
+      launcher.style.display = open ? "none" : "flex";
+      if (open) {
+        setTimeout(() => document.getElementById("assistantInput").focus(), 60);
+      }
+      refreshIcons();
+    }
+
+    /** 从快捷功能打开 AI 助理并写入上下文消息。 */
+    function openAssistantWithMode(mode) {
+      toggleAssistant(true);
+      const contentMap = {
+        action: "我已定位待确认动作：14 条待确认，其中 2 条高风险。建议先处理退费、开票、学员关键资料变更这类敏感动作。",
+        edu: "教务视角摘要：今日预约待确认 28 条，巴南校区线下实操容量最紧张。可按校区、老师、剩余权益继续拆分。",
+        material: "答题资料处理建议：先提取题干、选项、学员答案、错因，再由老师复核后沉淀到错题资料库。当前有 1 条截图资料处理中。"
+      };
+      addAssistantMessage(contentMap[mode] || "我已切换到当前功能上下文。", "bot");
+    }
+
+    /** 将 AI 助理搜索内容同步到主队列表格。 */
+    function assistantSearchQueue() {
+      const value = document.getElementById("assistantSearch").value.trim();
+      document.getElementById("keyword").value = value;
+      switchTab("all");
+      addAssistantMessage(value ? `已在当前队列中搜索「${escapeHtml(value)}」，匹配 ${state.lastRows.length} 条记录。` : "请输入要搜索的请求、学员或知识点。", "bot");
+    }
+
+    /** 切换 AI 助理的思考摘要模式。 */
+    function toggleThinking() {
+      state.thinking = !state.thinking;
+      document.getElementById("thinkingChip").classList.toggle("active", state.thinking);
+      addAssistantMessage(state.thinking ? "已开启思考摘要。后续回复会先展示判断维度、风险边界和建议动作。" : "已关闭思考摘要，回复将更简洁。", "bot");
+    }
+
+    /** 发送 AI 助理对话消息。 */
+    function sendAssistantMessage() {
+      const input = document.getElementById("assistantInput");
+      const text = input.value.trim();
+      if (!text) {
+        toast("请输入问题或处理请求");
+        return;
+      }
+      addAssistantMessage(text, "user");
+      input.value = "";
+      setTimeout(() => {
+        if (state.thinking) {
+          addAssistantMessage("思考摘要：先判断是否涉及写动作或敏感数据；再检查置信度、关联对象、负责人；最后给出可执行建议和人工复核边界。", "bot", true);
+        }
+        addAssistantMessage(buildAssistantReply(text), "bot");
+      }, 220);
+    }
+
+    /** 添加一条 AI 助理消息。 */
+    function addAssistantMessage(content, role, thinking = false) {
+      const messages = document.getElementById("messages");
+      const safeContent = String(content);
+      const html = role === "user"
+        ? `<div class="message user"><div class="bubble">${escapeHtml(safeContent)}</div><div class="user-dot"><i data-lucide="user" width="15"></i></div></div>`
+        : `<div class="message"><div class="bot-dot"><i data-lucide="bot" width="14"></i></div><div class="bubble ${thinking ? "thinking" : ""}">${safeContent}</div></div>`;
+      messages.insertAdjacentHTML("beforeend", html);
+      const body = document.getElementById("assistantBody");
+      body.scrollTop = body.scrollHeight;
+      refreshIcons();
+    }
+
+    /** 根据用户输入生成原型内置回复。 */
+    function buildAssistantReply(text) {
+      const lowered = text.toLowerCase();
+      if (text.includes("教务") || text.includes("预约") || text.includes("排班")) {
+        return "教务建议：优先处理「约课请求」和「教务排班」两类中风险写动作。当前王五的约课请求置信度 91%，权益充足，可由教务确认后生成预约。";
+      }
+      if (text.includes("答题") || text.includes("资料") || text.includes("题库") || text.includes("错题")) {
+        return "答题资料处理：建议先进入 AIR2607160005，核对 OCR 抽取的题干、选项、正确答案和错因。老师复核通过后再沉淀到题库或错题资料库。";
+      }
+      if (text.includes("低置信") || text.includes("转人工") || lowered.includes("risk")) {
+        return "低置信记录共 2 条样例：退费咨询 42%、资料审核 58%。这类请求应转人工处理，AI 只保留政策摘要、附件识别结果和操作留痕。";
+      }
+      if (text.includes("导出")) {
+        exportQueue();
+        return "我已触发导出。当前逻辑会优先导出已勾选记录；未勾选时导出当前筛选结果。";
+      }
+      return "我可以继续帮你筛选请求、生成处理建议、整理教务待办，或把当前结果导出。你也可以输入学员姓名、请求编号或业务关键词。";
+    }
+
+    /** 显示短提示。 */
+    function toast(message) {
+      const node = document.getElementById("toast");
+      node.textContent = message;
+      node.classList.add("show");
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => node.classList.remove("show"), 2100);
+    }
+
+    /** 安全刷新 Lucide 图标，CDN 未加载时不影响功能。 */
+    function refreshIcons() {
+      if (window.lucide && typeof window.lucide.createIcons === "function") {
+        window.lucide.createIcons();
+      }
+    }
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        closeModal();
+        toggleAssistant(false);
+      }
+    });
+
+    window.addEventListener("load", () => {
+      renderQueue();
+      refreshIcons();
+    });
+  </script>
+</body>
+</html>

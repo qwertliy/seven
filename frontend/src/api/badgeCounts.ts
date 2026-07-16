@@ -19,6 +19,7 @@ export type BadgeCounts = {
   supplierRefundReceivablePendingCount: number;
   unreadNotificationCount: number;
   aiPhoneEmployeeUnboundCount: number;
+  aiAssistantRequestQueuePendingCount: number;
 };
 
 const BADGE_COUNTS_CACHE_TTL_MS = 2000;

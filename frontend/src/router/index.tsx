@@ -34,6 +34,9 @@ const AiPhoneCustomerTagPage = lazy(
 const AiPhoneMessagePage = lazy(
   () => import("@/pages/aiPhone/AiMessageManagementPage")
 );
+const AiAssistantRequestQueuePage = lazy(
+  () => import("@/pages/aiAssistant/RequestQueuePage")
+);
 const ForbiddenPage = lazy(() => import("@/pages/exception/ForbiddenPage"));
 const NotFoundPage = lazy(() => import("@/pages/exception/NotFoundPage"));
 const ContractSignPage = lazy(() => import("@/pages/public/ContractSignPage"));
@@ -486,6 +489,10 @@ function AppRouter() {
             {
               path: "ai-phone/messages/visits",
               element: renderPage(<AiPhoneMessagePage mode="visits" />),
+            },
+            {
+              path: "ai-assistant/request-queue",
+              element: renderPage(<AiAssistantRequestQueuePage />),
             },
             {
               path: "settings",

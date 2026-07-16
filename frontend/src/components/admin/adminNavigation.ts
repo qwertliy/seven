@@ -358,6 +358,18 @@ export const navigationSections: NavigationSection[] = [
     ],
   },
   {
+    title: "AI助理",
+    items: [
+      {
+        label: "AI请求队列",
+        icon: "bi-robot",
+        path: "/ai-assistant/request-queue",
+        permission: "ai-assistant:request-queue:menu",
+        badge: "18",
+      },
+    ],
+  },
+  {
     title: "系统管理",
     items: [
       { label: "数据报表", icon: "bi-bar-chart", disabled: true },

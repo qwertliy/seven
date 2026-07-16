@@ -117,6 +117,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/ai-phone/customer-tags": {
     title: "标签管理",
   },
+  "/ai-assistant/request-queue": {
+    title: "AI请求队列",
+  },
   "/settings": {
     title: "系统设置",
   },

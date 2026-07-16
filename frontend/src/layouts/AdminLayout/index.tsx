@@ -71,6 +71,7 @@ function AdminLayout() {
   const [financeAppraisalFeeBadgeCount, setFinanceAppraisalFeeBadgeCount] = useState(0);
   const [financeInvoiceBadgeCount, setFinanceInvoiceBadgeCount] = useState(0);
   const [supplierRefundReceivableBadgeCount, setSupplierRefundReceivableBadgeCount] = useState(0);
+  const [aiAssistantRequestQueueBadgeCount, setAiAssistantRequestQueueBadgeCount] = useState(0);
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>(
     createInitialExpandedMenus(pathname),
   );
@@ -89,6 +90,7 @@ function AdminLayout() {
             setFinanceAppraisalFeeBadgeCount(response.financeAppraisalFeePendingCount || 0);
             setFinanceInvoiceBadgeCount(response.financeInvoicePendingCount || 0);
             setSupplierRefundReceivableBadgeCount(response.supplierRefundReceivablePendingCount || 0);
+            setAiAssistantRequestQueueBadgeCount(response.aiAssistantRequestQueuePendingCount || 0);
           }
         })
         .catch(() => {
@@ -100,6 +102,7 @@ function AdminLayout() {
             setSupplierRefundReceivableBadgeCount(0);
             setTodoBadgeCount(0);
             setAiPhoneEmployeeUnboundCount(0);
+            setAiAssistantRequestQueueBadgeCount(0);
           }
         });
     };
@@ -186,6 +189,7 @@ function AdminLayout() {
           "/finance/payables/appraisal-fee-applications": financeAppraisalFeeBadgeCount,
           "/finance/special/refund-applications": financeRefundBadgeCount,
           "/ai-phone/employees": aiPhoneEmployeeUnboundCount,
+          "/ai-assistant/request-queue": aiAssistantRequestQueueBadgeCount,
         }}
         onToggleMenu={toggleMenu}
         onToggleSidebar={toggleSidebar}

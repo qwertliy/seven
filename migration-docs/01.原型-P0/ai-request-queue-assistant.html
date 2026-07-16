@@ -1,0 +1,2085 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>瀚联教育 - AI 请求队列助理原型</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-strong: #1d4ed8;
+      --primary-soft: #dbeafe;
+      --primary-tint: #eff6ff;
+      --sidebar: #1c243b;
+      --sidebar-soft: #2f456d;
+      --page-bg: #f3f4f6;
+      --panel-bg: #f7f9fc;
+      --card: #ffffff;
+      --text: #111827;
+      --muted: #6b7280;
+      --line: #e5e7eb;
+      --warning: #d97706;
+      --danger: #dc2626;
+      --success: #16a34a;
+      --radius: 12px;
+      --shadow-card: 0 8px 22px rgba(15, 23, 42, 0.07);
+      --shadow-float: 0 20px 45px rgba(37, 99, 235, 0.28);
+      --panel-width: 380px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      overflow: hidden;
+      background: var(--page-bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+
+    button,
+    input,
+    select,
+    textarea {
+      font: inherit;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    .admin-shell {
+      display: flex;
+      width: 100vw;
+      height: 100vh;
+      background: #f4f6fa;
+    }
+
+    .sidebar {
+      width: 274px;
+      height: 100vh;
+      overflow-y: auto;
+      background: linear-gradient(180deg, #1a2036 0%, #222d4b 100%);
+      color: rgba(255, 255, 255, 0.78);
+      box-shadow: 8px 0 30px rgba(15, 23, 42, 0.12);
+      flex: 0 0 auto;
+    }
+
+    .sidebar-logo {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 20px 20px 18px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .logo-mark {
+      display: grid;
+      place-items: center;
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      color: #fff;
+      background: linear-gradient(135deg, #60a5fa, #2563eb);
+      box-shadow: 0 8px 22px rgba(37, 99, 235, 0.35);
+    }
+
+    .sidebar-logo h1 {
+      margin: 0;
+      font-size: 17px;
+      line-height: 1.2;
+      color: #fff;
+    }
+
+    .sidebar-logo p {
+      margin: 4px 0 0;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.5);
+    }
+
+    .menu-section {
+      padding: 14px 0 4px;
+    }
+
+    .menu-title {
+      padding: 10px 20px 8px;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.38);
+    }
+
+    .menu-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      width: 100%;
+      min-height: 52px;
+      padding: 0 20px;
+      border: 0;
+      color: rgba(255, 255, 255, 0.76);
+      background: transparent;
+      text-align: left;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    .menu-item:hover,
+    .menu-item.active {
+      color: #fff;
+      background: rgba(96, 165, 250, 0.18);
+    }
+
+    .menu-item.active::before {
+      position: absolute;
+      inset: 8px auto 8px 0;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: #60a5fa;
+      content: "";
+    }
+
+    .menu-item i {
+      width: 18px;
+      text-align: center;
+      color: rgba(255, 255, 255, 0.7);
+    }
+
+    .menu-item .chevron {
+      margin-left: auto;
+      font-size: 12px;
+      opacity: 0.68;
+    }
+
+    .menu-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 28px;
+      height: 18px;
+      margin-left: auto;
+      padding: 0 8px;
+      border-radius: 999px;
+      color: #fff;
+      background: #ef4444;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .submenu {
+      padding: 4px 0;
+      background: rgba(15, 23, 42, 0.18);
+    }
+
+    .submenu .menu-item {
+      min-height: 44px;
+      padding-left: 54px;
+      font-size: 14px;
+    }
+
+    .main {
+      display: flex;
+      flex: 1;
+      min-width: 0;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 76px;
+      padding: 0 28px;
+      background: #fff;
+      border-bottom: 1px solid #eef0f4;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.03);
+      flex: 0 0 auto;
+    }
+
+    .breadcrumb {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #6b7280;
+      font-size: 15px;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .bell {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 38px;
+      height: 38px;
+      border: 0;
+      border-radius: 50%;
+      color: #374151;
+      background: #fff;
+    }
+
+    .bell-dot {
+      position: absolute;
+      top: 4px;
+      right: 2px;
+      display: grid;
+      place-items: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      color: #fff;
+      background: #ef4444;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .user-chip {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border: 0;
+      background: transparent;
+      color: #111827;
+      text-align: left;
+    }
+
+    .avatar {
+      display: grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      color: #fff;
+      background: linear-gradient(135deg, #60a5fa, #2563eb);
+      font-weight: 800;
+    }
+
+    .user-chip strong {
+      display: block;
+      font-size: 15px;
+    }
+
+    .user-chip span {
+      display: block;
+      margin-top: 2px;
+      color: #6b7280;
+      font-size: 12px;
+    }
+
+    .content {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      padding: 54px 54px 84px;
+      background:
+        radial-gradient(circle at 80% 8%, rgba(37, 99, 235, 0.08), transparent 26%),
+        linear-gradient(180deg, #f6f8fb 0%, #eef2f7 100%);
+    }
+
+    .page-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+
+    .page-header h2 {
+      margin: 0;
+      color: #0f172a;
+      font-size: 24px;
+      letter-spacing: 0;
+    }
+
+    .page-header p {
+      margin: 8px 0 0;
+      color: #64748b;
+      font-size: 14px;
+    }
+
+    .page-tools {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .outline-btn,
+    .solid-btn,
+    .ghost-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 38px;
+      padding: 0 16px;
+      border-radius: 8px;
+      font-size: 14px;
+      transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+    }
+
+    .outline-btn {
+      border: 1px solid #d8dee9;
+      color: #334155;
+      background: #fff;
+    }
+
+    .solid-btn {
+      border: 1px solid var(--primary);
+      color: #fff;
+      background: var(--primary);
+      box-shadow: 0 8px 18px rgba(37, 99, 235, 0.18);
+    }
+
+    .ghost-btn {
+      border: 1px solid transparent;
+      color: #475569;
+      background: transparent;
+    }
+
+    .outline-btn:hover,
+    .solid-btn:hover,
+    .ghost-btn:hover {
+      transform: translateY(-1px);
+    }
+
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(180px, 1fr));
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+
+    .metric-card {
+      min-height: 142px;
+      padding: 26px;
+      border: 1px solid #edf0f5;
+      border-radius: 10px;
+      background: #fff;
+      box-shadow: var(--shadow-card);
+    }
+
+    .metric-card strong {
+      display: block;
+      color: #0f172a;
+      font-size: 31px;
+      line-height: 1;
+      letter-spacing: 0;
+    }
+
+    .metric-card .orange {
+      color: #d97706;
+    }
+
+    .metric-card .red {
+      color: #dc2626;
+    }
+
+    .metric-card .green {
+      color: #16a34a;
+    }
+
+    .metric-card span {
+      display: block;
+      margin-top: 18px;
+      color: #334155;
+      font-size: 15px;
+    }
+
+    .metric-card small {
+      display: block;
+      margin-top: 10px;
+      color: #22a06b;
+      font-size: 14px;
+    }
+
+    .filter-panel,
+    .table-panel {
+      border: 1px solid #edf0f5;
+      border-radius: 10px;
+      background: #fff;
+      box-shadow: var(--shadow-card);
+    }
+
+    .queue-tabs {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      min-height: 64px;
+      padding: 0 20px;
+      border-bottom: 1px solid #eef1f6;
+      overflow-x: auto;
+    }
+
+    .queue-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      height: 64px;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      color: #475569;
+      background: transparent;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+
+    .queue-tab.active {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+    }
+
+    .queue-tab span {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 34px;
+      height: 34px;
+      padding: 0 10px;
+      border-radius: 999px;
+      color: #475569;
+      background: #f1f5f9;
+      font-size: 13px;
+    }
+
+    .queue-tab.warning span {
+      color: #b45309;
+      background: #fef3c7;
+    }
+
+    .queue-tab.info span {
+      color: #1d4ed8;
+      background: #dbeafe;
+    }
+
+    .queue-tab.danger span {
+      color: #dc2626;
+      background: #fee2e2;
+    }
+
+    .queue-tab.success span {
+      color: #16a34a;
+      background: #dcfce7;
+    }
+
+    .filters {
+      display: grid;
+      grid-template-columns: minmax(170px, 1.1fr) minmax(150px, 0.9fr) minmax(150px, 0.9fr) minmax(160px, 1fr) minmax(150px, 0.9fr) auto auto;
+      gap: 14px;
+      padding: 22px 20px 20px;
+      align-items: end;
+    }
+
+    .field {
+      display: flex;
+      min-width: 0;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .field label {
+      color: #475569;
+      font-size: 13px;
+    }
+
+    .field input,
+    .field select {
+      width: 100%;
+      height: 46px;
+      padding: 0 14px;
+      border: 1px solid #dce3ef;
+      border-radius: 8px;
+      color: #111827;
+      background: #fff;
+      outline: 0;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .field input:focus,
+    .field select:focus {
+      border-color: #93c5fd;
+      box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.1);
+    }
+
+    .table-panel {
+      margin-top: 18px;
+      overflow: hidden;
+    }
+
+    .table-scroll {
+      overflow-x: auto;
+    }
+
+    .queue-table {
+      width: 100%;
+      min-width: 1180px;
+      border-collapse: collapse;
+    }
+
+    .queue-table th,
+    .queue-table td {
+      padding: 16px 20px;
+      border-bottom: 1px solid #e8edf5;
+      text-align: left;
+      vertical-align: middle;
+      font-size: 14px;
+    }
+
+    .queue-table th {
+      color: #334155;
+      background: #f8fafc;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .queue-table td {
+      color: #111827;
+    }
+
+    .queue-table tr:hover td {
+      background: #f8fbff;
+    }
+
+    .queue-table .muted {
+      display: block;
+      margin-top: 6px;
+      color: #94a3b8;
+      font-size: 12px;
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      margin: 2px 4px 2px 0;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .tag-yellow {
+      color: #b45309;
+      background: #fef3c7;
+    }
+
+    .tag-red {
+      color: #dc2626;
+      background: #fee2e2;
+    }
+
+    .tag-purple {
+      color: #7c3aed;
+      background: #ede9fe;
+    }
+
+    .tag-blue {
+      color: #2563eb;
+      background: #dbeafe;
+    }
+
+    .ai-copy strong {
+      color: #2563eb;
+    }
+
+    .confidence {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      white-space: nowrap;
+    }
+
+    .confidence .bar {
+      position: relative;
+      width: 68px;
+      height: 6px;
+      overflow: hidden;
+      border-radius: 999px;
+      background: #e5eaf3;
+    }
+
+    .confidence .bar i {
+      position: absolute;
+      inset: 0 auto 0 0;
+      border-radius: inherit;
+      background: #16a34a;
+    }
+
+    .confidence.low {
+      color: #ef4444;
+    }
+
+    .confidence.low .bar i {
+      background: #ef4444;
+    }
+
+    .status {
+      display: inline-flex;
+      min-width: 60px;
+      justify-content: center;
+      padding: 8px 10px;
+      border-radius: 14px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .status-pending {
+      color: #b45309;
+      background: #fef3c7;
+    }
+
+    .status-manual {
+      color: #dc2626;
+      background: #fee2e2;
+    }
+
+    .status-processing {
+      color: #2563eb;
+      background: #dbeafe;
+    }
+
+    .status-done {
+      color: #16a34a;
+      background: #dcfce7;
+    }
+
+    .action-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: flex-start;
+    }
+
+    .mini-btn {
+      min-width: 60px;
+      height: 36px;
+      border: 1px solid #d9e2ef;
+      border-radius: 7px;
+      color: #475569;
+      background: #fff;
+      transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+    }
+
+    .mini-btn.primary {
+      border-color: #3b82f6;
+      color: #fff;
+      background: #3b82f6;
+    }
+
+    .mini-btn:hover {
+      transform: translateY(-1px);
+      border-color: #93c5fd;
+    }
+
+    .assistant-fab {
+      position: fixed;
+      right: 28px;
+      bottom: 30px;
+      z-index: 50;
+      display: grid;
+      place-items: center;
+      width: 70px;
+      height: 70px;
+      border: 0;
+      border-radius: 50%;
+      color: #fff;
+      background: linear-gradient(135deg, #60a5fa, #2563eb);
+      box-shadow: var(--shadow-float);
+      transform: translateY(0) scale(1);
+      transition: transform 0.24s ease, opacity 0.24s ease;
+    }
+
+    .assistant-fab i {
+      font-size: 30px;
+    }
+
+    .assistant-fab:hover {
+      transform: translateY(-3px) scale(1.03);
+    }
+
+    .assistant-fab.hidden {
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(18px) scale(0.86);
+    }
+
+    .assistant-fab.pulse::before {
+      position: absolute;
+      inset: -7px;
+      border: 2px solid rgba(37, 99, 235, 0.35);
+      border-radius: inherit;
+      animation: pulseRing 1.8s ease-out infinite;
+      content: "";
+    }
+
+    .fab-count {
+      position: absolute;
+      top: -3px;
+      right: -1px;
+      display: grid;
+      place-items: center;
+      min-width: 24px;
+      height: 24px;
+      padding: 0 6px;
+      border: 3px solid #fff;
+      border-radius: 999px;
+      color: #fff;
+      background: #ef4444;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .assistant-panel {
+      position: fixed;
+      top: 0;
+      right: 0;
+      z-index: 70;
+      display: flex;
+      width: var(--panel-width);
+      max-width: calc(100vw - 12px);
+      height: 100vh;
+      flex-direction: column;
+      overflow: hidden;
+      border-left: 1px solid rgba(15, 23, 42, 0.08);
+      border-radius: 12px 0 0 12px;
+      background: var(--panel-bg);
+      box-shadow: -18px 0 45px rgba(15, 23, 42, 0.16);
+      transform: translateX(104%);
+      transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .assistant-panel.open {
+      transform: translateX(0);
+    }
+
+    .assistant-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 90px;
+      padding: 18px 20px;
+      color: #fff;
+      background: #182039;
+      flex: 0 0 auto;
+    }
+
+    .assistant-bot {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      border: 2px solid rgba(255, 255, 255, 0.92);
+      border-radius: 9px;
+      font-size: 16px;
+    }
+
+    .assistant-header h3 {
+      margin: 0;
+      font-size: 18px;
+      line-height: 1.2;
+    }
+
+    .assistant-header p {
+      margin: 5px 0 0;
+      color: rgba(255, 255, 255, 0.76);
+      font-size: 13px;
+    }
+
+    .close-panel {
+      display: grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      margin-left: auto;
+      border: 0;
+      border-radius: 9px;
+      color: #fff;
+      background: rgba(255, 255, 255, 0.16);
+      transition: background 0.2s ease, transform 0.2s ease;
+    }
+
+    .close-panel:hover {
+      background: rgba(255, 255, 255, 0.24);
+      transform: rotate(6deg);
+    }
+
+    .assistant-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 18px 18px 16px;
+      border-bottom: 1px solid #dfe5ee;
+    }
+
+    .assistant-tabs {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 14px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scrollbar-width: none;
+    }
+
+    .assistant-tabs::-webkit-scrollbar {
+      display: none;
+    }
+
+    .assistant-tab {
+      flex: 0 0 auto;
+      height: 36px;
+      padding: 0 10px;
+      border: 1px solid #d8e5fb;
+      border-radius: 999px;
+      color: var(--primary);
+      background: #fff;
+      font-size: 13px;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, transform 0.2s ease;
+    }
+
+    .assistant-tab.active {
+      border-color: #60a5fa;
+      background: #f0f7ff;
+      box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.12);
+      transform: translateY(-1px);
+    }
+
+    .assistant-note {
+      margin: 0 0 14px;
+      padding: 12px 14px;
+      border: 1px solid #dfe5ee;
+      border-radius: 11px;
+      color: #111827;
+      background: #fff;
+      font-size: 16px;
+      line-height: 1.52;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.03);
+    }
+
+    .assistant-cards {
+      display: grid;
+      gap: 12px;
+      opacity: 1;
+      transform: translateY(0);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .assistant-cards.switching {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+
+    .assistant-card {
+      display: grid;
+      grid-template-columns: 26px minmax(0, 1fr) auto;
+      gap: 14px;
+      align-items: center;
+      width: 100%;
+      min-height: 72px;
+      padding: 14px;
+      border: 1px solid #dfe5ee;
+      border-radius: 10px;
+      color: inherit;
+      background: #fff;
+      text-align: left;
+      box-shadow: 0 8px 18px rgba(15, 23, 42, 0.04);
+      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+    }
+
+    .assistant-card:hover {
+      border-color: #b9d3ff;
+      box-shadow: 0 14px 26px rgba(37, 99, 235, 0.1);
+      transform: translateY(-2px);
+    }
+
+    .assistant-card .card-icon {
+      display: grid;
+      place-items: center;
+      width: 24px;
+      height: 24px;
+      color: #3b82f6;
+      font-size: 18px;
+    }
+
+    .assistant-card strong {
+      display: block;
+      color: #111827;
+      font-size: 15px;
+      line-height: 1.25;
+    }
+
+    .assistant-card span {
+      display: block;
+      margin-top: 6px;
+      color: #64748b;
+      font-size: 13px;
+      line-height: 1.35;
+    }
+
+    .card-action {
+      height: 38px;
+      padding: 0 12px;
+      border: 1px solid #bfdbfe;
+      border-radius: 8px;
+      color: var(--primary);
+      background: #eff6ff;
+      white-space: nowrap;
+      transition: background 0.18s ease, transform 0.18s ease;
+    }
+
+    .card-action:hover {
+      background: #dbeafe;
+      transform: translateY(-1px);
+    }
+
+    .chat-feed {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid #e4e9f1;
+    }
+
+    .message {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+      animation: messageIn 0.24s ease both;
+    }
+
+    .message.user {
+      justify-content: flex-end;
+    }
+
+    .message-avatar {
+      display: grid;
+      place-items: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      color: #fff;
+      background: #2563eb;
+      font-size: 12px;
+      flex: 0 0 auto;
+    }
+
+    .message.user .message-avatar {
+      order: 2;
+      background: #64748b;
+    }
+
+    .bubble {
+      max-width: 286px;
+      padding: 10px 12px;
+      border: 1px solid #dce4f0;
+      border-radius: 12px;
+      color: #1f2937;
+      background: #fff;
+      font-size: 13px;
+      line-height: 1.48;
+      box-shadow: 0 8px 18px rgba(15, 23, 42, 0.04);
+    }
+
+    .message.user .bubble {
+      border-color: #2563eb;
+      color: #fff;
+      background: #2563eb;
+    }
+
+    .typing-dots {
+      display: inline-flex;
+      gap: 4px;
+      align-items: center;
+    }
+
+    .typing-dots i {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #93a4b8;
+      animation: dot 1s infinite ease-in-out;
+    }
+
+    .typing-dots i:nth-child(2) {
+      animation-delay: 0.15s;
+    }
+
+    .typing-dots i:nth-child(3) {
+      animation-delay: 0.3s;
+    }
+
+    .assistant-input {
+      padding: 12px 16px 14px;
+      background: #fff;
+      flex: 0 0 auto;
+    }
+
+    .context-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 32px;
+      max-width: 100%;
+      margin-bottom: 8px;
+      padding: 0 12px;
+      border: 1px solid #cbd9eb;
+      border-radius: 999px;
+      color: #64748b;
+      background: #fff;
+      font-size: 13px;
+    }
+
+    .composer {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 48px;
+      gap: 9px;
+    }
+
+    .composer input {
+      min-width: 0;
+      height: 50px;
+      padding: 0 14px;
+      border: 1.5px solid #3b82f6;
+      border-radius: 10px;
+      outline: 0;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08);
+    }
+
+    .composer button {
+      display: grid;
+      place-items: center;
+      width: 48px;
+      height: 50px;
+      border: 0;
+      border-radius: 10px;
+      color: #fff;
+      background: #3b82f6;
+      font-size: 22px;
+      transition: transform 0.18s ease, background 0.18s ease;
+    }
+
+    .composer button:hover {
+      background: #2563eb;
+      transform: translateY(-1px);
+    }
+
+    .modal-mask {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 28px;
+      background: rgba(15, 23, 42, 0.48);
+      opacity: 0;
+      transition: opacity 0.22s ease;
+    }
+
+    .modal-mask.show {
+      display: flex;
+    }
+
+    .modal-mask.visible {
+      opacity: 1;
+    }
+
+    .modal {
+      width: min(980px, 100%);
+      max-height: min(760px, calc(100vh - 56px));
+      overflow: hidden;
+      border-radius: 12px;
+      background: #fff;
+      box-shadow: 0 30px 70px rgba(15, 23, 42, 0.26);
+      transform: translateY(12px) scale(0.96);
+      transition: transform 0.22s ease;
+    }
+
+    .modal-mask.visible .modal {
+      transform: translateY(0) scale(1);
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 20px 22px;
+      border-bottom: 1px solid #e7ebf2;
+    }
+
+    .modal-head h3 {
+      margin: 0;
+      font-size: 20px;
+    }
+
+    .modal-head p {
+      margin: 6px 0 0;
+      color: #64748b;
+      font-size: 13px;
+    }
+
+    .modal-close {
+      display: grid;
+      place-items: center;
+      width: 38px;
+      height: 38px;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      color: #475569;
+      background: #fff;
+    }
+
+    .modal-body {
+      max-height: calc(min(760px, 100vh - 56px) - 82px);
+      overflow: auto;
+      padding: 18px 22px 22px;
+    }
+
+    .modal-filters {
+      display: grid;
+      grid-template-columns: minmax(180px, 1fr) 160px 160px auto auto;
+      gap: 12px;
+      align-items: end;
+      margin-bottom: 16px;
+    }
+
+    .modal-table-wrap {
+      overflow-x: auto;
+      border: 1px solid #e7ebf2;
+      border-radius: 10px;
+    }
+
+    .modal-table {
+      width: 100%;
+      min-width: 860px;
+      border-collapse: collapse;
+    }
+
+    .modal-table th,
+    .modal-table td {
+      padding: 13px 14px;
+      border-bottom: 1px solid #edf1f6;
+      text-align: left;
+      vertical-align: middle;
+      font-size: 13px;
+    }
+
+    .modal-table th {
+      color: #334155;
+      background: #f8fafc;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .modal-table tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .summary-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 12px;
+      color: #64748b;
+      font-size: 13px;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 28px;
+      z-index: 110;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 42px;
+      padding: 0 16px;
+      border-radius: 999px;
+      color: #fff;
+      background: rgba(15, 23, 42, 0.92);
+      box-shadow: 0 18px 38px rgba(15, 23, 42, 0.24);
+      opacity: 0;
+      transform: translate(-50%, 12px);
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      pointer-events: none;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    @keyframes pulseRing {
+      0% {
+        opacity: 0.68;
+        transform: scale(0.85);
+      }
+      100% {
+        opacity: 0;
+        transform: scale(1.3);
+      }
+    }
+
+    @keyframes messageIn {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @keyframes dot {
+      0%, 80%, 100% {
+        opacity: 0.35;
+        transform: translateY(0);
+      }
+      40% {
+        opacity: 1;
+        transform: translateY(-3px);
+      }
+    }
+
+    @media (max-width: 1180px) {
+      .metric-grid {
+        grid-template-columns: repeat(2, minmax(180px, 1fr));
+      }
+
+      .filters {
+        grid-template-columns: repeat(3, minmax(160px, 1fr));
+      }
+    }
+
+    @media (max-width: 820px) {
+      body {
+        overflow: auto;
+      }
+
+      .admin-shell {
+        height: auto;
+        min-height: 100vh;
+      }
+
+      .sidebar {
+        display: none;
+      }
+
+      .main {
+        height: auto;
+        min-height: 100vh;
+      }
+
+      .topbar {
+        height: auto;
+        padding: 14px 16px;
+      }
+
+      .breadcrumb {
+        font-size: 13px;
+      }
+
+      .user-chip div:last-child {
+        display: none;
+      }
+
+      .content {
+        padding: 24px 14px 118px;
+      }
+
+      .page-header {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .metric-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .filters,
+      .modal-filters {
+        grid-template-columns: 1fr;
+      }
+
+      .assistant-panel {
+        width: 100vw;
+        max-width: 100vw;
+        border-radius: 0;
+      }
+
+      .assistant-fab {
+        right: 18px;
+        bottom: 20px;
+      }
+
+      .modal-mask {
+        padding: 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- 主页面：模拟教育培训机构后台管理系统 -->
+  <div class="admin-shell">
+    <aside class="sidebar">
+      <div class="sidebar-logo">
+        <div class="logo-mark"><i class="fa-solid fa-graduation-cap"></i></div>
+        <div>
+          <h1>教务管理</h1>
+          <p>瀚联教育后台系统</p>
+        </div>
+      </div>
+
+      <nav class="menu-section">
+        <div class="menu-title">教务管理</div>
+        <button class="menu-item" data-page="教务工作台"><i class="fa-regular fa-rectangle-list"></i>教务工作台<span class="menu-badge">74</span></button>
+        <button class="menu-item" data-page="学员管理"><i class="fa-regular fa-address-card"></i>学员管理<i class="fa-solid fa-chevron-down chevron"></i></button>
+        <button class="menu-item" data-page="约课管理"><i class="fa-regular fa-calendar-check"></i>约课管理<i class="fa-solid fa-chevron-down chevron"></i></button>
+        <button class="menu-item" data-page="考试管理"><i class="fa-regular fa-clipboard"></i>考试管理<i class="fa-solid fa-chevron-down chevron"></i></button>
+        <button class="menu-item" data-page="工种生命周期"><i class="fa-solid fa-arrows-rotate"></i>工种生命周期<i class="fa-solid fa-chevron-down chevron"></i></button>
+      </nav>
+
+      <nav class="menu-section">
+        <div class="menu-title">AI 助理</div>
+        <button class="menu-item active" data-page="AI请求队列"><i class="fa-solid fa-robot"></i>AI 请求队列<span class="menu-badge">18</span></button>
+        <button class="menu-item" data-page="待确认动作"><i class="fa-regular fa-square-check"></i>待确认动作<span class="menu-badge">14</span></button>
+        <button class="menu-item" data-page="意图与知识配置"><i class="fa-solid fa-sliders"></i>意图与知识配置</button>
+      </nav>
+
+      <nav class="menu-section">
+        <div class="menu-title">运营管理</div>
+        <button class="menu-item" data-page="活动管理"><i class="fa-solid fa-bullhorn"></i>活动管理</button>
+        <button class="menu-item" data-page="优惠券"><i class="fa-solid fa-ticket"></i>优惠券</button>
+        <button class="menu-item" data-page="消息通知"><i class="fa-regular fa-bell"></i>消息通知</button>
+      </nav>
+
+      <nav class="menu-section">
+        <div class="menu-title">财务管理</div>
+        <button class="menu-item" data-page="财务工作台"><i class="fa-solid fa-table-cells-large"></i>财务工作台<i class="fa-solid fa-chevron-down chevron"></i></button>
+      </nav>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="breadcrumb">
+          <i class="fa-solid fa-house"></i>
+          <span>/</span>
+          <span>AI 请求队列</span>
+        </div>
+        <div class="top-actions">
+          <button class="bell" id="bellBtn" aria-label="查看消息通知"><i class="fa-regular fa-bell"></i><span class="bell-dot">3</span></button>
+          <button class="user-chip" id="profileBtn" aria-label="查看当前用户">
+            <span class="avatar">张</span>
+            <span>
+              <strong>张经理</strong>
+              <span>管理员</span>
+            </span>
+          </button>
+        </div>
+      </header>
+
+      <section class="content">
+        <div class="page-header">
+          <div>
+            <h2>AI 请求处理队列</h2>
+            <p>受控意图、置信度、关联对象和处理留痕统一进入队列，人工确认后再执行高风险动作。</p>
+          </div>
+          <div class="page-tools">
+            <button class="outline-btn" id="exportBtn"><i class="fa-solid fa-download"></i>导出</button>
+            <button class="outline-btn" id="knowledgeBtn"><i class="fa-regular fa-rectangle-list"></i>知识源配置</button>
+          </div>
+        </div>
+
+        <div class="metric-grid">
+          <article class="metric-card">
+            <strong>62</strong>
+            <span>今日新增请求</span>
+            <small>↑ 较昨日 +9</small>
+          </article>
+          <article class="metric-card">
+            <strong class="orange">18</strong>
+            <span>待处理</span>
+            <small style="color:#ef4444;">其中超时 4 条</small>
+          </article>
+          <article class="metric-card">
+            <strong class="red">7</strong>
+            <span>AI 低置信度 / 已转人工</span>
+            <small style="color:#334155;">需人工确认</small>
+          </article>
+          <article class="metric-card">
+            <strong class="green">71%</strong>
+            <span>AI 自动解决率</span>
+            <small>↑ 较上周 +5%</small>
+          </article>
+        </div>
+
+        <section class="filter-panel" aria-label="AI请求队列筛选">
+          <div class="queue-tabs">
+            <button class="queue-tab active" data-main-filter="全部">全部<span>62</span></button>
+            <button class="queue-tab warning" data-main-filter="待处理">待处理<span>18</span></button>
+            <button class="queue-tab info" data-main-filter="处理中">处理中<span>9</span></button>
+            <button class="queue-tab danger" data-main-filter="已转人工">已转人工<span>7</span></button>
+            <button class="queue-tab success" data-main-filter="已完成">已完成<span>28</span></button>
+          </div>
+          <div class="filters">
+            <div class="field">
+              <label for="mainKeyword">关键词</label>
+              <input id="mainKeyword" type="search" placeholder="请求编号/学员/老师">
+            </div>
+            <div class="field">
+              <label for="mainType">请求类型</label>
+              <select id="mainType">
+                <option value="">全部类型</option>
+                <option value="资料补交">资料补交</option>
+                <option value="退款咨询">退款咨询</option>
+                <option value="约课确认">约课确认</option>
+                <option value="老师答疑">老师答疑</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="mainSource">来源</label>
+              <select id="mainSource">
+                <option value="">全部来源</option>
+                <option value="学员端">学员端</option>
+                <option value="老师端">老师端</option>
+                <option value="后台">后台</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="mainConfidence">AI 置信度</label>
+              <select id="mainConfidence">
+                <option value="">全部</option>
+                <option value="high">70% 以上</option>
+                <option value="low">低于 60%</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="mainOwner">负责人</label>
+              <select id="mainOwner">
+                <option value="">全部</option>
+                <option value="未分配">未分配</option>
+                <option value="赵老师">赵老师</option>
+                <option value="财务-赵老师">财务-赵老师</option>
+              </select>
+            </div>
+            <button class="solid-btn" id="mainSearch"><i class="fa-solid fa-magnifying-glass"></i>搜索</button>
+            <button class="outline-btn" id="mainReset">重置</button>
+          </div>
+        </section>
+
+        <section class="table-panel" aria-label="AI请求列表">
+          <div class="table-scroll">
+            <table class="queue-table">
+              <thead>
+                <tr>
+                  <th><input type="checkbox" id="checkAll"></th>
+                  <th>请求编号</th>
+                  <th>类型 / 来源</th>
+                  <th>发起人</th>
+                  <th>请求摘要</th>
+                  <th>AI 理解与建议</th>
+                  <th>AI 置信度</th>
+                  <th>状态</th>
+                  <th>负责人</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="mainTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <!-- 浮动 AI 助手按钮 -->
+  <button class="assistant-fab hidden" id="assistantFab" aria-label="打开瀚联 AI 助理">
+    <i class="fa-solid fa-headset"></i>
+    <span class="fab-count">4</span>
+  </button>
+
+  <!-- AI 助理侧边栏 -->
+  <aside class="assistant-panel open" id="assistantPanel" aria-label="瀚联 AI 助理侧边栏">
+    <header class="assistant-header">
+      <div class="assistant-bot"><i class="fa-solid fa-robot"></i></div>
+      <div>
+        <h3>瀚联 AI 助理</h3>
+        <p>教务、老师答疑、资料处理、后台流程</p>
+      </div>
+      <button class="close-panel" id="closePanel" aria-label="关闭 AI 助理"><i class="fa-solid fa-xmark"></i></button>
+    </header>
+
+    <div class="assistant-body" id="assistantBody">
+      <div class="assistant-tabs" id="assistantTabs"></div>
+      <p class="assistant-note">我只处理有限意图的受控请求：提问后会生成「AI建议卡」（意图 + 置信度 + 关联对象），你可以采纳并执行、转人工或拒绝，全部动作生成 AI 请求进入队列留痕。</p>
+      <div class="assistant-cards" id="assistantCards"></div>
+      <div class="chat-feed" id="chatFeed" aria-live="polite"></div>
+    </div>
+
+    <footer class="assistant-input">
+      <div class="context-pill"><i class="fa-solid fa-paperclip"></i>引用当前页对象：AI 请求队列</div>
+      <div class="composer">
+        <input id="assistantInput" type="text" placeholder="输入问题或处理请求">
+        <button id="sendMessage" aria-label="发送消息"><i class="fa-regular fa-paper-plane"></i></button>
+      </div>
+    </footer>
+  </aside>
+
+  <!-- 详情 Modal：由卡片和表格操作统一驱动 -->
+  <div class="modal-mask" id="modalMask" aria-hidden="true">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <header class="modal-head">
+        <div>
+          <h3 id="modalTitle">AI 请求明细</h3>
+          <p id="modalSubtitle">查看该分类下的受控请求和建议动作。</p>
+        </div>
+        <button class="modal-close" id="modalClose" aria-label="关闭弹窗"><i class="fa-solid fa-xmark"></i></button>
+      </header>
+      <div class="modal-body">
+        <div class="modal-filters">
+          <div class="field">
+            <label for="modalKeyword">搜索</label>
+            <input id="modalKeyword" type="search" placeholder="编号 / 发起人 / 内容摘要">
+          </div>
+          <div class="field">
+            <label for="modalStatus">状态</label>
+            <select id="modalStatus"></select>
+          </div>
+          <div class="field">
+            <label for="modalType">类型</label>
+            <select id="modalType"></select>
+          </div>
+          <button class="solid-btn" id="modalSearch"><i class="fa-solid fa-magnifying-glass"></i>搜索</button>
+          <button class="outline-btn" id="modalReset">重置</button>
+        </div>
+        <div class="modal-table-wrap">
+          <table class="modal-table">
+            <thead>
+              <tr>
+                <th>编号</th>
+                <th>内容摘要</th>
+                <th>状态</th>
+                <th>发起人</th>
+                <th>AI 置信度</th>
+                <th>负责人</th>
+                <th>创建时间</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="modalTableBody"></tbody>
+          </table>
+        </div>
+        <div class="summary-line">
+          <span id="modalSummary">共 0 条</span>
+          <span>默认 pageSize：10，列表按创建时间倒序展示</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast"><i class="fa-solid fa-circle-check"></i><span id="toastText">操作已完成</span></div>
+
+  <script>
+    // =========================
+    // 数据区：模拟 AI 请求队列全部业务数据
+    // =========================
+    const state = {
+      activeAssistantTab: "appointment",
+      mainFilter: "全部",
+      modalRows: [],
+      modalTitle: "",
+      typingTimer: null
+    };
+
+    const assistantTabs = [
+      { key: "appointment", label: "待确认预约" },
+      { key: "qa", label: "老师答疑" },
+      { key: "materials", label: "资料处理" },
+      { key: "exceptions", label: "交付异常" }
+    ];
+
+    const panelCards = {
+      appointment: [
+        { icon: "fa-regular fa-calendar-check", title: "待处理请求 18 条", subtitle: "超时 4 条，集中在消防设施操作员报名", action: "处理", dataset: "requests" },
+        { icon: "fa-regular fa-square-check", title: "待确认动作 14 条", subtitle: "高风险 2 条，需人工确认后执行", action: "确认", dataset: "actions" },
+        { icon: "fa-regular fa-calendar-days", title: "今日预约待确认 28 条", subtitle: "线下实操 18 条，直播课 10 条", action: "查看", dataset: "appointments" }
+      ],
+      qa: [
+        { icon: "fa-regular fa-comments", title: "老师待答疑 12 条", subtitle: "消防理论 7 条，实操考试 5 条", action: "答复", dataset: "qa" },
+        { icon: "fa-solid fa-triangle-exclamation", title: "低置信度答复 3 条", subtitle: "需教研老师复核后再发送", action: "复核", dataset: "qaRisk" },
+        { icon: "fa-regular fa-lightbulb", title: "今日生成建议 26 条", subtitle: "平均置信度 84%，已采纳 19 条", action: "查看", dataset: "qaSuggestions" }
+      ],
+      materials: [
+        { icon: "fa-regular fa-id-card", title: "资料缺漏识别 9 条", subtitle: "身份证照片 4 条，学历证明 3 条", action: "处理", dataset: "materials" },
+        { icon: "fa-regular fa-folder-open", title: "待人工复核 6 条", subtitle: "低清晰度证件与姓名不一致需确认", action: "复核", dataset: "materialReview" },
+        { icon: "fa-regular fa-circle-check", title: "今日处理完成 31 条", subtitle: "AI 自动提醒学员补交 22 条", action: "查看", dataset: "materialDone" }
+      ],
+      exceptions: [
+        { icon: "fa-solid fa-triangle-exclamation", title: "交付异常 7 条", subtitle: "未按时开课 3 条，进度落后 4 条", action: "处理", dataset: "exceptions" },
+        { icon: "fa-regular fa-face-frown", title: "高风险投诉 2 条", subtitle: "均已建议转人工并建立跟进记录", action: "跟进", dataset: "complaints" },
+        { icon: "fa-solid fa-yen-sign", title: "退款纠纷 4 条", subtitle: "涉及服务进度、资料补交和考试延期", action: "查看", dataset: "refunds" }
+      ]
+    };
+
+    const detailRows = {
+      requests: [
+        { id: "AIR2606150018", type: "资料补交", source: "学员端", initiator: "张三", summary: "上传了身份证照片，询问还差什么材料", ai: "识别为报名材料补交，缺「学历证明」「2寸白底照」，可生成资料补交单并提醒。", confidence: 88, status: "待处理", owner: "未分配", createdAt: "2026-06-15 09:24" },
+        { id: "AIR2606150015", type: "退款咨询", source: "学员端", initiator: "李四", summary: "报名失败想退全款，情绪较激动", ai: "涉及退款与费用规则，建议转人工，AI 仅提供退款政策摘要参考。", confidence: 42, status: "已转人工", owner: "财务-赵老师", createdAt: "2026-06-15 09:12" },
+        { id: "AIR2606150010", type: "约课确认", source: "后台", initiator: "王五", summary: "想约本周六的线下实操课程", ai: "已匹配最近可预约场次，建议发送确认卡片。", confidence: 91, status: "处理中", owner: "赵老师", createdAt: "2026-06-15 08:58" },
+        { id: "AIR2606140097", type: "资料补交", source: "学员端", initiator: "刘敏", summary: "学历证明上传失败，询问是否可以晚点补", ai: "可提醒补交时限，并同步资料待补状态。", confidence: 83, status: "待处理", owner: "未分配", createdAt: "2026-06-14 18:20" }
+      ],
+      actions: [
+        { id: "AIA2606150006", type: "批量审核通过", source: "后台", initiator: "张经理", summary: "批量审核 12 名学员的线下实操预约", ai: "建议仅通过资料完整且无冲突排课的 10 条，2 条需人工复核。", confidence: 86, status: "待确认", owner: "教务主管", createdAt: "2026-06-15 09:40" },
+        { id: "AIA2606150005", type: "自动分配老师", source: "后台", initiator: "系统", summary: "将 8 条答疑分配给对应科目老师", ai: "按科目、负载、在线状态推荐分配方案，需确认后执行。", confidence: 79, status: "待确认", owner: "张经理", createdAt: "2026-06-15 09:31" },
+        { id: "AIA2606150002", type: "转人工", source: "学员端", initiator: "李四", summary: "退款咨询低置信度，建议转财务人工", ai: "风险较高，建议转人工并保留 AI 摘要。", confidence: 42, status: "待确认", owner: "财务-赵老师", createdAt: "2026-06-15 09:13" }
+      ],
+      appointments: [
+        { id: "APP2606150028", type: "消防设施操作员线下实操", source: "学员端", initiator: "陈佳", summary: "预约 6 月 18 日 14:00 线下实操", ai: "课程权益充足，时间未冲突，建议确认预约。", confidence: 92, status: "待确认", owner: "赵老师", createdAt: "2026-06-15 09:43" },
+        { id: "APP2606150027", type: "直播理论课", source: "学员端", initiator: "周倩", summary: "预约今晚直播理论课，需发送进入链接", ai: "已匹配班级直播间，可确认并发送通知。", confidence: 89, status: "待确认", owner: "李老师", createdAt: "2026-06-15 09:36" },
+        { id: "APP2606150021", type: "消防设施操作员线下实操", source: "后台", initiator: "教务导入", summary: "批量导入线下实操预约 6 条", ai: "其中 1 条学员资料未完成，建议拆分处理。", confidence: 76, status: "处理中", owner: "赵老师", createdAt: "2026-06-15 09:08" }
+      ],
+      qa: [
+        { id: "QA2606150012", type: "报名流程咨询", source: "学员端", initiator: "唐宁", summary: "消防设施操作员报名需要准备哪些材料？", ai: "参考答复：身份证、学历证明、白底证件照等材料，具体以当地鉴定站要求为准。", confidence: 91, status: "待答复", owner: "王老师", createdAt: "2026-06-15 09:44" },
+        { id: "QA2606150011", type: "考试难度询问", source: "学员端", initiator: "钱浩", summary: "中级消防设施操作员考试难不难？", ai: "建议结合通过率、题库练习情况和实操训练安排答复，避免承诺包过。", confidence: 82, status: "待答复", owner: "陈老师", createdAt: "2026-06-15 09:29" },
+        { id: "QA2606150008", type: "课程学习", source: "老师端", initiator: "刘老师", summary: "学员问直播回放在哪里看", ai: "可引用当前订单课程权益，发送学习中心入口说明。", confidence: 87, status: "处理中", owner: "刘老师", createdAt: "2026-06-15 08:55" }
+      ],
+      qaRisk: [
+        { id: "QAR2606150003", type: "考试政策", source: "学员端", initiator: "孙悦", summary: "今年鉴定站政策是否会调整？", ai: "政策类问题存在不确定性，建议引用官方口径并转教研复核。", confidence: 48, status: "待复核", owner: "教研-周老师", createdAt: "2026-06-15 09:22" },
+        { id: "QAR2606150002", type: "费用承诺", source: "学员端", initiator: "赵磊", summary: "是否保证一次通过，不通过能否退费？", ai: "涉及承诺与退费规则，建议转人工。", confidence: 39, status: "已转人工", owner: "张经理", createdAt: "2026-06-15 09:10" }
+      ],
+      qaSuggestions: [
+        { id: "QAS2606150026", type: "AI参考答复", source: "学员端", initiator: "吴晴", summary: "报名入口在哪里？", ai: "已生成报名入口说明和材料准备清单。", confidence: 90, status: "已完成", owner: "王老师", createdAt: "2026-06-15 09:46" },
+        { id: "QAS2606150025", type: "AI参考答复", source: "学员端", initiator: "郭然", summary: "直播课可以回看多久？", ai: "已生成回放有效期与学习路径说明。", confidence: 85, status: "已完成", owner: "陈老师", createdAt: "2026-06-15 09:38" }
+      ],
+      materials: [
+        { id: "MAT2606150009", type: "身份证缺漏", source: "学员端", initiator: "郑楠", summary: "身份证反面未上传", ai: "识别缺身份证国徽面，建议发起补交提醒。", confidence: 94, status: "待处理", owner: "资料组-林老师", createdAt: "2026-06-15 09:41" },
+        { id: "MAT2606150008", type: "学历证明缺漏", source: "学员端", initiator: "梁晨", summary: "学历证明图片模糊，无法识别学校名称", ai: "建议转人工复核，并提醒重新上传清晰图片。", confidence: 58, status: "待复核", owner: "资料组-林老师", createdAt: "2026-06-15 09:33" },
+        { id: "MAT2606150005", type: "证件照缺漏", source: "学员端", initiator: "何清", summary: "证件照背景不是白色", ai: "识别为不符合报名资料规范，建议补交白底证件照。", confidence: 89, status: "待处理", owner: "未分配", createdAt: "2026-06-15 08:58" }
+      ],
+      materialReview: [
+        { id: "MRV2606150006", type: "姓名不一致", source: "后台", initiator: "系统", summary: "身份证姓名与订单学员姓名存在一个字差异", ai: "建议人工核验是否为录入错误，暂不自动通过。", confidence: 51, status: "待复核", owner: "资料主管", createdAt: "2026-06-15 09:17" },
+        { id: "MRV2606150004", type: "低清晰度证件", source: "学员端", initiator: "马远", summary: "身份证照片边角缺失", ai: "建议重新上传或人工确认关键字段。", confidence: 55, status: "待复核", owner: "资料主管", createdAt: "2026-06-15 08:49" }
+      ],
+      materialDone: [
+        { id: "MDN2606150031", type: "资料补交完成", source: "学员端", initiator: "李娜", summary: "学历证明已补交并通过识别", ai: "已同步报名资料完整状态。", confidence: 96, status: "已完成", owner: "资料组-林老师", createdAt: "2026-06-15 09:45" },
+        { id: "MDN2606150029", type: "证件照完成", source: "学员端", initiator: "罗杰", summary: "白底证件照已通过质量检测", ai: "已完成资料审核留痕。", confidence: 93, status: "已完成", owner: "资料组-林老师", createdAt: "2026-06-15 09:27" }
+      ],
+      exceptions: [
+        { id: "EXP2606150007", type: "未按时开课", source: "后台", initiator: "系统", summary: "线下实操班原定 6 月 15 日开课，场地未确认", ai: "建议通知班主任跟进场地并同步学员延期说明。", confidence: 81, status: "待处理", owner: "教务主管", createdAt: "2026-06-15 09:35" },
+        { id: "EXP2606150006", type: "学习进度落后", source: "后台", initiator: "系统", summary: "4 名学员连续 7 天未完成理论课学习", ai: "建议生成跟进任务并推送学习提醒。", confidence: 87, status: "处理中", owner: "班主任-邱老师", createdAt: "2026-06-15 09:19" }
+      ],
+      complaints: [
+        { id: "CPL2606150002", type: "学员投诉", source: "学员端", initiator: "许薇", summary: "反馈老师答疑不及时，要求主管回电", ai: "建议立即转人工，生成投诉跟进单并设置 2 小时 SLA。", confidence: 73, status: "已转人工", owner: "张经理", createdAt: "2026-06-15 09:11" },
+        { id: "CPL2606150001", type: "服务投诉", source: "学员端", initiator: "田晨", summary: "反馈约课被多次改期", ai: "建议核对排课变更记录，人工解释并安排补偿课次。", confidence: 69, status: "待处理", owner: "教务主管", createdAt: "2026-06-15 08:37" }
+      ],
+      refunds: [
+        { id: "RFD2606150004", type: "退款纠纷", source: "学员端", initiator: "宋洋", summary: "认为未开课应全额退款", ai: "需结合合同、课程交付记录、资料审核进度，建议财务人工处理。", confidence: 45, status: "已转人工", owner: "财务-赵老师", createdAt: "2026-06-15 09:25" },
+        { id: "RFD2606150003", type: "退款咨询", source: "学员端", initiator: "程琳", summary: "考试延期后想退费", ai: "涉及考试安排变化，建议人工确认责任归属后答复。", confidence: 52, status: "待复核", owner: "财务-赵老师", createdAt: "2026-06-15 09:02" }
+      ]
+    };
+
+    const mainRows = [
+      ...detailRows.requests,
+      ...detailRows.actions.slice(0, 2),
+      ...detailRows.qa.slice(0, 2),
+      ...detailRows.materials.slice(0, 2),
+      ...detailRows.exceptions.slice(0, 1)
+    ];
+
+    const selectors = {
+      assistantFab: document.getElementById("assistantFab"),
+      assistantPanel: document.getElementById("assistantPanel"),
+      closePanel: document.getElementById("closePanel"),
+      assistantTabs: document.getElementById("assistantTabs"),
+      assistantCards: document.getElementById("assistantCards"),
+      assistantBody: document.getElementById("assistantBody"),
+      chatFeed: document.getElementById("chatFeed"),
+      assistantInput: document.getElementById("assistantInput"),
+      sendMessage: document.getElementById("sendMessage"),
+      modalMask: document.getElementById("modalMask"),
+      modalTitle: document.getElementById("modalTitle"),
+      modalSubtitle: document.getElementById("modalSubtitle"),
+      modalClose: document.getElementById("modalClose"),
+      modalKeyword: document.getElementById("modalKeyword"),
+      modalStatus: document.getElementById("modalStatus"),
+      modalType: document.getElementById("modalType"),
+      modalSearch: document.getElementById("modalSearch"),
+      modalReset: document.getElementById("modalReset"),
+      modalTableBody: document.getElementById("modalTableBody"),
+      modalSummary: document.getElementById("modalSummary"),
+      mainTableBody: document.getElementById("mainTableBody"),
+      toast: document.getElementById("toast"),
+      toastText: document.getElementById("toastText")
+    };
+
+    // =========================
+    // 工具函数：渲染、过滤、状态映射
+    // =========================
+
+    /** 将文本做 HTML 转义，避免动态内容破坏页面结构。 */
+    function escapeHtml(value) {
+      return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    /** 根据置信度返回高低状态样式。 */
+    function confidenceClass(confidence) {
+      return confidence < 60 ? "confidence low" : "confidence";
+    }
+
+    /** 根据业务状态返回中文状态标签样式。 */
+    function statusClass(status) {
+      if (status.includes("转人工") || status.includes("复核")) return "status status-manual";
+      if (status.includes("完成")) return "status status-done";
+      if (status.includes("处理中")) return "status status-processing";
+      return "status status-pending";
+    }
+
+    /** 显示轻提示，反馈所有按钮操作。 */
+    function showToast(message) {
+      selectors.toastText.textContent = message;
+      selectors.toast.classList.add("show");
+      window.clearTimeout(showToast.timer);
+      showToast.timer = window.setTimeout(() => selectors.toast.classList.remove("show"), 1800);
+    }
+
+    /** 根据给定数据生成状态下拉选项。 */
+    function fillModalFilters(rows) {
+      const statuses = ["", ...new Set(rows.map(row => row.status))];
+      const types = ["", ...new Set(rows.map(row => row.type))];
+      selectors.modalStatus.innerHTML = statuses.map(status => `<option value="${escapeHtml(status)}">${status ? escapeHtml(status) : "全部状态"}</option>`).join("");
+      selectors.modalType.innerHTML = types.map(type => `<option value="${escapeHtml(type)}">${type ? escapeHtml(type) : "全部类型"}</option>`).join("");
+    }
+
+    /** 按关键词、状态和类型过滤明细弹窗数据。 */
+    function getFilteredModalRows() {
+      const keyword = selectors.modalKeyword.value.trim().toLowerCase();
+      const status = selectors.modalStatus.value;
+      const type = selectors.modalType.value;
+      return state.modalRows.filter(row => {
+        const keywordText = `${row.id} ${row.initiator} ${row.summary} ${row.ai} ${row.owner}`.toLowerCase();
+        const matchedKeyword = !keyword || keywordText.includes(keyword);
+        const matchedStatus = !status || row.status === status;
+        const matchedType = !type || row.type === type;
+        return matchedKeyword && matchedStatus && matchedType;
+      });
+    }
+
+    /** 渲染明细弹窗表格。 */
+    function renderModalTable() {
+      const rows = getFilteredModalRows();
+      selectors.modalTableBody.innerHTML = rows.map(row => `
+        <tr>
+          <td>${escapeHtml(row.id)}</td>
+          <td>
+            <strong>${escapeHtml(row.type)}</strong>
+            <span class="muted">${escapeHtml(row.summary)}</span>
+          </td>
+          <td><span class="${statusClass(row.status)}">${escapeHtml(row.status)}</span></td>
+          <td>${escapeHtml(row.initiator)}</td>
+          <td>
+            <span class="${confidenceClass(row.confidence)}">
+              <span class="bar"><i style="width:${row.confidence}%"></i></span>
+              ${row.confidence}%
+            </span>
+          </td>
+          <td>${escapeHtml(row.owner)}</td>
+          <td>${escapeHtml(row.createdAt)}</td>
+          <td>
+            <button class="mini-btn primary" data-row-action="accept" data-id="${escapeHtml(row.id)}">采纳</button>
+            <button class="mini-btn" data-row-action="manual" data-id="${escapeHtml(row.id)}">转人工</button>
+            <button class="mini-btn" data-row-action="reject" data-id="${escapeHtml(row.id)}">拒绝</button>
+          </td>
+        </tr>
+      `).join("") || `<tr><td colspan="8" style="text-align:center;color:#64748b;padding:32px;">暂无匹配数据</td></tr>`;
+      selectors.modalSummary.textContent = `共 ${rows.length} 条，当前展示 ${Math.min(rows.length, 10)} 条`;
+    }
+
+    /** 打开明细弹窗，并根据卡片类型加载对应模拟数据。 */
+    function openModal(dataset, title) {
+      state.modalRows = [...(detailRows[dataset] || [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      state.modalTitle = title;
+      selectors.modalTitle.textContent = title;
+      selectors.modalSubtitle.textContent = "支持搜索、筛选、采纳执行、转人工和拒绝，所有动作均模拟进入 AI 请求留痕。";
+      selectors.modalKeyword.value = "";
+      fillModalFilters(state.modalRows);
+      renderModalTable();
+      selectors.modalMask.classList.add("show");
+      selectors.modalMask.setAttribute("aria-hidden", "false");
+      window.requestAnimationFrame(() => selectors.modalMask.classList.add("visible"));
+    }
+
+    /** 关闭明细弹窗。 */
+    function closeModal() {
+      selectors.modalMask.classList.remove("visible");
+      selectors.modalMask.setAttribute("aria-hidden", "true");
+      window.setTimeout(() => selectors.modalMask.classList.remove("show"), 220);
+    }
+
+    /** 切换右侧 AI 助理面板打开状态。 */
+    function setPanelOpen(open) {
+      selectors.assistantPanel.classList.toggle("open", open);
+      selectors.assistantFab.classList.toggle("hidden", open);
+      selectors.assistantFab.classList.toggle("pulse", !open);
+      if (open) {
+        window.setTimeout(() => selectors.assistantInput.focus(), 280);
+      }
+    }
+
+    /** 渲染 AI 助理的四个业务标签。 */
+    function renderAssistantTabs() {
+      selectors.assistantTabs.innerHTML = assistantTabs.map(tab => `
+        <button class="assistant-tab ${tab.key === state.activeAssistantTab ? "active" : ""}" data-tab="${tab.key}">
+          ${escapeHtml(tab.label)}
+        </button>
+      `).join("");
+    }
+
+    /** 渲染当前标签下的信息卡片。 */
+    function renderAssistantCards() {
+      const cards = panelCards[state.activeAssistantTab] || [];
+      selectors.assistantCards.innerHTML = cards.map(card => `
+        <button class="assistant-card" data-dataset="${card.dataset}" data-title="${escapeHtml(card.title)}">
+          <span class="card-icon"><i class="${card.icon}"></i></span>
+          <span>
+            <strong>${escapeHtml(card.title)}</strong>
+            <span>${escapeHtml(card.subtitle)}</span>
+          </span>
+          <span class="card-action">${escapeHtml(card.action)}</span>
+        </button>
+      `).join("");
+    }
+
+    /** 平滑切换 AI 助理标签与卡片内容。 */
+    function switchAssistantTab(tabKey) {
+      if (state.activeAssistantTab === tabKey) return;
+      state.activeAssistantTab = tabKey;
+      renderAssistantTabs();
+      selectors.assistantCards.classList.add("switching");
+      window.setTimeout(() => {
+        renderAssistantCards();
+        selectors.assistantCards.classList.remove("switching");
+      }, 160);
+    }
+
+    /** 追加一条用户或 AI 消息到对话流。 */
+    function appendMessage(role, content, isTyping = false) {
+      const message = document.createElement("div");
+      message.className = `message ${role}`;
+      message.dataset.role = role;
+      if (isTyping) message.dataset.typing = "true";
+      const avatarIcon = role === "user" ? "fa-user" : "fa-robot";
+      message.innerHTML = `
+        <span class="message-avatar"><i class="fa-solid ${avatarIcon}"></i></span>
+        <span class="bubble">${isTyping ? '<span class="typing-dots"><i></i><i></i><i></i></span> 正在思考...' : escapeHtml(content)}</span>
+      `;
+      selectors.chatFeed.appendChild(message);
+      selectors.assistantBody.scrollTop = selectors.assistantBody.scrollHeight;
+      return message;
+    }
+
+    /** 根据用户输入和当前页面上下文生成模拟 AI 回复。 */
+    function createAiReply(userText) {
+      const activeLabel = assistantTabs.find(tab => tab.key === state.activeAssistantTab)?.label || "待确认预约";
+      if (/退款|退费/.test(userText)) {
+        return `根据当前 AI 请求队列页面，我建议把退款类请求先标记为「低置信度/转人工」。可引用合同、课程交付记录和已产生费用生成摘要，再由财务确认是否执行。`;
+      }
+      if (/预约|约课|实操|直播/.test(userText)) {
+        return `根据当前 AI 请求队列页面和「${activeLabel}」上下文，我已模拟匹配预约场次：线下实操优先校验权益和场地，直播课优先发送确认通知。高风险动作仍需要你在明细弹窗里点「采纳」后执行。`;
+      }
+      if (/资料|身份证|学历|照片/.test(userText)) {
+        return `根据当前 AI 请求队列页面，资料类请求会先识别缺漏字段、生成补交清单，再进入队列留痕。低清晰度或姓名不一致的记录建议转人工复核。`;
+      }
+      if (/老师|答疑|问题|考试/.test(userText)) {
+        return `根据当前 AI 请求队列页面，老师答疑会生成「AI参考答复 + 置信度 + 关联学员/科目」。政策、费用承诺和考试通过率类问题建议先复核再发送。`;
+      }
+      return `根据当前 AI 请求队列页面，我可以围绕「${activeLabel}」生成受控建议卡，包括意图、置信度、关联对象和建议动作。你可以继续输入具体请求，或点击上方卡片查看明细。`;
+    }
+
+    /** 发送对话消息，模拟 1-2 秒 AI 思考后回复。 */
+    function sendAssistantMessage() {
+      const text = selectors.assistantInput.value.trim();
+      if (!text) {
+        showToast("请输入问题或处理请求");
+        return;
+      }
+      appendMessage("user", text);
+      selectors.assistantInput.value = "";
+      const typing = appendMessage("ai", "", true);
+      window.clearTimeout(state.typingTimer);
+      state.typingTimer = window.setTimeout(() => {
+        typing.querySelector(".bubble").textContent = createAiReply(text);
+        typing.removeAttribute("data-typing");
+        selectors.assistantBody.scrollTop = selectors.assistantBody.scrollHeight;
+      }, 1000 + Math.floor(Math.random() * 900));
+    }
+
+    /** 渲染主页面 AI 请求队列表格。 */
+    function renderMainTable() {
+      const keyword = document.getElementById("mainKeyword").value.trim().toLowerCase();
+      const type = document.getElementById("mainType").value;
+      const source = document.getElementById("mainSource").value;
+      const confidence = document.getElementById("mainConfidence").value;
+      const owner = document.getElementById("mainOwner").value;
+      const rows = mainRows.filter(row => {
+        const matchedFilter = state.mainFilter === "全部" || row.status === state.mainFilter;
+        const matchedKeyword = !keyword || `${row.id} ${row.initiator} ${row.summary} ${row.ai}`.toLowerCase().includes(keyword);
+        const matchedType = !type || row.type === type;
+        const matchedSource = !source || row.source === source;
+        const matchedOwner = !owner || row.owner === owner;
+        const matchedConfidence = !confidence || (confidence === "high" ? row.confidence >= 70 : row.confidence < 60);
+        return matchedFilter && matchedKeyword && matchedType && matchedSource && matchedOwner && matchedConfidence;
+      });
+
+      selectors.mainTableBody.innerHTML = rows.map(row => `
+        <tr>
+          <td><input type="checkbox" class="row-check"></td>
+          <td>${escapeHtml(row.id)}</td>
+          <td>
+            <span class="tag ${row.confidence < 60 ? "tag-red" : "tag-yellow"}">${escapeHtml(row.type)}</span>
+            <span class="tag tag-purple"><i class="fa-regular fa-user"></i>${escapeHtml(row.source)}</span>
+          </td>
+          <td>${escapeHtml(row.initiator)}<span class="muted">${row.source === "学员端" ? "报名学员" : "内部用户"}</span></td>
+          <td><strong>${escapeHtml(row.summary)}</strong><span class="muted">关联对象 ${escapeHtml(row.id.replace("AIR", "SO"))}</span></td>
+          <td class="ai-copy"><strong>建议：</strong>${escapeHtml(row.ai)}</td>
+          <td>
+            <span class="${confidenceClass(row.confidence)}">
+              <span class="bar"><i style="width:${row.confidence}%"></i></span>
+              ${row.confidence}%
+            </span>
+          </td>
+          <td><span class="${statusClass(row.status)}">${escapeHtml(row.status)}</span></td>
+          <td>${escapeHtml(row.owner)}</td>
+          <td>
+            <span class="action-stack">
+              <button class="mini-btn primary" data-main-action="handle" data-id="${escapeHtml(row.id)}">处理</button>
+              <button class="mini-btn" data-main-action="detail" data-id="${escapeHtml(row.id)}">详情</button>
+            </span>
+          </td>
+        </tr>
+      `).join("") || `<tr><td colspan="10" style="text-align:center;color:#64748b;padding:36px;">暂无匹配请求</td></tr>`;
+    }
+
+    /** 绑定全部页面交互事件。 */
+    function bindEvents() {
+      selectors.assistantFab.addEventListener("click", () => setPanelOpen(true));
+      selectors.closePanel.addEventListener("click", () => setPanelOpen(false));
+      selectors.sendMessage.addEventListener("click", sendAssistantMessage);
+      selectors.assistantInput.addEventListener("keydown", event => {
+        if (event.key === "Enter") sendAssistantMessage();
+      });
+
+      selectors.assistantTabs.addEventListener("click", event => {
+        const tab = event.target.closest("[data-tab]");
+        if (tab) switchAssistantTab(tab.dataset.tab);
+      });
+
+      selectors.assistantCards.addEventListener("click", event => {
+        const card = event.target.closest("[data-dataset]");
+        if (!card) return;
+        openModal(card.dataset.dataset, card.dataset.title);
+      });
+
+      selectors.modalClose.addEventListener("click", closeModal);
+      selectors.modalMask.addEventListener("click", event => {
+        if (event.target === selectors.modalMask) closeModal();
+      });
+      document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && selectors.modalMask.classList.contains("show")) closeModal();
+      });
+      selectors.modalSearch.addEventListener("click", renderModalTable);
+      selectors.modalKeyword.addEventListener("input", renderModalTable);
+      selectors.modalStatus.addEventListener("change", renderModalTable);
+      selectors.modalType.addEventListener("change", renderModalTable);
+      selectors.modalReset.addEventListener("click", () => {
+        selectors.modalKeyword.value = "";
+        selectors.modalStatus.value = "";
+        selectors.modalType.value = "";
+        renderModalTable();
+      });
+
+      selectors.modalTableBody.addEventListener("click", event => {
+        const action = event.target.closest("[data-row-action]");
+        if (!action) return;
+        const actionMap = { accept: "已采纳并模拟执行", manual: "已转人工处理", reject: "已拒绝该 AI 建议" };
+        showToast(`${action.dataset.id} ${actionMap[action.dataset.rowAction]}`);
+      });
+
+      document.querySelectorAll(".menu-item").forEach(item => {
+        item.addEventListener("click", () => {
+          document.querySelectorAll(".menu-item").forEach(menu => menu.classList.remove("active"));
+          item.classList.add("active");
+          showToast(`已切换到「${item.dataset.page}」`);
+        });
+      });
+
+      document.querySelectorAll(".queue-tab").forEach(tab => {
+        tab.addEventListener("click", () => {
+          document.querySelectorAll(".queue-tab").forEach(item => item.classList.remove("active"));
+          tab.classList.add("active");
+          state.mainFilter = tab.dataset.mainFilter;
+          renderMainTable();
+        });
+      });
+
+      document.getElementById("mainSearch").addEventListener("click", renderMainTable);
+      document.getElementById("mainReset").addEventListener("click", () => {
+        ["mainKeyword", "mainType", "mainSource", "mainConfidence", "mainOwner"].forEach(id => {
+          document.getElementById(id).value = "";
+        });
+        state.mainFilter = "全部";
+        document.querySelectorAll(".queue-tab").forEach(item => item.classList.toggle("active", item.dataset.mainFilter === "全部"));
+        renderMainTable();
+      });
+      ["mainKeyword", "mainType", "mainSource", "mainConfidence", "mainOwner"].forEach(id => {
+        document.getElementById(id).addEventListener("change", renderMainTable);
+      });
+      document.getElementById("mainKeyword").addEventListener("input", renderMainTable);
+      document.getElementById("checkAll").addEventListener("change", event => {
+        document.querySelectorAll(".row-check").forEach(box => { box.checked = event.target.checked; });
+        showToast(event.target.checked ? "已全选当前页请求" : "已取消全选");
+      });
+      selectors.mainTableBody.addEventListener("click", event => {
+        const button = event.target.closest("[data-main-action]");
+        if (!button) return;
+        if (button.dataset.mainAction === "detail") {
+          openModal("requests", `请求详情：${button.dataset.id}`);
+        } else {
+          showToast(`${button.dataset.id} 已进入处理流程`);
+        }
+      });
+
+      document.getElementById("exportBtn").addEventListener("click", () => showToast("已模拟导出当前筛选结果"));
+      document.getElementById("knowledgeBtn").addEventListener("click", () => showToast("已打开知识源配置入口模拟"));
+      document.getElementById("bellBtn").addEventListener("click", () => showToast("你有 3 条新的后台通知"));
+      document.getElementById("profileBtn").addEventListener("click", () => showToast("当前用户：张经理 / 管理员"));
+    }
+
+    /** 初始化页面渲染。 */
+    function init() {
+      renderAssistantTabs();
+      renderAssistantCards();
+      renderMainTable();
+      bindEvents();
+      appendMessage("ai", "你好，我已关联当前「AI 请求队列」页面。你可以让我汇总待处理请求、筛出低置信度记录，或生成预约确认建议。");
+    }
+
+    init();
+  </script>
+</body>
+</html>
