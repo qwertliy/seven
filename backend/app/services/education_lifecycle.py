@@ -22,6 +22,7 @@ from app.models.education_lifecycle import (
     EducationExamRuleTimeNode,
     EducationSyncTask,
     StudentMaterialField,
+    StudentMaterialFlowRecord,
     StudentMaterialSubmission,
     WorkMaterialTemplate,
     WorkMaterialTemplateField,
@@ -117,6 +118,8 @@ MATERIAL_REVIEW_STATUS_LABELS = {
     "APPROVED": "已通过",
     "REJECTED": "已退回",
 }
+MATERIAL_FLOW_ACTION_LABELS = {"SUBMITTED": "已提交", "APPROVED": "已通过", "REJECTED": "已驳回"}
+MATERIAL_FLOW_STATUS_LABELS = {"PENDING": "待审核", "APPROVED": "已通过", "REJECTED": "已驳回"}
 WARNING_STATUS_LABELS = {"NORMAL": "正常", "TIMEOUT": "超时预警", "ABNORMAL": "异常"}
 NODE_STATUS_LABELS = {"IN_PROGRESS": "进行中", "PENDING": "待处理", "COMPLETED": "已完成", "TIMEOUT": "超时", "ABNORMAL": "异常"}
 SYNC_TASK_LABELS = {
@@ -719,6 +722,9 @@ def save_material_submissions(
                 created_by=current_user.id,
             )
             db.add(submission)
+            before_status = None
+        else:
+            before_status = submission.review_status
         submission.value_text = item.value_text.strip() if isinstance(item.value_text, str) else item.value_text
         submission.value_json = None if file_items else item.value_json
         submission.file_items = file_items
@@ -726,6 +732,21 @@ def save_material_submissions(
         submission.updated_by = current_user.id
         submission.submitted_by = current_user.id
         submission.submitted_at = now
+        _add_material_flow_record(
+            db,
+            order_id=order.id,
+            student_id=student.id,
+            field_id=field.id,
+            field_code=field.field_code,
+            field_name=relation.custom_label or field.field_name,
+            action_type="SUBMITTED",
+            from_status=before_status,
+            to_status="PENDING",
+            operator_type="STUDENT" if type(current_user).__name__ == "StudentActor" else "ADMIN",
+            operator_id=current_user.id,
+            operator_name=getattr(current_user, "real_name", None) or getattr(current_user, "username", None),
+            payload={"hasValue": _has_submission_value(submission.value_text, submission.value_json, submission.file_items)},
+        )
         submitted_field_ids.add(item.field_id)
     required_field_ids = {relation.field_id for relation, _ in template_rows if relation.is_required and relation.allow_student_fill}
     db.commit()
@@ -1204,6 +1225,119 @@ def serialize_material_submission(item: StudentMaterialSubmission) -> dict[str, 
     }
 
 
+def serialize_material_flow_record(item: StudentMaterialFlowRecord) -> dict[str, Any]:
+    """Serialize one material flow record for timeline rendering."""
+    return {
+        "id": item.id,
+        "orderId": item.order_id,
+        "studentId": item.student_id,
+        "fieldId": item.field_id,
+        "fieldCode": item.field_code,
+        "fieldName": item.field_name,
+        "actionType": item.action_type,
+        "actionText": MATERIAL_FLOW_ACTION_LABELS.get(item.action_type, item.action_type),
+        "fromStatus": item.from_status,
+        "toStatus": item.to_status,
+        "statusText": MATERIAL_FLOW_STATUS_LABELS.get(item.to_status, item.to_status),
+        "issueReason": item.issue_reason,
+        "operatorType": item.operator_type,
+        "operatorId": item.operator_id,
+        "operatorName": item.operator_name,
+        "payload": item.payload or {},
+        "createdAt": _serialize_timestamp(item.created_at),
+        "remark": item.remark,
+    }
+
+
+def _add_material_flow_record(
+    db: Session,
+    *,
+    order_id: int,
+    student_id: int,
+    field_id: int | None,
+    field_code: str | None,
+    field_name: str | None,
+    action_type: str,
+    from_status: str | None,
+    to_status: str,
+    operator_type: str,
+    operator_id: int | None,
+    operator_name: str | None = None,
+    issue_reason: str | None = None,
+    payload: dict[str, Any] | None = None,
+    remark: str | None = None,
+) -> StudentMaterialFlowRecord:
+    """Append one immutable material handling record."""
+    record = StudentMaterialFlowRecord(
+        order_id=order_id,
+        student_id=student_id,
+        field_id=field_id,
+        field_code=field_code,
+        field_name=field_name,
+        action_type=action_type,
+        from_status=from_status,
+        to_status=to_status,
+        issue_reason=issue_reason[:500] if issue_reason else None,
+        operator_type=operator_type,
+        operator_id=operator_id,
+        operator_name=operator_name,
+        payload=payload,
+        created_by=operator_id,
+        updated_by=operator_id,
+        remark=remark,
+    )
+    db.add(record)
+    return record
+
+
+def add_material_flow_record(
+    db: Session,
+    *,
+    order_id: int,
+    student_id: int,
+    field_code: str,
+    field_name: str,
+    action_type: str,
+    from_status: str | None,
+    to_status: str,
+    operator_type: str,
+    operator_id: int | None,
+    operator_name: str | None = None,
+    issue_reason: str | None = None,
+    payload: dict[str, Any] | None = None,
+    remark: str | None = None,
+) -> StudentMaterialFlowRecord:
+    """Append one flow record for profile-backed material sections."""
+    return _add_material_flow_record(
+        db,
+        order_id=order_id,
+        student_id=student_id,
+        field_id=None,
+        field_code=field_code,
+        field_name=field_name,
+        action_type=action_type,
+        from_status=from_status,
+        to_status=to_status,
+        operator_type=operator_type,
+        operator_id=operator_id,
+        operator_name=operator_name,
+        issue_reason=issue_reason,
+        payload=payload,
+        remark=remark,
+    )
+
+
+def list_material_flow_records(db: Session, order_id: int) -> list[dict[str, Any]]:
+    """Return material flow records for one order in reverse timeline order."""
+    rows = (
+        db.query(StudentMaterialFlowRecord)
+        .filter(StudentMaterialFlowRecord.order_id == order_id)
+        .order_by(StudentMaterialFlowRecord.created_at.desc(), StudentMaterialFlowRecord.id.desc())
+        .all()
+    )
+    return [serialize_material_flow_record(row) for row in rows]
+
+
 def _order_context_or_404(db: Session, order_id: int) -> tuple[COrder, Student, Certificate | None, WorkType | None]:
     """Fetch one order context or raise a business error."""
     row = (
@@ -1438,6 +1572,7 @@ def get_material_submissions(db: Session, current_user: UnifiedUser, order_id: i
         "currentNode": current_node,
         "template": template_data,
         "items": [serialize_material_submission(item) for item in _material_submissions(db, order.id)],
+        "flowRecords": list_material_flow_records(db, order.id),
     }
 
 
@@ -3773,6 +3908,23 @@ def review_material_submissions(
         submission.updated_by = current_user.id
         submission.remark = payload.remark
         changed.append({"before": before, "after": {"fieldId": submission.field_id, "reviewStatus": status, "issueReason": submission.issue_reason}})
+        _add_material_flow_record(
+            db,
+            order_id=order.id,
+            student_id=student.id,
+            field_id=submission.field_id,
+            field_code=submission.field_code,
+            field_name=submission.field_name,
+            action_type=status,
+            from_status=before["reviewStatus"],
+            to_status=status,
+            operator_type="ADMIN",
+            operator_id=current_user.id,
+            operator_name=current_user.real_name or current_user.username,
+            issue_reason=submission.issue_reason,
+            payload={"fieldId": submission.field_id, "fieldName": submission.field_name},
+            remark=payload.remark,
+        )
         if status == "REJECTED":
             rejected_fields.append(
                 {
@@ -4861,11 +5013,28 @@ def _update_material_review_status(db: Session, order_id: int, review_status: st
     )
     if latest_submission is None:
         return
+    before_status = latest_submission.review_status
     latest_submission.review_status = review_status
     latest_submission.issue_reason = issue_reason[:500] if issue_reason else None
     latest_submission.reviewed_by = operator_id
     latest_submission.reviewed_at = datetime.now(UTC)
     latest_submission.updated_by = operator_id
+    _add_material_flow_record(
+        db,
+        order_id=latest_submission.order_id,
+        student_id=latest_submission.student_id,
+        field_id=latest_submission.field_id,
+        field_code=latest_submission.field_code,
+        field_name=latest_submission.field_name,
+        action_type=review_status,
+        from_status=before_status,
+        to_status=review_status,
+        operator_type="SYSTEM",
+        operator_id=operator_id,
+        issue_reason=latest_submission.issue_reason,
+        payload={"source": "station_sync"},
+        remark=issue_reason,
+    )
 
 
 def _apply_station_score_payload(

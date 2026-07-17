@@ -48,6 +48,28 @@ export type MaterialSubmissionItem = {
   valueText?: string | null;
   valueJson?: unknown;
   fileItems?: FileAsset[];
+  reviewStatus?: "PENDING" | "APPROVED" | "REJECTED" | string | null;
+  issueReason?: string | null;
+};
+
+export type MaterialFlowRecord = {
+  id: number;
+  orderId: number;
+  studentId: number;
+  fieldId?: number | null;
+  fieldCode?: string | null;
+  fieldName?: string | null;
+  actionType: "SUBMITTED" | "APPROVED" | "REJECTED" | string;
+  actionText?: string;
+  fromStatus?: string | null;
+  toStatus: "PENDING" | "APPROVED" | "REJECTED" | string;
+  statusText?: string;
+  issueReason?: string | null;
+  operatorType?: string | null;
+  operatorId?: number | null;
+  operatorName?: string | null;
+  createdAt?: string | null;
+  remark?: string | null;
 };
 
 export type MaterialContext = {
@@ -77,11 +99,19 @@ export type MaterialContext = {
   };
   template: WorkMaterialTemplate | null;
   items: MaterialSubmissionItem[];
+  flowRecords?: MaterialFlowRecord[];
   completion?: {
     requiredTotal: number;
     requiredFilled: number;
     missingFieldCodes: string[];
   };
+  migratedReview?: Record<string, {
+    reviewStatus?: "PENDING" | "APPROVED" | "REJECTED" | string | null;
+    issueReasons?: Array<{
+      fieldName?: string | null;
+      issueReason?: string | null;
+    }>;
+  }>;
 };
 
 export type StudentLoginArchive = {

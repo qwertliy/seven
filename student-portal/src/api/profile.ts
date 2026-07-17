@@ -49,9 +49,10 @@ export async function fetchBasicProfile() {
 }
 
 /** Save editable basic profile fields submitted by the student. */
-export async function saveBasicProfile(payload: StudentBasicProfilePayload) {
+export async function saveBasicProfile(payload: StudentBasicProfilePayload, orderId?: number) {
+  const query = orderId ? `?orderId=${encodeURIComponent(String(orderId))}` : "";
   const response = await apiRequest<ApiEnvelope<StudentBasicProfile>>({
-    url: "/api/student/profile/basic",
+    url: `/api/student/profile/basic${query}`,
     method: "PUT",
     data: payload,
   });

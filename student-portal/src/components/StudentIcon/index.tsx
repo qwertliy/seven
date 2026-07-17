@@ -13,6 +13,13 @@ const STUDENT_ICON_NAMES = [
   "user",
   "fire",
   "auth",
+  "identity",
+  "education",
+  "photo",
+  "form",
+  "file",
+  "image",
+  "date",
 ] as const;
 
 export type StudentIconName = (typeof STUDENT_ICON_NAMES)[number];
@@ -120,6 +127,59 @@ function renderIconContent(name: StudentIconName): ReactNode {
         <>
           <path d="M12 3.4 5.4 6.7v5.1c0 3.82 2.68 6.6 6.6 7.65 3.92-1.05 6.6-3.83 6.6-7.65V6.7L12 3.4Z" {...iconStrokeProps} />
           <path d="m8.85 12.1 2.05 2.05 4.25-4.55" {...iconStrokeProps} />
+        </>
+      );
+    case "identity":
+      return (
+        <>
+          <path d="M5 6.15c0-.92.73-1.65 1.65-1.65h10.7c.92 0 1.65.73 1.65 1.65v11.7c0 .92-.73 1.65-1.65 1.65H6.65c-.92 0-1.65-.73-1.65-1.65V6.15Z" {...iconStrokeProps} />
+          <path d="M8.2 15.6c.62-1.38 1.95-2.15 3.45-2.15s2.83.77 3.45 2.15M11.65 11.4a2.05 2.05 0 1 0 0-4.1 2.05 2.05 0 0 0 0 4.1Z" {...iconStrokeProps} />
+          <path d="M16.35 8.2h.95M16.35 11h.95" {...iconStrokeProps} />
+        </>
+      );
+    case "education":
+      return (
+        <>
+          <path d="m4 8.2 8-4.1 8 4.1-8 4.1-8-4.1Z" {...iconStrokeProps} />
+          <path d="M7 10.05v4.1c1.28 1.25 2.95 1.88 5 1.88s3.72-.63 5-1.88v-4.1" {...iconStrokeProps} />
+          <path d="M20 8.2v5.35" {...iconStrokeProps} />
+        </>
+      );
+    case "photo":
+      return (
+        <>
+          <path d="M6.2 5.25h11.6c.95 0 1.7.75 1.7 1.7v10.1c0 .95-.75 1.7-1.7 1.7H6.2c-.95 0-1.7-.75-1.7-1.7V6.95c0-.95.75-1.7 1.7-1.7Z" {...iconStrokeProps} />
+          <path d="M9.35 11.1a1.7 1.7 0 1 0 0-3.4 1.7 1.7 0 0 0 0 3.4Z" {...iconStrokeProps} />
+          <path d="m5.2 16.9 3.1-3.08c.55-.55 1.42-.55 1.97 0l1.25 1.25 2.05-2.05c.55-.55 1.42-.55 1.97 0l3.25 3.25" {...iconStrokeProps} />
+        </>
+      );
+    case "form":
+      return (
+        <>
+          <path d="M6.4 3.8h8.1l3.1 3.1v11.75c0 .85-.7 1.55-1.55 1.55H6.4c-.85 0-1.55-.7-1.55-1.55V5.35c0-.85.7-1.55 1.55-1.55Z" {...iconStrokeProps} />
+          <path d="M14.2 3.95V7.2h3.25M8.15 10.15h7.7M8.15 13.55h7.7M8.15 16.95h4.8" {...iconStrokeProps} />
+        </>
+      );
+    case "file":
+      return (
+        <>
+          <path d="M7 3.8h7.15l3.85 3.85v10.95c0 .9-.7 1.6-1.6 1.6H7c-.9 0-1.6-.7-1.6-1.6V5.4c0-.9.7-1.6 1.6-1.6Z" {...iconStrokeProps} />
+          <path d="M13.9 4v4h4M8.6 12.2h6.8M8.6 15.6h4.7" {...iconStrokeProps} />
+        </>
+      );
+    case "image":
+      return (
+        <>
+          <path d="M5 6.1c0-.9.7-1.6 1.6-1.6h10.8c.9 0 1.6.7 1.6 1.6v11.8c0 .9-.7 1.6-1.6 1.6H6.6c-.9 0-1.6-.7-1.6-1.6V6.1Z" {...iconStrokeProps} />
+          <path d="M8.8 10.25a1.45 1.45 0 1 0 0-2.9 1.45 1.45 0 0 0 0 2.9Z" {...iconStrokeProps} />
+          <path d="m5.55 17.35 3.2-3.2c.5-.5 1.3-.5 1.8 0l1.18 1.18 2.25-2.25c.5-.5 1.3-.5 1.8 0l2.65 2.65" {...iconStrokeProps} />
+        </>
+      );
+    case "date":
+      return (
+        <>
+          <path d="M6.1 5.2h11.8c.9 0 1.6.7 1.6 1.6v11.1c0 .9-.7 1.6-1.6 1.6H6.1c-.9 0-1.6-.7-1.6-1.6V6.8c0-.9.7-1.6 1.6-1.6Z" {...iconStrokeProps} />
+          <path d="M8.2 3.8v3M15.8 3.8v3M4.8 9.35h14.4M8.25 13.1h2M13.8 13.1h2M8.25 16.25h2" {...iconStrokeProps} />
         </>
       );
     default:

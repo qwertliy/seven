@@ -157,6 +157,7 @@ TABLE_COMMENTS: Mapping[str, str] = {
     "education_teacher_sites": "教务讲师教学站点关联表",
     "education_sync_tasks": "教务鉴定站同步任务表",
     "student_material_fields": "学员资料字段定义表",
+    "student_material_flow_records": "学员资料处理记录表",
     "student_material_submissions": "学员资料提交表",
     "work_material_template_fields": "工种资料模板字段表",
     "work_material_templates": "工种资料模板表",
