@@ -115,6 +115,15 @@ export type StudentInvoiceRecord = {
   updatedAt?: string;
 };
 
+export type StudentInvoiceFeeItem = {
+  id?: number;
+  componentName: string;
+  componentType?: string;
+  amount: number;
+  paidAmount: number;
+  refundedAmount?: number;
+};
+
 export type StudentInvoiceOrderSummary = {
   orderId: number;
   orderNo: string;
@@ -125,6 +134,7 @@ export type StudentInvoiceOrderSummary = {
   issuedInvoiceAmount: number;
   approvingInvoiceAmount: number;
   availableInvoiceAmount: number;
+  feeItems?: StudentInvoiceFeeItem[];
   canApply: boolean;
   applyMessage: string;
 };

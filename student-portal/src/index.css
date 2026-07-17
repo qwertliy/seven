@@ -7429,6 +7429,187 @@ page {
   background: #ffffff;
 }
 
+.invoice-dialog-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  padding: 18px;
+  background: rgba(17, 24, 39, 0.52);
+  box-sizing: border-box;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.invoice-dialog-mask.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.invoice-fee-dialog {
+  width: 100%;
+  max-width: 420px;
+  max-height: 78vh;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 12px 40px rgba(31, 36, 48, 0.16);
+  overflow: hidden;
+  transform: scale(0.96);
+  transition: transform 180ms ease;
+}
+
+.invoice-fee-dialog.open {
+  transform: scale(1);
+}
+
+.invoice-dialog-head {
+  min-height: 66px;
+  padding: 14px 12px 12px 16px;
+  border-bottom: 1px solid #eef1f6;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+}
+
+.invoice-dialog-title-block {
+  flex: 1;
+  min-width: 0;
+}
+
+.invoice-dialog-title {
+  display: block;
+  color: #1f2430;
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 800;
+}
+
+.invoice-dialog-subtitle {
+  display: block;
+  margin-top: 4px;
+  color: #8b94a3;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.invoice-dialog-close {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.invoice-dialog-close-icon {
+  color: #8b94a3;
+  font-size: 26px;
+  line-height: 1;
+}
+
+.invoice-fee-summary {
+  margin: 16px 16px 8px;
+  padding: 14px 12px;
+  border-radius: 12px;
+  background: #f7f9fc;
+  display: flex;
+}
+
+.invoice-fee-summary-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.invoice-fee-summary-item + .invoice-fee-summary-item {
+  margin-left: 12px;
+  padding-left: 12px;
+  border-left: 1px solid #e5eaf2;
+}
+
+.invoice-fee-summary-value {
+  display: block;
+  color: #2458e5;
+  font-size: 18px;
+  line-height: 1.2;
+  font-weight: 800;
+}
+
+.invoice-fee-summary-label {
+  display: block;
+  margin-top: 5px;
+  color: #8b94a3;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.invoice-fee-list {
+  max-height: 48vh;
+  padding: 0 16px 16px;
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+.invoice-fee-row {
+  min-height: 66px;
+  padding: 12px 0;
+  border-bottom: 1px solid #eef1f6;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+}
+
+.invoice-fee-row:last-child {
+  border-bottom: 0;
+}
+
+.invoice-fee-main {
+  flex: 1;
+  min-width: 0;
+  margin-right: 12px;
+}
+
+.invoice-fee-name {
+  display: block;
+  color: #1f2430;
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 700;
+  word-break: break-word;
+}
+
+.invoice-fee-desc {
+  display: block;
+  margin-top: 5px;
+  color: #8b94a3;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.invoice-fee-paid {
+  flex: 0 0 auto;
+  color: #1f2430;
+  font-size: 15px;
+  line-height: 1.35;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.invoice-fee-empty {
+  min-height: 88px;
+  padding: 18px 8px;
+  color: #8b94a3;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  box-sizing: border-box;
+}
+
 .invoice-apply-submit {
   height: 60px;
   width: 100%;

@@ -49,6 +49,7 @@ from app.services.finance import (
     list_finance_invoice_order_candidates,
     submit_finance_invoice_order_approval_request,
 )
+from app.services.course_products import order_fee_item_map
 from app.services.student_portal import (
     _student_display_name,
     _student_login_order_previews,
@@ -1054,6 +1055,33 @@ def _serialize_student_invoice_request(
     }
 
 
+def _student_invoice_fee_items(db: Session, order: COrder) -> list[dict[str, Any]]:
+    """Return paid amount composition rows for one student invoice order."""
+    fee_items = order_fee_item_map(db, [order.id]).get(order.id, [])
+    if not fee_items:
+        return [
+            {
+                "id": 0,
+                "componentName": order.product_name or order.certificate_name or "报名服务",
+                "componentType": "ORDER",
+                "amount": float(_decimal_money(order.amount)),
+                "paidAmount": float(_decimal_money(order.paid_amount)),
+                "refundedAmount": float(_decimal_money(getattr(order, "refunded_amount", 0))),
+            }
+        ]
+    return [
+        {
+            "id": item.get("id"),
+            "componentName": item.get("componentName") or "费用项目",
+            "componentType": item.get("componentType") or "",
+            "amount": float(_decimal_money(item.get("amount"))),
+            "paidAmount": float(_decimal_money(item.get("paidAmount"))),
+            "refundedAmount": float(_decimal_money(item.get("refundedAmount"))),
+        }
+        for item in fee_items
+    ]
+
+
 def _student_invoice_order_summary(db: Session, order: COrder) -> dict[str, Any]:
     """Return student-facing invoice summary for one order."""
     amount_summary = _invoice_amounts(db, order.id)
@@ -1072,6 +1100,7 @@ def _student_invoice_order_summary(db: Session, order: COrder) -> dict[str, Any]
         "issuedInvoiceAmount": float(issued_amount),
         "approvingInvoiceAmount": float(approving_amount),
         "availableInvoiceAmount": float(available),
+        "feeItems": _student_invoice_fee_items(db, order),
         "canApply": available > 0,
         "applyMessage": "学员端开票申请需走财务审批，本阶段先开放查看与下载" if available > 0 else "当前订单暂无可开票金额",
     }
@@ -1343,6 +1372,7 @@ def _merge_invoice_summaries(summaries: list[dict[str, Any]], fallback: dict[str
         "issuedInvoiceAmount": round(issued, 2),
         "approvingInvoiceAmount": round(approving, 2),
         "availableInvoiceAmount": round(available, 2),
+        "feeItems": [],
         "canApply": available > 0,
         "applyMessage": "可按具体产品分别申请开票" if available > 0 else "当前学员暂无可开票金额",
     }
@@ -1378,6 +1408,7 @@ def get_student_invoice_overview(db: Session, student: Student, order_id: int | 
             "issuedInvoiceAmount": 0,
             "approvingInvoiceAmount": 0,
             "availableInvoiceAmount": 0,
+            "feeItems": [],
             "canApply": False,
             "applyMessage": "当前学员暂无可开票金额",
         })

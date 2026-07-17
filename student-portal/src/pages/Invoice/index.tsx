@@ -62,6 +62,8 @@ function InvoicePage() {
   const [applyingSummary, setApplyingSummary] = useState<StudentInvoiceOrderSummary | null>(null);
   const [reapplyingRecord, setReapplyingRecord] = useState<StudentInvoiceRecord | null>(null);
   const [progressRecord, setProgressRecord] = useState<StudentInvoiceRecord | null>(null);
+  const [feeDetailSummary, setFeeDetailSummary] = useState<StudentInvoiceOrderSummary | null>(null);
+  const [feeDetailOpen, setFeeDetailOpen] = useState(false);
   const selectedArchive = useMemo(() => readSelectedArchive(), []);
 
   useEffect(() => {
@@ -229,6 +231,20 @@ function InvoicePage() {
     setProgressRecord(item);
   }
 
+  function openFeeDetail(summary: StudentInvoiceOrderSummary) {
+    setFeeDetailSummary(summary);
+    requestAnimationFrame(() => {
+      setFeeDetailOpen(true);
+    });
+  }
+
+  function closeFeeDetail() {
+    setFeeDetailOpen(false);
+    setTimeout(() => {
+      setFeeDetailSummary(null);
+    }, 180);
+  }
+
   function closeApplySheet() {
     setApplyOpen(false);
     setTimeout(() => {
@@ -271,6 +287,8 @@ function InvoicePage() {
   const activeOrderIndex = Math.max(0, applyOrderOptions.findIndex((item) => item.orderId === activeApplySummary?.orderId));
   const applyOrderLabels = applyOrderOptions.map((item) => `${item.orderNo || "订单"} · 可开票 ${money(item.availableInvoiceAmount)}`);
   const selectedInvoiceTypeLabel = invoiceTypeOptions[Math.max(0, invoiceTypeIndex)]?.label || "个人";
+  const feeDetailItems = feeDetailSummary?.feeItems?.length ? feeDetailSummary.feeItems : [];
+  const feeDetailPaidTotal = feeDetailItems.reduce((total, item) => total + Number(item.paidAmount || 0), 0);
 
   return (
     <AppPage className="invoice-page" showBack={false} title="我的发票">
@@ -359,7 +377,7 @@ function InvoicePage() {
                   <View className={`invoice-action primary ${summary.canApply ? "" : "disabled"}`} onClick={summary.canApply ? () => openApplySheet(summary) : undefined}>
                     <Text>申请开票</Text>
                   </View>
-                  <View className="invoice-action ghost" onClick={() => unavailable("费用明细能力待接入")}>
+                  <View className="invoice-action ghost" onClick={() => openFeeDetail(summary)}>
                     <Text>费用明细</Text>
                   </View>
                 </View>
@@ -515,6 +533,46 @@ function InvoicePage() {
               >
                 <Text>{submittingApply ? "提交中..." : canApplyInvoice ? "提交申请" : "不可申请开票"}</Text>
               </View>
+            </View>
+          </View>
+        </View>
+      ) : null}
+      {feeDetailSummary ? (
+        <View className={`invoice-dialog-mask ${feeDetailOpen ? "open" : ""}`} onClick={closeFeeDetail}>
+          <View className={`invoice-fee-dialog ${feeDetailOpen ? "open" : ""}`} onClick={(event) => event.stopPropagation()}>
+            <View className="invoice-dialog-head">
+              <View className="invoice-dialog-title-block">
+                <Text className="invoice-dialog-title">费用明细</Text>
+                <Text className="invoice-dialog-subtitle">{feeDetailSummary.orderNo || "订单"} · 已收金额组成</Text>
+              </View>
+              <View className="invoice-dialog-close" onClick={closeFeeDetail}>
+                <Text className="invoice-dialog-close-icon">×</Text>
+              </View>
+            </View>
+            <View className="invoice-fee-summary">
+              <View className="invoice-fee-summary-item">
+                <Text className="invoice-fee-summary-value">{money(feeDetailSummary.paidAmount)}</Text>
+                <Text className="invoice-fee-summary-label">订单已收</Text>
+              </View>
+              <View className="invoice-fee-summary-item">
+                <Text className="invoice-fee-summary-value">{money(feeDetailPaidTotal || feeDetailSummary.paidAmount)}</Text>
+                <Text className="invoice-fee-summary-label">明细合计</Text>
+              </View>
+            </View>
+            <View className="invoice-fee-list">
+              {feeDetailItems.length ? feeDetailItems.map((item, index) => (
+                <View key={`${item.id || index}-${item.componentName}`} className="invoice-fee-row">
+                  <View className="invoice-fee-main">
+                    <Text className="invoice-fee-name">{item.componentName || "费用项目"}</Text>
+                    <Text className="invoice-fee-desc">费用金额 {money(item.amount)} · 已退 {money(item.refundedAmount || 0)}</Text>
+                  </View>
+                  <Text className="invoice-fee-paid">{money(item.paidAmount)}</Text>
+                </View>
+              )) : (
+                <View className="invoice-fee-empty">
+                  <Text>暂无费用明细，当前订单已收金额为 {money(feeDetailSummary.paidAmount)}</Text>
+                </View>
+              )}
             </View>
           </View>
         </View>
