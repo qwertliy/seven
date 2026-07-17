@@ -136,6 +136,12 @@ const WorkLifecyclePage = lazy(() => import("@/pages/education/WorkLifecyclePage
 const ExamScoreManagementPage = lazy(
   () => import("@/pages/education/ExamScoreManagementPage")
 );
+const MockExamScorePage = lazy(
+  () => import("@/pages/education/MockExamScorePage")
+);
+const MockExamReviewPage = lazy(
+  () => import("@/pages/education/MockExamReviewPage")
+);
 const ProductSkuPage = lazy(() => import("@/pages/education/ProductSkuPage"));
 const AutoScheduleManagementPage = lazy(
   () => import("@/pages/education/AutoScheduleManagementPage")
@@ -645,6 +651,14 @@ function AppRouter() {
             {
               path: "education/exam-paper-rules",
               element: renderPage(<ExamPaperRulePage />),
+            },
+            {
+              path: "education/mock-exams/scores",
+              element: renderPage(<MockExamScorePage />),
+            },
+            {
+              path: "education/mock-exams/review",
+              element: renderPage(<MockExamReviewPage />),
             },
             {
               path: "education/students",
