@@ -48,6 +48,8 @@ export type MaterialSubmissionItem = {
   valueText?: string | null;
   valueJson?: unknown;
   fileItems?: FileAsset[];
+  reviewStatus?: "PENDING" | "APPROVED" | "REJECTED" | string | null;
+  issueReason?: string | null;
 };
 
 export type MaterialContext = {
@@ -82,6 +84,13 @@ export type MaterialContext = {
     requiredFilled: number;
     missingFieldCodes: string[];
   };
+  migratedReview?: Record<string, {
+    reviewStatus?: "PENDING" | "APPROVED" | "REJECTED" | string | null;
+    issueReasons?: Array<{
+      fieldName?: string | null;
+      issueReason?: string | null;
+    }>;
+  }>;
 };
 
 export type StudentLoginArchive = {

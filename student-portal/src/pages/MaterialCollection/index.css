@@ -153,6 +153,21 @@
   color: #4b7ef5;
 }
 
+.material-doc-thumb.pass {
+  background: #e8f7ee;
+  color: #16a34a;
+}
+
+.material-doc-thumb.pending {
+  background: #fff3e0;
+  color: #f57c00;
+}
+
+.material-doc-thumb.rejected {
+  background: #fff1f0;
+  color: #d93025;
+}
+
 .material-doc-icon {
   font-size: 20px;
   line-height: 1;
@@ -215,6 +230,16 @@
   font-size: 11px;
   line-height: 1.35;
   word-break: break-word;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.material-doc-desc.rejected {
+  margin-top: 4px;
+  color: #b42318;
 }
 
 .material-doc-side {
@@ -243,6 +268,11 @@
 .material-doc-status.pending {
   background: #fff3e0;
   color: #f57c00;
+}
+
+.material-doc-status.rejected {
+  background: #fff1f0;
+  color: #d93025;
 }
 
 .material-doc-status.optional {
@@ -341,6 +371,11 @@
   color: #b45309;
 }
 
+.material-detail-result-text.rejected {
+  background: #fff1f0;
+  color: #b42318;
+}
+
 .material-detail-section {
   padding: 14px;
 }
@@ -378,6 +413,11 @@
   background: #ffffff;
 }
 
+.material-detail-field-card.invalid {
+  border-color: #ffb4ad;
+  background: #fffafa;
+}
+
 .material-detail-field-card + .material-detail-field-card {
   margin-top: 10px;
 }
@@ -388,6 +428,14 @@
   color: #8b94a3;
   font-size: 12px;
   line-height: 1.5;
+}
+
+.material-field-error {
+  display: block;
+  margin-top: 6px;
+  color: #d93025;
+  font-size: 10px;
+  line-height: 1.45;
 }
 
 .material-history-item {

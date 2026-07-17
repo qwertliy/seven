@@ -51,6 +51,14 @@ MIGRATED_BASIC_PROFILE_MATERIAL_FIELD_CODES = {
     "fire_signup_graduation_date",
     "fire_signup_education_certificate",
 }
+MIGRATED_BASIC_PROFILE_REVIEW_GROUPS = {
+    "education": {
+        "fire_signup_school_name",
+        "fire_signup_major_name",
+        "fire_signup_graduation_date",
+        "fire_signup_education_certificate",
+    },
+}
 STUDENT_PORTAL_EXCLUDED_ORDER_STATUSES = {"CANCELED", "CANCELLED", "REFUNDED"}
 STUDENT_PORTAL_EXCLUDED_REFUND_STATUSES = {"REFUNDED", "REFUND_SUCCESS"}
 _CODE_RANDOM = SystemRandom()
@@ -935,10 +943,37 @@ def _filter_migrated_material_fields(data: dict[str, Any]) -> dict[str, Any]:
     template = data.get("template")
     if not isinstance(template, dict):
         return data
-    fields = [field for field in template.get("fields") or [] if field.get("fieldCode") not in MIGRATED_BASIC_PROFILE_MATERIAL_FIELD_CODES]
-    removed_field_ids = {field.get("fieldId") for field in template.get("fields") or [] if field.get("fieldCode") in MIGRATED_BASIC_PROFILE_MATERIAL_FIELD_CODES}
+    original_fields = [field for field in template.get("fields") or [] if isinstance(field, dict)]
+    fields = [field for field in original_fields if field.get("fieldCode") not in MIGRATED_BASIC_PROFILE_MATERIAL_FIELD_CODES]
+    removed_fields = [field for field in original_fields if field.get("fieldCode") in MIGRATED_BASIC_PROFILE_MATERIAL_FIELD_CODES]
+    removed_field_ids = {field.get("fieldId") for field in removed_fields}
+    removed_items = [item for item in data.get("items") or [] if item.get("fieldId") in removed_field_ids]
+    item_by_field_id = {item.get("fieldId"): item for item in removed_items if isinstance(item, dict)}
+    migrated_review: dict[str, dict[str, Any]] = {}
+    for group_key, field_codes in MIGRATED_BASIC_PROFILE_REVIEW_GROUPS.items():
+        group_fields = [field for field in removed_fields if field.get("fieldCode") in field_codes]
+        group_items = [item_by_field_id.get(field.get("fieldId")) for field in group_fields]
+        group_items = [item for item in group_items if isinstance(item, dict)]
+        rejected_items = [item for item in group_items if item.get("reviewStatus") == "REJECTED"]
+        if rejected_items:
+            migrated_review[group_key] = {
+                "reviewStatus": "REJECTED",
+                "issueReasons": [
+                    {
+                        "fieldName": item.get("fieldName"),
+                        "issueReason": item.get("issueReason"),
+                    }
+                    for item in rejected_items
+                    if item.get("issueReason")
+                ],
+            }
+        elif group_items and all(item.get("reviewStatus") == "APPROVED" for item in group_items):
+            migrated_review[group_key] = {"reviewStatus": "APPROVED", "issueReasons": []}
+        elif group_items:
+            migrated_review[group_key] = {"reviewStatus": "PENDING", "issueReasons": []}
     data["template"] = {**template, "fields": fields}
     data["items"] = [item for item in data.get("items") or [] if item.get("fieldId") not in removed_field_ids]
+    data["migratedReview"] = migrated_review
     return data
 
 
@@ -954,10 +989,28 @@ def _has_material_value(value_text: Any, value_json: Any, file_items: Any) -> bo
 def _student_material_status(db: Session, student: Student, order_id: int) -> str:
     """Return simplified student material status for one order."""
     data = _filter_migrated_material_fields(get_material_submissions(db, _student_actor(student), order_id))  # type: ignore[arg-type]
+    return _material_status_from_context(data)
+
+
+def _material_status_from_context(data: dict[str, Any]) -> str:
+    """Return student-visible material status from completion and review state."""
     completion = _completion_for_materials(data)
-    if completion["requiredTotal"] == 0 and not data.get("items"):
+    items = [item for item in data.get("items") or [] if isinstance(item, dict)]
+    if completion["requiredTotal"] == 0 and not items:
         return "NOT_STARTED"
-    return "COMPLETED" if not completion["missingFieldCodes"] else "FILLING"
+    if any(item.get("reviewStatus") == "REJECTED" for item in items):
+        return "REJECTED"
+    migrated_review = data.get("migratedReview") if isinstance(data.get("migratedReview"), dict) else {}
+    if any(item.get("reviewStatus") == "REJECTED" for item in migrated_review.values() if isinstance(item, dict)):
+        return "REJECTED"
+    if completion["missingFieldCodes"]:
+        return "FILLING"
+    fields = ((data.get("template") or {}).get("fields") or []) if isinstance(data.get("template"), dict) else []
+    review_field_ids = {field.get("fieldId") for field in fields if isinstance(field, dict) and field.get("needReview")}
+    review_items = [item for item in items if item.get("fieldId") in review_field_ids]
+    if review_items and all(item.get("reviewStatus") == "APPROVED" for item in review_items):
+        return "COMPLETED"
+    return "PENDING_REVIEW"
 
 
 def get_student_materials(db: Session, student: Student, order_id: int | None = None) -> dict[str, Any]:
@@ -975,7 +1028,7 @@ def get_student_materials(db: Session, student: Student, order_id: int | None = 
         "headTeacher": _student_order_head_teacher(db, order),
     }
     data["completion"] = _completion_for_materials(data)
-    data["materialStatus"] = "COMPLETED" if not data["completion"]["missingFieldCodes"] else ("FILLING" if data.get("items") else "NOT_STARTED")
+    data["materialStatus"] = _material_status_from_context(data)
     return data
 
 
@@ -1036,8 +1089,9 @@ def save_student_materials(db: Session, student: Student, payload: StudentMateri
     data = save_material_submissions(db, _student_actor(student), order.id, material_payload)  # type: ignore[arg-type]
     data["studentId"] = student.id
     data["orderId"] = order.id
-    data["completion"] = _completion_for_materials(get_student_materials(db, student))
-    data["materialStatus"] = "COMPLETED" if not data["completion"]["missingFieldCodes"] else "FILLING"
+    material_context_after_save = get_student_materials(db, student, order.id)
+    data["completion"] = _completion_for_materials(material_context_after_save)
+    data["materialStatus"] = _material_status_from_context(material_context_after_save)
     if data["materialStatus"] == "COMPLETED":
         completed_count = 0
         for task_type in ("MATERIAL_FILL", "MATERIAL_REJECTED"):
