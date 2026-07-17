@@ -142,6 +142,12 @@ const MockExamTaskPage = lazy(
 const MockExamScenePage = lazy(
   () => import("@/pages/education/MockExamScenePage")
 );
+const MockExamScorePage = lazy(
+  () => import("@/pages/education/MockExamScorePage")
+);
+const MockExamReviewPage = lazy(
+  () => import("@/pages/education/MockExamReviewPage")
+);
 const ProductSkuPage = lazy(() => import("@/pages/education/ProductSkuPage"));
 const AutoScheduleManagementPage = lazy(
   () => import("@/pages/education/AutoScheduleManagementPage")
@@ -659,6 +665,14 @@ function AppRouter() {
             {
               path: "education/mock-exams/scenes",
               element: renderPage(<MockExamScenePage />),
+            },
+            {
+              path: "education/mock-exams/scores",
+              element: renderPage(<MockExamScorePage />),
+            },
+            {
+              path: "education/mock-exams/review",
+              element: renderPage(<MockExamReviewPage />),
             },
             {
               path: "education/students",

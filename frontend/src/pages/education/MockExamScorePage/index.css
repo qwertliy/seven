@@ -1,0 +1,55 @@
+.mock-exam-score-hero {
+  border-radius: 8px;
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: #fff;
+}
+
+.mock-exam-metric {
+  min-width: 120px;
+  text-align: center;
+}
+
+.mock-exam-bar-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #edf2f7;
+}
+
+.mock-exam-bar-fill {
+  height: 100%;
+  border-radius: inherit;
+}
+
+.mock-exam-confidence {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mock-exam-confidence-track {
+  width: 48px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e5e7eb;
+}
+
+.mock-exam-confidence-fill {
+  height: 100%;
+  border-radius: inherit;
+}
+
+@media (max-width: 768px) {
+  .mock-exam-score-hero {
+    padding: 16px !important;
+  }
+
+  .mock-exam-score-hero .mock-exam-metrics {
+    gap: 16px;
+  }
+
+  .mock-exam-metric {
+    flex: 1 1 40%;
+  }
+}
