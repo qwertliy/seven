@@ -249,6 +249,12 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/education/exam-paper-rules": {
     title: "随机组卷规则",
   },
+  "/education/mock-exams/tasks": {
+    title: "考试列表",
+  },
+  "/education/mock-exams/scenes": {
+    title: "场景管理",
+  },
   "/education/students": {
     title: "学员列表",
   },

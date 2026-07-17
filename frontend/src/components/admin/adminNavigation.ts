@@ -182,7 +182,7 @@ export const navigationSections: NavigationSection[] = [
     ],
   },
   {
-    title: "教学管理",
+    title: "课程管理",
     items: [
       {
         label: "课程中心",
@@ -217,8 +217,16 @@ export const navigationSections: NavigationSection[] = [
         label: "模拟考试",
         icon: "bi-clipboard-check",
         children: [
-          { label: "考试列表", disabled: true },
-          { label: "场景管理", disabled: true },
+          {
+            label: "考试列表",
+            path: "/education/mock-exams/tasks",
+            permission: "education:mock-exam-task:menu",
+          },
+          {
+            label: "场景管理",
+            path: "/education/mock-exams/scenes",
+            permission: "education:mock-exam-scene:menu",
+          },
           { label: "成绩管理", disabled: true },
         ],
       },
