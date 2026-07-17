@@ -39,6 +39,8 @@ type MaterialFlowDisplayRecord = MaterialFlowRecord & {
   fieldNames?: string[];
   issueReasons?: string[];
   displayTitle?: string;
+  approvedCount?: number;
+  rejectedCount?: number;
 };
 
 function hasMaterialValue(value: MaterialValue) {
@@ -265,28 +267,84 @@ function flowRecordDesc(record: MaterialFlowDisplayRecord) {
   return record.statusText || "";
 }
 
+function flowRecordBadge(record: MaterialFlowDisplayRecord) {
+  const tone = flowRecordTone(record);
+  if (tone === "rejected") return "已驳回";
+  if (tone === "approved") return "已通过";
+  return "待审核";
+}
+
+function currentHistoryTone(state: string) {
+  if (state === "rejected") return "rejected";
+  if (state === "approved") return "approved";
+  return "pending";
+}
+
+function currentHistoryTitle(item: MaterialListItem, state: string) {
+  if (state === "rejected") return `${item.title}已驳回`;
+  if (state === "approved") return `${item.title}已通过`;
+  if (state === "pendingReview") return `${item.title}待审核`;
+  return item.required ? `${item.title}待提交` : `${item.title}可补充`;
+}
+
+function currentHistoryDesc(
+  item: MaterialListItem,
+  state: string,
+  submissionMap: Map<string, MaterialSubmissionItem>,
+  migratedReview?: MaterialContext["migratedReview"],
+) {
+  if (state === "rejected") return itemDescription(item, state, submissionMap, migratedReview);
+  if (state === "approved") return "教务已复核通过，可按需继续修改资料。";
+  if (state === "pendingReview") return "资料已保存，等待教务复核。";
+  return item.required ? "请按要求补充并保存资料，保存后进入教务复核。" : "该项为选填资料，可按需补充。";
+}
+
 function sortFlowRecords<T extends MaterialFlowRecord>(records: T[]) {
   return [...records].sort((left, right) => flowTimeValue(right.createdAt) - flowTimeValue(left.createdAt) || (right.id || 0) - (left.id || 0));
+}
+
+function isReviewFlowRecord(record: MaterialFlowRecord) {
+  return record.actionType === "APPROVED"
+    || record.actionType === "REJECTED"
+    || record.toStatus === "APPROVED"
+    || record.toStatus === "REJECTED";
 }
 
 function compactFlowRecords(records: MaterialFlowRecord[], title: string): MaterialFlowDisplayRecord[] {
   const grouped = new Map<string, MaterialFlowDisplayRecord>();
   sortFlowRecords(records).forEach((record) => {
     const minuteKey = formatFlowTime(record.createdAt);
-    const key = `${record.actionType}|${record.toStatus}|${minuteKey}|${record.operatorType || ""}|${record.operatorId || ""}`;
+    const batchAction = isReviewFlowRecord(record) ? "REVIEW" : record.actionType;
+    const key = `${batchAction}|${minuteKey}|${record.operatorType || ""}|${record.operatorId || ""}`;
     const existing = grouped.get(key);
     const reason = record.issueReason ? `${record.fieldName || "资料"}：${record.issueReason}` : "";
+    const rejected = record.toStatus === "REJECTED" || record.actionType === "REJECTED";
+    const approved = record.toStatus === "APPROVED" || record.actionType === "APPROVED";
     if (!existing) {
+      const actionType = rejected ? "REJECTED" : approved ? "APPROVED" : record.actionType;
       grouped.set(key, {
         ...record,
-        displayTitle: `${title}${record.actionType === "SUBMITTED" ? "已提交" : record.actionType === "APPROVED" ? "已通过" : record.actionType === "REJECTED" ? "已驳回" : "状态已更新"}`,
+        actionType,
+        toStatus: rejected ? "REJECTED" : approved ? "APPROVED" : record.toStatus,
+        statusText: rejected ? "已驳回" : approved ? "已通过" : record.statusText,
+        displayTitle: `${title}${record.actionType === "SUBMITTED" ? "已提交" : actionType === "APPROVED" ? "已通过" : actionType === "REJECTED" ? "已驳回" : "状态已更新"}`,
         fieldCount: 1,
         fieldNames: record.fieldName ? [record.fieldName] : [],
         issueReasons: reason ? [reason] : [],
+        approvedCount: approved ? 1 : 0,
+        rejectedCount: rejected ? 1 : 0,
       });
       return;
     }
     existing.fieldCount = (existing.fieldCount || 1) + 1;
+    existing.approvedCount = (existing.approvedCount || 0) + (approved ? 1 : 0);
+    existing.rejectedCount = (existing.rejectedCount || 0) + (rejected ? 1 : 0);
+    if (rejected) {
+      existing.actionType = "REJECTED";
+      existing.toStatus = "REJECTED";
+      existing.statusText = "已驳回";
+      existing.displayTitle = `${title}已驳回`;
+    }
     if (record.fieldName && !existing.fieldNames?.includes(record.fieldName)) {
       existing.fieldNames = [...(existing.fieldNames || []), record.fieldName];
     }
@@ -717,21 +775,33 @@ function MaterialCollectionPage() {
               </View>
               <View className="material-detail-section">
                 <Text className="material-detail-section-title">处理记录</Text>
+                <View className={`material-history-current-card ${currentHistoryTone(activeReviewState)}`}>
+                  <View className="material-history-current-head">
+                    <Text className={`material-history-current-tag ${currentHistoryTone(activeReviewState)}`}>当前</Text>
+                    <Text className={`material-history-current-status ${currentHistoryTone(activeReviewState)}`}>
+                      {currentHistoryTitle(activeItem, activeReviewState)}
+                    </Text>
+                  </View>
+                  <Text className="material-history-current-desc">
+                    {currentHistoryDesc(activeItem, activeReviewState, submissionMap, context?.migratedReview)}
+                  </Text>
+                </View>
                 {activeFlowRecords.length ? (
                   <View className="material-history-list">
                     {activeFlowRecords.map((record, index) => {
                       const tone = flowRecordTone(record);
                       return (
-                        <View className={`material-history-item ${index === 0 ? "current" : ""}`} key={record.id}>
+                        <View className="material-history-item" key={record.id}>
                           <View className="material-history-mark">
-                            {index === 0 ? <Text className={`material-history-current ${tone}`}>当前</Text> : null}
-                            <Text className={`material-history-ver ${tone}`}>{record.statusText || record.actionText || "记录"}</Text>
+                            <Text className={`material-history-dot ${tone}`} />
+                            {index < activeFlowRecords.length - 1 ? <Text className="material-history-line" /> : null}
                           </View>
                           <View className="material-history-body">
                             <View className="material-history-title-row">
                               <Text className="material-history-status">{flowRecordTitle(record)}</Text>
-                              <Text className="material-history-time">{formatFlowTime(record.createdAt)}</Text>
+                              <Text className={`material-history-ver ${tone}`}>{flowRecordBadge(record)}</Text>
                             </View>
+                            <Text className="material-history-time">{formatFlowTime(record.createdAt)}</Text>
                             <Text className="material-history-desc">{flowRecordDesc(record)}</Text>
                           </View>
                         </View>

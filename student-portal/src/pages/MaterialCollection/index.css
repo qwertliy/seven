@@ -439,67 +439,156 @@
 }
 
 .material-history-item {
+  position: relative;
   display: flex;
   align-items: flex-start;
 }
 
-.material-history-item.current {
+.material-history-current-card {
+  margin-bottom: 12px;
   border-radius: 12px;
-  background: #f8fafc;
-  padding: 10px;
+  padding: 12px;
+  border: 1px solid #eef1f6;
 }
 
-.material-history-item + .material-history-item {
-  margin-top: 10px;
+.material-history-current-card.pending {
+  border-color: #ffe0ad;
+  background: #fffaf1;
 }
 
-.material-history-list {
-  display: block;
+.material-history-current-card.approved {
+  border-color: #b9efd0;
+  background: #f1fbf6;
 }
 
-.material-history-mark {
+.material-history-current-card.rejected {
+  border-color: #ffc9c4;
+  background: #fff6f5;
+}
+
+.material-history-current-head {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.material-history-current-tag {
   flex: 0 0 auto;
-  margin-right: 10px;
-  text-align: center;
-}
-
-.material-history-current {
-  display: block;
-  width: 48px;
-  height: 18px;
-  margin-bottom: 4px;
+  min-width: 44px;
+  height: 24px;
+  margin-right: 8px;
   border-radius: 999px;
-  background: #eef4ff;
-  color: #4b7ef5;
-  font-size: 10px;
-  line-height: 18px;
+  font-size: 11px;
+  line-height: 24px;
   text-align: center;
+  font-weight: 600;
 }
 
-.material-history-current.pending {
+.material-history-current-tag.pending {
   background: #fff3e0;
   color: #b45309;
 }
 
-.material-history-current.approved {
+.material-history-current-tag.approved {
   background: #e8f7ee;
   color: #16a34a;
 }
 
-.material-history-current.rejected {
+.material-history-current-tag.rejected {
   background: #fff1f0;
   color: #b42318;
 }
 
-.material-history-ver {
-  min-width: 48px;
-  height: 28px;
+.material-history-current-status {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 1.4;
+  font-weight: 700;
+}
+
+.material-history-current-status.pending {
+  color: #b45309;
+}
+
+.material-history-current-status.approved {
+  color: #16a34a;
+}
+
+.material-history-current-status.rejected {
+  color: #b42318;
+}
+
+.material-history-current-desc {
+  display: block;
+  margin-top: 8px;
+  color: #5b6472;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.material-history-item + .material-history-item {
+  margin-top: 0;
+}
+
+.material-history-list {
+  display: block;
+  padding-top: 2px;
+}
+
+.material-history-mark {
+  position: relative;
   flex: 0 0 auto;
+  width: 18px;
+  align-self: stretch;
+  margin-right: 10px;
+  text-align: center;
+}
+
+.material-history-dot {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: 6px auto 0;
+  border-radius: 999px;
+  background: #c4cad4;
+  box-shadow: 0 0 0 4px #ffffff;
+}
+
+.material-history-dot.pending {
+  background: #ff9d2e;
+}
+
+.material-history-dot.approved {
+  background: #25b86f;
+}
+
+.material-history-dot.rejected {
+  background: #f35b55;
+}
+
+.material-history-line {
+  display: block;
+  width: 1px;
+  height: 100%;
+  min-height: 58px;
+  margin: 0 auto;
+  background: #eef1f6;
+}
+
+.material-history-ver {
+  flex: 0 0 auto;
+  max-width: 72px;
+  min-height: 22px;
+  margin-left: 8px;
   border-radius: 999px;
   background: #f2f3f5;
   color: #8b94a3;
-  font-size: 11px;
-  line-height: 28px;
+  font-size: 10px;
+  line-height: 22px;
   text-align: center;
   padding-left: 8px;
   padding-right: 8px;
@@ -523,6 +612,7 @@
 .material-history-body {
   flex: 1;
   min-width: 0;
+  padding-bottom: 12px;
 }
 
 .material-history-title-row {
@@ -535,17 +625,16 @@
   flex: 1;
   min-width: 0;
   color: #1f2430;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.4;
   font-weight: 700;
 }
 
 .material-history-time {
   display: block;
-  flex: 0 0 auto;
-  margin-left: 8px;
+  margin-top: 3px;
   color: #a8b0b8;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.5;
 }
 
