@@ -6,6 +6,7 @@ import InvoiceRecordCard from "@/components/InvoiceRecordCard";
 import StudentTabBar from "@/components/StudentTabBar";
 import StudentPageHeader from "@/components/StudentPageHeader";
 import StudentNotice from "@/components/StudentNotice";
+import { fetchCurrentStudent } from "@/api/auth";
 import {
   fetchStudentInvoiceOverview,
   resubmitStudentInvoiceApplication,
@@ -14,15 +15,11 @@ import {
   type StudentInvoiceOverview,
   type StudentInvoiceRecord,
 } from "@/api/service";
-import { getStorageText, showToast, STUDENT_PORTAL_SELECTED_ARCHIVE_KEY } from "@/utils/platform";
+import type { StudentUser } from "@/types/auth";
+import { getStorageText, navigateTo, ROUTES, showToast, STUDENT_PORTAL_SELECTED_ARCHIVE_KEY } from "@/utils/platform";
 
 function money(value?: number | null) {
   return `¥${Number(value || 0).toFixed(2)}`;
-}
-
-function toMoneyNumber(value?: number | string | null) {
-  const amount = Number(value);
-  return Number.isFinite(amount) ? Math.round(amount * 100) / 100 : 0;
 }
 
 type InvoicePane = "available" | "records";
@@ -33,14 +30,6 @@ type SelectedArchive = {
   selectionTitle?: string;
   productName?: string;
   certificateName?: string;
-};
-
-type InvoiceApplySheetOptions = {
-  title: string;
-};
-
-const defaultApplySheetOptions: InvoiceApplySheetOptions = {
-  title: "申请开票",
 };
 
 function readSelectedArchive() {
@@ -62,15 +51,14 @@ function InvoicePage() {
   const [activePane, setActivePane] = useState<InvoicePane>("available");
   const [titleType, setTitleType] = useState<InvoiceTitleType>("PERSONAL");
   const [invoiceTitle, setInvoiceTitle] = useState("");
-  const [personIdNo, setPersonIdNo] = useState("");
   const [taxNo, setTaxNo] = useState("");
   const [invoiceEmail, setInvoiceEmail] = useState("");
-  const [invoiceContent, setInvoiceContent] = useState("培训费");
-  const [invoiceAmount, setInvoiceAmount] = useState("");
+  const [currentStudent, setCurrentStudent] = useState<StudentUser | null>(null);
   const [submittingApply, setSubmittingApply] = useState(false);
   const [applyOpen, setApplyOpen] = useState(false);
   const [applyVisible, setApplyVisible] = useState(false);
-  const [applySheetOptions, setApplySheetOptions] = useState<InvoiceApplySheetOptions>(defaultApplySheetOptions);
+  const [orderSelectOpen, setOrderSelectOpen] = useState(false);
+  const [typeSelectOpen, setTypeSelectOpen] = useState(false);
   const [applyingSummary, setApplyingSummary] = useState<StudentInvoiceOrderSummary | null>(null);
   const [reapplyingRecord, setReapplyingRecord] = useState<StudentInvoiceRecord | null>(null);
   const [progressRecord, setProgressRecord] = useState<StudentInvoiceRecord | null>(null);
@@ -97,18 +85,33 @@ function InvoicePage() {
     };
   }, []);
 
+  useEffect(() => {
+    let mounted = true;
+    fetchCurrentStudent()
+      .then((student) => {
+        if (mounted) setCurrentStudent(student);
+      })
+      .catch(() => {
+        if (mounted) setCurrentStudent(null);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!applyVisible || reapplyingRecord) return;
+    if (!invoiceTitle.trim() && currentStudent?.studentName) {
+      setInvoiceTitle(currentStudent.studentName);
+    }
+    if (!invoiceEmail.trim() && currentStudent?.email) {
+      setInvoiceEmail(currentStudent.email);
+    }
+  }, [applyVisible, currentStudent, reapplyingRecord]);
+
   function unavailable(message: string) {
     setNotice(message);
     showToast(message);
-  }
-
-  function handleInvoiceAmountInput(value: string) {
-    const normalizedValue = value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1");
-    setInvoiceAmount(normalizedValue);
-    const amount = toMoneyNumber(normalizedValue);
-    if (amount > availableAmount) {
-      unavailable(`申请金额不能超过剩余可开额 ${money(availableAmount)}`);
-    }
   }
 
   function loadInvoiceOverview() {
@@ -135,10 +138,6 @@ function InvoicePage() {
       unavailable("请输入发票抬头");
       return;
     }
-    if (titleType === "PERSONAL" && !personIdNo.trim()) {
-      unavailable("请输入身份证号");
-      return;
-    }
     if (titleType === "ENTERPRISE" && !taxNo.trim()) {
       unavailable("请输入纳税人识别号");
       return;
@@ -147,13 +146,9 @@ function InvoicePage() {
       unavailable("请输入收票邮箱");
       return;
     }
-    const amount = toMoneyNumber(invoiceAmount);
+    const amount = reapplyingRecord?.invoiceAmount ?? availableAmount;
     if (amount <= 0) {
-      unavailable("请输入大于 0 的申请金额");
-      return;
-    }
-    if (amount > availableAmount) {
-      unavailable(`申请金额不能超过剩余可开额 ${money(availableAmount)}`);
+      unavailable("当前订单暂无可申请开票金额");
       return;
     }
     setSubmittingApply(true);
@@ -162,9 +157,8 @@ function InvoicePage() {
         invoiceTitle: invoiceTitle.trim(),
         titleType,
         taxNo: titleType === "ENTERPRISE" ? taxNo.trim() : undefined,
-        personIdNo: titleType === "PERSONAL" ? personIdNo.trim() : undefined,
         buyerEmail: invoiceEmail.trim(),
-        invoiceContent,
+        invoiceContent: "培训费",
         requestedAmount: amount,
       };
       if (reapplyingRecord?.id) {
@@ -198,15 +192,13 @@ function InvoicePage() {
       return;
     }
     setTitleType("PERSONAL");
-    setInvoiceTitle("");
-    setPersonIdNo("");
+    setInvoiceTitle(currentStudent?.studentName || "");
     setTaxNo("");
-    setInvoiceEmail("");
-    setInvoiceContent("培训费");
+    setInvoiceEmail(currentStudent?.email || "");
     setApplyingSummary(summary);
     setReapplyingRecord(null);
-    setApplySheetOptions(defaultApplySheetOptions);
-    setInvoiceAmount(summary.availableInvoiceAmount ? String(toMoneyNumber(summary.availableInvoiceAmount)) : "");
+    setOrderSelectOpen(false);
+    setTypeSelectOpen(false);
     setApplyVisible(true);
     requestAnimationFrame(() => {
       setApplyOpen(true);
@@ -221,14 +213,12 @@ function InvoicePage() {
     }
     setTitleType(record.invoiceTitle && /^[\u4e00-\u9fa5A-Za-z\s]+$/.test(record.invoiceTitle) ? "PERSONAL" : "ENTERPRISE");
     setInvoiceTitle(record.invoiceTitle || "");
-    setPersonIdNo("");
     setTaxNo("");
-    setInvoiceEmail(record.buyerEmail || "");
-    setInvoiceContent("培训费");
+    setInvoiceEmail(record.buyerEmail || currentStudent?.email || "");
     setApplyingSummary(summary);
     setReapplyingRecord(record);
-    setApplySheetOptions({ title: "正在重新申请开票" });
-    setInvoiceAmount(record.invoiceAmount ? String(toMoneyNumber(record.invoiceAmount)) : String(toMoneyNumber(summary.availableInvoiceAmount)));
+    setOrderSelectOpen(false);
+    setTypeSelectOpen(false);
     setApplyVisible(true);
     requestAnimationFrame(() => {
       setApplyOpen(true);
@@ -245,8 +235,9 @@ function InvoicePage() {
       setApplyVisible(false);
       setApplyingSummary(null);
       setReapplyingRecord(null);
-      setApplySheetOptions(defaultApplySheetOptions);
       setSubmittingApply(false);
+      setOrderSelectOpen(false);
+      setTypeSelectOpen(false);
     }, 220);
   }
 
@@ -263,13 +254,23 @@ function InvoicePage() {
   );
   const activeApplySummary = applyingSummary || overview?.summary || null;
   const activeProductName = activeApplySummary?.certificateName || activeApplySummary?.productName || productName;
-  const activePaymentStatusText = (activeApplySummary?.paidAmount || 0) > 0 ? "已支付" : "待支付";
   const availableAmount = activeApplySummary?.availableInvoiceAmount ?? overview?.summary?.availableInvoiceAmount ?? 0;
-  const baseAmount = activeApplySummary?.invoiceBaseAmount ?? overview?.summary?.invoiceBaseAmount ?? 0;
-  const amountInputValue = toMoneyNumber(invoiceAmount);
-  const amountError = amountInputValue > availableAmount ? `申请金额不可超过剩余可开额 ${money(availableAmount)}` : "";
-  const contentOptions = ["培训费", "资料费", "培训服务"];
   const canApplyInvoice = Boolean(activeApplySummary?.canApply);
+  const invoiceTypeOptions = [
+    { label: "个人", value: "PERSONAL" as InvoiceTitleType },
+    { label: "单位", value: "ENTERPRISE" as InvoiceTitleType },
+  ];
+  const invoiceTypeIndex = invoiceTypeOptions.findIndex((item) => item.value === titleType);
+  const applyOrderOptions = useMemo(() => {
+    const options = invoiceSummaries.filter((item) => item.canApply);
+    if (activeApplySummary && !options.some((item) => item.orderId === activeApplySummary.orderId)) {
+      return [activeApplySummary, ...options];
+    }
+    return options;
+  }, [activeApplySummary, invoiceSummaries]);
+  const activeOrderIndex = Math.max(0, applyOrderOptions.findIndex((item) => item.orderId === activeApplySummary?.orderId));
+  const applyOrderLabels = applyOrderOptions.map((item) => `${item.orderNo || "订单"} · 可开票 ${money(item.availableInvoiceAmount)}`);
+  const selectedInvoiceTypeLabel = invoiceTypeOptions[Math.max(0, invoiceTypeIndex)]?.label || "个人";
 
   return (
     <AppPage className="invoice-page" showBack={false} title="我的发票">
@@ -401,95 +402,108 @@ function InvoicePage() {
         <View className={`invoice-sheet-mask ${applyOpen ? "open" : ""}`} onClick={closeApplySheet}>
           <View className={`invoice-sheet ${applyOpen ? "open" : ""}`} onClick={(event) => event.stopPropagation()}>
             <View className="invoice-sheet-head">
-              <Text className="invoice-sheet-title">申请开票</Text>
+              <View className="invoice-sheet-title-block">
+                <Text className="invoice-sheet-title">申请电子发票</Text>
+              </View>
               <View className="invoice-sheet-close" onClick={closeApplySheet}>
                 <Text className="invoice-sheet-close-icon">×</Text>
               </View>
             </View>
             <View className="invoice-sheet-body">
-              <View className="invoice-card invoice-sheet-summary">
-                <View className="invoice-card-head">
-                  <Text className="invoice-card-title">{applySheetOptions.title}</Text>
-                  <View className={`invoice-card-tag ${activeApplySummary?.canApply ? "green" : "gray"}`}>{activePaymentStatusText}</View>
-                </View>
-                <View className="invoice-detail-grid">
-                  <View className="invoice-detail-row">
-                    <Text className="invoice-detail-label">订单号</Text>
-                    <Text className="invoice-detail-value">{activeApplySummary?.orderNo || "-"}</Text>
-                  </View>
-                  <View className="invoice-detail-row">
-                    <Text className="invoice-detail-label">可开票基数</Text>
-                    <Text className="invoice-detail-value strong">{money(baseAmount)}</Text>
-                  </View>
-                  <View className="invoice-detail-row">
-                    <Text className="invoice-detail-label">剩余可开额</Text>
-                    <Text className="invoice-detail-value strong">{money(availableAmount)}</Text>
-                  </View>
-                </View>
-              </View>
-              <View className="invoice-tip-card">
-                <Text>默认不支持未收先开；可按剩余可开额多次拆分申请，累计开票金额不超过可开票基数。</Text>
-              </View>
-              <View className="invoice-form-grid">
-                <View className="invoice-form-field">
-                  <Text className="invoice-detail-label">抬头类型<Text className="invoice-required">*</Text></Text>
-                  <View className="invoice-seg">
-                    <View className={`invoice-seg-item ${titleType === "PERSONAL" ? "on" : ""}`} onClick={() => setTitleType("PERSONAL")}>
-                      个人
-                    </View>
-                    <View className={`invoice-seg-item ${titleType === "ENTERPRISE" ? "on" : ""}`} onClick={() => setTitleType("ENTERPRISE")}>
-                      企业
+              <View className="invoice-apply-order-field">
+                <Text className="invoice-apply-label compact">选择已支付订单</Text>
+                <View className={`invoice-select ${orderSelectOpen ? "open" : ""}`}>
+                  <View
+                    className={`invoice-picker-field ${reapplyingRecord ? "disabled" : ""}`}
+                    onClick={reapplyingRecord ? undefined : () => {
+                      setOrderSelectOpen((value) => !value);
+                      setTypeSelectOpen(false);
+                    }}
+                  >
+                    <Text className="invoice-picker-text">{applyOrderLabels[activeOrderIndex] || "暂无可申请订单"}</Text>
+                    <View className={`invoice-picker-arrow ${orderSelectOpen ? "open" : ""}`}>
+                      <View className="invoice-picker-arrow-line left" />
+                      <View className="invoice-picker-arrow-line right" />
                     </View>
                   </View>
+                  {orderSelectOpen ? (
+                    <View className="invoice-select-menu">
+                      {applyOrderOptions.map((item, index) => (
+                        <View
+                          key={item.orderId}
+                          className={`invoice-select-option ${index === activeOrderIndex ? "active" : ""}`}
+                          onClick={() => {
+                            setApplyingSummary(item);
+                            setOrderSelectOpen(false);
+                          }}
+                        >
+                          <View className="invoice-select-option-main">
+                            <Text className="invoice-select-option-title">{item.orderNo || "订单"}</Text>
+                            <Text className="invoice-select-option-desc">{item.certificateName || item.productName || "报名服务"}</Text>
+                          </View>
+                          <Text className="invoice-select-option-amount">{money(item.availableInvoiceAmount)}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
+                <View className="invoice-eligible-card">
+                  <Text className="invoice-eligible-title">本次可申请 {money(reapplyingRecord?.invoiceAmount ?? availableAmount)}</Text>
+                  <Text className="invoice-eligible-desc">{activeProductName} · 订单 {activeApplySummary?.orderNo || "-"}</Text>
+                </View>
+              </View>
+              <View className="invoice-apply-section">
+                <View className="invoice-form-field">
+                  <Text className="invoice-apply-label">发票类型<Text className="invoice-required">*</Text></Text>
+                  <View className={`invoice-select ${typeSelectOpen ? "open" : ""}`}>
+                    <View
+                      className="invoice-picker-field"
+                      onClick={() => {
+                        setTypeSelectOpen((value) => !value);
+                        setOrderSelectOpen(false);
+                      }}
+                    >
+                      <Text className="invoice-picker-text">{selectedInvoiceTypeLabel}</Text>
+                      <View className={`invoice-picker-arrow ${typeSelectOpen ? "open" : ""}`}>
+                        <View className="invoice-picker-arrow-line left" />
+                        <View className="invoice-picker-arrow-line right" />
+                      </View>
+                    </View>
+                    {typeSelectOpen ? (
+                      <View className="invoice-select-menu compact">
+                        {invoiceTypeOptions.map((item) => (
+                          <View
+                            key={item.value}
+                            className={`invoice-select-option ${item.value === titleType ? "active" : ""}`}
+                            onClick={() => {
+                              setTitleType(item.value);
+                              setTypeSelectOpen(false);
+                            }}
+                          >
+                            <Text className="invoice-select-option-title">{item.label}</Text>
+                          </View>
+                        ))}
+                      </View>
+                    ) : null}
+                  </View>
                 </View>
                 <View className="invoice-form-field">
-                  <Text className="invoice-detail-label">发票抬头<Text className="invoice-required">*</Text></Text>
+                  <Text className="invoice-apply-label">发票抬头<Text className="invoice-required">*</Text></Text>
                   <Input className="invoice-input" value={invoiceTitle} onInput={(event) => setInvoiceTitle(event.detail.value)} placeholder="请输入姓名或公司名称" />
                 </View>
-                {titleType === "PERSONAL" ? (
-                  <View className="invoice-form-field">
-                    <Text className="invoice-detail-label">身份证号<Text className="invoice-required">*</Text></Text>
-                    <Input className="invoice-input" value={personIdNo} onInput={(event) => setPersonIdNo(event.detail.value)} placeholder="请输入身份证号" />
-                  </View>
-                ) : null}
                 {titleType === "ENTERPRISE" ? (
                   <View className="invoice-form-field">
-                    <Text className="invoice-detail-label">纳税人识别号<Text className="invoice-required">*</Text></Text>
+                    <Text className="invoice-apply-label">纳税人识别号<Text className="invoice-required">*</Text></Text>
                     <Input className="invoice-input" value={taxNo} onInput={(event) => setTaxNo(event.detail.value)} placeholder="请输入纳税人识别号" />
                   </View>
                 ) : null}
                 <View className="invoice-form-field">
-                  <Text className="invoice-detail-label">收票邮箱<Text className="invoice-required">*</Text></Text>
+                  <Text className="invoice-apply-label">接收邮箱<Text className="invoice-required">*</Text></Text>
                   <Input className="invoice-input" value={invoiceEmail} onInput={(event) => setInvoiceEmail(event.detail.value)} placeholder="用于接收电子发票 PDF" />
-                  <Text className="invoice-help">电子发票将发送至该邮箱。</Text>
-                </View>
-                <View className="invoice-form-field">
-                  <Text className="invoice-detail-label">开票内容<Text className="invoice-required">*</Text></Text>
-                  <View className="invoice-chip-row">
-                    {contentOptions.map((item) => (
-                      <View key={item} className={`invoice-chip ${invoiceContent === item ? "on" : ""}`} onClick={() => setInvoiceContent(item)}>
-                        {item}
-                      </View>
-                    ))}
-                  </View>
-                  <Text className="invoice-help">仅可选择当前支持的开票内容。</Text>
-                </View>
-                <View className="invoice-form-field">
-                  <Text className="invoice-detail-label">申请金额<Text className="invoice-required">*</Text></Text>
-                  <Input
-                    className="invoice-input"
-                    type="digit"
-                    value={invoiceAmount}
-                    onInput={(event) => handleInvoiceAmountInput(event.detail.value)}
-                    placeholder="请输入开票金额"
-                  />
-                  <Text className={`invoice-help ${amountError ? "error" : ""}`}>{amountError || `申请金额需 ≤ 剩余可开额 ${money(availableAmount)}。`}</Text>
-                </View>
-                <View className="invoice-form-field">
-                  <Text className="invoice-detail-label">来源对象</Text>
-                  <View className="invoice-source-box">
-                    <Text className="invoice-source-title">{activeProductName}</Text>
-                    <Text className="invoice-source-sub">订单号 {activeApplySummary?.orderNo || "-"}</Text>
+                  <View className="invoice-email-tip">
+                    <Text>电子发票将发送至该邮箱，</Text>
+                    <Text className="invoice-email-link" onClick={() => void navigateTo(ROUTES.profile)}>绑定邮箱</Text>
+                    <Text>后下次可自动带入，提交更快捷。</Text>
                   </View>
                 </View>
               </View>
