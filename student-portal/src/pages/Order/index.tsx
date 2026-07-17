@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Text, View } from "@tarojs/components";
+import { Text, View } from "@tarojs/components";
 import AppPage from "@/components/AppPage";
 import StudentPageHeader from "@/components/StudentPageHeader";
 import StudentTabBar from "@/components/StudentTabBar";
@@ -114,7 +114,7 @@ function OrderPage() {
       emitToast("支付后才可申请开票");
       return;
     }
-    void navigateTo(buildUrlWithQuery(ROUTES.myInvoice, { orderId: order.id }));
+    void navigateTo(buildUrlWithQuery(ROUTES.myInvoice, { orderId: order.id, apply: 1 }));
   }
 
   const filteredOrders = useMemo(
@@ -233,11 +233,13 @@ function OrderPage() {
             </View>
             <View className="order-sheet-actions">
               {selectedOrder.status === "PAID" ? (
-                <Button className="order-sheet-button ghost" onClick={() => handleInvoice(selectedOrder)}>发票与开票</Button>
+                <View className="order-sheet-button ghost" onClick={() => handleInvoice(selectedOrder)}>
+                  <Text>发票与开票</Text>
+                </View>
               ) : null}
-              <Button className="order-sheet-button primary" onClick={() => handlePrimaryAction(selectedOrder)}>
-                {selectedOrder.status === "UNPAID" ? "继续支付" : selectedOrder.status === "PAID" ? "查看关联服务" : "重新选课"}
-              </Button>
+              <View className="order-sheet-button primary" onClick={() => handlePrimaryAction(selectedOrder)}>
+                <Text>{selectedOrder.status === "UNPAID" ? "继续支付" : selectedOrder.status === "PAID" ? "查看关联服务" : "重新选课"}</Text>
+              </View>
             </View>
           </View>
         </View>

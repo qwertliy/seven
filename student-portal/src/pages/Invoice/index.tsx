@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Input, Text, View } from "@tarojs/components";
+import { useRouter } from "@tarojs/taro";
 import AppPage from "@/components/AppPage";
 import InvoiceProgressDialog from "@/components/InvoiceProgressDialog";
 import InvoiceRecordCard from "@/components/InvoiceRecordCard";
@@ -44,6 +45,7 @@ function readSelectedArchive() {
 
 /** Render the student invoice cards page. */
 function InvoicePage() {
+  const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -64,12 +66,18 @@ function InvoicePage() {
   const [progressRecord, setProgressRecord] = useState<StudentInvoiceRecord | null>(null);
   const [feeDetailSummary, setFeeDetailSummary] = useState<StudentInvoiceOrderSummary | null>(null);
   const [feeDetailOpen, setFeeDetailOpen] = useState(false);
+  const [autoApplyHandled, setAutoApplyHandled] = useState(false);
   const selectedArchive = useMemo(() => readSelectedArchive(), []);
+  const targetOrderId = useMemo(() => {
+    const rawOrderId = router.params.orderId ? Number(router.params.orderId) : NaN;
+    return Number.isFinite(rawOrderId) && rawOrderId > 0 ? rawOrderId : undefined;
+  }, [router.params.orderId]);
+  const shouldAutoApply = router.params.apply === "1";
 
   useEffect(() => {
     let mounted = true;
     setLoading(true);
-    fetchStudentInvoiceOverview()
+    fetchStudentInvoiceOverview(targetOrderId)
       .then((data) => {
         if (!mounted) return;
         setOverview(data);
@@ -99,7 +107,7 @@ function InvoicePage() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [targetOrderId]);
 
   useEffect(() => {
     if (!applyVisible || reapplyingRecord) return;
@@ -111,6 +119,21 @@ function InvoicePage() {
     }
   }, [applyVisible, currentStudent, reapplyingRecord]);
 
+  useEffect(() => {
+    if (!shouldAutoApply || autoApplyHandled || loading || error || !overview) return;
+    const targetSummary = targetOrderId
+      ? (overview.summaries || []).find((item) => item.orderId === targetOrderId) || overview.summary
+      : overview.summary;
+    if (!targetSummary?.orderId) return;
+    setAutoApplyHandled(true);
+    setActivePane("available");
+    if (targetSummary.canApply) {
+      openApplySheet(targetSummary);
+      return;
+    }
+    unavailable(targetSummary.applyMessage || "当前订单暂无可申请开票金额");
+  }, [shouldAutoApply, autoApplyHandled, loading, error, overview, targetOrderId]);
+
   function unavailable(message: string) {
     setNotice(message);
     showToast(message);
@@ -118,7 +141,7 @@ function InvoicePage() {
 
   function loadInvoiceOverview() {
     setLoading(true);
-    return fetchStudentInvoiceOverview()
+    return fetchStudentInvoiceOverview(targetOrderId)
       .then((data) => {
         setOverview(data);
         setError("");
