@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Text, View } from "@tarojs/components";
+import { useRouter } from "@tarojs/taro";
 import AppPage from "@/components/AppPage";
 import StudentPageHeader from "@/components/StudentPageHeader";
 import StudentTabBar from "@/components/StudentTabBar";
@@ -61,12 +62,17 @@ function statusClass(status: StudentOrderStatus) {
   return statusFilterMap[status];
 }
 
+function normalizeOrderTab(value?: string): OrderFilter {
+  return value === "unpaid" || value === "paid" || value === "closed" ? value : "all";
+}
+
 /** Render the learner-side order center with status filters and detail sheet. */
 function OrderPage() {
+  const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState("");
   const [notice, setNotice] = useState("");
-  const [activeTab, setActiveTab] = useState<OrderFilter>("all");
+  const [activeTab, setActiveTab] = useState<OrderFilter>(() => normalizeOrderTab(router.params.tab));
   const [orders, setOrders] = useState<StudentOrderItem[]>([]);
   const [selectedOrder, setSelectedOrder] = useState<StudentOrderItem | null>(null);
 

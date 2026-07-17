@@ -5577,6 +5577,10 @@ page {
   text-align: center;
 }
 
+.mine-stat-item.clickable {
+  cursor: pointer;
+}
+
 .mine-stat-item + .mine-stat-item {
   border-left: 1px solid rgba(255, 255, 255, 0.18);
 }
@@ -5759,7 +5763,7 @@ page {
   font-size: 16px;
   line-height: 1.35;
   font-weight: 700;
-  text-align: center;
+  text-align: left;
 }
 
 .mine-switch-desc {
@@ -5768,7 +5772,7 @@ page {
   color: var(--text-tertiary);
   font-size: 12px;
   line-height: 1.5;
-  text-align: center;
+  text-align: left;
 }
 
 .mine-switch-list {
@@ -5812,27 +5816,8 @@ page {
   white-space: nowrap;
 }
 
-.mine-switch-default {
-  display: inline-flex;
-  align-items: center;
-  min-height: 18px;
-  margin-top: 5px;
-  padding: 0 7px;
-  border-radius: 9px;
-  font-size: 10px;
-  line-height: 18px;
-}
-
 .mine-switch-stage {
   display: none;
-}
-
-.mine-switch-default {
-  margin-top: 0;
-  margin-left: 6px;
-  background: #e8f5e9;
-  color: #388e3c;
-  vertical-align: middle;
 }
 
 .mine-switch-check {
@@ -5862,6 +5847,24 @@ page {
   border-right: 2px solid #ffffff;
   border-bottom: 2px solid #ffffff;
   transform: rotate(45deg);
+}
+
+.mine-switch-cancel {
+  width: 100%;
+  height: 44px;
+  margin-top: 6px;
+  border-radius: 999px;
+  border: 1px solid #cfd8e6;
+  background: #ffffff;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 44px;
+  font-weight: 600;
+}
+
+.mine-switch-cancel::after {
+  border: 1px solid #cfd8e6;
+  border-radius: 999px;
 }
 
 .mine-empty {

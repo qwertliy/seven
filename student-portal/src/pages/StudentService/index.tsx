@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Text, View } from "@tarojs/components";
+import { useRouter } from "@tarojs/taro";
 import AppPage from "@/components/AppPage";
 import StudentTabBar from "@/components/StudentTabBar";
 import Toast from "@/components/Toast";
@@ -26,6 +27,11 @@ const filters: Array<{ key: ServiceFilter; label: string }> = [
   { key: "COMPLETED", label: "已完成" },
   { key: "INACTIVE", label: "已结束" },
 ];
+
+function normalizeServiceFilter(value?: string): ServiceFilter {
+  if (value === "ACTIVE" || value === "COMPLETED" || value === "INACTIVE") return value;
+  return "ALL";
+}
 
 const rightIconMap: Record<string, string> = {
   COURSE: "icon-kecheng-",
@@ -98,8 +104,9 @@ function findRightSummary(service: StudentServiceItem, code: string, fallback: s
 
 /** Render current student's service list and detail modal. */
 function StudentServicePage() {
+  const router = useRouter();
   const [payload, setPayload] = useState<StudentServiceOverview | null>(null);
-  const [activeFilter, setActiveFilter] = useState<ServiceFilter>("ALL");
+  const [activeFilter, setActiveFilter] = useState<ServiceFilter>(() => normalizeServiceFilter(router.params.filter));
   const [selected, setSelected] = useState<StudentServiceItem | null>(null);
   const [bookingSchedules, setBookingSchedules] = useState<StudentBookingSchedule[]>([]);
   const [bookings, setBookings] = useState<StudentBookingRecord[]>([]);

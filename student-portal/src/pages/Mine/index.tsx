@@ -269,7 +269,7 @@ function MinePage() {
           </View>
 
           <View className="mine-stats-row">
-            <View className="mine-stat-item">
+            <View className="mine-stat-item clickable" onClick={() => void replaceTo(`${ROUTES.studentService}?filter=ACTIVE`)}>
               <Text className="mine-stat-value">{loading ? "-" : activeServiceCount}</Text>
               <Text className="mine-stat-label">进行中服务</Text>
             </View>
@@ -277,7 +277,7 @@ function MinePage() {
               <Text className="mine-stat-value">{loading ? "-" : todoCount}</Text>
               <Text className="mine-stat-label">待处理事项</Text>
             </View>
-            <View className="mine-stat-item">
+            <View className="mine-stat-item clickable" onClick={() => void navigateTo(`${ROUTES.myOrder}?tab=unpaid`)}>
               <Text className="mine-stat-value">{loading ? "-" : payTodoCount}</Text>
               <Text className="mine-stat-label">待支付订单</Text>
             </View>
@@ -336,7 +336,7 @@ function MinePage() {
               <Text className="mine-switch-title">切换身份 / 服务</Text>
               <Text className="mine-switch-desc">同一手机号下检测到多个报名档案，请选择要办理的身份</Text>
               <View className="mine-switch-list">
-                {(payload?.archives || []).map((identity, index) => {
+                {(payload?.archives || []).map((identity) => {
                   const normalized = normalizeArchive(identity);
                   const active = identity.id === activeArchive?.id;
                   return (
@@ -344,7 +344,6 @@ function MinePage() {
                       <View className="mine-switch-info">
                         <Text className="mine-switch-name">
                           {displayName} · {normalized.displayTitle}
-                          {index === 0 ? <Text className="mine-switch-default">默认</Text> : null}
                         </Text>
                         <Text className="mine-switch-meta">{normalized.displayMeta}</Text>
                         <Text className="mine-switch-stage">{resolveStage(normalized.displayMeta)}</Text>
@@ -355,6 +354,7 @@ function MinePage() {
                 })}
                 {!loading && !(payload?.archives || []).length ? <View className="mine-empty">暂无可切换档案</View> : null}
               </View>
+              <Button className="mine-switch-cancel" onClick={() => setSwitchVisible(false)}>取消</Button>
             </View>
           </View>
         ) : null}
