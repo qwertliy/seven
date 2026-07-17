@@ -905,6 +905,80 @@ class Student(AuditMixin, Base):
     remark: Mapped[str | None] = mapped_column(Text)
 
 
+class StudentTodoTask(AuditMixin, Base):
+    """Store one learner-side actionable todo task."""
+
+    __tablename__ = "student_todo_tasks"
+    __table_args__ = (
+        UniqueConstraint("task_no", name="uq_student_todo_tasks_task_no"),
+        Index("ix_student_todo_tasks_student_status_created", "student_id", "status", "created_at"),
+        Index("ix_student_todo_tasks_order_status_type", "order_id", "status", "task_type"),
+        Index("ix_student_todo_tasks_source_type_id_type", "source_biz_type", "source_biz_id", "task_type"),
+        Index("ix_student_todo_tasks_status_due", "status", "due_at"),
+    )
+
+    task_no: Mapped[str] = mapped_column(String(64), nullable=False, comment="待办编号")
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True, nullable=False, comment="学员ID")
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("c_orders.id"), index=True, comment="订单ID")
+    task_type: Mapped[str] = mapped_column(String(64), index=True, nullable=False, comment="待办类型")
+    title: Mapped[str] = mapped_column(String(255), nullable=False, comment="待办标题")
+    content: Mapped[str] = mapped_column(Text, nullable=False, comment="待办内容")
+    status: Mapped[str] = mapped_column(String(32), default="PENDING", index=True, nullable=False, comment="待办状态")
+    priority: Mapped[str] = mapped_column(String(32), default="NORMAL", index=True, nullable=False, comment="优先级")
+    due_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), index=True, comment="截止时间")
+    source_module: Mapped[str | None] = mapped_column(String(64), comment="来源模块")
+    source_biz_type: Mapped[str | None] = mapped_column(String(64), index=True, comment="来源业务类型")
+    source_biz_id: Mapped[int | None] = mapped_column(Integer, index=True, comment="来源业务ID")
+    action_type: Mapped[str | None] = mapped_column(String(64), comment="办理动作类型")
+    action_url: Mapped[str | None] = mapped_column(String(500), comment="办理跳转地址")
+    payload: Mapped[dict | None] = mapped_column(JSON, comment="扩展数据")
+    read_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), comment="查看时间")
+    submitted_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), comment="提交时间")
+    completed_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), comment="完成时间")
+    canceled_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), comment="取消时间")
+    expired_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), comment="逾期时间")
+    cancel_reason: Mapped[str | None] = mapped_column(Text, comment="取消原因")
+    last_urged_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), comment="最近催办时间")
+    urge_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="催办次数")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="是否删除")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+    remark: Mapped[str | None] = mapped_column(Text, comment="备注")
+
+
+class StudentTodoEvent(AuditMixin, Base):
+    """Store one state or operation event for a learner todo task."""
+
+    __tablename__ = "student_todo_events"
+
+    task_id: Mapped[int] = mapped_column(ForeignKey("student_todo_tasks.id"), index=True, nullable=False, comment="待办任务ID")
+    event_type: Mapped[str] = mapped_column(String(64), index=True, nullable=False, comment="事件类型")
+    from_status: Mapped[str | None] = mapped_column(String(32), comment="变更前状态")
+    to_status: Mapped[str | None] = mapped_column(String(32), comment="变更后状态")
+    actor_type: Mapped[str] = mapped_column(String(32), index=True, nullable=False, comment="操作人类型")
+    actor_id: Mapped[int | None] = mapped_column(Integer, index=True, comment="操作人ID")
+    actor_name: Mapped[str | None] = mapped_column(String(128), comment="操作人名称")
+    content: Mapped[str] = mapped_column(Text, nullable=False, comment="事件内容")
+    payload: Mapped[dict | None] = mapped_column(JSON, comment="扩展数据")
+
+
+class StudentTodoDeliveryLog(AuditMixin, Base):
+    """Store one delivery attempt for a learner todo task."""
+
+    __tablename__ = "student_todo_delivery_logs"
+
+    task_id: Mapped[int] = mapped_column(ForeignKey("student_todo_tasks.id"), index=True, nullable=False, comment="待办任务ID")
+    channel: Mapped[str] = mapped_column(String(32), index=True, nullable=False, comment="投递渠道")
+    send_status: Mapped[str] = mapped_column(String(32), index=True, nullable=False, comment="发送状态")
+    receiver_student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True, nullable=False, comment="接收学员ID")
+    external_receiver: Mapped[str | None] = mapped_column(String(255), comment="外部接收人")
+    payload: Mapped[dict | None] = mapped_column(JSON, comment="请求报文")
+    response: Mapped[dict | None] = mapped_column(JSON, comment="响应报文")
+    error_message: Mapped[str | None] = mapped_column(Text, comment="错误信息")
+    sent_at: Mapped[DateTime | None] = mapped_column(DateTime(timezone=True), comment="发送时间")
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="重试次数")
+
+
 class StudentChangeApplication(AuditMixin, Base):
     """Store one pending or finished student profile change approval."""
 

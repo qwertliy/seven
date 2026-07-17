@@ -11,6 +11,7 @@ from app.services.finance import (
     count_pending_finance_rebate_applications,
 )
 from app.services.notifications import unread_notification_count
+from app.services.student_todos import count_admin_pending_student_todos
 from app.services.supplier_finance import count_pending_supplier_refund_receivables
 
 
@@ -46,6 +47,10 @@ def get_admin_badge_counts(db: Session, current_user: UnifiedUser) -> dict[str, 
     if "finance:supplier-refund-receivable:confirm" in permission_codes:
         supplier_refund_receivable_pending_count = count_pending_supplier_refund_receivables(db, current_user)
 
+    student_todo_pending_count = 0
+    if "education:student-todo:view" in permission_codes:
+        student_todo_pending_count = count_admin_pending_student_todos(db, current_user)
+
     return {
         "approvalTodoCount": approval_todo_count,
         "financeRefundPendingCount": finance_refund_pending_count,
@@ -53,6 +58,7 @@ def get_admin_badge_counts(db: Session, current_user: UnifiedUser) -> dict[str, 
         "financeAppraisalFeePendingCount": finance_appraisal_fee_pending_count,
         "financeInvoicePendingCount": finance_invoice_pending_count,
         "supplierRefundReceivablePendingCount": supplier_refund_receivable_pending_count,
+        "studentTodoPendingCount": student_todo_pending_count,
         "unreadNotificationCount": unread_notification_count(db, current_user),
         "aiPhoneEmployeeUnboundCount": ai_phone_employee_unbound_count,
     }

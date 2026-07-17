@@ -3,6 +3,12 @@ import { getStorageText, STUDENT_PORTAL_SELECTED_ORDER_ID_KEY } from "@/utils/pl
 import type { StudentLoginArchive } from "@/types/material";
 
 export type StudentHomeTodoItem = {
+  id?: number;
+  taskType?: string;
+  status?: string;
+  actionType?: string | null;
+  actionUrl?: string | null;
+  orderId?: number | null;
   title: string;
   desc: string;
   tag: string;

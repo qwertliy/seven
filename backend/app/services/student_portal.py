@@ -29,6 +29,10 @@ from app.services.storage import create_private_access_url, create_upload_creden
 from app.services.students import EFFECTIVE_ORDER_STATUSES, serialize_student_order_preview
 from app.services.students import _file_asset_payload, _normalize_json, _normalize_text
 from app.services.students import _student_learning_payload
+from app.services.student_todos import (
+    complete_student_todo_by_business,
+    get_current_student_todo_summary,
+)
 from app.services.vision_recognition import recognize_education_certificate, recognize_id_card
 
 
@@ -329,6 +333,27 @@ def _home_progress_step(value: str | None) -> int:
 
 def _home_todo_items(db: Session, student: Student, order: COrder | None, learning_data: dict[str, Any], unread_count: int) -> list[dict[str, Any]]:
     """Build the home todo snippets from existing student data."""
+    todo_summary = get_current_student_todo_summary(db, student, limit=5)
+    todo_items = []
+    for task in todo_summary.get("items") or []:
+        task_type = str(task.get("taskType") or "")
+        todo_items.append(
+            {
+                "id": task.get("id"),
+                "taskType": task_type,
+                "status": task.get("status"),
+                "actionType": task.get("actionType"),
+                "actionUrl": task.get("actionUrl"),
+                "orderId": task.get("orderId"),
+                "title": task.get("title") or "待办事项",
+                "desc": task.get("content") or "请及时处理该事项",
+                "tag": "需处理" if task.get("status") in {"PENDING", "VIEWED"} else "办理中",
+                "color": "warn" if task_type == "PAYMENT_PENDING" else ("danger" if task_type.startswith("MATERIAL") else "info"),
+                "icon": "icon-daiban" if task_type == "PAYMENT_PENDING" else ("icon-bianji" if task_type.startswith("MATERIAL") else "icon-laba"),
+            }
+        )
+    if todo_items:
+        return todo_items[:5]
     items: list[dict[str, Any]] = []
     if order is None:
         return items
@@ -1013,6 +1038,18 @@ def save_student_materials(db: Session, student: Student, payload: StudentMateri
     data["orderId"] = order.id
     data["completion"] = _completion_for_materials(get_student_materials(db, student))
     data["materialStatus"] = "COMPLETED" if not data["completion"]["missingFieldCodes"] else "FILLING"
+    if data["materialStatus"] == "COMPLETED":
+        completed_count = 0
+        for task_type in ("MATERIAL_FILL", "MATERIAL_REJECTED"):
+            completed_count += complete_student_todo_by_business(
+                db,
+                task_type=task_type,
+                order_id=order.id,
+                student_id=student.id,
+                content="学员报名资料已补齐，自动完成待办",
+            )
+        if completed_count:
+            db.flush()
     set_audit_target("student_material_submission", order.id, f"学员{student.student_name}资料")
     set_audit_content(f"学员【{student.student_name}】保存报名资料")
     set_audit_diff({"orderId": order.id, "submittedFields": len(payload.items), "materialStatus": data["materialStatus"]})

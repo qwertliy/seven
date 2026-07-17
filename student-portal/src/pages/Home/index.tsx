@@ -6,6 +6,7 @@ import StudentTabBar from "@/components/StudentTabBar";
 import Toast from "@/components/Toast";
 import { fetchCurrentStudent } from "@/api/auth";
 import { fetchStudentHome, type StudentHomePayload } from "@/api/home";
+import { fetchStudentTodoSummary } from "@/api/todo";
 import { isLoggedIn, readStudent } from "@/stores/authStore";
 import type { StudentUser } from "@/types/auth";
 import type { FileAsset, StudentLoginArchive } from "@/types/material";
@@ -13,7 +14,9 @@ import { formatDateTime } from "@/utils/date";
 import { resolveFileAssetUrl } from "@/utils/fileAsset";
 import { maskPhoneNumber } from "@/utils/phone";
 import {
+  buildUrlWithQuery,
   getStorageText,
+  navigateTo,
   redirectToLogin,
   removeStorageItem,
   replaceTo,
@@ -138,6 +141,9 @@ function HomePage() {
   const [switchVisible, setSwitchVisible] = useState(false);
   const [loading, setLoading] = useState(true);
   const [payload, setPayload] = useState<StudentHomePayload | null>(null);
+  const [todoLoading, setTodoLoading] = useState(false);
+  const [todoSummary, setTodoSummary] = useState<StudentHomePayload["todoItems"]>([]);
+  const [todoSummaryTotal, setTodoSummaryTotal] = useState(0);
   const [error, setError] = useState("");
   const [activeId, setActiveId] = useState<number>(() => {
     const storageOrderId = Number(getStorageText(STUDENT_PORTAL_SELECTED_ORDER_ID_KEY) || "");
@@ -172,6 +178,44 @@ function HomePage() {
       })
       .finally(() => {
         if (mounted) setLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isLoggedIn()) return;
+    let mounted = true;
+    setTodoLoading(true);
+    fetchStudentTodoSummary(3)
+      .then((data) => {
+        if (!mounted) return;
+        setTodoSummary(
+          data.items.map((item) => ({
+            id: item.id,
+            taskType: item.taskType,
+            status: item.status,
+            actionType: item.actionType,
+            actionUrl: item.actionUrl,
+            orderId: item.orderId,
+            title: item.title,
+            desc: item.content,
+            tag: item.status === "PENDING" ? "需处理" : item.status === "VIEWED" ? "已查看" : "办理中",
+            color: item.taskType === "PAYMENT_PENDING" ? "warn" : item.taskType.includes("MATERIAL") ? "danger" : "info",
+            icon: item.taskType === "PAYMENT_PENDING" ? "icon-daiban" : item.taskType.includes("MATERIAL") ? "icon-bianji" : "icon-laba",
+          })),
+        );
+        setTodoSummaryTotal(data.total || 0);
+      })
+      .catch(() => {
+        if (mounted) {
+          setTodoSummary([]);
+          setTodoSummaryTotal(0);
+        }
+      })
+      .finally(() => {
+        if (mounted) setTodoLoading(false);
       });
     return () => {
       mounted = false;
@@ -221,7 +265,8 @@ function HomePage() {
   }, [activeId, payload]);
 
   const service = payload?.service;
-  const todoItems = payload?.todoItems || [];
+  const todoItems = todoSummary.length ? todoSummary : payload?.todoItems || [];
+  const todoCount = todoSummary.length || todoSummaryTotal ? todoSummaryTotal : payload?.todoCount || 0;
   const nextLesson = payload?.nextLesson || null;
   const notices = payload?.notices?.items || payload?.noticeItems || [];
   const hasServiceData = Boolean(service?.title || activeArchive?.productName || activeArchive?.certificateName);
@@ -237,6 +282,11 @@ function HomePage() {
   function openPlaceholder(message: string) {
     setToast(message);
     showToast(message);
+  }
+
+  function openTodo(item?: { id?: number }) {
+    const url = item?.id ? buildUrlWithQuery(ROUTES.todo, { id: item.id }) : ROUTES.todo;
+    void navigateTo(url);
   }
 
   function changeIdentity(identity: StudentLoginArchive) {
@@ -341,15 +391,15 @@ function HomePage() {
             <View className="home-section-title inline">
               <Text className="iconfont icon-daiban home-section-icon warn" />
               <Text className="home-section-label">待办事项</Text>
-              <Text className="home-section-badge">{payload?.todoCount || 0}</Text>
+              <Text className="home-section-badge">{todoCount}</Text>
             </View>
-            <Text className="home-more" onClick={() => openPlaceholder("待办列表待接入")}>全部 ›</Text>
+            <Text className="home-more" onClick={() => openTodo()}>全部 ›</Text>
           </View>
           <View className="home-todo-card">
-            {loading ? <TodoListSkeleton /> : null}
+            {loading || todoLoading ? <TodoListSkeleton /> : null}
             {!loading && todoItems.length === 0 ? <View className="home-empty">暂无待办事项</View> : null}
-            {!loading && todoItems.map((item) => (
-              <View key={item.title} className="home-todo-item" onClick={() => openPlaceholder(item.title)}>
+            {!loading && !todoLoading && todoItems.map((item) => (
+              <View key={`${item.id || item.title}`} className="home-todo-item" onClick={() => openTodo(item)}>
                 <View className={`home-todo-icon ${item.color}`}>
                   <Text className={`iconfont ${item.icon} home-todo-icon-glyph`} />
                 </View>
