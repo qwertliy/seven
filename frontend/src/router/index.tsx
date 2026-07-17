@@ -159,6 +159,9 @@ const StudentMaterialReviewPage = lazy(
 const StudentOrderListPage = lazy(
   () => import("@/pages/education/StudentOrderListPage")
 );
+const StudentTodoTaskPage = lazy(
+  () => import("@/pages/education/StudentTodoTaskPage")
+);
 const TeacherListPage = lazy(() => import("@/pages/education/TeacherListPage"));
 const RefundApplicationPage = lazy(
   () => import("@/pages/finance/RefundApplicationPage")
@@ -612,6 +615,10 @@ function AppRouter() {
             {
               path: "education/student-learning-records",
               element: renderPage(<StudentLearningRecordPage />),
+            },
+            {
+              path: "education/student-todos",
+              element: renderPage(<StudentTodoTaskPage />),
             },
             {
               path: "education/student-material-reviews",

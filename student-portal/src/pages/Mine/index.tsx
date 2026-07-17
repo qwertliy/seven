@@ -6,6 +6,7 @@ import StudentTabBar from "@/components/StudentTabBar";
 import Toast from "@/components/Toast";
 import { fetchCurrentStudent, logoutStudent } from "@/api/auth";
 import { fetchStudentHome, type StudentHomePayload } from "@/api/home";
+import { fetchStudentTodoSummary } from "@/api/todo";
 import { clearAuthSession, readStudent } from "@/stores/authStore";
 import type { StudentLoginArchive } from "@/types/material";
 import type { FileAsset } from "@/types/material";
@@ -69,6 +70,8 @@ function MinePage() {
   const [toast, setToast] = useState("");
   const [switchVisible, setSwitchVisible] = useState(false);
   const [payload, setPayload] = useState<StudentHomePayload | null>(null);
+  const [todoCount, setTodoCount] = useState(0);
+  const [payTodoCount, setPayTodoCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeId, setActiveId] = useState<number>(() => {
@@ -122,6 +125,25 @@ function MinePage() {
 
   useEffect(() => {
     let mounted = true;
+    fetchStudentTodoSummary(10)
+      .then((data) => {
+        if (!mounted) return;
+        const items = data.items || [];
+        setTodoCount(data.total || 0);
+        setPayTodoCount(items.filter((item) => item.taskType === "PAYMENT_PENDING").length);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setTodoCount(0);
+        setPayTodoCount(0);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
     resolveFileAssetUrl(currentStudent?.avatar ? ({ key: currentStudent.avatar, name: currentStudent.studentName, visibility: "PRIVATE" } as FileAsset) : null)
       .then((url) => {
         if (mounted) setAvatarUrl(url);
@@ -148,8 +170,6 @@ function MinePage() {
   const serviceExpireText = formatDate(activeArchive?.expireAt);
   const serviceRemainingDays = calculateRemainingDays(activeArchive?.expireAt);
   const materialTodoCount = payload?.todoItems.filter((item) => item.title.includes("资料")).length || 0;
-  const todoCount = payload?.todoCount || materialTodoCount || 0;
-  const payTodoCount = payload?.todoItems.filter((item) => item.title.includes("支付") || item.title.includes("订单")).length || 0;
   const activeServiceCount = payload?.archives.length || (payload?.service ? 1 : 0);
 
   function emitToast(message: string) {
@@ -245,7 +265,7 @@ function MinePage() {
               <Text className="mine-stat-value">{loading ? "-" : activeServiceCount}</Text>
               <Text className="mine-stat-label">进行中服务</Text>
             </View>
-            <View className="mine-stat-item">
+            <View className="mine-stat-item" onClick={() => void navigateTo(ROUTES.todo)}>
               <Text className="mine-stat-value">{loading ? "-" : todoCount}</Text>
               <Text className="mine-stat-label">待处理事项</Text>
             </View>

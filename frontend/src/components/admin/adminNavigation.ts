@@ -256,6 +256,11 @@ export const navigationSections: NavigationSection[] = [
           { label: "学员订单", path: "/education/student-orders" },
           { label: "学习记录", path: "/education/student-learning-records" },
           {
+            label: "学员待办",
+            path: "/education/student-todos",
+            permission: "education:student-todo:menu",
+          },
+          {
             label: "资料审核",
             path: "/education/student-material-reviews",
             permission: "education:student-material-review:menu",

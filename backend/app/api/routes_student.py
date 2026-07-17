@@ -10,6 +10,7 @@ from app.api.student.profile import router as profile_router
 from app.api.student.quiz import router as quiz_router
 from app.api.student.services import router as services_router
 from app.api.student.storage import router as storage_router
+from app.api.student.todos import router as todos_router
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.business import Student
@@ -24,6 +25,7 @@ router.include_router(courses_router)
 router.include_router(quiz_router)
 router.include_router(orders_router)
 router.include_router(services_router)
+router.include_router(todos_router)
 
 
 @router.get("/me")
