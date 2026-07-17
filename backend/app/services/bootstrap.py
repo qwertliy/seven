@@ -133,6 +133,10 @@ MATERIAL_PERMISSION_COMPAT_CODES = {
     "education:student:material:update": "crm:c-deal:material:update",
 }
 
+OPERATION_NOTIFICATION_PERMISSION_COMPAT_CODES = {
+    "operation:notification:update": "operation:notification:delete",
+}
+
 OBSOLETE_PERMISSION_CODES = {
     "crm:lead:delete",
     "settings:invoice-subject",
@@ -760,6 +764,54 @@ def seed_initial_data(db: Session) -> None:
     permissions = [
         # ── Top-level MENU nodes ──────────────────────────────────────
         ("dashboard:view",     "数据看板",   "MENU",   "/dashboard",          "Dashboard",   None,              0),
+        ("ai-assistant:menu", "AI 助理", "MENU", None, "AiAssistant", None, 60),
+        (
+            "ai-assistant:config:menu",
+            "意图与知识配置",
+            "MENU",
+            "/ai-assistant/config",
+            "AiAssistantConfig",
+            "ai-assistant:menu",
+            1,
+        ),
+        (
+            "ai-assistant:config:view",
+            "查看意图与知识配置",
+            "BUTTON",
+            None,
+            None,
+            "ai-assistant:config:menu",
+            1,
+        ),
+        (
+            "ai-assistant:config:create",
+            "新增AI意图",
+            "BUTTON",
+            None,
+            None,
+            "ai-assistant:config:menu",
+            2,
+        ),
+        (
+            "ai-assistant:config:update",
+            "修改意图与知识配置",
+            "BUTTON",
+            None,
+            None,
+            "ai-assistant:config:menu",
+            3,
+        ),
+        ("operation:management:menu", "运营管理", "MENU", None, None, None, 70),
+        (
+            "operation:notification:menu",
+            "消息通知",
+            "MENU",
+            "/operation/notifications",
+            "OperationNotifications",
+            "operation:management:menu",
+            30,
+        ),
+        ("operation:notification:view", "查看消息通知", "VIEW", None, None, "operation:notification:menu", 0),
         ("crm:c-lead",         "C端线索",    "MENU",   None,                  None,          None,              11),
         (
             "crm:c-lead:list",
@@ -1169,6 +1221,21 @@ def seed_initial_data(db: Session) -> None:
             "settings:crm-lead-rule",
             58,
         ),
+        ("ai:assistant:menu", "AI助理", "MENU", None, "AiAssistant", None, 31),
+        (
+            "ai:action-pending:menu",
+            "待确认动作",
+            "MENU",
+            "/ai/action-pending",
+            "AiActionPending",
+            "ai:assistant:menu",
+            1,
+        ),
+        ("ai:action-pending:view", "查看待确认动作", "VIEW", None, None, "ai:action-pending:menu", 1),
+        ("ai:action-pending:confirm", "确认执行待确认动作", "BUTTON", None, None, "ai:action-pending:menu", 2),
+        ("ai:action-pending:reject", "驳回待确认动作", "BUTTON", None, None, "ai:action-pending:menu", 3),
+        ("ai:action-pending:transfer", "转人工处理待确认动作", "BUTTON", None, None, "ai:action-pending:menu", 4),
+        ("ai:action-pending:approve", "发起待确认动作审批", "BUTTON", None, None, "ai:action-pending:menu", 5),
         ("ai-phone:menu", "AI手机管理", "MENU", None, "AiPhone", None, 32),
         (
             "ai-phone:employee:list",
@@ -1432,6 +1499,60 @@ def seed_initial_data(db: Session) -> None:
             5,
         ),
         (
+            "ai-assistant:management:menu",
+            "AI助理",
+            "MENU",
+            None,
+            None,
+            None,
+            82,
+        ),
+        (
+            "ai-assistant:request-queue:menu",
+            "AI请求队列",
+            "MENU",
+            "/ai-assistant/request-queue",
+            "AiAssistantRequestQueue",
+            "ai-assistant:management:menu",
+            10,
+        ),
+        (
+            "ai-assistant:request-queue:view",
+            "查看AI请求队列",
+            "VIEW",
+            "/ai-assistant/request-queue",
+            None,
+            "ai-assistant:request-queue:menu",
+            10,
+        ),
+        (
+            "ai-assistant:request-queue:process",
+            "处理AI请求",
+            "BUTTON",
+            None,
+            None,
+            "ai-assistant:request-queue:menu",
+            20,
+        ),
+        (
+            "ai-assistant:request-queue:export",
+            "导出AI请求队列",
+            "BUTTON",
+            None,
+            None,
+            "ai-assistant:request-queue:menu",
+            30,
+        ),
+        (
+            "ai-assistant:request-queue:knowledge-config",
+            "配置AI知识源",
+            "BUTTON",
+            None,
+            None,
+            "ai-assistant:request-queue:menu",
+            40,
+        ),
+        (
             "system:scheduled-job",
             "定时任务管理",
             "MENU",
@@ -1531,7 +1652,7 @@ def seed_initial_data(db: Session) -> None:
         ("education:teacher:create", "新增讲师", "BUTTON", None, None, "education:teacher:menu", 1),
         ("education:teacher:update", "编辑讲师", "BUTTON", None, None, "education:teacher:menu", 2),
         ("education:teacher:delete", "删除讲师", "BUTTON", None, None, "education:teacher:menu", 3),
-        ("notification:view", "通知中心", "MENU", "/notifications", "Notifications", None, 45),
+        ("notification:view", "通知中心", "MENU", "/notifications", "Notifications", None, 1),
         ("edu:chrome_plugin", "Chrome插件", "BUTTON", None, None, "education:menu", 1),
         ("education:student:group", "学员管理", "MENU", None, None, "education:menu", 10),
         (
@@ -1904,6 +2025,10 @@ def seed_initial_data(db: Session) -> None:
         ("reminder:task:done", "完成提醒任务", "BUTTON", None, None, "notification:view", 24),
         ("reminder:task:dispatch", "触发提醒扫描", "BUTTON", None, None, "notification:view", 25),
         ("notification:read", "标记消息已读", "BUTTON", None, None, "notification:view", 1),
+        ("operation:notification:create", "新建消息通知", "BUTTON", None, None, "operation:notification:menu", 1),
+        ("operation:notification:update", "编辑消息通知", "BUTTON", None, None, "operation:notification:menu", 2),
+        ("operation:notification:send", "发送消息通知", "BUTTON", None, None, "operation:notification:menu", 3),
+        ("operation:notification:delete", "删除消息通知", "BUTTON", None, None, "operation:notification:menu", 4),
         # ── B-end CRM button children ────────────────────────────────
         ("crm:enterprise:create", "新建企业", "BUTTON", None, None, "crm:enterprise", 1),
         ("crm:enterprise:update", "编辑企业", "BUTTON", None, None, "crm:enterprise", 2),
@@ -2248,6 +2373,7 @@ def seed_initial_data(db: Session) -> None:
     _grant_view_permission_compat(db)
     _grant_class_assignment_view_permissions(db)
     _grant_permission_compat(db, MATERIAL_PERMISSION_COMPAT_CODES)
+    _grant_permission_compat(db, OPERATION_NOTIFICATION_PERMISSION_COMPAT_CODES)
 
     obsolete_teacher_group = permission_by_code.get("education:teacher:group")
     obsolete_booking_group = permission_by_code.get("education:booking:group")

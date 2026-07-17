@@ -1,0 +1,1959 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI请求队列 - 瀚联AI助理</title>
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" />
+  <link
+    rel="stylesheet"
+    href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
+    crossorigin="anonymous"
+    referrerpolicy="no-referrer"
+  />
+  <style>
+    /* =========================
+       Base / Theme
+       ========================= */
+    :root {
+      --blue: #2563eb;
+      --blue-700: #1d4ed8;
+      --blue-900: #0f2d62;
+      --sky-50: #eff6ff;
+      --slate-900: #0f172a;
+      --slate-700: #334155;
+      --slate-500: #64748b;
+      --slate-300: #cbd5e1;
+      --slate-200: #e2e8f0;
+      --slate-100: #f1f5f9;
+      --gray-50: #f9fafb;
+      --gray-100: #f3f4f6;
+      --white: #ffffff;
+      --danger: #dc2626;
+      --warning: #f59e0b;
+      --success: #16a34a;
+      --shadow-soft: 0 10px 30px rgba(15, 23, 42, 0.12);
+      --shadow-card: 0 8px 22px rgba(15, 23, 42, 0.08);
+      --radius: 12px;
+      font-family: "Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      min-height: 100%;
+      margin: 0;
+      background: var(--gray-100);
+      color: var(--slate-900);
+    }
+
+    button,
+    input,
+    select {
+      font: inherit;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    .app-shell {
+      min-height: 100vh;
+      display: flex;
+      overflow: hidden;
+    }
+
+    /* =========================
+       Mock Admin Layout
+       ========================= */
+    .sidebar {
+      width: 236px;
+      flex: 0 0 236px;
+      min-height: 100vh;
+      padding: 20px 14px;
+      color: #dbeafe;
+      background: linear-gradient(180deg, #0f172a 0%, #111827 62%, #0b1120 100%);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 8px 22px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.24);
+    }
+
+    .brand-logo {
+      width: 34px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      border-radius: 10px;
+      background: var(--blue);
+      color: var(--white);
+      box-shadow: 0 8px 18px rgba(37, 99, 235, 0.3);
+    }
+
+    .brand-title {
+      font-weight: 700;
+      line-height: 1.1;
+    }
+
+    .brand-subtitle {
+      margin-top: 3px;
+      color: #93c5fd;
+      font-size: 12px;
+    }
+
+    .nav-menu {
+      margin-top: 18px;
+      display: grid;
+      gap: 6px;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 12px;
+      border-radius: 10px;
+      color: #cbd5e1;
+      transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease;
+    }
+
+    .nav-item:hover,
+    .nav-item.active {
+      color: var(--white);
+      background: rgba(37, 99, 235, 0.24);
+      transform: translateX(2px);
+    }
+
+    .main-content {
+      min-width: 0;
+      flex: 1;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at top right, rgba(37, 99, 235, 0.08), transparent 30%),
+        var(--gray-100);
+      overflow: auto;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 24px;
+      background: rgba(255, 255, 255, 0.9);
+      border-bottom: 1px solid var(--slate-200);
+      backdrop-filter: blur(10px);
+    }
+
+    .page-title {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 750;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .search-mini {
+      width: 238px;
+      padding: 9px 12px;
+      border: 1px solid var(--slate-200);
+      border-radius: 9px;
+      outline: none;
+      background: var(--white);
+    }
+
+    .search-mini:focus {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+    }
+
+    .page-body {
+      padding: 24px;
+    }
+
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+
+    .metric-card {
+      min-height: 108px;
+      padding: 16px;
+      border: 1px solid rgba(226, 232, 240, 0.9);
+      border-radius: var(--radius);
+      background: var(--white);
+      box-shadow: var(--shadow-card);
+    }
+
+    .metric-card .label {
+      color: var(--slate-500);
+      font-size: 13px;
+    }
+
+    .metric-card .value {
+      margin-top: 10px;
+      font-size: 28px;
+      font-weight: 800;
+    }
+
+    .metric-card .hint {
+      margin-top: 8px;
+      color: var(--slate-500);
+      font-size: 12px;
+    }
+
+    .table-panel {
+      padding: 18px;
+      border-radius: var(--radius);
+      background: var(--white);
+      border: 1px solid rgba(226, 232, 240, 0.9);
+      box-shadow: var(--shadow-card);
+    }
+
+    .table-panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+
+    .table-panel-title {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 750;
+    }
+
+    .primary-btn,
+    .outline-btn,
+    .ghost-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 34px;
+      padding: 8px 12px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+    }
+
+    .primary-btn {
+      color: var(--white);
+      background: var(--blue);
+      box-shadow: 0 8px 18px rgba(37, 99, 235, 0.24);
+    }
+
+    .primary-btn:hover,
+    .outline-btn:hover,
+    .ghost-btn:hover {
+      transform: translateY(-1px);
+    }
+
+    .outline-btn {
+      color: var(--blue);
+      border-color: rgba(37, 99, 235, 0.35);
+      background: var(--white);
+    }
+
+    .ghost-btn {
+      color: var(--slate-700);
+      background: var(--slate-100);
+    }
+
+    .data-table-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    .data-table {
+      width: 100%;
+      min-width: 760px;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    .data-table th,
+    .data-table td {
+      padding: 12px 10px;
+      border-bottom: 1px solid var(--slate-200);
+      text-align: left;
+      white-space: nowrap;
+    }
+
+    .data-table th {
+      color: var(--slate-500);
+      background: var(--gray-50);
+      font-weight: 650;
+    }
+
+    .status-pill,
+    .confidence-pill {
+      display: inline-flex;
+      align-items: center;
+      min-height: 24px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 650;
+    }
+
+    .status-pending {
+      color: #9a3412;
+      background: #ffedd5;
+    }
+
+    .status-processing {
+      color: #1d4ed8;
+      background: #dbeafe;
+    }
+
+    .status-risk {
+      color: #b91c1c;
+      background: #fee2e2;
+    }
+
+    .status-done {
+      color: #166534;
+      background: #dcfce7;
+    }
+
+    .confidence-high {
+      color: #166534;
+      background: #dcfce7;
+    }
+
+    .confidence-mid {
+      color: #92400e;
+      background: #fef3c7;
+    }
+
+    .confidence-low {
+      color: #b91c1c;
+      background: #fee2e2;
+    }
+
+    /* =========================
+       Floating Assistant Button
+       ========================= */
+    .assistant-fab {
+      position: fixed;
+      right: 24px;
+      bottom: 24px;
+      z-index: 40;
+      width: 64px;
+      height: 64px;
+      border: 0;
+      border-radius: 999px;
+      color: var(--white);
+      background: linear-gradient(145deg, #3b82f6, #1d4ed8);
+      box-shadow: 0 18px 40px rgba(37, 99, 235, 0.38);
+      transition: transform 0.2s ease, opacity 0.2s ease;
+    }
+
+    .assistant-fab:hover {
+      transform: translateY(-3px) scale(1.02);
+    }
+
+    .assistant-fab.hidden {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(10px) scale(0.94);
+    }
+
+    .assistant-fab.pulse::before {
+      content: "";
+      position: absolute;
+      inset: -8px;
+      border-radius: inherit;
+      border: 2px solid rgba(37, 99, 235, 0.32);
+      animation: fabPulse 1.8s ease-out infinite;
+    }
+
+    .assistant-fab i {
+      font-size: 25px;
+    }
+
+    .unread-badge {
+      position: absolute;
+      top: -3px;
+      right: -2px;
+      min-width: 22px;
+      height: 22px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 6px;
+      border: 2px solid var(--white);
+      border-radius: 999px;
+      color: var(--white);
+      background: #ef4444;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    @keyframes fabPulse {
+      0% {
+        opacity: 0.72;
+        transform: scale(0.9);
+      }
+      100% {
+        opacity: 0;
+        transform: scale(1.28);
+      }
+    }
+
+    /* =========================
+       Assistant Panel
+       ========================= */
+    .assistant-panel {
+      position: fixed;
+      top: 0;
+      right: 0;
+      z-index: 50;
+      width: 380px;
+      max-width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--gray-100);
+      box-shadow: -22px 0 48px rgba(15, 23, 42, 0.24);
+      transform: translateX(105%);
+      transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    .assistant-panel.open {
+      transform: translateX(0);
+    }
+
+    .assistant-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 18px 16px;
+      color: var(--white);
+      background: linear-gradient(135deg, #0f2d62, #133d87);
+    }
+
+    .assistant-avatar {
+      width: 40px;
+      height: 40px;
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      border-radius: 12px;
+      color: #dbeafe;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+    }
+
+    .assistant-title-wrap {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .assistant-title {
+      font-size: 17px;
+      font-weight: 800;
+      line-height: 1.2;
+    }
+
+    .assistant-subtitle {
+      margin-top: 3px;
+      color: #bfdbfe;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
+    .close-panel {
+      width: 34px;
+      height: 34px;
+      flex: 0 0 auto;
+      border: 0;
+      border-radius: 9px;
+      color: #dbeafe;
+      background: rgba(255, 255, 255, 0.12);
+      transition: background 0.2s ease, transform 0.2s ease;
+    }
+
+    .close-panel:hover {
+      background: rgba(255, 255, 255, 0.2);
+      transform: rotate(90deg);
+    }
+
+    .assistant-tabs {
+      display: flex;
+      gap: 8px;
+      padding: 12px 12px 8px;
+      overflow-x: auto;
+      background: var(--gray-100);
+      scrollbar-width: none;
+    }
+
+    .assistant-tabs::-webkit-scrollbar {
+      display: none;
+    }
+
+    .assistant-tab {
+      flex: 0 0 auto;
+      padding: 7px 10px;
+      border: 1px solid var(--slate-200);
+      border-radius: 999px;
+      color: var(--slate-700);
+      background: var(--white);
+      font-size: 12px;
+      font-weight: 650;
+      transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+    }
+
+    .assistant-tab:hover {
+      transform: translateY(-1px);
+      border-color: rgba(37, 99, 235, 0.45);
+    }
+
+    .assistant-tab.active {
+      color: var(--blue);
+      border-color: var(--blue);
+      background: var(--sky-50);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08);
+    }
+
+    .assistant-scroll {
+      min-height: 0;
+      flex: 1;
+      overflow-y: auto;
+      padding: 0 12px 12px;
+    }
+
+    .assistant-note {
+      margin: 4px 0 12px;
+      padding: 11px 12px;
+      border: 1px solid #dbeafe;
+      border-radius: var(--radius);
+      color: var(--slate-700);
+      background: #eff6ff;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .card-stack {
+      display: grid;
+      gap: 10px;
+      opacity: 1;
+      transform: translateY(0);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .card-stack.switching {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+
+    .assistant-card {
+      display: grid;
+      grid-template-columns: 38px minmax(0, 1fr) auto;
+      gap: 10px;
+      align-items: center;
+      width: 100%;
+      padding: 12px;
+      border: 1px solid rgba(226, 232, 240, 0.96);
+      border-radius: var(--radius);
+      text-align: left;
+      background: var(--white);
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
+      transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+
+    .assistant-card:hover {
+      transform: translateY(-2px);
+      border-color: rgba(37, 99, 235, 0.28);
+      box-shadow: var(--shadow-card);
+    }
+
+    .assistant-card-icon {
+      width: 38px;
+      height: 38px;
+      display: grid;
+      place-items: center;
+      border-radius: 11px;
+      color: var(--blue);
+      background: #dbeafe;
+    }
+
+    .assistant-card-title {
+      color: var(--slate-900);
+      font-weight: 800;
+      font-size: 14px;
+      line-height: 1.35;
+    }
+
+    .assistant-card-subtitle {
+      margin-top: 4px;
+      color: var(--slate-500);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .assistant-card-action {
+      padding: 7px 10px;
+      border: 1px solid rgba(37, 99, 235, 0.38);
+      border-radius: 999px;
+      color: var(--blue);
+      background: var(--white);
+      font-size: 12px;
+      font-weight: 750;
+      white-space: nowrap;
+      transition: color 0.2s ease, background 0.2s ease;
+    }
+
+    .assistant-card:hover .assistant-card-action {
+      color: var(--white);
+      background: var(--blue);
+    }
+
+    .messages-section {
+      margin-top: 12px;
+      border-radius: var(--radius);
+      background: var(--white);
+      border: 1px solid var(--slate-200);
+      overflow: hidden;
+    }
+
+    .messages-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--slate-200);
+      color: var(--slate-700);
+      font-size: 13px;
+      font-weight: 750;
+    }
+
+    .messages-list {
+      max-height: 210px;
+      overflow-y: auto;
+      padding: 12px;
+      display: grid;
+      gap: 10px;
+      background: #fbfdff;
+    }
+
+    .message-row {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+    }
+
+    .message-row.user {
+      justify-content: flex-end;
+    }
+
+    .message-bubble {
+      max-width: 84%;
+      padding: 9px 10px;
+      border-radius: 12px;
+      font-size: 13px;
+      line-height: 1.55;
+      word-break: break-word;
+    }
+
+    .message-row.ai .message-bubble {
+      color: var(--slate-700);
+      background: var(--slate-100);
+      border-top-left-radius: 5px;
+    }
+
+    .message-row.user .message-bubble {
+      color: var(--white);
+      background: var(--blue);
+      border-top-right-radius: 5px;
+    }
+
+    .thinking {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .thinking span {
+      width: 5px;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--slate-500);
+      animation: dotBounce 1.2s infinite ease-in-out;
+    }
+
+    .thinking span:nth-child(2) {
+      animation-delay: 0.15s;
+    }
+
+    .thinking span:nth-child(3) {
+      animation-delay: 0.3s;
+    }
+
+    @keyframes dotBounce {
+      0%,
+      80%,
+      100% {
+        opacity: 0.35;
+        transform: translateY(0);
+      }
+      40% {
+        opacity: 1;
+        transform: translateY(-4px);
+      }
+    }
+
+    .assistant-footer {
+      flex: 0 0 auto;
+      padding: 10px 12px 12px;
+      border-top: 1px solid var(--slate-200);
+      background: rgba(249, 250, 251, 0.96);
+      backdrop-filter: blur(8px);
+    }
+
+    .context-line {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 8px;
+      color: var(--slate-500);
+      font-size: 12px;
+    }
+
+    .input-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 42px;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .assistant-input {
+      width: 100%;
+      min-height: 42px;
+      padding: 10px 12px;
+      border: 1px solid var(--slate-200);
+      border-radius: 12px;
+      outline: none;
+      background: var(--white);
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .assistant-input:focus {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.13);
+    }
+
+    .send-btn {
+      width: 42px;
+      height: 42px;
+      border: 0;
+      border-radius: 12px;
+      color: var(--white);
+      background: var(--blue);
+      box-shadow: 0 8px 18px rgba(37, 99, 235, 0.24);
+      transition: transform 0.2s ease, background 0.2s ease;
+    }
+
+    .send-btn:hover {
+      transform: translateY(-1px);
+      background: var(--blue-700);
+    }
+
+    /* =========================
+       Modal
+       ========================= */
+    .modal-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 70;
+      display: grid;
+      place-items: center;
+      padding: 18px;
+      background: rgba(15, 23, 42, 0.48);
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.2s ease, visibility 0.2s ease;
+    }
+
+    .modal-layer.open {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .modal-dialog {
+      width: min(920px, 100%);
+      max-height: min(78vh, 720px);
+      display: flex;
+      flex-direction: column;
+      border-radius: 14px;
+      background: var(--white);
+      box-shadow: 0 26px 80px rgba(15, 23, 42, 0.34);
+      transform: translateY(14px) scale(0.96);
+      transition: transform 0.2s ease;
+      overflow: hidden;
+    }
+
+    .modal-layer.open .modal-dialog {
+      transform: translateY(0) scale(1);
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--slate-200);
+    }
+
+    .modal-title {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 800;
+    }
+
+    .modal-close {
+      width: 34px;
+      height: 34px;
+      border: 0;
+      border-radius: 9px;
+      color: var(--slate-500);
+      background: var(--slate-100);
+      transition: transform 0.2s ease, color 0.2s ease;
+    }
+
+    .modal-close:hover {
+      color: var(--slate-900);
+      transform: rotate(90deg);
+    }
+
+    .modal-tools {
+      display: grid;
+      grid-template-columns: minmax(220px, 1fr) 150px 150px;
+      gap: 10px;
+      padding: 14px 18px;
+      background: var(--gray-50);
+      border-bottom: 1px solid var(--slate-200);
+    }
+
+    .modal-input,
+    .modal-select {
+      width: 100%;
+      min-height: 38px;
+      padding: 8px 10px;
+      border: 1px solid var(--slate-200);
+      border-radius: 9px;
+      background: var(--white);
+      outline: none;
+    }
+
+    .modal-input:focus,
+    .modal-select:focus {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    .modal-body {
+      overflow: auto;
+      padding: 0 18px 18px;
+    }
+
+    .modal-table {
+      width: 100%;
+      min-width: 780px;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    .modal-table th,
+    .modal-table td {
+      padding: 12px 9px;
+      border-bottom: 1px solid var(--slate-200);
+      text-align: left;
+      vertical-align: top;
+    }
+
+    .modal-table th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      color: var(--slate-500);
+      background: var(--white);
+      font-weight: 750;
+      white-space: nowrap;
+    }
+
+    .summary-cell {
+      min-width: 250px;
+      line-height: 1.45;
+    }
+
+    .table-actions {
+      display: inline-flex;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .mini-action {
+      min-height: 28px;
+      padding: 5px 8px;
+      border: 1px solid rgba(37, 99, 235, 0.28);
+      border-radius: 8px;
+      color: var(--blue);
+      background: #eff6ff;
+      font-size: 12px;
+      font-weight: 650;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    .mini-action:hover {
+      color: var(--white);
+      background: var(--blue);
+    }
+
+    .mini-action.danger {
+      color: var(--danger);
+      border-color: rgba(220, 38, 38, 0.25);
+      background: #fef2f2;
+    }
+
+    .mini-action.danger:hover {
+      color: var(--white);
+      background: var(--danger);
+    }
+
+    .empty-state {
+      padding: 32px 12px;
+      color: var(--slate-500);
+      text-align: center;
+    }
+
+    /* =========================
+       Responsive
+       ========================= */
+    @media (max-width: 980px) {
+      .sidebar {
+        width: 74px;
+        flex-basis: 74px;
+        padding: 16px 10px;
+      }
+
+      .brand-title,
+      .brand-subtitle,
+      .nav-text {
+        display: none;
+      }
+
+      .brand {
+        justify-content: center;
+        padding: 0 0 18px;
+      }
+
+      .nav-item {
+        justify-content: center;
+      }
+
+      .metric-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 720px) {
+      .topbar {
+        align-items: flex-start;
+        flex-direction: column;
+        padding: 14px 16px;
+      }
+
+      .topbar-actions {
+        width: 100%;
+      }
+
+      .search-mini {
+        width: 100%;
+      }
+
+      .page-body {
+        padding: 16px;
+      }
+
+      .metric-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .assistant-panel {
+        width: 100vw;
+      }
+
+      .assistant-fab {
+        right: 16px;
+        bottom: 16px;
+      }
+
+      .modal-tools {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .sidebar {
+        display: none;
+      }
+
+      .assistant-card {
+        grid-template-columns: 34px minmax(0, 1fr);
+      }
+
+      .assistant-card-action {
+        grid-column: 2 / 3;
+        justify-self: start;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 左侧菜单：模拟教育培训机构后台 -->
+    <aside class="sidebar" aria-label="后台菜单">
+      <div class="brand">
+        <div class="brand-logo"><i class="fa-solid fa-graduation-cap"></i></div>
+        <div>
+          <div class="brand-title">瀚联教务后台</div>
+          <div class="brand-subtitle">Edu Admin</div>
+        </div>
+      </div>
+      <nav class="nav-menu">
+        <div class="nav-item"><i class="fa-solid fa-chart-line"></i><span class="nav-text">教务工作台</span></div>
+        <div class="nav-item"><i class="fa-solid fa-users"></i><span class="nav-text">学员管理</span></div>
+        <div class="nav-item"><i class="fa-solid fa-calendar-check"></i><span class="nav-text">约课管理</span></div>
+        <div class="nav-item"><i class="fa-solid fa-clipboard-check"></i><span class="nav-text">考试管理</span></div>
+        <div class="nav-item active"><i class="fa-solid fa-list-check"></i><span class="nav-text">AI请求队列</span></div>
+        <div class="nav-item"><i class="fa-solid fa-file-shield"></i><span class="nav-text">资料审核</span></div>
+        <div class="nav-item"><i class="fa-solid fa-gear"></i><span class="nav-text">系统设置</span></div>
+      </nav>
+    </aside>
+
+    <!-- 主内容区：提供当前页上下文 -->
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <h1 class="page-title">AI请求队列</h1>
+          <div style="margin-top: 5px; color: var(--slate-500); font-size: 13px;">
+            受控意图识别、人工确认、执行留痕和异常转派
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <input class="search-mini" type="search" placeholder="搜索请求编号、学员、摘要" />
+          <button class="primary-btn" type="button"><i class="fa-solid fa-rotate"></i>刷新队列</button>
+        </div>
+      </header>
+
+      <section class="page-body">
+        <div class="metric-grid">
+          <article class="metric-card">
+            <div class="label">待处理请求</div>
+            <div class="value">18</div>
+            <div class="hint">超时 4 条，消防设施操作员报名较集中</div>
+          </article>
+          <article class="metric-card">
+            <div class="label">待确认动作</div>
+            <div class="value">14</div>
+            <div class="hint">高风险 2 条，需人工确认后执行</div>
+          </article>
+          <article class="metric-card">
+            <div class="label">今日预约待确认</div>
+            <div class="value">28</div>
+            <div class="hint">线下实操 18 条，直播课 10 条</div>
+          </article>
+          <article class="metric-card">
+            <div class="label">低置信度请求</div>
+            <div class="value" style="color: var(--danger);">5</div>
+            <div class="hint">建议转人工复核，避免自动误处理</div>
+          </article>
+        </div>
+
+        <section class="table-panel">
+          <div class="table-panel-header">
+            <h2 class="table-panel-title">今日AI请求概览</h2>
+            <button class="outline-btn" type="button"><i class="fa-solid fa-filter"></i>筛选</button>
+          </div>
+          <div class="data-table-wrap">
+            <table class="data-table" aria-label="AI请求概览">
+              <thead>
+                <tr>
+                  <th>编号</th>
+                  <th>类型</th>
+                  <th>发起人</th>
+                  <th>摘要</th>
+                  <th>AI置信度</th>
+                  <th>状态</th>
+                  <th>负责人</th>
+                  <th>创建时间</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>AIQ202607160001</td>
+                  <td>资料补交</td>
+                  <td>张丽</td>
+                  <td>身份证反面缺失，建议发起补交流程</td>
+                  <td><span class="confidence-pill confidence-high">88%</span></td>
+                  <td><span class="status-pill status-pending">待确认</span></td>
+                  <td>王教务</td>
+                  <td>2026-07-16 09:18</td>
+                </tr>
+                <tr>
+                  <td>AIQ202607160002</td>
+                  <td>退款咨询</td>
+                  <td>陈浩</td>
+                  <td>咨询未开课退款规则，AI判断置信度较低</td>
+                  <td><span class="confidence-pill confidence-low">42%</span></td>
+                  <td><span class="status-pill status-risk">需人工</span></td>
+                  <td>李主管</td>
+                  <td>2026-07-16 10:06</td>
+                </tr>
+                <tr>
+                  <td>AIQ202607160003</td>
+                  <td>自动分配老师</td>
+                  <td>系统</td>
+                  <td>直播理论课新增 10 名学员，建议按科目分配老师</td>
+                  <td><span class="confidence-pill confidence-high">91%</span></td>
+                  <td><span class="status-pill status-processing">待执行</span></td>
+                  <td>赵教务</td>
+                  <td>2026-07-16 10:31</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <!-- 浮动AI助理按钮 -->
+  <button class="assistant-fab pulse" id="assistantFab" type="button" aria-label="打开瀚联AI助理">
+    <i class="fa-solid fa-robot"></i>
+    <span class="unread-badge" id="unreadBadge">3</span>
+  </button>
+
+  <!-- AI助理侧边栏 -->
+  <aside class="assistant-panel" id="assistantPanel" aria-label="瀚联AI助理">
+    <header class="assistant-header">
+      <div class="assistant-avatar"><i class="fa-solid fa-robot"></i></div>
+      <div class="assistant-title-wrap">
+        <div class="assistant-title">瀚联AI助理</div>
+        <div class="assistant-subtitle">教务、老师答疑、资料处理、后台流程</div>
+      </div>
+      <button class="close-panel" id="closePanelBtn" type="button" aria-label="关闭助理面板">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </header>
+
+    <div class="assistant-tabs" id="assistantTabs" role="tablist" aria-label="AI助理场景标签"></div>
+
+    <div class="assistant-scroll">
+      <div class="assistant-note">
+        我只处理有限意图的受控请求：提问后会生成「AI建议卡」（意图+置信度+关联对象），你可以采纳并执行、转人工或拒绝，全部动作生成AI请求进入队列留痕。
+      </div>
+
+      <div class="card-stack" id="cardStack" aria-live="polite"></div>
+
+      <section class="messages-section" aria-label="对话记录">
+        <div class="messages-title"><i class="fa-solid fa-comments"></i> 当前会话</div>
+        <div class="messages-list" id="messagesList">
+          <div class="message-row ai">
+            <div class="message-bubble">你好，我可以结合当前 AI请求队列 页面，帮你汇总待确认预约、老师答疑、资料缺漏和交付异常。</div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="assistant-footer">
+      <div class="context-line"><i class="fa-solid fa-location-dot"></i>引用当前页对象：AI请求队列</div>
+      <div class="input-row">
+        <input class="assistant-input" id="assistantInput" type="text" placeholder="输入问题或处理请求" autocomplete="off" />
+        <button class="send-btn" id="sendBtn" type="button" aria-label="发送消息">
+          <i class="fa-solid fa-paper-plane"></i>
+        </button>
+      </div>
+    </footer>
+  </aside>
+
+  <!-- 详情弹窗 -->
+  <div class="modal-layer" id="modalLayer" aria-hidden="true">
+    <section class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <header class="modal-header">
+        <h2 class="modal-title" id="modalTitle">请求详情</h2>
+        <button class="modal-close" id="modalCloseBtn" type="button" aria-label="关闭弹窗">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </header>
+      <div class="modal-tools">
+        <input class="modal-input" id="modalSearch" type="search" placeholder="搜索编号、发起人、摘要、负责人" />
+        <select class="modal-select" id="modalStatusFilter" aria-label="状态筛选">
+          <option value="">全部状态</option>
+        </select>
+        <select class="modal-select" id="modalTypeFilter" aria-label="类型筛选">
+          <option value="">全部类型</option>
+        </select>
+      </div>
+      <div class="modal-body">
+        <table class="modal-table" aria-label="分类详情列表">
+          <thead>
+            <tr>
+              <th>编号</th>
+              <th>类型</th>
+              <th>发起人</th>
+              <th>内容摘要</th>
+              <th>AI置信度</th>
+              <th>状态</th>
+              <th>负责人</th>
+              <th>创建时间</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="modalTableBody"></tbody>
+        </table>
+        <div class="empty-state" id="emptyState" hidden>没有匹配的数据</div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    /* =========================
+       Data Mock
+       ========================= */
+    const statusClassMap = {
+      "待处理": "status-pending",
+      "待确认": "status-pending",
+      "待答复": "status-pending",
+      "待补交": "status-pending",
+      "待执行": "status-processing",
+      "处理中": "status-processing",
+      "需人工": "status-risk",
+      "高风险": "status-risk",
+      "已完成": "status-done"
+    };
+
+    const assistantData = {
+      appointment: {
+        label: "待确认预约",
+        cards: [
+          {
+            id: "pendingRequests",
+            icon: "fa-list-check",
+            title: "待处理请求 18 条",
+            subtitle: "超时4条，集中在消防设施操作员报名",
+            action: "处理"
+          },
+          {
+            id: "confirmActions",
+            icon: "fa-shield-halved",
+            title: "待确认动作 14 条",
+            subtitle: "高风险2条，需人工确认后执行",
+            action: "确认"
+          },
+          {
+            id: "todayAppointments",
+            icon: "fa-calendar-check",
+            title: "今日预约待确认 28 条",
+            subtitle: "线下实操18条，直播课10条",
+            action: "查看"
+          }
+        ],
+        records: [
+          {
+            id: "AIQ202607160001",
+            type: "资料补交",
+            initiator: "张丽",
+            summary: "消防设施操作员报名资料缺身份证反面，AI建议发起补交提醒。",
+            confidence: 88,
+            status: "待确认",
+            owner: "王教务",
+            createdAt: "2026-07-16 09:18"
+          },
+          {
+            id: "AIQ202607160002",
+            type: "退款咨询",
+            initiator: "陈浩",
+            summary: "学员咨询未开课退款，语义包含投诉倾向，AI置信度较低，建议转人工。",
+            confidence: 42,
+            status: "需人工",
+            owner: "李主管",
+            createdAt: "2026-07-16 10:06"
+          },
+          {
+            id: "AIQ202607160003",
+            type: "批量审核通过",
+            initiator: "系统",
+            summary: "28条今日预约已完成资料核验，其中线下实操18条、直播理论课10条。",
+            confidence: 91,
+            status: "待执行",
+            owner: "赵教务",
+            createdAt: "2026-07-16 10:31"
+          },
+          {
+            id: "YY202607160028",
+            type: "消防设施操作员线下实操",
+            initiator: "刘敏",
+            summary: "预约 7月18日 上午场，需确认场地和带教老师。",
+            confidence: 86,
+            status: "待确认",
+            owner: "周老师",
+            createdAt: "2026-07-16 11:12"
+          },
+          {
+            id: "YY202607160029",
+            type: "直播理论课",
+            initiator: "黄磊",
+            summary: "直播理论课预约冲突，AI建议改约晚间班。",
+            confidence: 79,
+            status: "待处理",
+            owner: "王教务",
+            createdAt: "2026-07-16 11:45"
+          }
+        ]
+      },
+      qa: {
+        label: "老师答疑",
+        cards: [
+          {
+            id: "studentQuestions",
+            icon: "fa-circle-question",
+            title: "待答疑问题 11 条",
+            subtitle: "报名流程咨询6条，考试难度询问3条",
+            action: "答复"
+          },
+          {
+            id: "aiDrafts",
+            icon: "fa-pen-to-square",
+            title: "AI参考答复 9 条",
+            subtitle: "可直接采纳5条，需老师修订4条",
+            action: "审阅"
+          },
+          {
+            id: "urgentQuestions",
+            icon: "fa-bell",
+            title: "超时未答 3 条",
+            subtitle: "最长等待2小时18分钟，建议优先处理",
+            action: "查看"
+          }
+        ],
+        records: [
+          {
+            id: "QA202607160011",
+            type: "报名流程咨询",
+            initiator: "孙雨",
+            summary: "学员询问消防设施操作员报名资料和审核时长，AI已生成标准流程答复。",
+            confidence: 92,
+            status: "待答复",
+            owner: "陈老师",
+            createdAt: "2026-07-16 08:52"
+          },
+          {
+            id: "QA202607160012",
+            type: "考试难度询问",
+            initiator: "马强",
+            summary: "询问理论考试通过率和备考重点，AI建议附带近三周错题分析。",
+            confidence: 84,
+            status: "待答复",
+            owner: "郑老师",
+            createdAt: "2026-07-16 09:24"
+          },
+          {
+            id: "QA202607160013",
+            type: "课程内容追问",
+            initiator: "郭婷",
+            summary: "追问直播课回放有效期，AI答复需结合班型规则人工确认。",
+            confidence: 67,
+            status: "需人工",
+            owner: "陈老师",
+            createdAt: "2026-07-16 10:17"
+          },
+          {
+            id: "QA202607160014",
+            type: "学习计划",
+            initiator: "周航",
+            summary: "希望生成14天冲刺计划，AI已根据当前科目生成学习安排。",
+            confidence: 89,
+            status: "待确认",
+            owner: "郑老师",
+            createdAt: "2026-07-16 10:58"
+          }
+        ]
+      },
+      material: {
+        label: "资料处理",
+        cards: [
+          {
+            id: "missingMaterials",
+            icon: "fa-id-card",
+            title: "资料缺漏识别 23 条",
+            subtitle: "身份证8条，学历证明6条，照片9条",
+            action: "核验"
+          },
+          {
+            id: "ocrQueue",
+            icon: "fa-file-lines",
+            title: "OCR待复核 16 条",
+            subtitle: "证件边缘裁切4条，姓名不一致2条",
+            action: "复核"
+          },
+          {
+            id: "supplementTasks",
+            icon: "fa-cloud-arrow-up",
+            title: "补交提醒待发送 12 条",
+            subtitle: "建议合并发送，减少重复触达",
+            action: "发送"
+          }
+        ],
+        records: [
+          {
+            id: "MAT202607160021",
+            type: "身份证缺漏",
+            initiator: "张丽",
+            summary: "身份证反面未上传，AI建议发送补交链接并标记报名资料待补齐。",
+            confidence: 88,
+            status: "待补交",
+            owner: "王教务",
+            createdAt: "2026-07-16 09:03"
+          },
+          {
+            id: "MAT202607160022",
+            type: "学历证明异常",
+            initiator: "林杰",
+            summary: "学历证明姓名与报名姓名不一致，需人工核验后决定是否驳回。",
+            confidence: 58,
+            status: "需人工",
+            owner: "赵教务",
+            createdAt: "2026-07-16 09:49"
+          },
+          {
+            id: "MAT202607160023",
+            type: "证件照片模糊",
+            initiator: "何宁",
+            summary: "头像照片亮度过低，AI建议补交白底清晰照片。",
+            confidence: 81,
+            status: "待处理",
+            owner: "王教务",
+            createdAt: "2026-07-16 10:25"
+          },
+          {
+            id: "MAT202607160024",
+            type: "批量审核通过",
+            initiator: "系统",
+            summary: "12份材料识别为完整且规则匹配，等待人工确认批量通过。",
+            confidence: 94,
+            status: "待确认",
+            owner: "李主管",
+            createdAt: "2026-07-16 11:33"
+          }
+        ]
+      },
+      exception: {
+        label: "交付异常",
+        cards: [
+          {
+            id: "classDelay",
+            icon: "fa-triangle-exclamation",
+            title: "未按时开课 5 条",
+            subtitle: "2条超过24小时，建议主管介入",
+            action: "处理"
+          },
+          {
+            id: "complaints",
+            icon: "fa-headset",
+            title: "学员投诉 7 条",
+            subtitle: "服务态度3条，课程安排4条",
+            action: "查看"
+          },
+          {
+            id: "refundDisputes",
+            icon: "fa-scale-balanced",
+            title: "退款纠纷 4 条",
+            subtitle: "低置信度2条，必须转人工复核",
+            action: "转派"
+          }
+        ],
+        records: [
+          {
+            id: "EXP202607160031",
+            type: "未按时开课",
+            initiator: "系统",
+            summary: "消防设施操作员实操班原定今日10:00开课，带教老师尚未签到。",
+            confidence: 90,
+            status: "处理中",
+            owner: "李主管",
+            createdAt: "2026-07-16 10:08"
+          },
+          {
+            id: "EXP202607160032",
+            type: "学员投诉",
+            initiator: "邵琳",
+            summary: "投诉直播课临时改期未提前通知，AI建议补偿一次专项答疑。",
+            confidence: 72,
+            status: "待处理",
+            owner: "赵教务",
+            createdAt: "2026-07-16 10:52"
+          },
+          {
+            id: "EXP202607160033",
+            type: "退款纠纷",
+            initiator: "陈浩",
+            summary: "退款诉求与合同条款存在冲突，AI置信度42%，建议转主管人工处理。",
+            confidence: 42,
+            status: "高风险",
+            owner: "李主管",
+            createdAt: "2026-07-16 11:01"
+          },
+          {
+            id: "EXP202607160034",
+            type: "服务超时",
+            initiator: "系统",
+            summary: "3条答疑超过SLA未处理，建议重新分配到当班老师。",
+            confidence: 86,
+            status: "待确认",
+            owner: "陈老师",
+            createdAt: "2026-07-16 11:26"
+          }
+        ]
+      }
+    };
+
+    const quickReplies = [
+      "根据当前AI请求队列页面，优先建议处理低置信度和高风险请求：退款咨询、退款纠纷应转人工，资料补交可采纳AI建议后发送补交提醒。",
+      "我已结合当前页面统计生成建议：待确认动作中有2条高风险，请先确认负责人和影响对象，再执行批量操作，避免误触发后台流程。",
+      "从当前AI请求队列看，消防设施操作员报名相关请求集中出现，建议按「资料缺漏、预约确认、老师答疑」三类批量处理并保留AI请求留痕。",
+      "当前页面上下文显示今日预约待确认28条，其中线下实操18条。建议先确认场地和带教老师，再统一通知学员。"
+    ];
+
+    const state = {
+      activeTab: "appointment",
+      unread: 3,
+      currentModalRecords: []
+    };
+
+    /* =========================
+       DOM References
+       ========================= */
+    const assistantFab = document.getElementById("assistantFab");
+    const unreadBadge = document.getElementById("unreadBadge");
+    const assistantPanel = document.getElementById("assistantPanel");
+    const closePanelBtn = document.getElementById("closePanelBtn");
+    const assistantTabs = document.getElementById("assistantTabs");
+    const cardStack = document.getElementById("cardStack");
+    const messagesList = document.getElementById("messagesList");
+    const assistantInput = document.getElementById("assistantInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const modalLayer = document.getElementById("modalLayer");
+    const modalTitle = document.getElementById("modalTitle");
+    const modalCloseBtn = document.getElementById("modalCloseBtn");
+    const modalSearch = document.getElementById("modalSearch");
+    const modalStatusFilter = document.getElementById("modalStatusFilter");
+    const modalTypeFilter = document.getElementById("modalTypeFilter");
+    const modalTableBody = document.getElementById("modalTableBody");
+    const emptyState = document.getElementById("emptyState");
+
+    /* =========================
+       Rendering Helpers
+       ========================= */
+
+    /**
+     * Escapes text before inserting it into HTML templates.
+     * @param {string|number} value Text or number that should be safely rendered.
+     * @returns {string} Escaped HTML string.
+     */
+    function escapeHtml(value) {
+      return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    /**
+     * Returns the visual class for an AI confidence value.
+     * @param {number} confidence Confidence percentage.
+     * @returns {string} CSS class name.
+     */
+    function getConfidenceClass(confidence) {
+      if (confidence >= 80) return "confidence-high";
+      if (confidence >= 60) return "confidence-mid";
+      return "confidence-low";
+    }
+
+    /**
+     * Renders the top scenario tabs inside the assistant panel.
+     */
+    function renderTabs() {
+      assistantTabs.innerHTML = Object.entries(assistantData).map(([key, item]) => `
+        <button
+          class="assistant-tab ${key === state.activeTab ? "active" : ""}"
+          type="button"
+          role="tab"
+          aria-selected="${key === state.activeTab}"
+          data-tab="${key}"
+        >
+          ${escapeHtml(item.label)}
+        </button>
+      `).join("");
+    }
+
+    /**
+     * Renders assistant summary cards for the active tab.
+     */
+    function renderCards() {
+      const tabData = assistantData[state.activeTab];
+      cardStack.innerHTML = tabData.cards.map((card) => `
+        <button class="assistant-card" type="button" data-card="${escapeHtml(card.id)}">
+          <span class="assistant-card-icon"><i class="fa-solid ${escapeHtml(card.icon)}"></i></span>
+          <span>
+            <span class="assistant-card-title">${escapeHtml(card.title)}</span>
+            <span class="assistant-card-subtitle">${escapeHtml(card.subtitle)}</span>
+          </span>
+          <span class="assistant-card-action">${escapeHtml(card.action)}</span>
+        </button>
+      `).join("");
+    }
+
+    /**
+     * Applies the active tab and refreshes the card list with a small transition.
+     * @param {string} tabKey Tab key from assistantData.
+     */
+    function switchTab(tabKey) {
+      if (!assistantData[tabKey] || tabKey === state.activeTab) return;
+      state.activeTab = tabKey;
+      renderTabs();
+      cardStack.classList.add("switching");
+      window.setTimeout(() => {
+        renderCards();
+        cardStack.classList.remove("switching");
+      }, 160);
+    }
+
+    /**
+     * Updates the unread badge and pulse state of the floating button.
+     */
+    function updateUnreadBadge() {
+      unreadBadge.textContent = state.unread > 99 ? "99+" : String(state.unread);
+      unreadBadge.hidden = state.unread <= 0;
+      assistantFab.classList.toggle("pulse", state.unread > 0 && !assistantPanel.classList.contains("open"));
+    }
+
+    /* =========================
+       Panel Interactions
+       ========================= */
+
+    /**
+     * Opens the assistant panel and clears unread state.
+     */
+    function openAssistantPanel() {
+      assistantPanel.classList.add("open");
+      assistantFab.classList.add("hidden");
+      state.unread = 0;
+      updateUnreadBadge();
+      window.setTimeout(() => assistantInput.focus(), 220);
+    }
+
+    /**
+     * Closes the assistant panel and reveals the floating button.
+     */
+    function closeAssistantPanel() {
+      assistantPanel.classList.remove("open");
+      assistantFab.classList.remove("hidden");
+      updateUnreadBadge();
+    }
+
+    /* =========================
+       Modal Interactions
+       ========================= */
+
+    /**
+     * Populates modal filter options based on the current record set.
+     * @param {Array<object>} records Records to inspect.
+     */
+    function fillModalFilters(records) {
+      const statuses = [...new Set(records.map((item) => item.status))];
+      const types = [...new Set(records.map((item) => item.type))];
+
+      modalStatusFilter.innerHTML = `<option value="">全部状态</option>${statuses.map((status) => `
+        <option value="${escapeHtml(status)}">${escapeHtml(status)}</option>
+      `).join("")}`;
+
+      modalTypeFilter.innerHTML = `<option value="">全部类型</option>${types.map((type) => `
+        <option value="${escapeHtml(type)}">${escapeHtml(type)}</option>
+      `).join("")}`;
+    }
+
+    /**
+     * Returns the records that match modal search and filter conditions.
+     * @returns {Array<object>} Filtered records.
+     */
+    function getFilteredModalRecords() {
+      const keyword = modalSearch.value.trim().toLowerCase();
+      const status = modalStatusFilter.value;
+      const type = modalTypeFilter.value;
+
+      return state.currentModalRecords.filter((record) => {
+        const searchable = [
+          record.id,
+          record.type,
+          record.initiator,
+          record.summary,
+          record.status,
+          record.owner,
+          record.createdAt
+        ].join(" ").toLowerCase();
+
+        return (!keyword || searchable.includes(keyword))
+          && (!status || record.status === status)
+          && (!type || record.type === type);
+      });
+    }
+
+    /**
+     * Renders rows inside the modal table.
+     */
+    function renderModalTable() {
+      const records = getFilteredModalRecords();
+      emptyState.hidden = records.length > 0;
+      modalTableBody.innerHTML = records.map((record) => `
+        <tr>
+          <td>${escapeHtml(record.id)}</td>
+          <td>${escapeHtml(record.type)}</td>
+          <td>${escapeHtml(record.initiator)}</td>
+          <td class="summary-cell">${escapeHtml(record.summary)}</td>
+          <td><span class="confidence-pill ${getConfidenceClass(record.confidence)}">${escapeHtml(record.confidence)}%</span></td>
+          <td><span class="status-pill ${statusClassMap[record.status] || "status-processing"}">${escapeHtml(record.status)}</span></td>
+          <td>${escapeHtml(record.owner)}</td>
+          <td>${escapeHtml(record.createdAt)}</td>
+          <td>
+            <span class="table-actions">
+              <button class="mini-action" type="button" data-row-action="accept" data-id="${escapeHtml(record.id)}">采纳</button>
+              <button class="mini-action" type="button" data-row-action="transfer" data-id="${escapeHtml(record.id)}">转人工</button>
+              <button class="mini-action danger" type="button" data-row-action="reject" data-id="${escapeHtml(record.id)}">拒绝</button>
+            </span>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    /**
+     * Opens the modal for a clicked card and loads the active tab records.
+     * @param {string} cardId Identifier of the clicked summary card.
+     */
+    function openDetailModal(cardId) {
+      const tabData = assistantData[state.activeTab];
+      const card = tabData.cards.find((item) => item.id === cardId) || tabData.cards[0];
+      state.currentModalRecords = tabData.records;
+      modalTitle.textContent = `${tabData.label} - ${card.title}`;
+      modalSearch.value = "";
+      fillModalFilters(state.currentModalRecords);
+      renderModalTable();
+      modalLayer.classList.add("open");
+      modalLayer.setAttribute("aria-hidden", "false");
+      window.setTimeout(() => modalSearch.focus(), 150);
+    }
+
+    /**
+     * Closes the detail modal.
+     */
+    function closeDetailModal() {
+      modalLayer.classList.remove("open");
+      modalLayer.setAttribute("aria-hidden", "true");
+    }
+
+    /**
+     * Handles row-level actions inside the modal table.
+     * @param {string} action Action code.
+     * @param {string} id Record identifier.
+     */
+    function handleModalRowAction(action, id) {
+      const actionTextMap = {
+        accept: "采纳并执行",
+        transfer: "转人工处理",
+        reject: "拒绝AI建议"
+      };
+      const actionText = actionTextMap[action] || "处理";
+      appendMessage("ai", `已为 ${id} 模拟执行「${actionText}」。实际系统中会生成AI请求队列操作日志，并记录业务对象、处理人和变更摘要。`);
+      closeDetailModal();
+      openAssistantPanel();
+    }
+
+    /* =========================
+       Chat Interactions
+       ========================= */
+
+    /**
+     * Appends a user or AI message to the chat list.
+     * @param {"user"|"ai"} role Message role.
+     * @param {string} content Message content.
+     * @returns {HTMLElement} Created row element.
+     */
+    function appendMessage(role, content) {
+      const row = document.createElement("div");
+      row.className = `message-row ${role}`;
+      const bubble = document.createElement("div");
+      bubble.className = "message-bubble";
+      bubble.textContent = content;
+      row.appendChild(bubble);
+      messagesList.appendChild(row);
+      messagesList.scrollTop = messagesList.scrollHeight;
+      return row;
+    }
+
+    /**
+     * Appends an animated thinking placeholder.
+     * @returns {HTMLElement} Created placeholder row.
+     */
+    function appendThinkingMessage() {
+      const row = document.createElement("div");
+      row.className = "message-row ai";
+      row.innerHTML = `
+        <div class="message-bubble">
+          正在思考
+          <span class="thinking" aria-label="正在思考">
+            <span></span><span></span><span></span>
+          </span>
+        </div>
+      `;
+      messagesList.appendChild(row);
+      messagesList.scrollTop = messagesList.scrollHeight;
+      return row;
+    }
+
+    /**
+     * Builds a contextual simulated AI reply based on user input and active tab.
+     * @param {string} userText Latest user input.
+     * @returns {string} AI reply text.
+     */
+    function buildAiReply(userText) {
+      const lowerText = userText.toLowerCase();
+      const tabLabel = assistantData[state.activeTab].label;
+
+      if (userText.includes("低置信") || lowerText.includes("risk")) {
+        return "根据当前AI请求队列页面，低置信度请求建议全部转人工复核。退款咨询42%和退款纠纷42%不要自动执行，可以先补充合同、课程状态和沟通记录后再处理。";
+      }
+
+      if (userText.includes("预约") || userText.includes("约课")) {
+        return "根据当前AI请求队列页面，今日预约待确认28条：线下实操18条、直播课10条。建议先确认线下实操的场地和带教老师，再批量通知学员。";
+      }
+
+      if (userText.includes("资料") || userText.includes("身份证") || userText.includes("学历")) {
+        return "根据当前AI请求队列页面，资料处理优先看身份证反面缺失、学历证明姓名不一致和证件照片模糊。高置信度可发送补交提醒，姓名不一致应转人工核验。";
+      }
+
+      if (userText.includes("答疑") || userText.includes("老师")) {
+        return "根据当前AI请求队列页面，老师答疑里报名流程咨询和考试难度询问最多。可先采纳标准流程答复，再让老师补充个性化备考建议。";
+      }
+
+      const randomReply = quickReplies[Math.floor(Math.random() * quickReplies.length)];
+      return `${randomReply} 你当前停留在「${tabLabel}」标签，我可以继续展开对应明细。`;
+    }
+
+    /**
+     * Sends the current input and schedules a simulated AI response.
+     */
+    function sendMessage() {
+      const text = assistantInput.value.trim();
+      if (!text) return;
+
+      appendMessage("user", text);
+      assistantInput.value = "";
+      const thinkingRow = appendThinkingMessage();
+      const delay = 1000 + Math.floor(Math.random() * 900);
+
+      window.setTimeout(() => {
+        thinkingRow.remove();
+        appendMessage("ai", buildAiReply(text));
+      }, delay);
+    }
+
+    /* =========================
+       Event Binding
+       ========================= */
+
+    /**
+     * Wires all interactive controls for the standalone demo.
+     */
+    function bindEvents() {
+      assistantFab.addEventListener("click", openAssistantPanel);
+      closePanelBtn.addEventListener("click", closeAssistantPanel);
+      sendBtn.addEventListener("click", sendMessage);
+
+      assistantInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          sendMessage();
+        }
+      });
+
+      assistantTabs.addEventListener("click", (event) => {
+        const tabButton = event.target.closest("[data-tab]");
+        if (!tabButton) return;
+        switchTab(tabButton.dataset.tab);
+      });
+
+      cardStack.addEventListener("click", (event) => {
+        const cardButton = event.target.closest("[data-card]");
+        if (!cardButton) return;
+        openDetailModal(cardButton.dataset.card);
+      });
+
+      modalCloseBtn.addEventListener("click", closeDetailModal);
+      modalLayer.addEventListener("click", (event) => {
+        if (event.target === modalLayer) {
+          closeDetailModal();
+        }
+      });
+
+      modalSearch.addEventListener("input", renderModalTable);
+      modalStatusFilter.addEventListener("change", renderModalTable);
+      modalTypeFilter.addEventListener("change", renderModalTable);
+
+      modalTableBody.addEventListener("click", (event) => {
+        const actionButton = event.target.closest("[data-row-action]");
+        if (!actionButton) return;
+        handleModalRowAction(actionButton.dataset.rowAction, actionButton.dataset.id);
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && modalLayer.classList.contains("open")) {
+          closeDetailModal();
+        }
+      });
+    }
+
+    /**
+     * Initializes the assistant demo after the DOM is ready.
+     */
+    function initApp() {
+      renderTabs();
+      renderCards();
+      updateUnreadBadge();
+      bindEvents();
+    }
+
+    initApp();
+  </script>
+</body>
+</html>

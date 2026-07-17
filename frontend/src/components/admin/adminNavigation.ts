@@ -1,6 +1,9 @@
+import { SlidersHorizontal, type LucideIcon } from "lucide-react";
+
 export type NavigationItem = {
   label: string;
   icon?: string;
+  lucideIcon?: LucideIcon;
   badge?: string;
   disabled?: boolean;
   permission?: string;
@@ -322,11 +325,50 @@ export const navigationSections: NavigationSection[] = [
     ],
   },
   {
+    title: "AI 助理",
+    items: [
+      {
+        label: "意图与知识配置",
+        lucideIcon: SlidersHorizontal,
+        path: "/ai-assistant/config",
+        permission: "ai-assistant:config:menu",
+      },
+      {
+        label: "待确认动作",
+        icon: "bi-check2-square",
+        path: "/ai/action-pending",
+        badge: "14",
+        permission: "ai:action-pending:menu",
+      },
+      {
+        label: "AI请求队列",
+        icon: "bi-robot",
+        path: "/ai-assistant/request-queue",
+        permission: "ai-assistant:request-queue:menu",
+        badge: "18",
+      },
+    ],
+  },
+  {
     title: "运营管理",
     items: [
-      { label: "活动管理", icon: "bi-megaphone", disabled: true },
-      { label: "优惠券", icon: "bi-ticket-perforated", disabled: true },
-      { label: "消息通知", icon: "bi-bell", disabled: true },
+      {
+        label: "活动管理",
+        icon: "bi-megaphone",
+        path: "/operations/activities",
+      },
+      {
+        label: "优惠券",
+        icon: "bi-ticket-perforated",
+        path: "/operation/coupons",
+        permission: "operation:coupon:menu",
+      },
+      {
+        label: "消息通知",
+        icon: "bi-bell",
+        path: "/operation/notifications",
+        permission: "operation:notification:menu",
+      },
     ],
   },
   {

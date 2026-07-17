@@ -1,0 +1,81 @@
+.ai-action-pending-tabs {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  overflow-x: auto;
+  border-radius: 8px 8px 0 0;
+  background: #fff;
+  padding: 0 18px;
+  gap: 18px;
+}
+
+.ai-action-pending-tab {
+  position: relative;
+  display: inline-flex;
+  height: 48px;
+  align-items: center;
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: #64748b;
+  font-size: 14px;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.ai-action-pending-tab.active {
+  color: #2563eb;
+  font-weight: 600;
+}
+
+.ai-action-pending-tab.active::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: #3b82f6;
+  content: "";
+}
+
+.ai-action-pending-count {
+  min-width: 24px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  padding: 3px 8px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.ai-action-pending-count.warning {
+  background: #fef3c7;
+  color: #d97706;
+}
+
+.ai-action-pending-count.info {
+  background: #dbeafe;
+  color: #2563eb;
+}
+
+.ai-action-pending-count.danger {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.prototype-ant-table .ant-table-tbody > tr.ai-action-risk-row > td {
+  background: #fff1f2;
+}
+
+.prototype-ant-table .ant-table-tbody > tr.ai-action-risk-row:hover > td,
+.prototype-ant-table .ant-table-tbody > tr.ai-action-risk-row > td.ant-table-cell-row-hover {
+  background: #ffe4e6 !important;
+}
+
+@media (max-width: 768px) {
+  .ai-action-pending-tabs {
+    padding-inline: 12px;
+    gap: 14px;
+  }
+}

@@ -7,6 +7,9 @@ import useAuth from "@/components/auth/useAuth";
 import AdminLayout from "@/layouts/AdminLayout";
 
 const LoginPage = lazy(() => import("@/pages/auth/LoginPage"));
+const AiAssistantConfigPage = lazy(
+  () => import("@/pages/aiAssistant/AiAssistantConfigPage")
+);
 const AiPhoneDevicePage = lazy(
   () => import("@/pages/aiPhone/AiPhoneDevicePage")
 );
@@ -33,6 +36,12 @@ const AiPhoneCustomerTagPage = lazy(
 );
 const AiPhoneMessagePage = lazy(
   () => import("@/pages/aiPhone/AiMessageManagementPage")
+);
+const ActionPendingPage = lazy(
+  () => import("@/pages/ai/ActionPendingPage")
+);
+const AiAssistantRequestQueuePage = lazy(
+  () => import("@/pages/aiAssistant/RequestQueuePage")
 );
 const ForbiddenPage = lazy(() => import("@/pages/exception/ForbiddenPage"));
 const NotFoundPage = lazy(() => import("@/pages/exception/NotFoundPage"));
@@ -187,6 +196,15 @@ const SupplierExpenseApplicationPage = lazy(
 const NotificationListPage = lazy(
   () => import("@/pages/notifications/NotificationListPage")
 );
+const ActivityManagementPage = lazy(
+  () => import("@/pages/operations/ActivityManagementPage")
+);
+const CouponManagementPage = lazy(
+  () => import("@/pages/operation/CouponManagementPage")
+);
+const OperationNotificationPage = lazy(
+  () => import("@/pages/operation/OperationNotificationPage")
+);
 const OperationLogPage = lazy(
   () => import("@/pages/system/OperationLogPage")
 );
@@ -211,7 +229,7 @@ const SystemSupplierDetailPage = lazy(
 
 const pageLoadingFallback = (
   <div className="flex min-h-[240px] items-center justify-center text-slate-500">
-    <Spin tip="页面加载中" />
+    <Spin description="页面加载中" />
   </div>
 );
 
@@ -275,6 +293,10 @@ function AppRouter() {
             {
               path: "dashboard",
               element: renderPage(<DashboardPage />),
+            },
+            {
+              path: "ai-assistant/config",
+              element: renderPage(<AiAssistantConfigPage />),
             },
             {
               path: "profile",
@@ -485,12 +507,32 @@ function AppRouter() {
               element: renderPage(<AiPhoneMessagePage mode="visits" />),
             },
             {
+              path: "ai/action-pending",
+              element: renderPage(<ActionPendingPage />),
+            },
+            {
+              path: "ai-assistant/request-queue",
+              element: renderPage(<AiAssistantRequestQueuePage />),
+            },
+            {
               path: "settings",
               element: renderPage(<SystemSettingsPage />),
             },
             {
               path: "notifications",
               element: renderPage(<NotificationListPage />),
+            },
+            {
+              path: "operations/activities",
+              element: renderPage(<ActivityManagementPage />),
+            },
+            {
+              path: "operation/coupons",
+              element: renderPage(<CouponManagementPage />),
+            },
+            {
+              path: "operation/notifications",
+              element: renderPage(<OperationNotificationPage />),
             },
             {
               path: "system/operation-logs",

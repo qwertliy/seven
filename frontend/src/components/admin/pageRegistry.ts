@@ -6,6 +6,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/dashboard": {
     title: "数据看板",
   },
+  "/ai-assistant/config": {
+    title: "AI 意图与知识配置",
+  },
   "/profile": {
     title: "个人中心",
   },
@@ -117,6 +120,12 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/ai-phone/customer-tags": {
     title: "标签管理",
   },
+  "/ai/action-pending": {
+    title: "待确认动作",
+  },
+  "/ai-assistant/request-queue": {
+    title: "AI请求队列",
+  },
   "/settings": {
     title: "系统设置",
   },
@@ -155,6 +164,15 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   },
   "/notifications": {
     title: "通知中心",
+  },
+  "/operations/activities": {
+    title: "活动管理",
+  },
+  "/operation/coupons": {
+    title: "优惠券管理",
+  },
+  "/operation/notifications": {
+    title: "消息通知",
   },
   "/approval/definitions": {
     title: "审批定义",

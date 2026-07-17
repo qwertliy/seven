@@ -7,7 +7,9 @@ type PathPermissionRule = {
 };
 
 const knownAdminPathPrefixes = [
+  "/ai-assistant",
   "/approval",
+  "/ai",
   "/auth",
   "/ai-phone",
   "/crm",
@@ -15,12 +17,15 @@ const knownAdminPathPrefixes = [
   "/finance",
   "/invoices",
   "/notifications",
+  "/operations",
+  "/operation",
   "/settings",
   "/system",
 ];
 
 const pathPermissionRules: PathPermissionRule[] = [
   { path: "/dashboard", permission: "dashboard:view" },
+  { path: "/ai-assistant/config", permission: "ai-assistant:config:menu" },
   { path: "/crm/leads", permission: "crm:c-lead:list" },
   { path: "/crm/lead-pool", permission: "crm:c-lead:pool" },
   { path: "/crm/lead-assignments", permission: "crm:c-lead:assign-manage" },
@@ -57,6 +62,8 @@ const pathPermissionRules: PathPermissionRule[] = [
     permission: "ai-phone:message:wechat-call:list",
   },
   { path: "/ai-phone/messages/visits", permission: "ai-phone:message:visit:list" },
+  { path: "/ai/action-pending", permission: "ai:action-pending:menu" },
+  { path: "/ai-assistant/request-queue", permission: "ai-assistant:request-queue:menu" },
   { path: "/system/operation-logs", permission: "system:operation-log" },
   { path: "/system/scheduled-jobs", permission: "system:scheduled-job" },
   { path: "/system/order-channels", permission: "system:order-channel:menu" },
@@ -90,6 +97,12 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/finance/invoice-applications", permission: "finance:invoice-application:view" },
   { path: "/invoices/my-invoices", anyOf: [] },
   { path: "/notifications", permission: "notification:view" },
+  { path: "/operations/activities", anyOf: [] },
+  { path: "/operation/coupons", permission: "operation:coupon:menu" },
+  {
+    path: "/operation/notifications",
+    permission: "operation:notification:view",
+  },
   { path: "/approval/definitions", permission: "approval:definition" },
   { path: "/approval/instances", permission: "approval:instance:view" },
   { path: "/approval/todo", permission: "approval:todo" },
@@ -145,6 +158,11 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/education/exam-scores", permission: "education:exam-score:menu" },
 ];
 
+/** 判断当前用户是否为超级管理员角色。 */
+function isSuperAdmin(user: AuthUser | null) {
+  return user?.roleCodes.includes("SUPER_ADMIN") ?? false;
+}
+
 function matchesPath(normalizedPath: string, rulePath: string) {
   return normalizedPath === rulePath || normalizedPath.startsWith(`${rulePath}/`);
 }
@@ -158,6 +176,10 @@ function isKnownAdminPath(normalizedPath: string) {
 /** 判断当前用户是否拥有指定权限码。 */
 export function hasPermission(user: AuthUser | null, permissionCode: string) {
   if (!permissionCode) {
+    return true;
+  }
+
+  if (isSuperAdmin(user)) {
     return true;
   }
 
@@ -182,6 +204,10 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
 
   if (!user) {
     return false;
+  }
+
+  if (isSuperAdmin(user)) {
+    return true;
   }
 
   if (normalizedPath === "/403") {

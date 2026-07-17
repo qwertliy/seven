@@ -29,8 +29,21 @@ function hasActiveChild(item: NavigationItem, pathname: string) {
 function findChildrenTooltip(item: NavigationItem) {
   return item.children
     ?.filter((child) => child.label)
-    .map((child) => child.label)
+    .map((child) => resolveNavigationLabel(child.label, child.path))
     .join(" / ");
+}
+
+function resolveNavigationLabel(label: string, path?: string) {
+  if (label === "霓中心" || label === "审批中心") {
+    return "审批中心";
+  }
+  if (label === "我的安东尼" || path === "/approval/instances") {
+    return "我的审批";
+  }
+  if (label === "定义" || path === "/approval/definitions") {
+    return "审批定义";
+  }
+  return label;
 }
 
 function resolveItemBadge(
@@ -102,6 +115,21 @@ function filterNavigationItem(
   return canAccessPath(user, item.path) ? item : null;
 }
 
+const fixedApprovalMenuLabels = new Set(["审批中心", "审批定义", "我的审批"]);
+
+function lockedMenuLabel(label: string, className: string) {
+  const shouldLockLabel = fixedApprovalMenuLabels.has(label);
+
+  return (
+    <span
+      className={`${className}${shouldLockLabel ? " notranslate" : ""}`}
+      translate={shouldLockLabel ? "no" : undefined}
+    >
+      {label}
+    </span>
+  );
+}
+
 function AdminSidebar({
   expandedMenus,
   isSidebarCollapsed,
@@ -125,7 +153,8 @@ function AdminSidebar({
 
   return (
     <aside
-      className={`prototype-sidebar ${isMobileSidebarOpen ? "mobile-open" : ""}`}
+      className={`prototype-sidebar notranslate ${isMobileSidebarOpen ? "mobile-open" : ""}`}
+      translate="no"
     >
       <div className="prototype-sidebar-header">
         <div>
@@ -147,16 +176,22 @@ function AdminSidebar({
       </div>
 
       <div className="prototype-sidebar-scroll">
-        {visibleSections.map((section) => (
-          <nav key={section.title} className="prototype-nav-section">
-            <div className="prototype-nav-section-title">{section.title}</div>
-            {section.items.map((item) => {
+        {visibleSections.map((section) => {
+          const sectionTitle = resolveNavigationLabel(section.title);
+          return (
+            <nav key={section.title} className="prototype-nav-section notranslate" translate="no">
+              <div className="prototype-nav-section-title notranslate" translate="no">
+                {lockedMenuLabel(sectionTitle, "")}
+              </div>
+              {section.items.map((item) => {
+                const itemLabel = resolveNavigationLabel(item.label, item.path);
               const menuKey = `${section.title}-${item.label}`;
               const isExpanded = expandedMenus[menuKey];
               const isActive =
                 item.path === pathname || hasActiveChild(item, pathname);
               const itemBadge = resolveItemBadge(item, todoBadgeCount, badgeCountsByPath);
-              const tooltip = isSidebarCollapsed ? item.label : undefined;
+              const LucideIcon = item.lucideIcon;
+              const tooltip = isSidebarCollapsed ? itemLabel : undefined;
               const childrenTooltip = isSidebarCollapsed
                 ? findChildrenTooltip(item)
                 : undefined;
@@ -171,16 +206,15 @@ function AdminSidebar({
                   >
                     <button
                       type="button"
-                      className={`prototype-nav-item has-submenu ${isExpanded ? "expanded" : ""} ${isActive ? "active" : ""}`}
+                      className={`prototype-nav-item has-submenu notranslate ${isExpanded ? "expanded" : ""} ${isActive ? "active" : ""}`}
                       onClick={() => onToggleMenu(section.title, item.label)}
                       aria-expanded={isExpanded}
                       title={tooltip}
+                      translate="no"
                     >
                       <span className="prototype-nav-item-main">
-                        {item.icon ? <i className={`bi ${item.icon}`} /> : null}
-                        <span className="prototype-nav-item-label">
-                          {item.label}
-                        </span>
+                        {LucideIcon ? <LucideIcon size={17} /> : item.icon ? <i className={`bi ${item.icon}`} /> : null}
+                        {lockedMenuLabel(itemLabel, "prototype-nav-item-label")}
                       </span>
                       {itemBadge ? (
                         <span className="prototype-badge">{itemBadge}</span>
@@ -190,6 +224,7 @@ function AdminSidebar({
                       className={`prototype-submenu ${isExpanded ? "open" : ""}`}
                     >
                       {item.children.map((child) => {
+                        const childLabel = resolveNavigationLabel(child.label, child.path);
                         const childActive = child.path === pathname;
                         const childClassName = `prototype-nav-item prototype-submenu-item ${childActive ? "active" : ""} ${child.disabled ? "disabled" : ""}`;
                         const childBadge = resolveItemBadge(child, todoBadgeCount, badgeCountsByPath);
@@ -199,13 +234,12 @@ function AdminSidebar({
                             <button
                               key={`${menuKey}-${child.label}`}
                               type="button"
-                              className={childClassName}
+                              className={`${childClassName} notranslate`}
+                              translate="no"
                             >
                               <span className="prototype-nav-item-main">
                                 <span className="prototype-submenu-dot" />
-                                <span className="prototype-nav-item-label">
-                                  {child.label}
-                                </span>
+                                {lockedMenuLabel(childLabel, "prototype-nav-item-label")}
                               </span>
                               {childBadge ? (
                                 <span className="prototype-badge">{childBadge}</span>
@@ -218,14 +252,13 @@ function AdminSidebar({
                           <Link
                             key={`${menuKey}-${child.label}`}
                             to={child.path}
-                            className={childClassName}
+                            className={`${childClassName} notranslate`}
                             onClick={onNavigate}
+                            translate="no"
                           >
                             <span className="prototype-nav-item-main">
                               <span className="prototype-submenu-dot" />
-                              <span className="prototype-nav-item-label">
-                                {child.label}
-                              </span>
+                              {lockedMenuLabel(childLabel, "prototype-nav-item-label")}
                             </span>
                             {childBadge ? (
                               <span className="prototype-badge">{childBadge}</span>
@@ -249,14 +282,13 @@ function AdminSidebar({
                   >
                     <button
                       type="button"
-                      className={itemClassName}
+                      className={`${itemClassName} notranslate`}
                       title={tooltip}
+                      translate="no"
                     >
                       <span className="prototype-nav-item-main">
-                        {item.icon ? <i className={`bi ${item.icon}`} /> : null}
-                        <span className="prototype-nav-item-label">
-                          {item.label}
-                        </span>
+                        {LucideIcon ? <LucideIcon size={17} /> : item.icon ? <i className={`bi ${item.icon}`} /> : null}
+                        {lockedMenuLabel(itemLabel, "prototype-nav-item-label")}
                       </span>
                       {itemBadge ? (
                         <span className="prototype-badge">{itemBadge}</span>
@@ -274,15 +306,14 @@ function AdminSidebar({
                 >
                   <Link
                     to={item.path}
-                    className={itemClassName}
+                    className={`${itemClassName} notranslate`}
                     onClick={onNavigate}
                     title={tooltip}
+                    translate="no"
                   >
                     <span className="prototype-nav-item-main">
-                      {item.icon ? <i className={`bi ${item.icon}`} /> : null}
-                      <span className="prototype-nav-item-label">
-                        {item.label}
-                      </span>
+                      {LucideIcon ? <LucideIcon size={17} /> : item.icon ? <i className={`bi ${item.icon}`} /> : null}
+                      {lockedMenuLabel(itemLabel, "prototype-nav-item-label")}
                     </span>
                     {itemBadge ? (
                       <span className="prototype-badge">{itemBadge}</span>
@@ -291,8 +322,9 @@ function AdminSidebar({
                 </div>
               );
             })}
-          </nav>
-        ))}
+            </nav>
+          );
+        })}
       </div>
     </aside>
   );

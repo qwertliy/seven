@@ -49,7 +49,7 @@ function dateValue(value: MaterialValue) {
 
 function optionText(options: FieldOption[], value: MaterialValue) {
   const rawValue = stringValue(value);
-  return options.find((item) => item.value === rawValue)?.label || "";
+  return options.find((item) => item.value === rawValue || item.label === rawValue)?.label || "";
 }
 
 function addressText(value: MaterialValue) {
@@ -61,7 +61,8 @@ function toSelectedValues(value: MaterialValue) {
 }
 
 function selectIndex(options: FieldOption[], value: MaterialValue) {
-  const index = options.findIndex((item) => item.value === stringValue(value));
+  const rawValue = stringValue(value);
+  const index = options.findIndex((item) => item.value === rawValue || item.label === rawValue);
   return index >= 0 ? index : 0;
 }
 
@@ -107,7 +108,7 @@ function OptionSelector({ multiple = false, options, value, disabled, onChange }
   return (
     <View className={`material-choice-list ${multiple ? "multiple" : "single"} ${disabled ? "disabled" : ""}`}>
       {options.map((option) => {
-        const checked = multiple ? selectedValues.includes(option.value) : currentValue === option.value;
+        const checked = multiple ? selectedValues.includes(option.value) : currentValue === option.value || currentValue === option.label;
         return (
           <View
             key={option.value}
@@ -115,7 +116,7 @@ function OptionSelector({ multiple = false, options, value, disabled, onChange }
             onClick={() => {
               if (disabled) return;
               if (!multiple) {
-                onChange(option.value);
+                onChange(option.label);
                 return;
               }
               onChange(checked ? selectedValues.filter((item) => item !== option.value) : [...selectedValues, option.value]);

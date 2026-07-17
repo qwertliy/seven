@@ -26,9 +26,24 @@ function normalizeInitialValue(field: MaterialField, item?: MaterialSubmissionIt
   return item.valueText ?? item.valueJson as MaterialValue ?? null;
 }
 
+function optionLabelValue(field: MaterialField, value: MaterialValue): string | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const rawValue = String(value).trim();
+  if (!rawValue) return null;
+  const option = (field.options || []).find((item) => {
+    const label = String(item.label || "").trim();
+    const optionValue = String(item.value || item.label || "").trim();
+    return rawValue === label || rawValue === optionValue;
+  });
+  return option ? String(option.label || "").trim() || rawValue : rawValue;
+}
+
 function normalizeSubmissionValue(field: MaterialField, value: MaterialValue): MaterialSubmissionItem {
   if (field.fieldType === "FILE" || field.fieldType === "IMAGE") {
     return { fieldId: field.fieldId, fileItems: Array.isArray(value) ? value as MaterialSubmissionItem["fileItems"] : [] };
+  }
+  if (field.fieldType === "SELECT" || field.fieldType === "RADIO") {
+    return { fieldId: field.fieldId, valueText: optionLabelValue(field, value) || undefined };
   }
   if (field.fieldType === "CHECKBOX") {
     return { fieldId: field.fieldId, valueJson: Array.isArray(value) ? value : [] };

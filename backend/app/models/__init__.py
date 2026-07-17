@@ -27,6 +27,7 @@ from app.models.ai_phone import (
     AiPhoneWechatCallRecord,
     AiPhoneVisitRecord,
 )
+from app.models.ai_assistant import AiActionWhitelist, AiIntentConfig, AiKnowledgeSource
 from app.models.auth import (
     DataPermissionRule,
     SystemConfig,
@@ -107,6 +108,8 @@ from app.models.business import (
     LeadAssignmentRecord,
     Notification,
     NotificationDeliveryLog,
+    OperationCoupon,
+    OperationNotification,
     Opportunity,
     OpportunityBidding,
     OpportunityContact,
@@ -208,6 +211,9 @@ __all__ = [
     "AiPhoneSmsRecord",
     "AiPhoneVisitRecord",
     "AiPhoneWechatCallRecord",
+    "AiActionWhitelist",
+    "AiIntentConfig",
+    "AiKnowledgeSource",
     "Certificate",
     "BiddingLibrary",
     "CContract",
@@ -287,6 +293,8 @@ __all__ = [
     "LeadAssignmentRecord",
     "Notification",
     "NotificationDeliveryLog",
+    "OperationCoupon",
+    "OperationNotification",
     "Opportunity",
     "OpportunityBidding",
     "OpportunityContact",

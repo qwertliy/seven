@@ -125,7 +125,7 @@ function Select<
       showSearch={resolvedShowSearch}
       filterOption={resolvedFilterOption}
       searchValue={searchValueControlled ? searchValue : internalSearchValue}
-      onSearch={handleSearch}
+      onSearch={resolvedShowSearch ? handleSearch : undefined}
       onChange={handleChange}
       onSelect={handleSelect}
       onOpenChange={handleOpenChange}
