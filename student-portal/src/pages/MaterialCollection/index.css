@@ -443,17 +443,81 @@
   align-items: flex-start;
 }
 
-.material-history-ver {
-  width: 38px;
-  height: 34px;
-  flex: 0 0 38px;
+.material-history-item.current {
+  border-radius: 12px;
+  background: #f8fafc;
+  padding: 10px;
+}
+
+.material-history-item + .material-history-item {
+  margin-top: 10px;
+}
+
+.material-history-list {
+  display: block;
+}
+
+.material-history-mark {
+  flex: 0 0 auto;
   margin-right: 10px;
-  border-radius: 8px;
+  text-align: center;
+}
+
+.material-history-current {
+  display: block;
+  width: 48px;
+  height: 18px;
+  margin-bottom: 4px;
+  border-radius: 999px;
+  background: #eef4ff;
+  color: #4b7ef5;
+  font-size: 10px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.material-history-current.pending {
+  background: #fff3e0;
+  color: #b45309;
+}
+
+.material-history-current.approved {
+  background: #e8f7ee;
+  color: #16a34a;
+}
+
+.material-history-current.rejected {
+  background: #fff1f0;
+  color: #b42318;
+}
+
+.material-history-ver {
+  min-width: 48px;
+  height: 28px;
+  flex: 0 0 auto;
+  border-radius: 999px;
   background: #f2f3f5;
   color: #8b94a3;
   font-size: 11px;
-  line-height: 34px;
+  line-height: 28px;
   text-align: center;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.material-history-ver.pending {
+  background: #fff3e0;
+  color: #b45309;
+}
+
+.material-history-ver.approved {
+  background: #e8f7ee;
+  color: #16a34a;
+}
+
+.material-history-ver.rejected {
+  background: #fff1f0;
+  color: #b42318;
 }
 
 .material-history-body {
@@ -461,12 +525,28 @@
   min-width: 0;
 }
 
+.material-history-title-row {
+  display: flex;
+  align-items: flex-start;
+}
+
 .material-history-status {
   display: block;
+  flex: 1;
+  min-width: 0;
   color: #1f2430;
   font-size: 13px;
   line-height: 1.4;
   font-weight: 700;
+}
+
+.material-history-time {
+  display: block;
+  flex: 0 0 auto;
+  margin-left: 8px;
+  color: #a8b0b8;
+  font-size: 10px;
+  line-height: 1.5;
 }
 
 .material-history-desc {
@@ -475,6 +555,12 @@
   color: #8b94a3;
   font-size: 11px;
   line-height: 1.55;
+}
+
+.material-history-empty {
+  border-radius: 10px;
+  background: #f8fafc;
+  padding: 10px 12px;
 }
 
 .material-detail-footer {

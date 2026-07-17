@@ -147,6 +147,27 @@ class StudentMaterialSubmission(AuditMixin, Base):
     remark: Mapped[str | None] = mapped_column(Text)
 
 
+class StudentMaterialFlowRecord(AuditMixin, Base):
+    __tablename__ = "student_material_flow_records"
+
+    order_id: Mapped[int] = mapped_column(ForeignKey("c_orders.id"), nullable=False, index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), nullable=False, index=True)
+    field_id: Mapped[int | None] = mapped_column(ForeignKey("student_material_fields.id"), index=True)
+    field_code: Mapped[str | None] = mapped_column(String(64), index=True)
+    field_name: Mapped[str | None] = mapped_column(String(100))
+    action_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    from_status: Mapped[str | None] = mapped_column(String(32))
+    to_status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    issue_reason: Mapped[str | None] = mapped_column(String(500))
+    operator_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    operator_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    operator_name: Mapped[str | None] = mapped_column(String(100))
+    payload: Mapped[dict | None] = mapped_column(JSON)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    remark: Mapped[str | None] = mapped_column(Text)
+
+
 class EducationExamArrangement(AuditMixin, Base):
     __tablename__ = "education_exam_arrangements"
 

@@ -24,7 +24,7 @@ from app.schemas.student_portal import (
     StudentIdCardOcrRequest,
     StudentMaterialSaveRequest,
 )
-from app.services.education_lifecycle import get_material_submissions, save_material_submissions
+from app.services.education_lifecycle import add_material_flow_record, get_material_submissions, save_material_submissions
 from app.services.storage import create_private_access_url, create_upload_credential
 from app.services.students import EFFECTIVE_ORDER_STATUSES, serialize_student_order_preview
 from app.services.students import _file_asset_payload, _normalize_json, _normalize_text
@@ -504,10 +504,23 @@ def _assert_student_id_card_file_access(student: Student, key: str) -> bool:
     return _student_file_has_key(student.id_card_front_file, key) or _student_file_has_key(student.id_card_back_file, key)
 
 
-def save_student_basic_profile(db: Session, student: Student, payload: StudentBasicProfileRequest) -> dict[str, Any]:
+def _profile_material_sections(update_fields: set[str]) -> list[tuple[str, str]]:
+    """Return profile-backed material sections touched by one save request."""
+    sections: list[tuple[str, str]] = []
+    if update_fields & {"nation", "household_region", "id_card_address", "id_card_valid_period", "id_card_front_file", "id_card_back_file"}:
+        sections.append(("identity", "身份证件认证"))
+    if update_fields & {"school_name", "graduation_date", "education_certificate_file"}:
+        sections.append(("education", "学历证明"))
+    if "candidate_photo_file" in update_fields:
+        sections.append(("candidate_photo", "二寸白底证件照"))
+    return sections
+
+
+def save_student_basic_profile(db: Session, student: Student, payload: StudentBasicProfileRequest, order_id: int | None = None) -> dict[str, Any]:
     """Save current student's basic identity profile."""
     before = serialize_student_basic_profile(student)
     update_fields = payload.model_fields_set
+    material_order = _student_order_for_materials(db, student, order_id)
     if "avatar" in update_fields:
         student.avatar = _normalize_text(payload.avatar)
     if "student_name" in update_fields:
@@ -548,6 +561,22 @@ def save_student_basic_profile(db: Session, student: Student, payload: StudentBa
             student.education_certificate_ocr_status = "SUCCESS"
     if "candidate_photo_file" in update_fields:
         student.candidate_photo_file = _file_asset_payload(payload.candidate_photo_file)
+    for field_code, field_name in _profile_material_sections(update_fields):
+        if material_order:
+            add_material_flow_record(
+                db,
+                order_id=material_order.id,
+                student_id=student.id,
+                field_code=field_code,
+                field_name=field_name,
+                action_type="SUBMITTED",
+                from_status=None,
+                to_status="PENDING",
+                operator_type="STUDENT",
+                operator_id=student.id,
+                operator_name=student.student_name,
+                payload={"profileFields": sorted(update_fields)},
+            )
     student.updated_by = student.id
     db.add(student)
     db.commit()

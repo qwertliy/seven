@@ -46,11 +46,12 @@ def get_basic_profile_route(
 )
 def save_basic_profile_route(
     payload: StudentBasicProfileRequest,
+    order_id: int | None = Query(default=None, alias="orderId"),
     db: Session = Depends(db_dependency),
     current_student: Student = Depends(get_current_student),
 ):
     """Save current student's basic identity profile."""
-    return success_response(save_student_basic_profile(db, current_student, payload), get_request_id())
+    return success_response(save_student_basic_profile(db, current_student, payload, order_id), get_request_id())
 
 
 @router.post("/id-card-ocr")

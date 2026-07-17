@@ -13,7 +13,7 @@ import StudentPageHeader from "@/components/StudentPageHeader";
 import StudentTabBar from "@/components/StudentTabBar";
 import Toast from "@/components/Toast";
 import { fetchBasicProfile, fetchMaterialContext, saveBasicProfile, saveMaterialContext, type StudentBasicProfile } from "@/api/profile";
-import type { FileAsset, MaterialContext, MaterialField, MaterialSubmissionItem, MaterialValue, MaterialValues } from "@/types/material";
+import type { FileAsset, MaterialContext, MaterialField, MaterialFlowRecord, MaterialSubmissionItem, MaterialValue, MaterialValues } from "@/types/material";
 import {
   ROUTES,
   STUDENT_PORTAL_SELECTED_ORDER_ID_KEY,
@@ -32,6 +32,13 @@ type MaterialListItem = {
   field?: MaterialField;
   fields?: MaterialField[];
   kind: "identity" | "education" | "candidatePhoto" | "registrationForm";
+};
+
+type MaterialFlowDisplayRecord = MaterialFlowRecord & {
+  fieldCount?: number;
+  fieldNames?: string[];
+  issueReasons?: string[];
+  displayTitle?: string;
 };
 
 function hasMaterialValue(value: MaterialValue) {
@@ -218,6 +225,88 @@ function itemDescription(
   return reasons.length ? reasons.join("；") : "资料审核未通过，请按审核意见修改后重新提交";
 }
 
+function formatFlowTime(value?: string | null) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const pad = (num: number) => String(num).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function flowTimeValue(value?: string | null) {
+  if (!value) return 0;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 0 : date.getTime();
+}
+
+function flowRecordTone(record: MaterialFlowRecord) {
+  if (record.toStatus === "REJECTED" || record.actionType === "REJECTED") return "rejected";
+  if (record.toStatus === "APPROVED" || record.actionType === "APPROVED") return "approved";
+  return "pending";
+}
+
+function flowRecordTitle(record: MaterialFlowDisplayRecord) {
+  if (record.displayTitle) return record.displayTitle;
+  if (record.actionType === "SUBMITTED") return record.fieldName ? `${record.fieldName}已提交` : "资料已提交";
+  if (record.actionType === "APPROVED") return record.fieldName ? `${record.fieldName}已通过` : "资料已通过";
+  if (record.actionType === "REJECTED") return record.fieldName ? `${record.fieldName}已驳回` : "资料已驳回";
+  return record.actionText || record.statusText || "状态已更新";
+}
+
+function flowRecordDesc(record: MaterialFlowDisplayRecord) {
+  if (record.issueReasons?.length) {
+    const visibleReasons = record.issueReasons.slice(0, 2).join("；");
+    return record.issueReasons.length > 2 ? `问题说明：${visibleReasons}；等 ${record.issueReasons.length} 项` : `问题说明：${visibleReasons}`;
+  }
+  if (record.issueReason) return `问题说明：${record.issueReason}`;
+  if (record.actionType === "SUBMITTED") return record.fieldCount && record.fieldCount > 1 ? `已提交 ${record.fieldCount} 项资料，等待教务复核。` : "资料已保存，等待教务复核。";
+  if (record.actionType === "APPROVED") return record.fieldCount && record.fieldCount > 1 ? `教务已复核通过 ${record.fieldCount} 项资料。` : "教务已完成复核。";
+  if (record.actionType === "REJECTED") return "资料审核未通过，请按问题说明修改后重新保存。";
+  return record.statusText || "";
+}
+
+function sortFlowRecords<T extends MaterialFlowRecord>(records: T[]) {
+  return [...records].sort((left, right) => flowTimeValue(right.createdAt) - flowTimeValue(left.createdAt) || (right.id || 0) - (left.id || 0));
+}
+
+function compactFlowRecords(records: MaterialFlowRecord[], title: string): MaterialFlowDisplayRecord[] {
+  const grouped = new Map<string, MaterialFlowDisplayRecord>();
+  sortFlowRecords(records).forEach((record) => {
+    const minuteKey = formatFlowTime(record.createdAt);
+    const key = `${record.actionType}|${record.toStatus}|${minuteKey}|${record.operatorType || ""}|${record.operatorId || ""}`;
+    const existing = grouped.get(key);
+    const reason = record.issueReason ? `${record.fieldName || "资料"}：${record.issueReason}` : "";
+    if (!existing) {
+      grouped.set(key, {
+        ...record,
+        displayTitle: `${title}${record.actionType === "SUBMITTED" ? "已提交" : record.actionType === "APPROVED" ? "已通过" : record.actionType === "REJECTED" ? "已驳回" : "状态已更新"}`,
+        fieldCount: 1,
+        fieldNames: record.fieldName ? [record.fieldName] : [],
+        issueReasons: reason ? [reason] : [],
+      });
+      return;
+    }
+    existing.fieldCount = (existing.fieldCount || 1) + 1;
+    if (record.fieldName && !existing.fieldNames?.includes(record.fieldName)) {
+      existing.fieldNames = [...(existing.fieldNames || []), record.fieldName];
+    }
+    if (reason && !existing.issueReasons?.includes(reason)) {
+      existing.issueReasons = [...(existing.issueReasons || []), reason];
+    }
+  });
+  return sortFlowRecords(Array.from(grouped.values()));
+}
+
+function itemFlowRecords(item: MaterialListItem, flowRecords: MaterialFlowRecord[]): MaterialFlowDisplayRecord[] {
+  if (item.kind === "identity") return sortFlowRecords(flowRecords.filter((record) => record.fieldCode === "identity"));
+  if (item.kind === "education") return sortFlowRecords(flowRecords.filter((record) => record.fieldCode === "education"));
+  if (item.kind === "candidatePhoto") return sortFlowRecords(flowRecords.filter((record) => record.fieldCode === "candidate_photo"));
+  const fieldIds = new Set((item.fields || []).map((field) => field.fieldId));
+  const fieldCodes = new Set((item.fields || []).map((field) => field.fieldCode).filter(Boolean));
+  const matched = flowRecords.filter((record) => (record.fieldId ? fieldIds.has(record.fieldId) : false) || (record.fieldCode ? fieldCodes.has(record.fieldCode) : false));
+  return compactFlowRecords(matched, item.title);
+}
+
 function basicDraftFromProfile(profile: StudentBasicProfile | null): BasicProfileDraft {
   if (!profile) return {};
   return {
@@ -386,6 +475,7 @@ function MaterialCollectionPage() {
   const activeItem = materialItems.find((item) => item.key === activeKey) || null;
   const activeReviewState = activeItem ? itemReviewState(activeItem, submissionMap, context?.migratedReview, context?.materialStatus) : "todo";
   const activeStatusMeta = activeItem ? materialStatusMeta(activeReviewState, activeItem.required) : { text: "", className: "pending" };
+  const activeFlowRecords = activeItem ? itemFlowRecords(activeItem, context?.flowRecords || []) : [];
 
   const basicDraft = useMemo<BasicProfileDraft>(() => ({ ...basicDraftFromProfile(profile), ...identityDraft, ...educationDraft, ...candidatePhotoDraft }), [candidatePhotoDraft, educationDraft, identityDraft, profile]);
 
@@ -413,6 +503,7 @@ function MaterialCollectionPage() {
 
   async function saveActiveItem() {
     if (!activeItem || !context) return;
+    const activeOrderId = context.order?.id || selectedOrderId;
     if (uploading) {
       setToast("文件正在上传，请稍候");
       return;
@@ -467,11 +558,14 @@ function MaterialCollectionPage() {
             : activeItem.kind === "education"
               ? educationSavePayload(basicDraft)
               : candidatePhotoSavePayload(basicDraft),
+          activeOrderId,
         );
         setProfile(savedProfile);
       } else {
-        await saveMaterialContext(buildAllItems(), selectedOrderId);
+        await saveMaterialContext(buildAllItems(), activeOrderId);
       }
+      const refreshedContext = await fetchMaterialContext(activeOrderId);
+      setContext(refreshedContext);
       setToast("资料已保存");
       setActiveKey("");
     } catch (error) {
@@ -623,13 +717,33 @@ function MaterialCollectionPage() {
               </View>
               <View className="material-detail-section">
                 <Text className="material-detail-section-title">处理记录</Text>
-                <View className="material-history-item">
-                  <Text className="material-history-ver">当前</Text>
-                  <View className="material-history-body">
+                {activeFlowRecords.length ? (
+                  <View className="material-history-list">
+                    {activeFlowRecords.map((record, index) => {
+                      const tone = flowRecordTone(record);
+                      return (
+                        <View className={`material-history-item ${index === 0 ? "current" : ""}`} key={record.id}>
+                          <View className="material-history-mark">
+                            {index === 0 ? <Text className={`material-history-current ${tone}`}>当前</Text> : null}
+                            <Text className={`material-history-ver ${tone}`}>{record.statusText || record.actionText || "记录"}</Text>
+                          </View>
+                          <View className="material-history-body">
+                            <View className="material-history-title-row">
+                              <Text className="material-history-status">{flowRecordTitle(record)}</Text>
+                              <Text className="material-history-time">{formatFlowTime(record.createdAt)}</Text>
+                            </View>
+                            <Text className="material-history-desc">{flowRecordDesc(record)}</Text>
+                          </View>
+                        </View>
+                      );
+                    })}
+                  </View>
+                ) : (
+                  <View className="material-history-empty">
                     <Text className="material-history-status">{activeItem.kind === "identity" ? (identityDone ? "已补充" : "待补充") : activeItem.kind === "education" ? (educationDone ? "已补充" : "待补充") : activeItem.kind === "candidatePhoto" ? (candidatePhotoDone ? "已补充" : "待补充") : activeItem.fields && templateComplete(activeItem.fields, values) ? "已填写" : "待提交"}</Text>
                     <Text className="material-history-desc">{activeReviewState === "rejected" ? "资料审核未通过，请根据问题说明修改后重新保存。" : "保存后由教务在后台复核，审核通过后状态会更新。"}</Text>
                   </View>
-                </View>
+                )}
               </View>
             </View>
             <View className="material-detail-footer">
