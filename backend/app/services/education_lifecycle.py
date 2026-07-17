@@ -46,6 +46,7 @@ from app.services.data_scope import resolve_operation_data_scope
 from app.services.crm import _get_scope_user_ids, _get_user_profile_map
 from app.services.station_sync import get_station_sync_service
 from app.services.station_sync.runner import run_station_sync_coroutine, run_station_sync_coroutines
+from app.services.student_todos import create_student_todo_from_business
 
 
 LIFECYCLE_SCOPE_MODULE = "education:lifecycle:fire-operator:view"
@@ -88,6 +89,7 @@ SIMPLE_LIFECYCLE_NODES = {
     "SIMPLE_EXAM_PASSED": "考试通过",
 }
 ALL_LIFECYCLE_NODES = {**LIFECYCLE_NODES, **SIMPLE_LIFECYCLE_NODES}
+STUDENT_MATERIAL_TODO_BIZ_TYPE = "student/material"
 NODE_NEXT_ACTIONS = {
     "MATERIAL_REGISTRATION": "完善资料并提交审核",
     "PRE_REGISTRATION": "确认预报名信息并等待考试时间",
@@ -3753,6 +3755,7 @@ def review_material_submissions(
         raise AppError("MATERIAL-REVIEW-SUBMISSION-EMPTY", "该订单暂无可审核资料", 400)
     now = datetime.now(UTC)
     changed: list[dict[str, Any]] = []
+    rejected_fields: list[dict[str, Any]] = []
     for review_item in payload.items:
         status = review_item.review_status.strip().upper()
         if status not in MATERIAL_REVIEW_STATUSES:
@@ -3770,6 +3773,37 @@ def review_material_submissions(
         submission.updated_by = current_user.id
         submission.remark = payload.remark
         changed.append({"before": before, "after": {"fieldId": submission.field_id, "reviewStatus": status, "issueReason": submission.issue_reason}})
+        if status == "REJECTED":
+            rejected_fields.append(
+                {
+                    "fieldId": submission.field_id,
+                    "fieldName": submission.field_name,
+                    "issueReason": submission.issue_reason,
+                }
+            )
+    if rejected_fields:
+        issue_summary = "；".join(
+            f"{item['fieldName']}：{item['issueReason'] or '请补充或修正'}"
+            for item in rejected_fields[:5]
+        )
+        if len(rejected_fields) > 5:
+            issue_summary = f"{issue_summary}；等 {len(rejected_fields)} 项资料"
+        create_student_todo_from_business(
+            db,
+            student_id=student.id,
+            order_id=order.id,
+            task_type="MATERIAL_REJECTED",
+            title="报名资料需补充",
+            content=f"你的报名资料审核未通过，请按问题说明补充后重新提交。{issue_summary}",
+            source_module="education_lifecycle",
+            source_biz_type=STUDENT_MATERIAL_TODO_BIZ_TYPE,
+            source_biz_id=order.id,
+            action_type="OPEN_MATERIAL_FORM",
+            action_url="/pages/MaterialCollection/index",
+            priority="HIGH",
+            payload={"orderId": order.id, "orderNo": order.order_no, "rejectedFields": rejected_fields},
+            remark=payload.remark,
+        )
     db.commit()
     set_audit_target("student_material_submission", order.id, f"订单{order.order_no}资料审核")
     set_audit_content(f"审核学员【{student.student_name}】订单【{order.order_no}】报名资料")
@@ -4598,6 +4632,22 @@ def _apply_station_time_payload(
         order.updated_by = current_user.id
         order.updated_at = datetime.now(UTC)
         _update_material_review_status(db, order.id, "REJECTED", rejected_message or arrangement.remark, current_user.id)
+        create_student_todo_from_business(
+            db,
+            student_id=student.id,
+            order_id=order.id,
+            task_type="MATERIAL_REJECTED",
+            title="报名资料需补充",
+            content=f"你的报名资料审核未通过，请按问题说明补充后重新提交。{rejected_message or arrangement.remark}",
+            source_module="station_sync",
+            source_biz_type=STUDENT_MATERIAL_TODO_BIZ_TYPE,
+            source_biz_id=order.id,
+            action_type="OPEN_MATERIAL_FORM",
+            action_url="/pages/MaterialCollection/index",
+            priority="HIGH",
+            payload={"orderId": order.id, "orderNo": order.order_no, "issueReason": rejected_message or arrangement.remark},
+            remark=rejected_message or arrangement.remark,
+        )
         task.response_summary = {
             "success": True,
             "message": payload.get("message") or "资料审核未通过",

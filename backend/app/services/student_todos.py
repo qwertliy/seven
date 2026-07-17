@@ -397,6 +397,113 @@ def _serialize_admin_task(db: Session, task: StudentTodoTask, refs: dict[str, di
     return data
 
 
+def create_student_todo_from_business(
+    db: Session,
+    *,
+    student_id: int,
+    task_type: str,
+    title: str,
+    content: str,
+    order_id: int | None = None,
+    source_module: str | None = None,
+    source_biz_type: str | None = None,
+    source_biz_id: int | None = None,
+    action_type: str | None = None,
+    action_url: str | None = None,
+    priority: str | None = None,
+    payload: dict[str, Any] | None = None,
+    remark: str | None = None,
+) -> StudentTodoTask:
+    """Create or refresh one idempotent system-triggered learner todo."""
+    student = db.query(Student).filter(Student.id == student_id, Student.is_deleted.is_(False)).first()
+    if student is None:
+        raise AppError("STUDENT-TODO-STUDENT-NOT-FOUND", "学员不存在", 404)
+    order = _get_order_for_student(db, student.id, order_id)
+    normalized_task_type = _validate_task_type(task_type)
+    normalized_priority = _validate_priority(priority)
+    normalized_action_type = _validate_action_type(action_type)
+    normalized_action_url = _validate_action_url(action_url)
+    normalized_source_biz_type = _normalize_text(source_biz_type)
+    normalized_source_biz_id = source_biz_id
+    query = db.query(StudentTodoTask).filter(
+        StudentTodoTask.student_id == student.id,
+        StudentTodoTask.order_id == (order.id if order else None),
+        StudentTodoTask.task_type == normalized_task_type,
+        StudentTodoTask.status.in_(sorted(STUDENT_TODO_OPEN_STATUSES)),
+        StudentTodoTask.is_deleted.is_(False),
+    )
+    if normalized_source_biz_type is None:
+        query = query.filter(StudentTodoTask.source_biz_type.is_(None))
+    else:
+        query = query.filter(StudentTodoTask.source_biz_type == normalized_source_biz_type)
+    if normalized_source_biz_id is None:
+        query = query.filter(StudentTodoTask.source_biz_id.is_(None))
+    else:
+        query = query.filter(StudentTodoTask.source_biz_id == normalized_source_biz_id)
+    existing = query.order_by(StudentTodoTask.created_at.desc(), StudentTodoTask.id.desc()).first()
+    if existing is not None:
+        existing.title = title.strip()
+        existing.content = content.strip()
+        existing.priority = normalized_priority
+        existing.source_module = _normalize_text(source_module)
+        existing.action_type = normalized_action_type
+        existing.action_url = normalized_action_url
+        existing.payload = payload
+        existing.remark = _normalize_text(remark)
+        _add_event(
+            db,
+            existing,
+            event_type="REFRESHED",
+            content=f"业务更新待办【{existing.title}】",
+            actor_type="SYSTEM",
+            from_status=existing.status,
+            to_status=existing.status,
+            payload=payload,
+        )
+        db.add(existing)
+        return existing
+
+    task = StudentTodoTask(
+        task_no=_generate_task_no(db),
+        student_id=student.id,
+        order_id=order.id if order else None,
+        task_type=normalized_task_type,
+        title=title.strip(),
+        content=content.strip(),
+        status="PENDING",
+        priority=normalized_priority,
+        source_module=_normalize_text(source_module),
+        source_biz_type=normalized_source_biz_type,
+        source_biz_id=normalized_source_biz_id,
+        action_type=normalized_action_type,
+        action_url=normalized_action_url,
+        payload=payload,
+        remark=_normalize_text(remark),
+    )
+    db.add(task)
+    db.flush()
+    _add_event(
+        db,
+        task,
+        event_type="CREATED",
+        content=f"业务生成学员待办【{task.title}】",
+        actor_type="SYSTEM",
+        to_status=task.status,
+        payload=payload,
+    )
+    _add_site_delivery_log(db, task)
+    _add_event(
+        db,
+        task,
+        event_type="DELIVERED",
+        content="学员端站内待办已生成",
+        actor_type="SYSTEM",
+        to_status=task.status,
+        payload={"channel": "SITE"},
+    )
+    return task
+
+
 def create_student_todo_task(db: Session, current_user: UnifiedUser, payload: StudentTodoCreateRequest) -> dict[str, Any]:
     """Create one learner-side todo task from admin."""
     student = _get_visible_student(db, current_user, payload.student_id)
