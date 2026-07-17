@@ -227,7 +227,17 @@ export const navigationSections: NavigationSection[] = [
             path: "/education/mock-exams/scenes",
             permission: "education:mock-exam-scene:menu",
           },
-          { label: "成绩管理", disabled: true },
+          {
+            label: "成绩管理",
+            path: "/education/mock-exams/scores",
+            permission: "education:mock-exam-score:menu",
+          },
+          {
+            label: "AI评分复核",
+            path: "/education/mock-exams/review",
+            permission: "education:mock-exam-review:menu",
+            badge: "34",
+          },
         ],
       },
       {

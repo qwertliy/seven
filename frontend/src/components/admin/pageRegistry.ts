@@ -255,6 +255,12 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/education/mock-exams/scenes": {
     title: "场景管理",
   },
+  "/education/mock-exams/scores": {
+    title: "模拟考试成绩",
+  },
+  "/education/mock-exams/review": {
+    title: "AI评分复核",
+  },
   "/education/students": {
     title: "学员列表",
   },
