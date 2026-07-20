@@ -53,6 +53,10 @@ export type StudentListItem = {
   ownerName?: string;
   sourceOwnerId?: number;
   sourceOwnerName?: string;
+  recruiterId?: number;
+  recruiterName?: string;
+  academicTeacherId?: number;
+  academicTeacherName?: string;
   latestOrderId?: number;
   latestOrderNo?: string;
   latestProductId?: number;

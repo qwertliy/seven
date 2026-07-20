@@ -35,7 +35,6 @@ import {
   type OpportunityBiddingItem,
   type OpportunityContactFormPayload,
   type OpportunityContactItem,
-  type OpportunityIntelligenceRecordFormPayload,
   type OpportunityIntelligenceRecordItem,
   type OpportunityDetailResponse,
   type OptionItem,

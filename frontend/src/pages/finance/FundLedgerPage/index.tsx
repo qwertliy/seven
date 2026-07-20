@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Button, DatePicker, Drawer, Form, Input, InputNumber, Modal, message, type TableColumnsType } from "antd";
+import { useEffect, useMemo, useState } from "react";
+import { Button, DatePicker, Form, Input, InputNumber, Modal, message, type TableColumnsType } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import DataTable from "@/components/DataTable";
 import MetricCard from "@/components/crm/MetricCard";
@@ -15,12 +15,10 @@ import { formatDateTime } from "@/utils/date";
 import { submitOnEnter } from "@/utils/form";
 import {
   createIncomeFundLedger,
-  fetchFinanceFundLedgerAllocations,
   fetchFinanceFundLedgerDetail,
   fetchFinanceFundLedgers,
   fetchReceiptAccountOptions,
   type FinanceFundLedgerIncomePayload,
-  type FinanceFundLedgerAllocationItem,
   type FinanceFundLedgerItem,
   type FinanceFundLedgerStats,
   type ReceiptAccountItem,
@@ -81,7 +79,6 @@ function FundLedgerPage() {
   const [stats, setStats] = useState<FinanceFundLedgerStats>(emptyStats);
   const [queryKey, setQueryKey] = useState(0);
   const [detail, setDetail] = useState<FinanceFundLedgerItem | null>(null);
-  const [allocations, setAllocations] = useState<FinanceFundLedgerAllocationItem[]>([]);
   const [receiptAccounts, setReceiptAccounts] = useState<ReceiptAccountItem[]>([]);
   const [channelOptions, setChannelOptions] = useState<SystemOrderChannelOption[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
@@ -114,12 +111,8 @@ function FundLedgerPage() {
   const openDetail = async (record: FinanceFundLedgerItem) => {
     setDetail(record);
     try {
-      const [nextDetail, nextAllocations] = await Promise.all([
-        fetchFinanceFundLedgerDetail(record.id),
-        fetchFinanceFundLedgerAllocations(record.id),
-      ]);
+      const nextDetail = await fetchFinanceFundLedgerDetail(record.id);
       setDetail(nextDetail);
-      setAllocations(nextAllocations);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "加载资金流水详情失败");
     }

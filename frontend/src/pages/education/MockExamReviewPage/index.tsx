@@ -150,7 +150,9 @@ function MockExamReviewPage() {
             <Button icon={<SlidersHorizontal size={16} />} onClick={() => setLowOnly((value) => !value)}>
               {lowOnly ? "查看全部置信度" : "仅看低置信度"}
             </Button>
-            <Button onClick={() => navigate("/education/mock-exams/scores")}>返回成绩管理</Button>
+            <Button icon={<SlidersHorizontal size={16} />} onClick={() => navigate("/education/mock-exams/ai-grading-rules")}>
+              评分规则
+            </Button>
           </Space>
         }
       />

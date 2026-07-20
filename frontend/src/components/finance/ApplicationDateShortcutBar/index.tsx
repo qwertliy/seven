@@ -92,7 +92,7 @@ function ApplicationDateShortcutBar({
         placeholder={[startPlaceholder, endPlaceholder]}
       />
       <div className="crm-created-shortcut-actions">
-        <Button type="primary" onClick={onSearch}>查询</Button>
+        <Button type="primary" onClick={() => onSearch(range)}>查询</Button>
         <Button onClick={onReset}>重置</Button>
       </div>
     </div>

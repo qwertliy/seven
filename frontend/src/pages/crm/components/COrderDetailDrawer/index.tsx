@@ -176,9 +176,9 @@ function COrderDetailDrawer({
   const hasSupplier = Boolean(detailOrder?.supplierId);
   const hasContract = Boolean(detailOrder?.contractId || detailOrder?.contractNo);
 
-  async function refreshDetailOrder() {
-    if (!detailOrder?.id) return;
-    const response = await fetchCDealDetail(detailOrder.id);
+  async function refreshDetailOrder(orderId = detailOrder?.id) {
+    if (!orderId) return;
+    const response = await fetchCDealDetail(orderId);
     setDetailOrder(orderWithRelatedSkuPurchases(response));
     setFeeItems(response.feeItems || response.order.feeItems || []);
     setAdvancePaymentOrders(response.advancePayments || response.advancePaymentOrders || []);
@@ -272,16 +272,6 @@ function COrderDetailDrawer({
     } finally {
       setPaying(false);
     }
-  }
-
-  async function refreshDetailOrder(orderId = detailOrder?.id) {
-    if (!orderId) return;
-    const latest = await fetchCDealDetail(orderId);
-    setDetailOrder(orderWithRelatedSkuPurchases(latest));
-    setFeeItems(latest.feeItems || latest.order.feeItems || []);
-    setAdvancePaymentOrders(latest.advancePayments || latest.advancePaymentOrders || []);
-    setStudentReplacement(latest.studentReplacement || null);
-    setProductChangeRelation(latest.productChangeRelation || null);
   }
 
   async function loadTailLedgers(receivable: FinanceReceivableItem, ledgerNo: string) {

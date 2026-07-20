@@ -94,6 +94,8 @@ type TeachingPlanTabKey = TeachingPlanCategory;
 type DateQuickFilter = "all" | "day" | "week" | "month";
 
 type StudentFilterValues = {
+  keyword?: string;
+  studentStatus?: StudentStatus;
   studentName?: string;
   productName?: string;
   productNameKeyword?: string;
@@ -671,7 +673,7 @@ function TeachingPlanPage() {
     if (value && /^https?:\/\//.test(value) && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(value)) {
       return value;
     }
-    return publicScheduleSignUrl(record.id);
+    return `${window.location.origin}/public/education/schedules/${record.id}/sign`;
   }
 
   const filteredDetailStudents = useMemo(() => {

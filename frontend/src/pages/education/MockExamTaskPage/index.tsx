@@ -1,18 +1,22 @@
 import { useMemo, useState } from "react";
 import { Button, Form, Input, message, Modal, Space, type TableColumnsType } from "antd";
 import {
+  BarChart3,
   ClipboardCheck,
   ExternalLink,
   Eye,
   FileText,
+  Plus,
   RotateCcw,
   Search,
   Tablet,
 } from "lucide-react";
 import DataTable from "@/components/DataTable";
+import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
 import PermissionControl from "@/components/auth/PermissionControl";
+import { useNavigate } from "react-router-dom";
 import {
   mockExamModeTabs,
   mockExamStats,
@@ -25,6 +29,7 @@ import {
 } from "@/pages/education/mockExam/data";
 import MockExamStatsGrid from "@/pages/education/mockExam/components/MockExamStatsGrid";
 import ScenePreviewCanvas from "@/pages/education/mockExam/components/ScenePreviewCanvas";
+import CreateMockExamModal, { type CreateMockExamFormValues } from "./components/CreateMockExamModal";
 import "@/styles/common.css";
 
 type FilterValues = {
@@ -66,6 +71,14 @@ function normalizeText(value?: string) {
   return (value ?? "").trim().toLowerCase();
 }
 
+function createMockExamCode() {
+  const now = new Date();
+  const dateText = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map((value, index) => (index === 0 ? String(value) : String(value).padStart(2, "0")))
+    .join("");
+  return `ME${dateText}${String(Date.now() % 1000).padStart(3, "0")}`;
+}
+
 function taskMatchesTab(task: MockExamTask, activeTab: MockExamMode) {
   if (activeTab === "PAD") return task.mode === "TEACHER_PAD";
   if (activeTab === "PAPER") return task.mode === "STUDENT_PAPER";
@@ -98,6 +111,7 @@ function modeBadge(task: MockExamTask) {
  * Render the mock exam task list for teacher PAD and learner theory exam workflows.
  */
 function MockExamTaskPage() {
+  const navigate = useNavigate();
   const [form] = Form.useForm<FilterValues>();
   const [reviewForm] = Form.useForm<ReviewFormValues>();
   const [tasks, setTasks] = useState<MockExamTask[]>(mockExamTasks);
@@ -113,6 +127,7 @@ function MockExamTaskPage() {
   const [scoreTask, setScoreTask] = useState<MockExamTask | null>(null);
   const [reviewTask, setReviewTask] = useState<MockExamTask | null>(null);
   const [padTask, setPadTask] = useState<MockExamTask | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
 
   const filteredTasks = useMemo(() => {
@@ -147,6 +162,40 @@ function MockExamTaskPage() {
     form.setFieldsValue(nextFilters);
     setFilters(nextFilters);
     setPage(1);
+  };
+
+  const openCreateModal = () => {
+    setCreateOpen(true);
+  };
+
+  const closeCreateModal = () => {
+    setCreateOpen(false);
+  };
+
+  const handleCreateConfirm = (values: CreateMockExamFormValues) => {
+    const isTeacherPad = values.mode === "TEACHER_PAD";
+    const newTask: MockExamTask = {
+      id: Math.max(0, ...tasks.map((task) => task.id)) + 1,
+      name: values.name.trim(),
+      code: createMockExamCode(),
+      durationText: `${values.durationMinutes} 分钟`,
+      mode: values.mode,
+      modeLabel: isTeacherPad ? "老师/PAD" : "学员端",
+      materialTags: [isTeacherPad ? "待配置场景" : "待配置试卷"],
+      scope: values.className,
+      progressText: "0/0 已测",
+      reviewState: "UNEXECUTED",
+      reviewText: "未执行",
+      status: "DRAFT",
+      statusText: "草稿",
+      nextStep: "配置题目与范围",
+      teacher: values.teacher?.trim() || undefined,
+    };
+    setTasks((currentTasks) => [newTask, ...currentTasks]);
+    setActiveTab(isTeacherPad ? "PAD" : "PAPER");
+    setPage(1);
+    closeCreateModal();
+    message.success("模考任务已创建为草稿");
   };
 
   const openReviewModal = (record: MockExamTask) => {
@@ -294,6 +343,28 @@ function MockExamTaskPage() {
 
   return (
     <div className="prototype-page-shell">
+      <PageHeader
+        title="模拟考试管理"
+        actions={
+          <Space wrap>
+            <PermissionControl permission="education:mock-exam-task:open-pad">
+              <Button icon={<Tablet size={16} />} onClick={() => navigate("/education/mock-exams/teacher-pad")}>
+                打开老师/PAD
+              </Button>
+            </PermissionControl>
+            <PermissionControl permission="education:mock-exam-score:view">
+              <Button icon={<BarChart3 size={16} />} onClick={() => navigate("/education/mock-exams/scores")}>
+                成绩
+              </Button>
+            </PermissionControl>
+            <PermissionControl permission="education:mock-exam-task:create">
+              <Button type="primary" icon={<Plus size={16} />} onClick={openCreateModal}>
+                新建模考
+              </Button>
+            </PermissionControl>
+          </Space>
+        }
+      />
       <MockExamStatsGrid stats={mockExamStats} />
 
       <div className="mb-5 flex flex-wrap gap-2">
@@ -431,6 +502,13 @@ function MockExamTaskPage() {
         </div>
         <ScenePreviewCanvas />
       </Modal>
+
+      <CreateMockExamModal
+        open={createOpen}
+        classOptions={classOptions.slice(1)}
+        onCancel={closeCreateModal}
+        onSubmit={handleCreateConfirm}
+      />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Button, Form, Input, InputNumber, message, Modal, Space, type TableColumnsType } from "antd";
+import { Button, Form, Input, message, Modal, Space, type TableColumnsType } from "antd";
 import { Eye, Monitor, Plus, RotateCcw, Search, Upload } from "lucide-react";
 import DataTable from "@/components/DataTable";
 import FileUploader from "@/components/FileUploader";
@@ -20,6 +20,8 @@ import {
 } from "@/pages/education/mockExam/data";
 import MockExamStatsGrid from "@/pages/education/mockExam/components/MockExamStatsGrid";
 import ScenePreviewCanvas from "@/pages/education/mockExam/components/ScenePreviewCanvas";
+import CreateSceneModal from "./components/CreateSceneModal";
+import EditSceneModal, { type EditSceneValues } from "./components/EditSceneModal";
 import "@/styles/common.css";
 
 type SceneFilterValues = {
@@ -28,13 +30,6 @@ type SceneFilterValues = {
   systemCategory?: string;
   direction?: string;
   status?: "ALL" | SceneStatus;
-};
-
-type SceneEditFormValues = {
-  name: string;
-  type: SceneType;
-  hotspotCount?: number;
-  remark?: string;
 };
 
 const DEFAULT_PAGE_SIZE = 10;
@@ -87,8 +82,6 @@ function sceneTypeTag(scene: MockExamScene) {
  */
 function MockExamScenePage() {
   const [form] = Form.useForm<SceneFilterValues>();
-  const [editForm] = Form.useForm<SceneEditFormValues>();
-  const [createForm] = Form.useForm();
   const [scenes, setScenes] = useState<MockExamScene[]>(mockExamScenes);
   const [activeTab, setActiveTab] = useState("ALL");
   const [filters, setFilters] = useState<SceneFilterValues>({
@@ -104,7 +97,6 @@ function MockExamScenePage() {
   const [importOpen, setImportOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [padPreviewOpen, setPadPreviewOpen] = useState(false);
-  const [editSubmitting, setEditSubmitting] = useState(false);
 
   const filteredScenes = useMemo(() => {
     const keyword = normalizeText(filters.keyword);
@@ -144,45 +136,68 @@ function MockExamScenePage() {
   };
 
   const openEditModal = (record: MockExamScene) => {
-    editForm.setFieldsValue({
-      name: record.name,
-      type: record.type,
-      hotspotCount: record.hotspotCount,
-      remark: "",
-    });
     setEditScene(record);
   };
 
   const closeEditModal = () => {
     setEditScene(null);
-    editForm.resetFields();
   };
 
-  const handleEditConfirm = async () => {
+  const handleEditConfirm = async (values: EditSceneValues) => {
     if (!editScene) return;
 
-    const values = await editForm.validateFields();
-    setEditSubmitting(true);
-    try {
-      const selectedType = sceneTypeOptions.find((item) => item.value === values.type);
-      setScenes((prevScenes) =>
-        prevScenes.map((scene) =>
-          scene.id === editScene.id
-            ? {
-                ...scene,
-                name: values.name.trim(),
-                type: values.type,
-                typeLabel: selectedType?.label ?? scene.typeLabel,
-                hotspotCount: values.hotspotCount,
-              }
-            : scene,
-        ),
-      );
-      message.success("场景已保存");
-      closeEditModal();
-    } finally {
-      setEditSubmitting(false);
-    }
+    const selectedType = sceneTypeOptions.find((item) => item.value === values.type);
+    setScenes((prevScenes) =>
+      prevScenes.map((scene) =>
+        scene.id === editScene.id
+          ? {
+              ...scene,
+              name: values.name.trim(),
+              type: values.type,
+              typeLabel: selectedType?.label ?? scene.typeLabel,
+              systemCategory: values.systemCategory,
+              direction: values.direction,
+              status: values.status,
+              statusText: sceneStatusOptions.find((item) => item.value === values.status)?.label ?? scene.statusText,
+              assets: values.assets,
+              hotspots: values.hotspots,
+              hotspotCount: values.hotspots.length,
+            }
+          : scene,
+      ),
+    );
+    message.success('场景已保存');
+    closeEditModal();
+  };
+
+  const handleCreateConfirm = (values: EditSceneValues) => {
+    const nextId = Math.max(0, ...scenes.map((scene) => scene.id)) + 1;
+    const now = new Date();
+    const dateText = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
+    const selectedType = sceneTypeOptions.find((item) => item.value === values.type);
+    const statusText = sceneStatusOptions.find((item) => item.value === values.status)?.label ?? "草稿";
+    const createdScene: MockExamScene = {
+      id: nextId,
+      name: values.name.trim(),
+      code: `SCENE${dateText}${String(nextId).padStart(3, "0")}`,
+      type: values.type,
+      typeLabel: selectedType?.label ?? values.type,
+      systemCategory: values.systemCategory,
+      direction: values.direction,
+      questionCount: 0,
+      hotspotCount: values.hotspots.length,
+      version: "v1",
+      status: values.status,
+      statusText,
+      maintainer: "当前用户",
+      assets: values.assets,
+      hotspots: values.hotspots,
+    };
+    setScenes((currentScenes) => [createdScene, ...currentScenes]);
+    setActiveTab("ALL");
+    setPage(1);
+    setCreateOpen(false);
+    message.success("场景素材已创建");
   };
 
   const columns: TableColumnsType<MockExamScene> = [
@@ -382,34 +397,15 @@ function MockExamScenePage() {
         ) : null}
       </Modal>
 
-      <Modal
-        open={Boolean(editScene)}
-        title="编辑场景"
-        width={720}
+      <EditSceneModal
+        scene={editScene}
+        categoryOptions={categoryOptions.filter((item) => item.value !== "全部大类")}
+        directionOptions={directionOptions.filter((item) => item.value !== "全部方向")}
+        typeOptions={sceneTypeOptions.filter((item) => item.value !== "ALL") as Array<{ label: string; value: SceneType }>}
+        statusOptions={sceneStatusOptions.filter((item) => item.value !== "ALL") as Array<{ label: string; value: SceneStatus }>}
         onCancel={closeEditModal}
-        onOk={() => void handleEditConfirm()}
-        confirmLoading={editSubmitting}
-        okText="保存"
-        cancelText="取消"
-      >
-        <Form form={editForm} layout="vertical">
-          <Form.Item label="场景名称" name="name" rules={[{ required: true, message: "请输入场景名称" }]}>
-            <Input placeholder="请输入场景名称" />
-          </Form.Item>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Form.Item label="场景类型" name="type" rules={[{ required: true, message: "请选择场景类型" }]}>
-              <Select options={sceneTypeOptions.filter((item) => item.value !== "ALL")} searchMode="off" />
-            </Form.Item>
-            <Form.Item label="热点数" name="hotspotCount">
-              <InputNumber className="w-full" min={0} precision={0} />
-            </Form.Item>
-          </div>
-          <Form.Item label="维护说明" name="remark">
-            <Input.TextArea rows={3} placeholder="记录素材版本、评分点或改动说明" />
-          </Form.Item>
-        </Form>
-      </Modal>
-
+        onSubmit={handleEditConfirm}
+      />
       <Modal open={importOpen} title="导入场景素材" width={640} onCancel={() => setImportOpen(false)} okText="完成" cancelText="取消">
         <div className="space-y-4">
           <div className="rounded-lg bg-slate-50 p-4 text-sm leading-6 text-slate-600">
@@ -419,37 +415,15 @@ function MockExamScenePage() {
         </div>
       </Modal>
 
-      <Modal
+      <CreateSceneModal
         open={createOpen}
-        title="新建场景"
-        width={760}
-        onCancel={() => {
-          setCreateOpen(false);
-          createForm.resetFields();
-        }}
-        okText="创建"
-        cancelText="取消"
-      >
-        <Form form={createForm} layout="vertical">
-          <Form.Item label="场景名称" name="name" rules={[{ required: true, message: "请输入场景名称" }, { max: 80, message: "场景名称不能超过 80 个字符" }]}>
-            <Input placeholder="例如：火灾报警控制器 + 末端试水阀组" />
-          </Form.Item>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Form.Item label="场景类型" name="sceneType" rules={[{ required: true, message: "请选择场景类型" }]}>
-              <Select options={sceneTypeOptions.filter((item) => item.value !== "ALL")} searchMode="off" />
-            </Form.Item>
-            <Form.Item label="系统大类" name="systemCategory" rules={[{ required: true, message: "请选择系统大类" }]}>
-              <Select options={categoryOptions.filter((item) => item.value !== "全部大类")} searchMode="local" />
-            </Form.Item>
-          </div>
-          <Form.Item label="适用方向" name="direction" rules={[{ required: true, message: "请选择适用方向" }]}>
-            <Select options={directionOptions.filter((item) => item.value !== "全部方向")} searchMode="local" />
-          </Form.Item>
-          <Form.Item label="素材文件" name="files">
-            <FileUploader bizType="education/mock-exam-scene" maxCount={6} buttonText="上传场景素材" visibility="PRIVATE" />
-          </Form.Item>
-        </Form>
-      </Modal>
+        categoryOptions={categoryOptions.filter((item) => item.value !== "全部大类")}
+        directionOptions={directionOptions.filter((item) => item.value !== "全部方向")}
+        typeOptions={sceneTypeOptions.filter((item) => item.value !== "ALL") as Array<{ label: string; value: SceneType }>}
+        statusOptions={sceneStatusOptions.filter((item) => item.value !== "ALL") as Array<{ label: string; value: SceneStatus }>}
+        onCancel={() => setCreateOpen(false)}
+        onSubmit={handleCreateConfirm}
+      />
 
       <Modal open={padPreviewOpen} title="PAD 预览" width={1080} footer={null} onCancel={() => setPadPreviewOpen(false)}>
         <ScenePreviewCanvas />

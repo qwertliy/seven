@@ -1997,6 +1997,7 @@ def seed_initial_data(db: Session) -> None:
         ("education:mock-exam-task:score", "查看模考成绩", "BUTTON", None, None, "education:mock-exam-task:menu", 2),
         ("education:mock-exam-task:review", "复核模考评分", "BUTTON", None, None, "education:mock-exam-task:menu", 3),
         ("education:mock-exam-task:open-pad", "打开PAD模考", "BUTTON", None, None, "education:mock-exam-task:menu", 4),
+        ("education:mock-exam-task:create", "新建模考", "BUTTON", None, None, "education:mock-exam-task:menu", 5),
         ("education:mock-exam-scene:detail", "查看场景详情", "BUTTON", None, None, "education:mock-exam-scene:menu", 1),
         ("education:mock-exam-scene:create", "新建场景", "BUTTON", None, None, "education:mock-exam-scene:menu", 2),
         ("education:mock-exam-scene:update", "编辑场景", "BUTTON", None, None, "education:mock-exam-scene:menu", 3),

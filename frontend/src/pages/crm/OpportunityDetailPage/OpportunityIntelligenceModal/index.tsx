@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { DatePicker, Form, Input, Modal } from "antd";
-import dayjs from "dayjs";
+import dayjs, { type Dayjs } from "dayjs";
 import Select from "@/components/Select";
 import { submitOnEnter } from "@/utils/form";
 import type {
@@ -31,7 +31,7 @@ function OpportunityIntelligenceModal({
 }: OpportunityIntelligenceModalProps) {
   const [form] = Form.useForm<{
     opportunityContactId: number;
-    intelligenceTime?: string;
+    intelligenceTime?: Dayjs;
     intelligenceNote: string;
   }>();
 
@@ -54,7 +54,12 @@ function OpportunityIntelligenceModal({
 
   const submit = async () => {
     const values = await form.validateFields();
-    await onSubmit(values);
+    await onSubmit({
+      ...values,
+      intelligenceTime: values.intelligenceTime
+        ? values.intelligenceTime.toISOString()
+        : undefined,
+    });
   };
 
   return (
