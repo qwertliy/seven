@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { FileAsset } from "@/api/storage";
 import {
   BookOpenText,
   CheckCircle2,
@@ -51,6 +52,17 @@ export type MockExamScene = {
   status: SceneStatus;
   statusText: string;
   maintainer: string;
+  assets?: FileAsset[];
+  hotspots?: MockExamHotspot[];
+};
+
+export type MockExamHotspot = {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  radius: number;
+  forbidden: "NO" | "CLEAR_QUESTION" | "BLOCK_UNTIL_CORRECT";
 };
 
 export const mockExamStats = [

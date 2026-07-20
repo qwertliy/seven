@@ -136,6 +136,11 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/education/mock-exams/scenes", permission: "education:mock-exam-scene:menu" },
   { path: "/education/mock-exams/scores", permission: "education:mock-exam-score:menu" },
   { path: "/education/mock-exams/review", permission: "education:mock-exam-review:menu" },
+  { path: "/education/mock-exams/teacher-pad", permission: "education:mock-exam-pad:menu" },
+  {
+    path: "/education/mock-exams/ai-grading-rules",
+    permission: "education:mock-exam:ai-grading-rule:menu",
+  },
   { path: "/education/students", permission: "education:student:menu" },
   { path: "/education/student-orders", permission: "education:student-order:menu" },
   { path: "/education/student-learning-records", permission: "education:student-learning-record:menu" },

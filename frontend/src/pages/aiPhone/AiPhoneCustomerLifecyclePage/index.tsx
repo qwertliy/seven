@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Button, Empty, Space, Tag, Tooltip, message } from "antd";
+import { Button, Empty, Tag, Tooltip, message } from "antd";
 import { RefreshCcw, Timer } from "lucide-react";
 import {
   fetchAiPhoneCustomerLifecycleGroups,

@@ -119,6 +119,7 @@ VIEW_PERMISSION_COMPAT_CODES = {
     "education:mock-exam-scene:menu": "education:mock-exam-scene:view",
     "education:exam-score:menu": "education:exam-score:view",
     "education:exam-rule:menu": "education:exam-rule:view",
+    "education:mock-exam:ai-grading-rule:menu": "education:mock-exam:ai-grading-rule:view",
     "education:student-material:menu": "education:student-material:view",
     "education:course-study-record:menu": "education:course-study-record:view",
 }
@@ -139,6 +140,19 @@ MATERIAL_PERMISSION_COMPAT_CODES = {
 
 OPERATION_NOTIFICATION_PERMISSION_COMPAT_CODES = {
     "operation:notification:update": "operation:notification:delete",
+}
+
+MOCK_EXAM_PAD_PERMISSION_COMPAT_CODES = {
+    "education:exam:menu": "education:mock-exam:group",
+    "education:mock-exam:group": "education:mock-exam-pad:menu",
+    "education:mock-exam-pad:menu": "education:mock-exam-pad:view",
+    "education:exam-score:update": "education:mock-exam-pad:score",
+}
+
+AI_GRADING_RULE_PERMISSION_COMPAT_CODES = {
+    "education:mock-exam:group": "education:mock-exam:ai-grading-rule:menu",
+    "education:mock-exam:ai-grading-rule:menu": "education:mock-exam:ai-grading-rule:view",
+    "education:exam-rule:update": "education:mock-exam:ai-grading-rule:update",
 }
 
 OBSOLETE_PERMISSION_CODES = {
@@ -1809,6 +1823,44 @@ def seed_initial_data(db: Session) -> None:
         ),
         ("education:exam:menu", "考试管理", "MENU", None, None, "education:menu", 30),
         (
+            "education:mock-exam-pad:menu",
+            "老师PAD模考",
+            "MENU",
+            "/education/mock-exams/teacher-pad",
+            "MockExamTeacherPad",
+            "education:mock-exam:group",
+            5,
+        ),
+        ("education:mock-exam-pad:view", "查看老师PAD模考", "BUTTON", None, None, "education:mock-exam-pad:menu", 1),
+        ("education:mock-exam-pad:score", "保存模考评分", "BUTTON", None, None, "education:mock-exam-pad:menu", 2),
+        (
+            "education:mock-exam:ai-grading-rule:menu",
+            "AI评分规则",
+            "MENU",
+            "/education/mock-exams/ai-grading-rules",
+            "MockExamAiGradingRule",
+            "education:mock-exam:group",
+            6,
+        ),
+        (
+            "education:mock-exam:ai-grading-rule:update",
+            "修改AI评分规则",
+            "BUTTON",
+            None,
+            None,
+            "education:mock-exam:ai-grading-rule:menu",
+            2,
+        ),
+        (
+            "education:mock-exam:ai-grading-rule:view",
+            "查看AI评分规则",
+            "BUTTON",
+            None,
+            None,
+            "education:mock-exam:ai-grading-rule:menu",
+            1,
+        ),
+        (
             "education:question-bank:menu",
             "题目列表",
             "MENU",
@@ -1941,6 +1993,7 @@ def seed_initial_data(db: Session) -> None:
         ("education:mock-exam-task:score", "查看模考成绩", "BUTTON", None, None, "education:mock-exam-task:menu", 2),
         ("education:mock-exam-task:review", "复核模考评分", "BUTTON", None, None, "education:mock-exam-task:menu", 3),
         ("education:mock-exam-task:open-pad", "打开PAD模考", "BUTTON", None, None, "education:mock-exam-task:menu", 4),
+        ("education:mock-exam-task:create", "新建模考", "BUTTON", None, None, "education:mock-exam-task:menu", 5),
         ("education:mock-exam-scene:detail", "查看场景详情", "BUTTON", None, None, "education:mock-exam-scene:menu", 1),
         ("education:mock-exam-scene:create", "新建场景", "BUTTON", None, None, "education:mock-exam-scene:menu", 2),
         ("education:mock-exam-scene:update", "编辑场景", "BUTTON", None, None, "education:mock-exam-scene:menu", 3),
@@ -2428,6 +2481,8 @@ def seed_initial_data(db: Session) -> None:
     _grant_class_assignment_view_permissions(db)
     _grant_permission_compat(db, MATERIAL_PERMISSION_COMPAT_CODES)
     _grant_permission_compat(db, OPERATION_NOTIFICATION_PERMISSION_COMPAT_CODES)
+    _grant_permission_compat(db, MOCK_EXAM_PAD_PERMISSION_COMPAT_CODES)
+    _grant_permission_compat(db, AI_GRADING_RULE_PERMISSION_COMPAT_CODES)
 
     obsolete_teacher_group = permission_by_code.get("education:teacher:group")
     obsolete_booking_group = permission_by_code.get("education:booking:group")

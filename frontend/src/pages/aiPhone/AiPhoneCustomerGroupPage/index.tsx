@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Button, Space, Tag, message, type TableColumnsType } from "antd";
+import { Button, Tag, message, type TableColumnsType } from "antd";
 import { RefreshCcw } from "lucide-react";
 import {
   fetchAiPhoneCustomerGroups,

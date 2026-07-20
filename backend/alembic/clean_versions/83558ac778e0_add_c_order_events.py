@@ -1,7 +1,7 @@
 """add c order events
 
 Revision ID: 83558ac778e0
-Revises: ebb8c019c5b5
+Revises: 4f510d7b817a
 Create Date: 2026-07-16 15:24:20.624334
 """
 from alembic import op
@@ -9,7 +9,7 @@ import sqlalchemy as sa
 
 
 revision = "83558ac778e0"
-down_revision = "ebb8c019c5b5"
+down_revision = "4f510d7b817a"
 branch_labels = None
 depends_on = None
 
@@ -62,6 +62,12 @@ INDEXES = {
     "ix_c_order_events_student_id": ["student_id"],
 }
 
+AUDIT_COLUMNS = {
+    "created_by": sa.Column("created_by", sa.Integer(), nullable=True, comment="创建人ID"),
+    "updated_by": sa.Column("updated_by", sa.Integer(), nullable=True, comment="更新人ID"),
+    "remark": sa.Column("remark", sa.Text(), nullable=True, comment="备注"),
+}
+
 
 def _table_exists(connection, table_name: str) -> bool:
     """Return whether a table exists."""
@@ -73,6 +79,11 @@ def _index_names(connection, table_name: str) -> set[str]:
     return {item["name"] for item in sa.inspect(connection).get_indexes(table_name)}
 
 
+def _column_names(connection, table_name: str) -> set[str]:
+    """Return existing column names for a table."""
+    return {item["name"] for item in sa.inspect(connection).get_columns(table_name)}
+
+
 def _quote_comment(value: str) -> str:
     """Return a safely quoted SQL string literal for comments."""
     return "'" + value.replace("'", "''") + "'"
@@ -81,8 +92,18 @@ def _quote_comment(value: str) -> str:
 def _ensure_comments(connection) -> None:
     """Ensure table and column comments for order events."""
     connection.execute(sa.text(f"COMMENT ON TABLE {TABLE_NAME} IS {_quote_comment('订单事件流水表')}"))
+    existing_columns = _column_names(connection, TABLE_NAME)
     for column_name, comment in COLUMN_COMMENTS.items():
-        connection.execute(sa.text(f"COMMENT ON COLUMN {TABLE_NAME}.{column_name} IS {_quote_comment(comment)}"))
+        if column_name in existing_columns:
+            connection.execute(sa.text(f"COMMENT ON COLUMN {TABLE_NAME}.{column_name} IS {_quote_comment(comment)}"))
+
+
+def _ensure_audit_columns(connection) -> None:
+    """Add missing audit columns when the table was created ahead of Alembic."""
+    existing_columns = _column_names(connection, TABLE_NAME)
+    for column_name, column in AUDIT_COLUMNS.items():
+        if column_name not in existing_columns:
+            op.add_column(TABLE_NAME, column)
 
 
 def upgrade() -> None:
@@ -127,6 +148,7 @@ def upgrade() -> None:
             sa.PrimaryKeyConstraint("id"),
             comment="订单事件流水表",
         )
+    _ensure_audit_columns(connection)
     existing_indexes = _index_names(connection, TABLE_NAME)
     for index_name, columns in INDEXES.items():
         if index_name not in existing_indexes:

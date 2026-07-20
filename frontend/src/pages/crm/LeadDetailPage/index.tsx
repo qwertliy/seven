@@ -54,7 +54,7 @@ import {
   userOptions,
 } from "../cCrmShared";
 import { formatCurrency } from "@/components/crm/crmShared";
-import { canShowCOrderOnlinePay, orderForAutoOnlinePayment } from "../cOrderActions";
+import { orderForAutoOnlinePayment } from "../cOrderActions";
 import { showCOrderHeadTeacherWechatModal } from "../cOrderEffectiveNotice";
 
 type InfoItem = {

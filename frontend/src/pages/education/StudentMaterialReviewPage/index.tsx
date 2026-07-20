@@ -194,7 +194,7 @@ function StudentMaterialReviewPage() {
     reviewForm.setFieldsValue({ reviewStatus: "APPROVED" });
     try {
       const data = await fetchMaterialReviewDetail(record.orderId);
-      setDetail(data);
+      setDetail(data as MaterialDetail);
     } catch (error) {
       message.error(error instanceof Error ? error.message : "资料详情加载失败");
     } finally {
@@ -271,7 +271,7 @@ function StudentMaterialReviewPage() {
           },
         ],
       });
-      setDetail(nextDetail);
+      setDetail(nextDetail as MaterialDetail);
       message.success(reviewStatus === "APPROVED" ? "该项资料已通过" : "该项资料已退回");
       setSingleRejectItem(null);
       singleReviewForm.resetFields();

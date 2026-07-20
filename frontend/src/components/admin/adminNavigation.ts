@@ -1,4 +1,4 @@
-import { SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { ClipboardCheck, SlidersHorizontal, type LucideIcon } from "lucide-react";
 
 export type NavigationItem = {
   label: string;
@@ -215,7 +215,7 @@ export const navigationSections: NavigationSection[] = [
       },
       {
         label: "模拟考试",
-        icon: "bi-clipboard-check",
+        lucideIcon: ClipboardCheck,
         children: [
           {
             label: "考试列表",
@@ -237,6 +237,16 @@ export const navigationSections: NavigationSection[] = [
             path: "/education/mock-exams/review",
             permission: "education:mock-exam-review:menu",
             badge: "34",
+          },
+          {
+            label: "老师PAD模考",
+            path: "/education/mock-exams/teacher-pad",
+            permission: "education:mock-exam-pad:menu",
+          },
+          {
+            label: "AI评分规则",
+            path: "/education/mock-exams/ai-grading-rules",
+            permission: "education:mock-exam:ai-grading-rule:menu",
           },
         ],
       },

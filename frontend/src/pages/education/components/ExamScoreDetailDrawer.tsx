@@ -23,7 +23,6 @@ import {
   fetchExamScoreDetail,
   fetchExamRules,
   saveExamScoreDetail,
-  type ExamScoreAttemptSavePayload,
   type ExamScoreDetail,
   type ExamScoreDetailRecord,
   type ExamScoreSavePayload,
