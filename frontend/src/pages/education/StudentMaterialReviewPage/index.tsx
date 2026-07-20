@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Empty, Form, Image, Input, Modal, Radio, Select, Space, Spin, Statistic, Tag, message, type TableColumnsType } from "antd";
+import { Alert, Button, Empty, Form, Image, Input, Modal, Select, Space, Spin, Statistic, Tag, message, type TableColumnsType } from "antd";
+import { Check, Download, FileText, ImageIcon, RefreshCw, Search, X } from "lucide-react";
 import DataTable from "@/components/DataTable";
 import FilePreviewModal from "@/components/FilePreviewModal";
 import PageHeader from "@/components/PageHeader";
@@ -27,11 +28,11 @@ type FilterValues = {
 };
 
 type ReviewFormValues = {
-  reviewStatus: "APPROVED" | "REJECTED";
-  issueReason?: string;
+  remark?: string;
 };
 
-type SingleReviewFormValues = {
+type ReviewDecision = {
+  reviewStatus: "APPROVED" | "REJECTED";
   issueReason?: string;
 };
 
@@ -81,11 +82,20 @@ function stayText(hours: number) {
   return `${Math.floor(hours / 24)} 天`;
 }
 
+function regionValueText(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "";
+  const region = value as Record<string, unknown>;
+  const parts = [region.province, region.city, region.district].filter(Boolean).map(String);
+  if (parts.length) return parts.join(" / ");
+  if (Array.isArray(region.codes)) return region.codes.map(String).join(" / ");
+  return "";
+}
+
 function valueText(item: MaterialDetail["items"][number]) {
   if (item.fileItems?.length) return `${item.fileItems.length} 个附件`;
   if (item.valueText) return item.valueText;
   if (Array.isArray(item.valueJson)) return item.valueJson.join("、") || "-";
-  if (item.valueJson && typeof item.valueJson === "object") return JSON.stringify(item.valueJson);
+  if (item.valueJson && typeof item.valueJson === "object") return regionValueText(item.valueJson) || JSON.stringify(item.valueJson);
   if (item.valueJson !== undefined && item.valueJson !== null) return String(item.valueJson);
   return "-";
 }
@@ -128,7 +138,6 @@ function csvCell(value: unknown) {
 function StudentMaterialReviewPage() {
   const [form] = Form.useForm<FilterValues>();
   const [reviewForm] = Form.useForm<ReviewFormValues>();
-  const [singleReviewForm] = Form.useForm<SingleReviewFormValues>();
   const [items, setItems] = useState<MaterialReviewListItem[]>([]);
   const [stats, setStats] = useState({ total: 0, pendingReview: 0, waitSupplement: 0, approved: 0, rejected: 0, timeout: 0 });
   const [workTypes, setWorkTypes] = useState<WorkTypeItem[]>([]);
@@ -145,13 +154,24 @@ function StudentMaterialReviewPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [previewFile, setPreviewFile] = useState<FileAsset | null>(null);
   const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
-  const [singleReviewingFieldId, setSingleReviewingFieldId] = useState<number | null>(null);
-  const [singleRejectItem, setSingleRejectItem] = useState<MaterialDetail["items"][number] | null>(null);
+  const [reviewDrafts, setReviewDrafts] = useState<Record<number, ReviewDecision>>({});
 
   const workTypeOptions = useMemo(
     () => workTypes.map((item) => ({ value: item.id, label: item.name })),
     [workTypes],
   );
+
+  const reviewableItems = useMemo(
+    () => detail?.items.filter((item) => valueText(item) !== "-") || [],
+    [detail],
+  );
+
+  const reviewProgress = useMemo(() => {
+    const reviewedCount = reviewableItems.filter((item) => reviewDrafts[item.fieldId]).length;
+    const rejectedCount = reviewableItems.filter((item) => reviewDrafts[item.fieldId]?.reviewStatus === "REJECTED").length;
+    const approvedCount = reviewableItems.filter((item) => reviewDrafts[item.fieldId]?.reviewStatus === "APPROVED").length;
+    return { total: reviewableItems.length, reviewedCount, approvedCount, rejectedCount };
+  }, [reviewDrafts, reviewableItems]);
 
   async function loadReviews(nextPage = page, nextPageSize = pageSize, nextStatus = activeStatus) {
     const values = form.getFieldsValue();
@@ -190,11 +210,23 @@ function StudentMaterialReviewPage() {
     setDetail(null);
     setPreviewFile(null);
     setThumbUrls({});
+    setReviewDrafts({});
     reviewForm.resetFields();
-    reviewForm.setFieldsValue({ reviewStatus: "APPROVED" });
     try {
       const data = await fetchMaterialReviewDetail(record.orderId);
       setDetail(data as MaterialDetail);
+      if (mode === "review") {
+        const drafts = data.items.reduce<Record<number, ReviewDecision>>((result, item) => {
+          if (item.reviewStatus === "APPROVED" || item.reviewStatus === "REJECTED") {
+            result[item.fieldId] = {
+              reviewStatus: item.reviewStatus,
+              issueReason: item.issueReason || undefined,
+            };
+          }
+          return result;
+        }, {});
+        setReviewDrafts(drafts);
+      }
     } catch (error) {
       message.error(error instanceof Error ? error.message : "资料详情加载失败");
     } finally {
@@ -237,19 +269,37 @@ function StudentMaterialReviewPage() {
   async function submitReview() {
     if (!currentRecord || !detail) return;
     const values = await reviewForm.validateFields();
-    const reviewableItems = detail.items.filter((item) => valueText(item) !== "-");
+    if (!reviewableItems.length) {
+      message.warning("当前没有可审核的资料项");
+      return;
+    }
+    const missingItems = reviewableItems.filter((item) => !reviewDrafts[item.fieldId]);
+    if (missingItems.length) {
+      message.warning(`还有 ${missingItems.length} 项资料未选择审核结论`);
+      return;
+    }
+    const rejectedWithoutReason = reviewableItems.filter((item) => {
+      const draft = reviewDrafts[item.fieldId];
+      return draft?.reviewStatus === "REJECTED" && !draft.issueReason?.trim();
+    });
+    if (rejectedWithoutReason.length) {
+      message.warning("已标记退回的资料项必须填写退回原因");
+      return;
+    }
     setReviewing(true);
     try {
       await reviewMaterialSubmissions(currentRecord.orderId, {
         items: reviewableItems.map((item) => ({
           fieldId: item.fieldId,
-          reviewStatus: values.reviewStatus,
-          issueReason: values.reviewStatus === "REJECTED" ? values.issueReason : undefined,
+          reviewStatus: reviewDrafts[item.fieldId].reviewStatus,
+          issueReason: reviewDrafts[item.fieldId].reviewStatus === "REJECTED" ? reviewDrafts[item.fieldId].issueReason?.trim() : undefined,
         })),
+        remark: values.remark?.trim() || undefined,
       });
-      message.success(values.reviewStatus === "APPROVED" ? "资料审核已通过" : "资料已退回学员补充");
+      message.success(reviewProgress.rejectedCount > 0 ? "资料已退回学员补充" : "资料审核已通过");
       setModalOpen(false);
       setDetail(null);
+      setReviewDrafts({});
       await loadReviews(page, pageSize);
     } catch (error) {
       message.error(error instanceof Error ? error.message : "资料审核提交失败");
@@ -258,35 +308,41 @@ function StudentMaterialReviewPage() {
     }
   }
 
-  async function submitSingleReview(item: MaterialDetail["items"][number], reviewStatus: "APPROVED" | "REJECTED", issueReason?: string) {
-    if (!currentRecord || !detail) return;
-    setSingleReviewingFieldId(item.fieldId);
-    try {
-      const nextDetail = await reviewMaterialSubmissions(currentRecord.orderId, {
-        items: [
-          {
-            fieldId: item.fieldId,
-            reviewStatus,
-            issueReason: reviewStatus === "REJECTED" ? issueReason : undefined,
-          },
-        ],
-      });
-      setDetail(nextDetail as MaterialDetail);
-      message.success(reviewStatus === "APPROVED" ? "该项资料已通过" : "该项资料已退回");
-      setSingleRejectItem(null);
-      singleReviewForm.resetFields();
-      await loadReviews(page, pageSize);
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : "单项资料审核失败");
-    } finally {
-      setSingleReviewingFieldId(null);
-    }
+  function setReviewDecision(item: MaterialDetail["items"][number], reviewStatus: ReviewDecision["reviewStatus"]) {
+    setReviewDrafts((value) => ({
+      ...value,
+      [item.fieldId]: {
+        reviewStatus,
+        issueReason: reviewStatus === "REJECTED" ? value[item.fieldId]?.issueReason : undefined,
+      },
+    }));
   }
 
-  async function submitSingleReject() {
-    if (!singleRejectItem) return;
-    const values = await singleReviewForm.validateFields();
-    await submitSingleReview(singleRejectItem, "REJECTED", values.issueReason);
+  function updateRejectReason(fieldId: number, issueReason: string) {
+    setReviewDrafts((value) => ({
+      ...value,
+      [fieldId]: {
+        reviewStatus: "REJECTED",
+        issueReason,
+      },
+    }));
+  }
+
+  function markUnreviewedItemsApproved() {
+    if (!reviewableItems.length) {
+      message.warning("当前没有可标记的资料项");
+      return;
+    }
+    setReviewDrafts((value) => {
+      const nextDrafts = { ...value };
+      reviewableItems.forEach((item) => {
+        if (!nextDrafts[item.fieldId]) {
+          nextDrafts[item.fieldId] = { reviewStatus: "APPROVED" };
+        }
+      });
+      return nextDrafts;
+    });
+    message.success("已将未标记资料项设置为通过，已标记退回的信息不受影响");
   }
 
   function exportCurrentPage() {
@@ -348,14 +404,14 @@ function StudentMaterialReviewPage() {
                     />
                   ) : (
                     <div className="flex flex-col items-center gap-2 text-slate-400">
-                      <i className="bi bi-image text-2xl" />
+                      <ImageIcon className="h-8 w-8" />
                       <span className="text-xs">点击预览图片</span>
                     </div>
                   )}
                 </div>
               ) : (
                 <div className="flex h-24 items-center justify-center bg-slate-50 text-slate-500">
-                  <i className="bi bi-file-earmark-text text-3xl" />
+                  <FileText className="h-9 w-9" />
                 </div>
               )}
               <div className="space-y-1 px-3 py-2">
@@ -380,9 +436,10 @@ function StudentMaterialReviewPage() {
       <div className="space-y-3">
         {detail.items.map((item, index) => {
           const config = fieldConfig(detail, item.fieldId);
+          const draft = reviewDrafts[item.fieldId];
           return (
-            <div key={item.fieldId} className="rounded-lg border border-slate-200 bg-white p-4">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div key={item.fieldId} className={`rounded-lg border bg-white p-4 ${draft?.reviewStatus === "REJECTED" ? "border-rose-200" : draft?.reviewStatus === "APPROVED" ? "border-emerald-200" : "border-slate-200"}`}>
+              <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="flex h-6 w-6 items-center justify-center rounded-full bg-blue-50 text-xs font-semibold text-blue-600">{index + 1}</span>
@@ -393,38 +450,53 @@ function StudentMaterialReviewPage() {
                   {item.submittedAt ? <div className="mt-1 text-xs text-slate-400">提交时间：{formatDateTime(item.submittedAt)}</div> : null}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {statusTag(item.reviewStatus)}
+                  {draft ? (
+                    <Tag color={draft.reviewStatus === "APPROVED" ? "success" : "error"} className="m-0">
+                      待提交：{draft.reviewStatus === "APPROVED" ? "通过" : "退回"}
+                    </Tag>
+                  ) : statusTag(item.reviewStatus)}
                   {modalMode === "review" && valueText(item) !== "-" ? (
                     <PermissionControl permission="education:student-material-review:review">
                       <Button
                         size="small"
-                        type="primary"
-                        ghost
-                        loading={singleReviewingFieldId === item.fieldId}
-                        onClick={() => submitSingleReview(item, "APPROVED")}
+                        color={draft?.reviewStatus === "APPROVED" ? "primary" : "default"}
+                        variant={draft?.reviewStatus === "APPROVED" ? "solid" : "filled"}
+                        icon={<Check className="h-3.5 w-3.5" />}
+                        onClick={() => setReviewDecision(item, "APPROVED")}
                       >
                         通过
                       </Button>
                       <Button
                         size="small"
-                        danger
-                        loading={singleReviewingFieldId === item.fieldId}
-                        onClick={() => {
-                          setSingleRejectItem(item);
-                          singleReviewForm.resetFields();
-                        }}
+                        color={draft?.reviewStatus === "REJECTED" ? "danger" : "default"}
+                        variant="filled"
+                        icon={<X className="h-3.5 w-3.5" />}
+                        onClick={() => setReviewDecision(item, "REJECTED")}
                       >
-                        驳回
+                        标记退回
                       </Button>
                     </PermissionControl>
                   ) : null}
                 </div>
               </div>
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.9fr)]">
+              <div className="grid grid-cols-1 gap-3 2xl:grid-cols-[minmax(260px,0.8fr)_minmax(0,1.2fr)]">
                 <div className="rounded-md bg-slate-50 p-3">
                   <div className="mb-1 text-xs text-slate-400">填写内容</div>
                   <div className="whitespace-pre-wrap break-words text-sm text-slate-800">{valueText(item)}</div>
                   {item.issueReason ? <div className="mt-2 rounded bg-rose-50 px-2 py-1 text-xs text-rose-600">问题说明：{item.issueReason}</div> : null}
+                  {modalMode === "review" && draft?.reviewStatus === "REJECTED" ? (
+                    <div className="mt-3">
+                      <div className="mb-1 text-xs text-rose-600">退回原因</div>
+                      <Input.TextArea
+                        rows={3}
+                        value={draft.issueReason}
+                        maxLength={500}
+                        showCount
+                        placeholder="说明该资料需要学员修正的具体问题"
+                        onChange={(event) => updateRejectReason(item.fieldId, event.target.value)}
+                      />
+                    </div>
+                  ) : null}
                 </div>
                 <div>{renderMaterialFiles(item.fileItems)}</div>
               </div>
@@ -513,9 +585,9 @@ function StudentMaterialReviewPage() {
         actions={
           <Space>
             <PermissionControl permission="education:student-material-review:export">
-              <Button icon={<i className="bi bi-download" />} onClick={exportCurrentPage}>导出</Button>
+              <Button icon={<Download className="h-4 w-4" />} onClick={exportCurrentPage}>导出</Button>
             </PermissionControl>
-            <Button icon={<i className="bi bi-arrow-clockwise" />} onClick={() => loadReviews(1, pageSize)}>刷新</Button>
+            <Button icon={<RefreshCw className="h-4 w-4" />} onClick={() => loadReviews(1, pageSize)}>刷新</Button>
           </Space>
         }
       />
@@ -558,7 +630,7 @@ function StudentMaterialReviewPage() {
             </Form.Item>
           </div>
           <div className="mt-3 flex justify-end gap-2">
-            <Button icon={<i className="bi bi-search" />} type="primary" htmlType="submit">查询</Button>
+            <Button icon={<Search className="h-4 w-4" />} type="primary" htmlType="submit">查询</Button>
             <Button onClick={() => { form.resetFields(); void loadReviews(1, pageSize); }}>重置</Button>
           </div>
         </Form>
@@ -585,42 +657,82 @@ function StudentMaterialReviewPage() {
         open={modalOpen}
         width={1180}
         confirmLoading={reviewing}
-        onCancel={() => setModalOpen(false)}
+        onCancel={() => {
+          setModalOpen(false);
+          setReviewDrafts({});
+        }}
         onOk={modalMode === "review" ? submitReview : () => setModalOpen(false)}
         okText={modalMode === "review" ? "提交审核" : "关闭"}
         cancelText="取消"
       >
         <div className="max-h-[72vh] overflow-y-auto pr-1">
-          <div className="mb-4 grid grid-cols-1 gap-3 rounded-lg bg-slate-50 p-4 md:grid-cols-4">
-            <div><div className="text-xs text-slate-400">学员</div><div className="font-medium">{currentRecord?.studentName || "-"}</div></div>
+          <div className="mb-4 grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 md:grid-cols-4">
+            <div>
+              <div className="text-xs text-slate-400">学员</div>
+              <div className="font-medium">
+                {currentRecord ? (
+                  <StudentProfilePopover studentId={currentRecord.studentId} name={currentRecord.studentName} phone={currentRecord.phone} maskPhone idCardNo={currentRecord.idCardNo} certificateName={currentRecord.certificateName} />
+                ) : "-"}
+              </div>
+            </div>
             <div><div className="text-xs text-slate-400">手机号</div><div className="font-medium">{currentRecord?.phone || "-"}</div></div>
             <div><div className="text-xs text-slate-400">订单号</div><div className="font-medium">{currentRecord?.orderNo || "-"}</div></div>
             <div><div className="text-xs text-slate-400">当前状态</div><div>{statusTag(currentRecord?.reviewStatus)}</div></div>
           </div>
 
-          <div className={modalMode === "review" ? "grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_300px]" : ""}>
+          {modalMode === "review" ? (
+            <Alert
+              className="mb-4"
+              type="info"
+              showIcon
+              message="审核项只是在当前弹窗内暂存，点击底部“提交审核”后才会同步到数据库并通知学员补充。"
+            />
+          ) : null}
+
+          <div className={modalMode === "review" ? "grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_320px]" : ""}>
             <div>{renderMaterialCards()}</div>
             {modalMode === "review" ? (
               <div className="xl:sticky xl:top-0">
-                <div className="rounded-lg border border-blue-100 bg-blue-50/50 p-4">
-                  <div className="mb-3 font-semibold text-slate-900">审核结论</div>
+                <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+                  <div className="mb-3 flex items-center justify-between">
+                    <div className="font-semibold text-slate-900">待提交结论</div>
+                    <Tag color={reviewProgress.reviewedCount === reviewProgress.total && reviewProgress.total > 0 ? "success" : "warning"} className="m-0">
+                      {reviewProgress.reviewedCount}/{reviewProgress.total}
+                    </Tag>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-md bg-slate-50 px-2 py-3">
+                      <div className="text-lg font-semibold text-slate-900">{reviewProgress.total}</div>
+                      <div className="text-xs text-slate-500">需审核</div>
+                    </div>
+                    <div className="rounded-md bg-emerald-50 px-2 py-3">
+                      <div className="text-lg font-semibold text-emerald-700">{reviewProgress.approvedCount}</div>
+                      <div className="text-xs text-emerald-700">通过</div>
+                    </div>
+                    <div className="rounded-md bg-rose-50 px-2 py-3">
+                      <div className="text-lg font-semibold text-rose-700">{reviewProgress.rejectedCount}</div>
+                      <div className="text-xs text-rose-700">退回</div>
+                    </div>
+                  </div>
+                  <div className="mt-3 rounded-md bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-500">
+                    单项“标记退回”只用于填写本次审核意见，不会立即驳回。存在退回项时，提交后该订单资料会进入待学员补充。
+                  </div>
                   <Form form={reviewForm} layout="vertical">
-                    <Form.Item label="审核结果" name="reviewStatus" rules={[{ required: true, message: "请选择审核结果" }]}>
-                      <Radio.Group className="grid w-full grid-cols-2 gap-2">
-                        <Radio.Button value="APPROVED" className="h-10 text-center leading-10">通过</Radio.Button>
-                        <Radio.Button value="REJECTED" className="h-10 text-center leading-10">退回</Radio.Button>
-                      </Radio.Group>
-                    </Form.Item>
-                    <Form.Item noStyle shouldUpdate={(prev, next) => prev.reviewStatus !== next.reviewStatus}>
-                      {({ getFieldValue }) => getFieldValue("reviewStatus") === "REJECTED" ? (
-                        <Form.Item label="退回原因" name="issueReason" rules={[{ required: true, message: "请填写退回原因" }, { max: 500, message: "退回原因不能超过 500 字" }]}>
-                          <Input.TextArea rows={5} placeholder="请明确说明需要学员补充或修正的资料，例如照片不清晰、身份证信息不完整等" />
-                        </Form.Item>
-                      ) : (
-                        <div className="rounded-md bg-white px-3 py-2 text-sm text-slate-500">确认所有资料无误后，点击下方“提交审核”即可通过。</div>
-                      )}
+                    <Form.Item className="mb-0 mt-3" label="审核备注" name="remark" rules={[{ max: 500, message: "审核备注不能超过 500 字" }]}>
+                      <Input.TextArea rows={4} placeholder="可补充本次审核说明，非必填" />
                     </Form.Item>
                   </Form>
+                  <div className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-700">
+                    一键标记通过只会处理尚未选择结论的资料项，不会覆盖已标记退回的信息和退回原因。
+                  </div>
+                  <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <Button icon={<Check className="h-4 w-4" />} onClick={markUnreviewedItemsApproved}>
+                      一键标记通过
+                    </Button>
+                    <Button type="primary" loading={reviewing} onClick={submitReview}>
+                      提交审核
+                    </Button>
+                  </div>
                 </div>
               </div>
             ) : null}
@@ -635,24 +747,6 @@ function StudentMaterialReviewPage() {
         bizId={detail?.orderId}
         onClose={() => setPreviewFile(null)}
       />
-      <Modal
-        title={`驳回资料：${fieldConfig(detail, singleRejectItem?.fieldId || 0)?.fieldName || singleRejectItem?.fieldName || ""}`}
-        open={Boolean(singleRejectItem)}
-        confirmLoading={singleReviewingFieldId === singleRejectItem?.fieldId}
-        onCancel={() => {
-          setSingleRejectItem(null);
-          singleReviewForm.resetFields();
-        }}
-        onOk={submitSingleReject}
-        okText="确认驳回"
-        cancelText="取消"
-      >
-        <Form form={singleReviewForm} layout="vertical">
-          <Form.Item label="驳回原因" name="issueReason" rules={[{ required: true, message: "请填写驳回原因" }, { max: 500, message: "驳回原因不能超过 500 字" }]}>
-            <Input.TextArea rows={4} placeholder="请说明这一项资料需要修正的问题，例如照片不清晰、证件信息不完整等" />
-          </Form.Item>
-        </Form>
-      </Modal>
     </div>
   );
 }

@@ -1066,6 +1066,29 @@ def _submission_has_value(item: MaterialSubmissionSaveRequest | Any) -> bool:
     return _has_material_value(item.value_text, item.value_json, item.file_items)
 
 
+def _material_item_value(item: MaterialSubmissionSaveRequest | dict[str, Any] | Any, key: str) -> Any:
+    """Read one material item value from a request model, serialized dict, or ORM row."""
+    if isinstance(item, dict):
+        return item.get(key)
+    snake_key = {
+        "valueText": "value_text",
+        "valueJson": "value_json",
+        "fileItems": "file_items",
+    }.get(key, key)
+    return getattr(item, snake_key, None)
+
+
+def _material_item_has_value(item: MaterialSubmissionSaveRequest | dict[str, Any] | Any | None) -> bool:
+    """Return whether one submitted or existing material item contains a value."""
+    if item is None:
+        return False
+    return _has_material_value(
+        _material_item_value(item, "valueText"),
+        _material_item_value(item, "valueJson"),
+        _material_item_value(item, "fileItems"),
+    )
+
+
 def _candidate_identity_requires_work(value: Any) -> bool:
     """Return whether candidate identity requires work information."""
     identity = _normalize_text(value)
@@ -1074,24 +1097,33 @@ def _candidate_identity_requires_work(value: Any) -> bool:
     return True
 
 
-def _validate_student_material_business_rules(field_map: dict[int, dict[str, Any]], payload: StudentMaterialSaveRequest) -> None:
+def _validate_student_material_business_rules(
+    field_map: dict[int, dict[str, Any]],
+    payload: StudentMaterialSaveRequest,
+    existing_items: list[dict[str, Any]] | None = None,
+) -> None:
     """Validate material cross-field rules that are not expressible in static template config."""
     item_by_field_code = {
         field_map[item.field_id].get("fieldCode"): item
         for item in payload.items
         if item.field_id in field_map
     }
+    for item in existing_items or []:
+        field_code = item.get("fieldCode")
+        if field_code and field_code not in item_by_field_code:
+            item_by_field_code[field_code] = item
     identity_item = item_by_field_code.get("fire_signup_candidate_identity")
-    identity_value = identity_item.value_text if identity_item else None
-    if not identity_value and identity_item is not None and isinstance(identity_item.value_json, str):
-        identity_value = identity_item.value_json
+    identity_value = _material_item_value(identity_item, "valueText") if identity_item else None
+    identity_json = _material_item_value(identity_item, "valueJson") if identity_item else None
+    if not identity_value and isinstance(identity_json, str):
+        identity_value = identity_json
     if _candidate_identity_requires_work(identity_value):
         for field_code, field_name in (
             ("fire_signup_work_unit", "工作单位"),
             ("fire_signup_work_start_date", "参加工作时间"),
         ):
             item = item_by_field_code.get(field_code)
-            if item is None or not _submission_has_value(item):
+            if not _material_item_has_value(item):
                 raise AppError("STUDENT-PORTAL-MATERIAL-WORK-INFO-REQUIRED", f"报考身份非应届毕业生时，请填写{field_name}", 400)
 
 
@@ -1113,7 +1145,7 @@ def save_student_materials(db: Session, student: Student, payload: StudentMateri
             raise AppError("STUDENT-PORTAL-MATERIAL-FIELD-NOT-FOUND", "提交的资料字段不属于当前模板", 400)
         if not field.get("allowStudentFill", True):
             raise AppError("STUDENT-PORTAL-MATERIAL-FIELD-NOT-ALLOW", "该资料字段不允许学员填写", 400)
-    _validate_student_material_business_rules(field_map, payload)
+    _validate_student_material_business_rules(field_map, payload, material_context.get("items") or [])
     material_payload = MaterialSubmissionSaveRequest(items=payload.items)
     data = save_material_submissions(db, _student_actor(student), order.id, material_payload)  # type: ignore[arg-type]
     data["studentId"] = student.id
