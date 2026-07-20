@@ -1,19 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button, Text, View } from "@tarojs/components";
 import { useRouter } from "@tarojs/taro";
 import AppPage from "@/components/AppPage";
-import type { BasicProfileDraft } from "@/components/BasicProfileForm";
-import CandidatePhotoProfileSection, { type CandidatePhotoProfileDraft } from "@/components/CandidatePhotoProfileSection";
-import EducationProfileSection, { type EducationProfileDraft } from "@/components/EducationProfileSection";
 import HeadTeacherWechatModal from "@/components/HeadTeacherWechatModal";
-import IdentityProfileSection, { type IdentityProfileDraft, validateIdentityProfileDraft } from "@/components/IdentityProfileSection";
 import MaterialFieldRenderer, { fieldLabel } from "@/components/MaterialFieldRenderer";
 import StudentIcon, { type StudentIconName } from "@/components/StudentIcon";
 import StudentPageHeader from "@/components/StudentPageHeader";
 import StudentTabBar from "@/components/StudentTabBar";
 import Toast from "@/components/Toast";
-import { fetchBasicProfile, fetchMaterialContext, saveBasicProfile, saveMaterialContext, type StudentBasicProfile } from "@/api/profile";
+import { fetchMaterialContext, saveMaterialContext } from "@/api/profile";
 import type { FileAsset, MaterialContext, MaterialField, MaterialFlowRecord, MaterialSubmissionItem, MaterialValue, MaterialValues } from "@/types/material";
+import { formatDateTime } from "@/utils/date";
 import {
   ROUTES,
   STUDENT_PORTAL_SELECTED_ORDER_ID_KEY,
@@ -29,9 +26,11 @@ type MaterialListItem = {
   groupName: string;
   required: boolean;
   value: MaterialValue;
+  valueByFieldId?: MaterialValues;
+  requiredFieldIds?: Set<number>;
   field?: MaterialField;
   fields?: MaterialField[];
-  kind: "identity" | "education" | "candidatePhoto" | "registrationForm";
+  kind: "registrationForm";
 };
 
 type MaterialFlowDisplayRecord = MaterialFlowRecord & {
@@ -48,6 +47,10 @@ function hasMaterialValue(value: MaterialValue) {
   if (Array.isArray(value)) return value.length > 0;
   if (value && typeof value === "object") return Object.values(value).some((item) => item !== "" && item !== null && item !== undefined);
   return value !== null && value !== undefined;
+}
+
+function materialValueOrNull(value: MaterialValue | undefined): MaterialValue {
+  return value === undefined ? null : value;
 }
 
 function normalizeInitialValue(field: MaterialField, item?: MaterialSubmissionItem): MaterialValue {
@@ -92,70 +95,62 @@ function submissionForField(field: MaterialField, submissionMap: Map<string, Mat
 }
 
 function fieldIconName(item: MaterialListItem): StudentIconName {
-  if (item.kind === "identity") return "identity";
-  if (item.kind === "education") return "education";
-  if (item.kind === "candidatePhoto") return "photo";
-  if (item.kind === "registrationForm") return "form";
-  if (item.field?.fieldType === "IMAGE") return "image";
-  if (item.field?.fieldType === "FILE") return "file";
-  if (item.field?.fieldType === "DATE") return "date";
-  return "material";
+  if (item.fields?.some((field) => field.fieldType === "IMAGE")) return "image";
+  if (item.fields?.some((field) => field.fieldType === "FILE")) return "file";
+  if (item.fields?.length === 1 && item.fields[0]?.fieldType === "DATE") return "date";
+  return "form";
 }
 
-function maskIdCardNo(value?: string | null) {
-  const text = String(value || "").trim();
-  if (text.length <= 8) return text || "-";
-  return `${text.slice(0, 4)}**********${text.slice(-4)}`;
+function fieldValueByCode(fields: MaterialField[], values: MaterialValues, fieldCode: string) {
+  const field = fields.find((item) => item.fieldCode === fieldCode);
+  return field ? values[String(field.fieldId)] : null;
 }
 
-function lastValidPeriod(value?: string | null) {
-  const text = String(value || "").trim();
-  if (!text) return "-";
-  const parts = text.split(/\s*(?:至|到|~|—|–|\s-\s)\s*/).filter(Boolean);
-  return parts.length ? parts[parts.length - 1] : text;
+function isFreshGraduate(fields: MaterialField[], values: MaterialValues) {
+  const identity = fieldValueByCode(fields, values, "fire_signup_candidate_identity");
+  return identity === "FRESH_GRADUATE" || identity === "应届毕业生";
 }
 
-function identityCardDesc(profile: StudentBasicProfile | null, done: boolean) {
-  if (!done || !profile) return "请补充身份证正反面信息";
-  return `身份证: ${maskIdCardNo(profile.idCardNo)} 有效期:${lastValidPeriod(profile.idCardValidPeriod)}`;
+function isWorkFieldRequired(fields: MaterialField[], values: MaterialValues) {
+  const identity = fieldValueByCode(fields, values, "fire_signup_candidate_identity");
+  return Boolean(identity) && identity !== "FRESH_GRADUATE" && identity !== "应届毕业生";
 }
 
-function identityComplete(profile: StudentBasicProfile | null) {
-  if (!profile) return false;
-  return Boolean(profile.nation && profile.idCardAddress && profile.idCardFrontFile && profile.idCardBackFile);
+function isFieldVisible(field: MaterialField, fields: MaterialField[], values: MaterialValues) {
+  if (field.fieldCode === "fire_signup_work_unit" || field.fieldCode === "fire_signup_work_start_date") {
+    return !isFreshGraduate(fields, values);
+  }
+  return true;
 }
 
-function educationComplete(profile: StudentBasicProfile | null) {
-  if (!profile) return false;
-  return Boolean(profile.educationCertificateFile && profile.schoolName && profile.graduationDate);
+function isFieldRequired(field: MaterialField, fields: MaterialField[], values: MaterialValues) {
+  if (field.fieldCode === "fire_signup_work_unit" || field.fieldCode === "fire_signup_work_start_date") {
+    return isWorkFieldRequired(fields, values);
+  }
+  return field.isRequired;
 }
 
-function candidatePhotoComplete(profile: StudentBasicProfile | null) {
-  if (!profile) return false;
-  return Boolean(profile.candidatePhotoFile);
+function groupDisplayName(field: MaterialField) {
+  return field.groupName === "联系方式" ? "证书收件信息" : field.groupName || "报名资料";
 }
 
-function templateRequiredFields(fields: MaterialField[]) {
-  return fields.filter((field) => field.allowStudentFill !== false && field.isRequired);
+function groupCardDesc(fields: MaterialField[], allFields: MaterialField[], values: MaterialValues) {
+  const requiredFields = fields.filter((field) => isFieldRequired(field, allFields, values));
+  const requiredFilled = requiredFields.filter((field) => hasMaterialValue(values[String(field.fieldId)])).length;
+  const filledTotal = fields.filter((field) => hasMaterialValue(values[String(field.fieldId)])).length;
+  if (requiredFields.length) return `必填已完成 ${requiredFilled}/${requiredFields.length} 项，共 ${fields.length} 项资料`;
+  return filledTotal ? `已填写 ${filledTotal}/${fields.length} 项资料，可继续补充` : `共 ${fields.length} 项资料，可按需补充`;
 }
 
-function templateFilledCount(fields: MaterialField[], values: MaterialValues) {
-  return templateRequiredFields(fields).filter((field) => hasMaterialValue(values[String(field.fieldId)])).length;
+function itemFilled(item: MaterialListItem) {
+  return (item.fields || []).some((field) => hasMaterialValue(materialValueOrNull(item.valueByFieldId?.[String(field.fieldId)])));
 }
 
-function templateComplete(fields: MaterialField[], values: MaterialValues) {
-  const requiredFields = templateRequiredFields(fields);
-  return requiredFields.length ? templateFilledCount(fields, values) >= requiredFields.length : fields.length > 0;
-}
-
-function registrationFormDesc(fields: MaterialField[], values: MaterialValues) {
-  const requiredFields = templateRequiredFields(fields);
-  if (!fields.length) return "当前工种暂未配置可填写的资料模板";
-  if (!requiredFields.length) return `共 ${fields.length} 项资料，可按需补充`;
-  const filled = templateFilledCount(fields, values);
-  return filled >= requiredFields.length
-    ? `必填项已完成，共 ${fields.length} 项资料`
-    : `已完成 ${filled}/${requiredFields.length} 个必填项，共 ${fields.length} 项资料`;
+function itemRequiredComplete(item: MaterialListItem) {
+  const requiredFields = (item.fields || []).filter((field) => item.requiredFieldIds?.has(field.fieldId));
+  return requiredFields.length
+    ? requiredFields.every((field) => hasMaterialValue(materialValueOrNull(item.valueByFieldId?.[String(field.fieldId)])))
+    : itemFilled(item);
 }
 
 function completionText(filled: number, total: number) {
@@ -167,25 +162,17 @@ function completionText(filled: number, total: number) {
 function itemReviewState(
   item: MaterialListItem,
   submissionMap: Map<string, MaterialSubmissionItem>,
-  migratedReview?: MaterialContext["migratedReview"],
-  materialStatus?: string,
 ) {
-  if (item.kind === "education") {
-    const educationReview = migratedReview?.education;
-    if (educationReview?.reviewStatus === "REJECTED") return "rejected";
-    if (educationReview?.reviewStatus === "APPROVED") return "approved";
-    if (hasMaterialValue(item.value)) return "pendingReview";
-  }
-  if (item.fields?.length) {
-    const submissions = item.fields.map((field) => submissionForField(field, submissionMap)).filter(Boolean) as MaterialSubmissionItem[];
-    if (submissions.some((submission) => submission.reviewStatus === "REJECTED")) return "rejected";
-    const reviewFields = item.fields.filter((field) => field.needReview);
-    const reviewSubmissions = reviewFields.map((field) => submissionForField(field, submissionMap)).filter(Boolean) as MaterialSubmissionItem[];
-    if (reviewSubmissions.length && reviewSubmissions.every((submission) => submission.reviewStatus === "APPROVED")) return "approved";
-  }
-  if (item.kind === "registrationForm" && materialStatus === "REJECTED") return "rejected";
-  if (item.kind !== "registrationForm") return hasMaterialValue(item.value) ? "pendingReview" : "todo";
-  return hasMaterialValue(item.value) ? "pendingReview" : "todo";
+  const fields = item.fields || [];
+  const submissions = fields.map((field) => submissionForField(field, submissionMap)).filter(Boolean) as MaterialSubmissionItem[];
+  if (submissions.some((submission) => submission.reviewStatus === "REJECTED")) return "rejected";
+  const reviewFields = fields.filter((field) => field.needReview);
+  const reviewSubmissions = reviewFields.map((field) => submissionForField(field, submissionMap)).filter(Boolean) as MaterialSubmissionItem[];
+  if (reviewFields.length && reviewSubmissions.length === reviewFields.length && reviewSubmissions.every((submission) => submission.reviewStatus === "APPROVED")) return "approved";
+  if (submissions.some((submission) => submission.reviewStatus === "PENDING")) return "pendingReview";
+  if (reviewFields.length) return itemRequiredComplete(item) ? "pendingReview" : "todo";
+  if (submissions.length && submissions.every((submission) => submission.reviewStatus === "APPROVED")) return "approved";
+  return itemRequiredComplete(item) ? "approved" : "todo";
 }
 
 function materialStatusMeta(state: string, required: boolean) {
@@ -198,15 +185,8 @@ function materialStatusMeta(state: string, required: boolean) {
 function itemIssueReasons(
   item: MaterialListItem,
   submissionMap: Map<string, MaterialSubmissionItem>,
-  migratedReview?: MaterialContext["migratedReview"],
 ) {
-  if (item.kind === "education") {
-    return (migratedReview?.education?.issueReasons || [])
-      .map((reason) => reason.issueReason ? `${reason.fieldName || "学历资料"}：${reason.issueReason}` : "")
-      .filter(Boolean);
-  }
-  if (!item.fields?.length) return [];
-  return item.fields
+  return (item.fields || [])
     .map((field) => {
       const submission = submissionForField(field, submissionMap);
       return submission?.reviewStatus === "REJECTED" && submission.issueReason
@@ -220,19 +200,14 @@ function itemDescription(
   item: MaterialListItem,
   state: string,
   submissionMap: Map<string, MaterialSubmissionItem>,
-  migratedReview?: MaterialContext["migratedReview"],
 ) {
   if (state !== "rejected") return item.desc;
-  const reasons = itemIssueReasons(item, submissionMap, migratedReview);
+  const reasons = itemIssueReasons(item, submissionMap);
   return reasons.length ? reasons.join("；") : "资料审核未通过，请按审核意见修改后重新提交";
 }
 
 function formatFlowTime(value?: string | null) {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  const pad = (num: number) => String(num).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return formatDateTime(value);
 }
 
 function flowTimeValue(value?: string | null) {
@@ -291,9 +266,8 @@ function currentHistoryDesc(
   item: MaterialListItem,
   state: string,
   submissionMap: Map<string, MaterialSubmissionItem>,
-  migratedReview?: MaterialContext["migratedReview"],
 ) {
-  if (state === "rejected") return itemDescription(item, state, submissionMap, migratedReview);
+  if (state === "rejected") return itemDescription(item, state, submissionMap);
   if (state === "approved") return "教务已复核通过，可按需继续修改资料。";
   if (state === "pendingReview") return "资料已保存，等待教务复核。";
   return item.required ? "请按要求补充并保存资料，保存后进入教务复核。" : "该项为选填资料，可按需补充。";
@@ -356,77 +330,24 @@ function compactFlowRecords(records: MaterialFlowRecord[], title: string): Mater
 }
 
 function itemFlowRecords(item: MaterialListItem, flowRecords: MaterialFlowRecord[]): MaterialFlowDisplayRecord[] {
-  if (item.kind === "identity") return sortFlowRecords(flowRecords.filter((record) => record.fieldCode === "identity"));
-  if (item.kind === "education") return sortFlowRecords(flowRecords.filter((record) => record.fieldCode === "education"));
-  if (item.kind === "candidatePhoto") return sortFlowRecords(flowRecords.filter((record) => record.fieldCode === "candidate_photo"));
   const fieldIds = new Set((item.fields || []).map((field) => field.fieldId));
   const fieldCodes = new Set((item.fields || []).map((field) => field.fieldCode).filter(Boolean));
   const matched = flowRecords.filter((record) => (record.fieldId ? fieldIds.has(record.fieldId) : false) || (record.fieldCode ? fieldCodes.has(record.fieldCode) : false));
   return compactFlowRecords(matched, item.title);
 }
 
-function basicDraftFromProfile(profile: StudentBasicProfile | null): BasicProfileDraft {
-  if (!profile) return {};
-  return {
-    nation: profile.nation || "",
-    householdRegion: profile.householdRegion || null,
-    idCardAddress: profile.idCardAddress || "",
-    idCardValidPeriod: profile.idCardValidPeriod || "",
-    idCardFrontFile: profile.idCardFrontFile || null,
-    idCardBackFile: profile.idCardBackFile || null,
-    idCardOcrStatus: profile.idCardOcrStatus || null,
-    schoolName: profile.schoolName || "",
-    graduationDate: profile.graduationDate || "",
-    educationCertificateFile: profile.educationCertificateFile || null,
-    educationCertificateOcrStatus: profile.educationCertificateOcrStatus || null,
-    candidatePhotoFile: profile.candidatePhotoFile || null,
-  };
-}
-
-function identitySavePayload(draft: BasicProfileDraft): BasicProfileDraft {
-  return {
-    nation: draft.nation,
-    householdRegion: draft.householdRegion,
-    idCardAddress: draft.idCardAddress,
-    idCardValidPeriod: draft.idCardValidPeriod,
-    idCardFrontFile: draft.idCardFrontFile,
-    idCardBackFile: draft.idCardBackFile,
-    idCardOcrStatus: draft.idCardOcrStatus,
-  };
-}
-
-function educationSavePayload(draft: BasicProfileDraft): BasicProfileDraft {
-  return {
-    schoolName: draft.schoolName,
-    graduationDate: draft.graduationDate,
-    educationCertificateFile: draft.educationCertificateFile,
-    educationCertificateOcrStatus: draft.educationCertificateOcrStatus,
-  };
-}
-
-function candidatePhotoSavePayload(draft: BasicProfileDraft): BasicProfileDraft {
-  return {
-    candidatePhotoFile: draft.candidatePhotoFile,
-  };
-}
-
 /** Render the redesigned student material collection page. */
 function MaterialCollectionPage() {
   const router = useRouter();
   const [context, setContext] = useState<MaterialContext | null>(null);
-  const [profile, setProfile] = useState<StudentBasicProfile | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<number | undefined>(undefined);
   const [values, setValues] = useState<MaterialValues>({});
-  const [identityDraft, setIdentityDraft] = useState<IdentityProfileDraft>({});
-  const [educationDraft, setEducationDraft] = useState<EducationProfileDraft>({});
-  const [candidatePhotoDraft, setCandidatePhotoDraft] = useState<CandidatePhotoProfileDraft>({});
   const [activeKey, setActiveKey] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [toast, setToast] = useState("");
   const [wechatModalOpen, setWechatModalOpen] = useState(false);
-  const [identityValidationTrigger, setIdentityValidationTrigger] = useState(0);
 
   useEffect(() => {
     if (!toast) return;
@@ -439,11 +360,10 @@ function MaterialCollectionPage() {
     const storageOrderId = Number(getStorageText(STUDENT_PORTAL_SELECTED_ORDER_ID_KEY) || "");
     const nextSelectedOrderId = Number.isFinite(queryOrderId) && queryOrderId > 0 ? queryOrderId : Number.isFinite(storageOrderId) && storageOrderId > 0 ? storageOrderId : undefined;
     setSelectedOrderId(nextSelectedOrderId);
-    Promise.all([fetchBasicProfile(), fetchMaterialContext(nextSelectedOrderId)])
-      .then(([basicProfile, materialContext]) => {
+    fetchMaterialContext(nextSelectedOrderId)
+      .then((materialContext) => {
         const fields = materialContext.template?.fields || [];
         const submissionMap = buildSubmissionMap(materialContext.items || []);
-        setProfile(basicProfile);
         setContext(materialContext);
         setValues(fields.reduce<MaterialValues>((result, field) => {
           result[String(field.fieldId)] = normalizeInitialValue(field, submissionForField(field, submissionMap));
@@ -467,95 +387,69 @@ function MaterialCollectionPage() {
     () => buildSubmissionMap(context?.items || []),
     [context?.items],
   );
-  const identityDone = identityComplete(profile);
-  const educationDone = educationComplete(profile);
-  const candidatePhotoDone = candidatePhotoComplete(profile);
   const materialItems = useMemo<MaterialListItem[]>(() => {
-    const items: MaterialListItem[] = profile ? [
-      {
-        key: "identity",
-        title: "身份证件认证",
-        desc: identityCardDesc(profile, identityDone),
-        groupName: "基础资料",
-        required: true,
-        value: identityDone,
-        kind: "identity",
-      },
-      {
-        key: "education",
-        title: "学历证明",
-        desc: educationDone ? "学历证明、所在学校和毕业时间已补充" : "请补充学历证明、所在学校和毕业时间",
-        groupName: "基础资料",
-        required: true,
-        value: educationDone,
-        kind: "education",
-      },
-      {
-        key: "candidatePhoto",
-        title: "二寸白底证件照",
-        desc: candidatePhotoDone ? "二寸白底证件照已上传" : "请上传二寸白底证件照",
-        groupName: "基础资料",
-        required: true,
-        value: candidatePhotoDone,
-        kind: "candidatePhoto",
-      },
-    ] : [];
-    const fillableFields = sortedFields.filter((field) => field.allowStudentFill !== false);
-    if (fillableFields.length) {
-      items.push({
-        key: "registrationForm",
-        title: "报名登记表",
-        desc: registrationFormDesc(fillableFields, values),
-        groupName: "报名资料",
-        required: templateRequiredFields(fillableFields).length > 0,
-        value: templateComplete(fillableFields, values),
-        fields: fillableFields,
+    const fillableFields = sortedFields.filter((field) => field.allowStudentFill !== false && isFieldVisible(field, sortedFields, values));
+    const grouped = new Map<string, MaterialField[]>();
+    fillableFields.forEach((field) => {
+      const groupName = groupDisplayName(field);
+      grouped.set(groupName, [...(grouped.get(groupName) || []), field]);
+    });
+    return Array.from(grouped.entries()).map(([groupName, fields]) => {
+      const requiredFields = fields.filter((field) => isFieldRequired(field, sortedFields, values));
+      const valueByFieldId = fields.reduce<MaterialValues>((result, field) => {
+        result[String(field.fieldId)] = values[String(field.fieldId)];
+        return result;
+      }, {});
+      const complete = requiredFields.length
+        ? requiredFields.every((field) => hasMaterialValue(valueByFieldId[String(field.fieldId)]))
+        : fields.some((field) => hasMaterialValue(valueByFieldId[String(field.fieldId)]));
+      return {
+        key: `group:${groupName}`,
+        title: groupName,
+        desc: groupCardDesc(fields, sortedFields, values),
+        groupName,
+        required: requiredFields.length > 0,
+        value: complete,
+        valueByFieldId,
+        requiredFieldIds: new Set(requiredFields.map((field) => field.fieldId)),
+        fields,
         kind: "registrationForm",
-      });
-    }
-    return items;
-  }, [candidatePhotoDone, educationDone, identityDone, profile, sortedFields, values]);
-  const groupedItems = useMemo(() => {
-    const grouped = new Map<string, MaterialListItem[]>();
-    materialItems.forEach((item) => grouped.set(item.groupName, [...(grouped.get(item.groupName) || []), item]));
-    return Array.from(grouped.entries()).map(([groupName, items]) => ({ groupName, items }));
-  }, [materialItems]);
-  const requiredItems = materialItems.filter((item) => item.required);
-  const requiredTotal = requiredItems.length;
-  const requiredFilled = requiredItems.filter((item) => item.kind === "identity"
-    ? identityDone
-    : item.kind === "education"
-      ? educationDone
-      : item.kind === "candidatePhoto"
-        ? candidatePhotoDone
-        : Boolean(item.fields && templateComplete(item.fields, values))).length;
+      };
+    });
+  }, [sortedFields, values]);
+  const requiredFields = sortedFields.filter((field) => field.allowStudentFill !== false && isFieldVisible(field, sortedFields, values) && isFieldRequired(field, sortedFields, values));
+  const requiredTotal = requiredFields.length;
+  const requiredFilled = requiredFields.filter((field) => hasMaterialValue(values[String(field.fieldId)])).length;
   const percent = requiredTotal ? Math.round((requiredFilled / requiredTotal) * 100) : 0;
+  const docSections = useMemo(() => {
+    const sections = [
+      { key: "todo", title: "优先处理", items: [] as MaterialListItem[] },
+      { key: "review", title: "审核中", items: [] as MaterialListItem[] },
+      { key: "pass", title: "已通过", items: [] as MaterialListItem[] },
+    ];
+    materialItems.forEach((item) => {
+      const state = itemReviewState(item, submissionMap);
+      if (state === "approved") sections[2].items.push(item);
+      else if (state === "pendingReview") sections[1].items.push(item);
+      else sections[0].items.push(item);
+    });
+    return sections;
+  }, [materialItems, submissionMap]);
+  const todoCount = docSections[0]?.items.length || 0;
+  const reviewCount = docSections[1]?.items.length || 0;
+  const passCount = docSections[2]?.items.length || 0;
   const activeItem = materialItems.find((item) => item.key === activeKey) || null;
-  const activeReviewState = activeItem ? itemReviewState(activeItem, submissionMap, context?.migratedReview, context?.materialStatus) : "todo";
+  const activeReviewState = activeItem ? itemReviewState(activeItem, submissionMap) : "todo";
   const activeStatusMeta = activeItem ? materialStatusMeta(activeReviewState, activeItem.required) : { text: "", className: "pending" };
   const activeFlowRecords = activeItem ? itemFlowRecords(activeItem, context?.flowRecords || []) : [];
-
-  const basicDraft = useMemo<BasicProfileDraft>(() => ({ ...basicDraftFromProfile(profile), ...identityDraft, ...educationDraft, ...candidatePhotoDraft }), [candidatePhotoDraft, educationDraft, identityDraft, profile]);
-
-  const handleIdentityDraftChange = useCallback((draft: IdentityProfileDraft) => {
-    setIdentityDraft(draft);
-  }, []);
-
-  const handleEducationDraftChange = useCallback((draft: EducationProfileDraft) => {
-    setEducationDraft(draft);
-  }, []);
-
-  const handleCandidatePhotoDraftChange = useCallback((draft: CandidatePhotoProfileDraft) => {
-    setCandidatePhotoDraft(draft);
-  }, []);
 
   function updateValue(field: MaterialField, value: MaterialValue) {
     setValues((previous) => ({ ...previous, [String(field.fieldId)]: value }));
   }
 
-  function buildAllItems() {
-    return sortedFields
-      .filter((field) => field.allowStudentFill !== false)
+  function buildActiveItems(item: MaterialListItem) {
+    return (item.fields || [])
+      .filter((field) => field.allowStudentFill !== false && isFieldVisible(field, sortedFields, values))
       .map((field) => normalizeSubmissionValue(field, values[String(field.fieldId)]));
   }
 
@@ -566,62 +460,20 @@ function MaterialCollectionPage() {
       setToast("文件正在上传，请稍候");
       return;
     }
-    if (activeItem.kind === "identity") {
-      const identityErrors = validateIdentityProfileDraft(basicDraft);
-      if (identityErrors.length) {
-        setIdentityValidationTrigger((value) => value + 1);
-        setToast(identityErrors[0]);
-        return;
-      }
-    }
-    if (activeItem.kind === "education") {
-      if (!educationDraft.educationCertificateFile?.key) {
-        setToast("请上传学历证明附件");
-        return;
-      }
-      if (!educationDraft.schoolName?.trim()) {
-        setToast("请填写所在学校");
-        return;
-      }
-      if (!educationDraft.graduationDate?.trim()) {
-        setToast("请选择毕业时间");
-        return;
-      }
-    }
-    if (activeItem.kind === "candidatePhoto" && !basicDraft.candidatePhotoFile?.key) {
-      setToast("请上传二寸白底证件照");
+    const missingField = (activeItem.fields || []).find(
+      (field) => isFieldRequired(field, sortedFields, values) && !hasMaterialValue(values[String(field.fieldId)]),
+    );
+    if (missingField) {
+      setToast(`请补充${fieldLabel(missingField)}`);
       return;
     }
-    if (activeItem.kind === "registrationForm") {
-      const missingField = (activeItem.fields || []).find((field) => field.isRequired && !hasMaterialValue(values[String(field.fieldId)]));
-      if (missingField) {
-        setToast(`请补充${fieldLabel(missingField)}`);
-        return;
-      }
-    }
-    if (activeItem.required && activeItem.kind === "registrationForm" && !hasMaterialValue(activeItem.value)) {
+    if (activeItem.required && !itemRequiredComplete(activeItem)) {
       setToast(`请补充${activeItem.title}`);
       return;
     }
     setSaving(true);
     try {
-      if (activeItem.kind === "identity" || activeItem.kind === "education" || activeItem.kind === "candidatePhoto") {
-        if (!profile) {
-          setToast("基础资料还未加载完成");
-          return;
-        }
-        const savedProfile = await saveBasicProfile(
-          activeItem.kind === "identity"
-            ? identitySavePayload(basicDraft)
-            : activeItem.kind === "education"
-              ? educationSavePayload(basicDraft)
-              : candidatePhotoSavePayload(basicDraft),
-          activeOrderId,
-        );
-        setProfile(savedProfile);
-      } else {
-        await saveMaterialContext(buildAllItems(), activeOrderId);
-      }
+      await saveMaterialContext(buildActiveItems(activeItem), activeOrderId);
       const refreshedContext = await fetchMaterialContext(activeOrderId);
       setContext(refreshedContext);
       setToast("资料已保存");
@@ -634,17 +486,31 @@ function MaterialCollectionPage() {
   }
 
   return (
-    <AppPage className="material-collection-page" showBack={false} title="资料收集">
+    <AppPage className="material-collection-page" showBack={false} title="报名资料">
       <Toast message={toast} />
       <HeadTeacherWechatModal open={wechatModalOpen} teacher={context?.order?.headTeacher} onClose={() => setWechatModalOpen(false)} />
       <View className="material-collection-hero">
-        <StudentPageHeader title="资料收集" backFallbackUrl={ROUTES.studentService} />
+        <StudentPageHeader title="报名资料" backFallbackUrl={ROUTES.studentService} />
         <View className="material-collection-head">
           <Text className="material-collection-student">
             <StudentIcon name="user" className="material-collection-student-icon" />
-            {context?.student?.studentName || profile?.studentName || "学员"} · {context?.order?.certificateName || context?.order?.productName || "报名资料"}
+            {context?.student?.studentName || "学员"} · {context?.order?.certificateName || context?.order?.productName || "报名资料"}
           </Text>
           <View className="material-progress-card">
+            <View className="material-summary-grid">
+              <View className="material-summary-item">
+                <Text className="material-summary-num">{todoCount}</Text>
+                <Text className="material-summary-label">待处理</Text>
+              </View>
+              <View className="material-summary-item">
+                <Text className="material-summary-num">{reviewCount}</Text>
+                <Text className="material-summary-label">审核中</Text>
+              </View>
+              <View className="material-summary-item">
+                <Text className="material-summary-num">{passCount}</Text>
+                <Text className="material-summary-label">已通过</Text>
+              </View>
+            </View>
             <View className="material-progress-row">
               <Text className="material-progress-label">资料完成进度</Text>
               <Text className="material-progress-count">已完成 <Text className="material-progress-strong">{requiredFilled}</Text>/共 {requiredTotal}</Text>
@@ -662,16 +528,16 @@ function MaterialCollectionPage() {
           </View>
         ) : context ? (
           <>
-            {groupedItems.map((group) => (
-              <View className="material-doc-group" key={group.groupName}>
+            {docSections.map((group) => (
+              <View className="material-doc-group" key={group.key}>
                 <View className="material-doc-group-head">
-                  <Text className="material-doc-group-title">{group.groupName}</Text>
+                  <Text className="material-doc-group-title">{group.title}</Text>
                   <Text className="material-doc-group-tag">{group.items.length} 项</Text>
                 </View>
-                {group.items.map((item) => {
-                  const state = itemReviewState(item, submissionMap, context?.migratedReview, context?.materialStatus);
+                {group.items.length ? group.items.map((item) => {
+                  const state = itemReviewState(item, submissionMap);
                   const statusMeta = materialStatusMeta(state, item.required);
-                  const description = itemDescription(item, state, submissionMap, context?.migratedReview);
+                  const description = itemDescription(item, state, submissionMap);
                   return (
                     <View className="material-doc-item" key={item.key} onClick={() => setActiveKey(item.key)}>
                       <View className={`material-doc-thumb ${statusMeta.className}`}>
@@ -692,10 +558,16 @@ function MaterialCollectionPage() {
                       </View>
                     </View>
                   );
-                })}
+                }) : (
+                  <View className="material-doc-empty">
+                    <Text className="material-doc-empty-text">
+                      {group.key === "todo" ? "暂无待处理报名资料" : group.key === "review" ? "暂无审核中的报名资料" : "暂无已通过报名资料"}
+                    </Text>
+                  </View>
+                )}
               </View>
             ))}
-            <View className="material-collection-tip">资料仅本人可见，敏感信息已脱敏展示。提交后由教务复核，审核结果以后台处理为准。</View>
+            <View className="material-collection-tip">报名资料按当前服务配置生成，提交后由教务复核，审核结果以后台处理为准。</View>
           </>
         ) : (
           <View className="material-collection-state">
@@ -720,32 +592,20 @@ function MaterialCollectionPage() {
                       ? "已通过 · 可继续修改资料"
                       : activeReviewState === "pendingReview"
                         ? "待审核 · 资料已保存，等待教务复核"
-                        : activeItem.kind === "identity"
-                          ? identityDone ? "待审核 · 可继续修改身份证件信息" : "待补充 · 请完善身份证件信息"
-                          : activeItem.kind === "education"
-                            ? educationDone ? "待审核 · 可继续修改学历证明" : "待补充 · 请完善学历证明"
-                            : activeItem.kind === "candidatePhoto"
-                              ? candidatePhotoDone ? "待审核 · 可继续修改证件照" : "待补充 · 请完善证件照"
-                              : "待提交 · 请按要求填写或上传"}
+                        : "待提交 · 请按要求填写或上传"}
                 </Text>
               </View>
               <View className="material-detail-section">
                 <Text className="material-detail-section-title">提交要求</Text>
                 <View className="material-require-list">
                   <Text className="material-require-item">内容真实准确，图片或附件需清晰完整。</Text>
-                  <Text className="material-require-item">带星号项目为必填，提交后由教务人工复核。</Text>
-                  {activeItem.kind === "registrationForm" ? <Text className="material-require-item">请按后台配置的报名登记表逐项填写。</Text> : null}
+                  <Text className="material-require-item">带星号项目为必填，保存后由教务人工复核。</Text>
+                  <Text className="material-require-item">当前填写本分类资料，其他分类可回到列表继续补充。</Text>
                 </View>
               </View>
               <View className="material-detail-section">
-                <Text className="material-detail-section-title">{activeItem.kind === "identity" ? "身份证件信息" : activeItem.kind === "education" ? "学历证明" : activeItem.kind === "candidatePhoto" ? "二寸白底证件照" : "报名登记表"}</Text>
-                {activeItem.kind === "identity" && profile ? (
-                  <IdentityProfileSection profile={profile} onChange={setProfile} onDraftChange={handleIdentityDraftChange} onToast={setToast} validationTrigger={identityValidationTrigger} />
-                ) : activeItem.kind === "education" && profile ? (
-                  <EducationProfileSection profile={profile} onChange={setProfile} onDraftChange={handleEducationDraftChange} onToast={setToast} />
-                ) : activeItem.kind === "candidatePhoto" && profile ? (
-                  <CandidatePhotoProfileSection profile={profile} onChange={setProfile} onDraftChange={handleCandidatePhotoDraftChange} onToast={setToast} />
-                ) : activeItem.fields ? (
+                <Text className="material-detail-section-title">{activeItem.title}</Text>
+                {activeItem.fields ? (
                   <>
                     {activeItem.fields.map((field) => {
                       const submission = submissionForField(field, submissionMap);
@@ -756,7 +616,7 @@ function MaterialCollectionPage() {
                             <Text className="material-field-label">{fieldLabel(field)}</Text>
                             <View className="field-badges">
                               {issueReason ? <Text className="field-badge danger">需修改</Text> : null}
-                              {field.isRequired ? <Text className="field-badge required">必填</Text> : <Text className="field-badge muted">选填</Text>}
+                              {isFieldRequired(field, sortedFields, values) ? <Text className="field-badge required">必填</Text> : <Text className="field-badge muted">选填</Text>}
                             </View>
                           </View>
                           {field.customHelpText ? <Text className="material-field-help">{field.customHelpText}</Text> : null}
@@ -783,7 +643,7 @@ function MaterialCollectionPage() {
                     </Text>
                   </View>
                   <Text className="material-history-current-desc">
-                    {currentHistoryDesc(activeItem, activeReviewState, submissionMap, context?.migratedReview)}
+                    {currentHistoryDesc(activeItem, activeReviewState, submissionMap)}
                   </Text>
                 </View>
                 {activeFlowRecords.length ? (
@@ -810,15 +670,15 @@ function MaterialCollectionPage() {
                   </View>
                 ) : (
                   <View className="material-history-empty">
-                    <Text className="material-history-status">{activeItem.kind === "identity" ? (identityDone ? "已补充" : "待补充") : activeItem.kind === "education" ? (educationDone ? "已补充" : "待补充") : activeItem.kind === "candidatePhoto" ? (candidatePhotoDone ? "已补充" : "待补充") : activeItem.fields && templateComplete(activeItem.fields, values) ? "已填写" : "待提交"}</Text>
+                    <Text className="material-history-status">{itemRequiredComplete(activeItem) ? "已填写" : "待提交"}</Text>
                     <Text className="material-history-desc">{activeReviewState === "rejected" ? "资料审核未通过，请根据问题说明修改后重新保存。" : "保存后由教务在后台复核，审核通过后状态会更新。"}</Text>
                   </View>
                 )}
               </View>
             </View>
             <View className="material-detail-footer">
-              <Button className={`primary-button material-detail-save-button ${activeItem.kind === "identity" ? "identity" : ""}`} disabled={saving || uploading} onClick={() => void saveActiveItem()}>
-                {uploading ? "文件上传中" : saving ? "保存中" : "保存本项资料"}
+              <Button className="primary-button material-detail-save-button" disabled={saving || uploading} onClick={() => void saveActiveItem()}>
+                {uploading ? "文件上传中" : saving ? "保存中" : "保存本分类资料"}
               </Button>
             </View>
           </View>
