@@ -125,6 +125,12 @@ const ExamPaperPage = lazy(() => import("@/pages/education/ExamPaperPage"));
 const ExamPaperRulePage = lazy(
   () => import("@/pages/education/ExamPaperRulePage")
 );
+const MockExamTeacherPadPage = lazy(
+  () => import("@/pages/education/MockExamTeacherPadPage")
+);
+const MockExamAiGradingRulePage = lazy(
+  () => import("@/pages/education/MockExamAiGradingRulePage")
+);
 const QuestionBankSubjectPage = lazy(
   () => import("@/pages/education/QuestionBankSubjectPage")
 );
@@ -673,6 +679,14 @@ function AppRouter() {
             {
               path: "education/mock-exams/review",
               element: renderPage(<MockExamReviewPage />),
+            },
+            {
+              path: "education/mock-exams/teacher-pad",
+              element: renderPage(<MockExamTeacherPadPage />),
+            },
+            {
+              path: "education/mock-exams/ai-grading-rules",
+              element: renderPage(<MockExamAiGradingRulePage />),
             },
             {
               path: "education/students",

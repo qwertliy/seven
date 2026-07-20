@@ -261,6 +261,12 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/education/mock-exams/review": {
     title: "AI评分复核",
   },
+  "/education/mock-exams/teacher-pad": {
+    title: "老师PAD模考",
+  },
+  "/education/mock-exams/ai-grading-rules": {
+    title: "AI评分规则",
+  },
   "/education/students": {
     title: "学员列表",
   },
