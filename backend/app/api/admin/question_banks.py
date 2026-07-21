@@ -14,6 +14,7 @@ from app.schemas.question_banks import (
     QuestionBankSubjectSaveRequest,
     QuestionSaveRequest,
 )
+from app.schemas.certificates import StatusUpdateRequest
 from app.services.question_banks import (
     create_exam_paper,
     create_exam_paper_rule,
@@ -41,6 +42,7 @@ from app.services.question_banks import (
     update_exam_paper_rule,
     update_question,
     update_question_bank,
+    update_question_bank_status,
     update_question_bank_chapter,
     update_question_bank_subject,
 )
@@ -55,6 +57,8 @@ def list_question_banks_route(
     bank_type: str | None = Query(default=None, alias="bankType"),
     status: str | None = Query(default=None),
     certificate_id: int | None = Query(default=None, alias="certificateId"),
+    updated_after: str | None = Query(default=None, alias="updatedAfter"),
+    updated_before: str | None = Query(default=None, alias="updatedBefore"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
@@ -67,6 +71,8 @@ def list_question_banks_route(
         bank_type=bank_type,
         status=status,
         certificate_id=certificate_id,
+        updated_after=updated_after,
+        updated_before=updated_before,
         page=page,
         page_size=page_size,
     )
@@ -119,6 +125,18 @@ def update_question_bank_route(
 ):
     """Update one question bank."""
     return success_response(update_question_bank(db, bank_id, payload, operator_id=current_user.id), get_request_id())
+
+
+@router.put("/question-banks/{bank_id}/status")
+@audit_log(module="education", module_name="教务管理", operation_type="UPDATE", action="education:question-bank:update-status", default_content="修改题库状态")
+def update_question_bank_status_route(
+    bank_id: int,
+    payload: StatusUpdateRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:question-bank:update")),
+):
+    """Update one question bank status."""
+    return success_response(update_question_bank_status(db, bank_id, payload.status, operator_id=current_user.id), get_request_id())
 
 
 @router.delete("/question-banks/{bank_id}")
