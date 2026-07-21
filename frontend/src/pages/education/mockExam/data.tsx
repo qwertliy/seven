@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import type { FileAsset } from "@/api/storage";
 import {
   BookOpenText,
-  CheckCircle2,
   CircleAlert,
   Clock3,
   FileImage,
@@ -12,15 +11,17 @@ import {
   Video,
 } from "lucide-react";
 
-export type MockExamTaskStatus = "RUNNING" | "PENDING_REVIEW" | "FINISHED" | "DRAFT";
+export type MockExamTaskStatus = "DRAFT" | "PENDING" | "RUNNING" | "PENDING_REVIEW" | "FINISHED";
 export type MockExamReviewState = "WAIT" | "LOW_CONFIDENCE" | "NONE" | "UNEXECUTED";
-export type MockExamMode = "PAD" | "PAPER" | "REVIEW" | "FINISHED";
+export type MockExamMode = "ALL" | "PRACTICAL" | "THEORY" | "REVIEW";
+export type MockExamType = "RANDOM_THEORY" | "OFFLINE_UNIT_PRACTICAL" | "OFFLINE_COMPREHENSIVE_PRACTICAL";
 
 export type MockExamTask = {
   id: number;
   name: string;
   code: string;
   durationText: string;
+  examType: MockExamType;
   mode: "TEACHER_PAD" | "STUDENT_PAPER";
   modeLabel: string;
   materialTags: string[];
@@ -31,6 +32,8 @@ export type MockExamTask = {
   status: MockExamTaskStatus;
   statusText: string;
   nextStep: string;
+  syncText?: string;
+  syncVariant?: "success" | "warning" | "danger";
   teacher?: string;
   confidenceText?: string;
 };
@@ -67,19 +70,19 @@ export type MockExamHotspot = {
 
 export const mockExamStats = [
   {
-    value: "42",
+    value: "2",
     label: "进行中任务",
-    description: "普通理论 18 · 老师/PAD 24",
+    description: "随机理论 1 · 现场实操 1",
   },
   {
-    value: "126",
-    label: "今日待执行",
-    description: "按班级和学员排队",
+    value: "2",
+    label: "待执行任务",
+    description: "按班级、方向或指定学员开放",
   },
   {
-    value: "34",
-    label: "待复核",
-    description: "低置信度 11 条",
+    value: "17",
+    label: "异常待复核题",
+    description: "普通系统判定不进入复核队列",
     descriptionClassName: "text-red-500",
   },
   {
@@ -118,10 +121,10 @@ export const mockExamModeTabs: Array<{
   label: string;
   icon: ReactNode;
 }> = [
-  { key: "PAD", label: "老师/PAD 智能模考", icon: <Tablet size={15} /> },
-  { key: "PAPER", label: "学员端普通理论模考", icon: <BookOpenText size={15} /> },
-  { key: "REVIEW", label: "待复核", icon: <Clock3 size={15} /> },
-  { key: "FINISHED", label: "已结束", icon: <CheckCircle2 size={15} /> },
+  { key: "ALL", label: "全部模考", icon: <Grid3X3 size={15} /> },
+  { key: "PRACTICAL", label: "现场实操模考", icon: <Tablet size={15} /> },
+  { key: "THEORY", label: "随机理论模考", icon: <BookOpenText size={15} /> },
+  { key: "REVIEW", label: "异常待复核", icon: <Clock3 size={15} /> },
 ];
 
 export const sceneTabs = [
@@ -135,69 +138,156 @@ export const sceneTabs = [
 export const mockExamTasks: MockExamTask[] = [
   {
     id: 1,
-    name: "消操中级监控实操模拟 · 末端试水",
-    code: "ME20260624018",
-    durationText: "45 分钟",
-    mode: "TEACHER_PAD",
-    modeLabel: "老师/PAD",
-    materialTags: ["2D 场景图", "热点指认", "口述"],
-    scope: "7月周末班 · 28 人",
-    progressText: "16/28 已测",
-    reviewState: "WAIT",
-    reviewText: "待复核 6",
+    name: "消操中级监控 · 系统随机理论模考",
+    code: "RM20260714006",
+    durationText: "100 题",
+    examType: "RANDOM_THEORY",
+    mode: "STUDENT_PAPER",
+    modeLabel: "学员小程序随机组卷",
+    materialTags: ["练习题库", "规则 R-MON-07", "100题"],
+    scope: "监控方向全部学员 · 182 人",
+    progressText: "124/182 已完成 68%",
+    reviewState: "NONE",
+    reviewText: "系统直接判定",
     status: "RUNNING",
     statusText: "进行中",
-    nextStep: "继续现场评分",
-    teacher: "王敏",
+    nextStep: "查看未交卷学员",
+    syncText: "121 人三端一致 · 3 人同步异常",
+    syncVariant: "success",
   },
   {
     id: 2,
-    name: "消操中级监控口述模拟 · 报警阀组识别",
-    code: "ME20260624011",
-    durationText: "老师王敏",
+    name: "消操中级监控实操模拟 · 末端试水",
+    code: "ME20260624018",
+    durationText: "45 分钟",
+    examType: "OFFLINE_UNIT_PRACTICAL",
     mode: "TEACHER_PAD",
-    modeLabel: "老师/PAD",
-    materialTags: ["图片热点", "语音转写", "AI 初评"],
-    scope: "8月考前班 · 36 人",
-    progressText: "36/36 已测",
+    modeLabel: "老师 + 学员 Pad",
+    materialTags: ["2D 场景图", "热点指认", "语音口述"],
+    scope: "7月周末班 · 28 人",
+    progressText: "16/28 已完成 57%",
     reviewState: "LOW_CONFIDENCE",
-    reviewText: "低置信度 11",
-    status: "PENDING_REVIEW",
-    statusText: "待复核",
-    nextStep: "教师确认最终分",
+    reviewText: "异常待复核 6",
+    status: "RUNNING",
+    statusText: "进行中",
+    nextStep: "继续考试",
+    syncText: "系统初评已同步 · 6题待复核",
+    syncVariant: "success",
     confidenceText: "AI 初评需复核",
   },
   {
     id: 3,
-    name: "消操中级监控理论全真模拟卷一",
-    code: "P202606001",
-    durationText: "客观题自动评分",
-    mode: "STUDENT_PAPER",
-    modeLabel: "学员端",
-    materialTags: ["单选", "多选", "判断"],
-    scope: "基础班/冲刺班 · 182 人",
-    progressText: "124/182 已交卷",
-    reviewState: "NONE",
-    reviewText: "不需复核",
-    status: "RUNNING",
-    statusText: "进行中",
-    nextStep: "等待学员完成",
+    name: "消操中级监控口述模拟 · 报警阀组识别",
+    code: "ME20260624011",
+    durationText: "30 分钟",
+    examType: "OFFLINE_UNIT_PRACTICAL",
+    mode: "TEACHER_PAD",
+    modeLabel: "老师 + 学员 Pad",
+    materialTags: ["图片热点", "语音转写", "系统初评"],
+    scope: "8月考前班 · 36 人",
+    progressText: "36/36 已完成 100%",
+    reviewState: "LOW_CONFIDENCE",
+    reviewText: "异常待复核 11",
+    status: "PENDING_REVIEW",
+    statusText: "异常待复核",
+    nextStep: "仅确认异常题",
+    syncText: "初评已同步 · 待复核后更新",
+    syncVariant: "success",
   },
   {
     id: 4,
-    name: "消操中级控制柜 2D 面板题卡",
-    code: "SCENE2DV3",
-    durationText: "6 道操作点",
+    name: "消操中级维保 · 周度随机理论模考",
+    code: "RM20260710003",
+    durationText: "100 题",
+    examType: "RANDOM_THEORY",
+    mode: "STUDENT_PAPER",
+    modeLabel: "学员小程序随机组卷",
+    materialTags: ["练习题库", "规则 R-MTN-04", "100题"],
+    scope: "维保冲刺班 · 46 人",
+    progressText: "46/46 已完成 100%",
+    reviewState: "NONE",
+    reviewText: "系统直接判定",
+    status: "FINISHED",
+    statusText: "已结束",
+    nextStep: "查看成绩分析",
+    syncText: "三端已同步 46 人",
+    syncVariant: "success",
+  },
+  {
+    id: 5,
+    name: "消操中级监控 · 月度随机理论模考",
+    code: "RM20260718009",
+    durationText: "100 题",
+    examType: "RANDOM_THEORY",
+    mode: "STUDENT_PAPER",
+    modeLabel: "学员小程序随机组卷",
+    materialTags: ["练习题库", "规则 R-MON-08", "100题"],
+    scope: "7月周末班 · 28 人",
+    progressText: "0/28 已完成 0%",
+    reviewState: "NONE",
+    reviewText: "系统直接判定",
+    status: "PENDING",
+    statusText: "待执行",
+    nextStep: "提醒参加",
+    syncText: "等待交卷后同步",
+    syncVariant: "warning",
+  },
+  {
+    id: 6,
+    name: "消操中级监控 · 现场实操综合模拟",
+    code: "ME20260715002",
+    durationText: "40 分钟",
+    examType: "OFFLINE_COMPREHENSIVE_PRACTICAL",
     mode: "TEACHER_PAD",
-    modeLabel: "老师/PAD",
-    materialTags: ["2D 面板", "点击事件", "步骤扣分"],
-    scope: "老师端题卡库",
-    progressText: "-",
-    reviewState: "UNEXECUTED",
-    reviewText: "未执行",
+    modeLabel: "老师 + 学员 Pad",
+    materialTags: ["2D 场景图", "热点指认", "语音口述"],
+    scope: "监控方向重点班 · 32 人",
+    progressText: "22/32 已完成 69%",
+    reviewState: "WAIT",
+    reviewText: "异常待复核 4",
+    status: "RUNNING",
+    statusText: "进行中",
+    nextStep: "继续现场评分",
+    syncText: "系统初评已同步 · 4题待复核",
+    syncVariant: "success",
+  },
+  {
+    id: 7,
+    name: "消操中级监控 · 月度实操模拟",
+    code: "ME20260712007",
+    durationText: "35 分钟",
+    examType: "OFFLINE_COMPREHENSIVE_PRACTICAL",
+    mode: "TEACHER_PAD",
+    modeLabel: "老师 + 学员 Pad",
+    materialTags: ["图片热点", "语音转写", "系统初评"],
+    scope: "8月考前班 · 24 人",
+    progressText: "24/24 已完成 100%",
+    reviewState: "LOW_CONFIDENCE",
+    reviewText: "异常待复核 7",
+    status: "PENDING_REVIEW",
+    statusText: "异常待复核",
+    nextStep: "仅确认异常题",
+    syncText: "初评已同步 · 待复核后更新",
+    syncVariant: "success",
+  },
+  {
+    id: 8,
+    name: "消操中级维保 · 课后随机理论模考",
+    code: "RM20260708005",
+    durationText: "100 题",
+    examType: "RANDOM_THEORY",
+    mode: "STUDENT_PAPER",
+    modeLabel: "学员小程序随机组卷",
+    materialTags: ["练习题库", "规则 R-MTN-05", "100题"],
+    scope: "维保冲刺班 · 40 人",
+    progressText: "40/40 已完成 100%",
+    reviewState: "NONE",
+    reviewText: "系统直接判定",
     status: "DRAFT",
     statusText: "草稿",
-    nextStep: "补齐评分点",
+    nextStep: "配置开放范围",
+    syncText: "等待发布后同步",
+    syncVariant: "success",
   },
 ];
 
@@ -311,6 +401,7 @@ export const statusVariantMap: Record<
   "info" | "success" | "warning" | "danger"
 > = {
   RUNNING: "success",
+  PENDING: "warning",
   PENDING_REVIEW: "warning",
   FINISHED: "info",
   DRAFT: "warning",
@@ -320,8 +411,8 @@ export const statusVariantMap: Record<
 
 export const reviewVariantMap: Record<MockExamReviewState, "info" | "success" | "warning" | "danger"> = {
   WAIT: "warning",
-  LOW_CONFIDENCE: "danger",
-  NONE: "info",
+  LOW_CONFIDENCE: "warning",
+  NONE: "success",
   UNEXECUTED: "info",
 };
 

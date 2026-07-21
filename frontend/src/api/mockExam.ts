@@ -74,6 +74,11 @@ export function fetchMockExamPadWorkbench() {
   return unwrap<MockExamPadWorkbench>(apiClient.get("/api/admin/mock-exams/teacher-pad/workbench"));
 }
 
+/** Load the student PAD exam workspace for the current mock-exam task. */
+export function fetchMockExamStudentPadWorkbench() {
+  return unwrap<MockExamPadWorkbench>(apiClient.get("/api/admin/mock-exams/student-pad/workbench"));
+}
+
 /** Save a teacher-confirmed score for one mock-exam question. */
 export function saveMockExamPadScore(payload: MockExamPadScorePayload) {
   return unwrap<{ saved: boolean }>(apiClient.post("/api/admin/mock-exams/teacher-pad/scores", payload));

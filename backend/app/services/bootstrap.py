@@ -146,6 +146,7 @@ MOCK_EXAM_PAD_PERMISSION_COMPAT_CODES = {
     "education:exam:menu": "education:mock-exam:group",
     "education:mock-exam:group": "education:mock-exam-pad:menu",
     "education:mock-exam-pad:menu": "education:mock-exam-pad:view",
+    "education:mock-exam-pad:view": "education:mock-exam-pad:student-view",
     "education:exam-score:update": "education:mock-exam-pad:score",
 }
 
@@ -1855,6 +1856,7 @@ def seed_initial_data(db: Session) -> None:
         ),
         ("education:mock-exam-pad:view", "查看老师PAD模考", "BUTTON", None, None, "education:mock-exam-pad:menu", 1),
         ("education:mock-exam-pad:score", "保存模考评分", "BUTTON", None, None, "education:mock-exam-pad:menu", 2),
+        ("education:mock-exam-pad:student-view", "查看学员PAD模考", "BUTTON", None, None, "education:mock-exam-pad:menu", 3),
         (
             "education:mock-exam:ai-grading-rule:menu",
             "AI评分规则",

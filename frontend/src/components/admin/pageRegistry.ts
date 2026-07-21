@@ -264,6 +264,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/education/mock-exams/teacher-pad": {
     title: "老师PAD模考",
   },
+  "/education/mock-exams/student-pad": {
+    title: "学员PAD模考",
+  },
   "/education/mock-exams/ai-grading-rules": {
     title: "AI评分规则",
   },

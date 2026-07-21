@@ -128,6 +128,12 @@ const ExamPaperRulePage = lazy(
 const MockExamTeacherPadPage = lazy(
   () => import("@/pages/education/MockExamTeacherPadPage")
 );
+const MockExamStudentExamDetailPage = lazy(
+  () => import("@/pages/education/MockExamStudentExamDetailPage")
+);
+const MockExamStudentPadPage = lazy(
+  () => import("@/pages/education/MockExamStudentPadPage")
+);
 const MockExamAiGradingRulePage = lazy(
   () => import("@/pages/education/MockExamAiGradingRulePage")
 );
@@ -144,6 +150,9 @@ const ExamScoreManagementPage = lazy(
 );
 const MockExamTaskPage = lazy(
   () => import("@/pages/education/MockExamTaskPage")
+);
+const MockExamDetailPage = lazy(
+  () => import("@/pages/education/MockExamDetailPage")
 );
 const MockExamScenePage = lazy(
   () => import("@/pages/education/MockExamScenePage")
@@ -304,6 +313,10 @@ function AppRouter() {
     {
       element: <RouteGuard />,
       children: [
+        {
+          path: "/education/mock-exams/student-pad",
+          element: renderPage(<MockExamStudentPadPage />),
+        },
         {
           path: "/",
           element: <AdminLayout />,
@@ -669,6 +682,10 @@ function AppRouter() {
               element: renderPage(<MockExamTaskPage />),
             },
             {
+              path: "education/mock-exams/tasks/:id",
+              element: renderPage(<MockExamDetailPage />),
+            },
+            {
               path: "education/mock-exams/scenes",
               element: renderPage(<MockExamScenePage />),
             },
@@ -683,6 +700,10 @@ function AppRouter() {
             {
               path: "education/mock-exams/teacher-pad",
               element: renderPage(<MockExamTeacherPadPage />),
+            },
+            {
+              path: "education/mock-exams/teacher-pad/students/:studentId",
+              element: renderPage(<MockExamStudentExamDetailPage />),
             },
             {
               path: "education/mock-exams/ai-grading-rules",
