@@ -144,6 +144,7 @@ const QuestionBankChapterPage = lazy(
   () => import("@/pages/education/QuestionBankChapterPage")
 );
 const QuestionBankPage = lazy(() => import("@/pages/education/QuestionBankPage"));
+const PracticeQuestionBankPage = lazy(() => import("@/pages/education/PracticeQuestionBankPage"));
 const WorkLifecyclePage = lazy(() => import("@/pages/education/WorkLifecyclePage"));
 const ExamScoreManagementPage = lazy(
   () => import("@/pages/education/ExamScoreManagementPage")
@@ -660,6 +661,10 @@ function AppRouter() {
             {
               path: "education/question-banks",
               element: renderPage(<QuestionBankPage />),
+            },
+            {
+              path: "education/practice-question-banks",
+              element: renderPage(<PracticeQuestionBankPage />),
             },
             {
               path: "education/question-bank-subjects",

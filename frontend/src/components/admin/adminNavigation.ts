@@ -214,6 +214,13 @@ export const navigationSections: NavigationSection[] = [
         ],
       },
       {
+        label: "练习题与考试",
+        icon: "bi-journal-check",
+        children: [
+          { label: "练习题库", path: "/education/practice-question-banks", permission: "education:practice-question-bank:menu" },
+        ],
+      },
+      {
         label: "模拟考试",
         lucideIcon: ClipboardCheck,
         children: [

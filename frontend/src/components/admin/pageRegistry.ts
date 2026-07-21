@@ -237,6 +237,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/education/question-banks": {
     title: "题目列表",
   },
+  "/education/practice-question-banks": {
+    title: "练习题库",
+  },
   "/education/question-bank-subjects": {
     title: "科目管理",
   },

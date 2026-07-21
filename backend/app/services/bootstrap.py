@@ -1620,7 +1620,7 @@ def seed_initial_data(db: Session) -> None:
             3,
         ),
         ("education:question-bank:group", "题库管理", "MENU", None, None, "product:menu", 20),
-        ("education:mock-exam:group", "模拟考试", "MENU", None, None, "product:menu", 30),
+        ("education:practice-question-bank:group", "练习题与考试", "MENU", None, None, "product:menu", 21),`r`n        ("education:mock-exam:group", "模拟考试", "MENU", None, None, "product:menu", 30),
         ("education:menu", "教务管理", "MENU", None, None, None, 46),
         ("education:product:group", "产品管理", "MENU", None, None, "education:menu", 40),
         (
@@ -2931,3 +2931,4 @@ def seed_ai_phone_field_options(db: Session) -> None:
             option.status = "ACTIVE"
             option.updated_by = 1
             db.add(option)
+
