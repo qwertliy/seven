@@ -1,0 +1,220 @@
+.student-pad-question-sidebar-body {
+  min-height: 0;
+  flex: 1;
+  padding: 14px;
+  overflow: auto;
+}
+
+.student-pad-exam-identity {
+  padding: 13px;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.student-pad-exam-identity strong,
+.student-pad-exam-identity span,
+.student-pad-exam-identity small {
+  display: block;
+}
+
+.student-pad-exam-identity strong {
+  font-size: 15px;
+}
+
+.student-pad-exam-identity span {
+  margin-top: 5px;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.student-pad-exam-identity small {
+  display: flex;
+  align-items: flex-start;
+  margin-top: 9px;
+  padding: 8px;
+  border-radius: 7px;
+  background: #eef2ff;
+  color: #6258d9;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.student-pad-exam-identity small svg {
+  flex: 0 0 auto;
+  margin: 1px 4px 0 0;
+}
+
+.student-pad-progress-label {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 18px;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.student-pad-progress-track {
+  height: 7px;
+  margin-top: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e2e8f0;
+}
+
+.student-pad-progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #2563eb;
+  transition: width 0.25s ease;
+}
+
+.student-pad-question-legend {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 17px 0 10px;
+}
+
+.student-pad-question-legend span {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 6px 6px 0;
+  padding: 5px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+}
+
+.student-pad-question-legend .is-required {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.student-pad-question-legend .is-random {
+  background: #eef2ff;
+  color: #5b55dc;
+}
+
+.student-pad-question-legend .is-random svg {
+  margin-right: 3px;
+}
+
+.student-pad-question-legend .is-time {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.student-pad-question-list {
+  display: grid;
+}
+
+.student-pad-question-list > button + button {
+  margin-top: 7px;
+}
+
+.student-pad-question-list button {
+  position: relative;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  min-height: 58px;
+  align-items: center;
+  padding: 9px 44px 9px 9px;
+  border: 1px solid #e6edf4;
+  border-radius: 9px;
+  background: #fff;
+  color: #0f172a;
+  text-align: left;
+  cursor: pointer;
+}
+
+.student-pad-question-list button:hover,
+.student-pad-question-list button.is-active {
+  border-color: #8ab8ff;
+  background: #eff6ff;
+}
+
+.student-pad-question-list button.is-active {
+  box-shadow: inset 4px 0 #2563eb;
+}
+
+.student-pad-question-list button.is-completed {
+  border-color: #b7e4c7;
+  background: #f0fdf4;
+}
+
+.student-pad-question-no {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 9px;
+  background: #e7edf4;
+  color: #596b81;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.is-active .student-pad-question-no {
+  background: #2563eb;
+  color: #fff;
+}
+
+.is-completed .student-pad-question-no {
+  background: #16a34a;
+  color: #fff;
+}
+
+.student-pad-question-copy {
+  min-width: 0;
+  margin-left: 9px;
+}
+
+.student-pad-question-copy b,
+.student-pad-question-copy small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.student-pad-question-copy b {
+  font-size: 12px;
+}
+
+.student-pad-question-copy small {
+  margin-top: 4px;
+  color: #718399;
+  font-size: 10px;
+}
+
+.student-pad-question-list em {
+  position: absolute;
+  top: 9px;
+  right: 8px;
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.student-pad-question-list em.is-required {
+  color: #dc2626;
+}
+
+.student-pad-question-list em.is-random {
+  color: #5b55dc;
+}
+
+.student-pad-question-sync-note {
+  display: flex;
+  align-items: flex-start;
+  margin-top: 12px;
+  padding: 10px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.student-pad-question-sync-note svg {
+  flex: 0 0 auto;
+  margin: 1px 5px 0 0;
+}

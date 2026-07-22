@@ -181,6 +181,7 @@ from app.models.question_bank import (
     QuestionBankSubject,
     QuestionOption,
 )
+from app.models.true_exam import TrueExamTask
 from app.db.base import Base
 from app.db.comments import apply_model_comments
 
@@ -253,6 +254,7 @@ __all__ = [
     "ExamPaper",
     "ExamPaperQuestion",
     "ExamPaperRule",
+    "TrueExamTask",
     "ContractEntity",
     "Contract",
     "ContractProduct",

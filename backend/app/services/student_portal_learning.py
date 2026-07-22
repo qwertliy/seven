@@ -30,6 +30,7 @@ from app.models.product import (
     EducationCourseStudyRecord,
 )
 from app.models.question_bank import PracticeAnswer, Question, QuestionBank, StudentWrongQuestion
+from app.models.question_bank import QuestionBankChapter, QuestionBankSubject
 from app.schemas.booking import EducationBookingCreateRequest, EducationBookingHandleRequest
 from app.services.booking import (
     booking_free_cancel_before_hours,
@@ -562,6 +563,81 @@ def get_student_quiz_home(db: Session, student: Student, order_id: int | None = 
         banks_query = banks_query.filter(False)
     banks = banks_query.order_by(QuestionBank.id.asc()).all()
     bank = banks[0] if banks else None
+    bank_chapters: list[dict[str, Any]] = []
+    question_counts: dict[int, int] = {}
+    answered_counts: dict[int, int] = {}
+    wrong_counts: dict[int, int] = {}
+    if bank:
+        chapter_rows = (
+            db.query(QuestionBankChapter)
+            .join(QuestionBankSubject, QuestionBankSubject.id == QuestionBankChapter.subject_id)
+            .filter(
+                QuestionBankChapter.bank_id == bank.id,
+                QuestionBankChapter.is_deleted.is_(False),
+                QuestionBankChapter.status == "ACTIVE",
+                QuestionBankSubject.is_deleted.is_(False),
+                QuestionBankSubject.status == "ACTIVE",
+            )
+            .order_by(QuestionBankChapter.sort.asc(), QuestionBankChapter.id.asc())
+            .all()
+        )
+        question_counts = {
+            int(chapter_id): int(count or 0)
+            for chapter_id, count in (
+                db.query(Question.chapter_id, func.count(Question.id))
+                .filter(
+                    Question.bank_id == bank.id,
+                    Question.is_deleted.is_(False),
+                    Question.status == "ACTIVE",
+                )
+                .group_by(Question.chapter_id)
+                .all()
+            )
+        }
+        answered_counts = {
+            int(chapter_id): int(count or 0)
+            for chapter_id, count in (
+                db.query(PracticeAnswer.chapter_id, func.count(PracticeAnswer.id))
+                .filter(
+                    PracticeAnswer.student_id == student.id,
+                    PracticeAnswer.is_deleted.is_(False),
+                    PracticeAnswer.chapter_id.isnot(None),
+                )
+                .group_by(PracticeAnswer.chapter_id)
+                .all()
+            )
+        }
+        wrong_counts = {
+            int(chapter_id): int(count or 0)
+            for chapter_id, count in (
+                db.query(StudentWrongQuestion.chapter_id, func.count(StudentWrongQuestion.id))
+                .filter(
+                    StudentWrongQuestion.student_id == student.id,
+                    StudentWrongQuestion.is_deleted.is_(False),
+                    StudentWrongQuestion.status == "ACTIVE",
+                    StudentWrongQuestion.chapter_id.isnot(None),
+                )
+                .group_by(StudentWrongQuestion.chapter_id)
+                .all()
+            )
+        }
+        for chapter in chapter_rows:
+            chapter_question_count = int(question_counts.get(chapter.id, 0))
+            chapter_answered_count = int(answered_counts.get(chapter.id, 0))
+            chapter_wrong_count = int(wrong_counts.get(chapter.id, 0))
+            progress_percent = round((chapter_answered_count / chapter_question_count) * 100) if chapter_question_count else 0
+            bank_chapters.append(
+                {
+                    "id": chapter.id,
+                    "chapterName": chapter.chapter_name,
+                    "questionCount": chapter_question_count,
+                    "answeredCount": chapter_answered_count,
+                    "wrongCount": chapter_wrong_count,
+                    "progressPercent": progress_percent,
+                    "summary": f"已刷 {chapter_answered_count} 题 · {chapter_wrong_count} 个错题" if chapter_question_count else "暂无题目",
+                    "enabled": bool(chapter_question_count),
+                }
+            )
     question_count = (
         int(db.query(func.count(Question.id)).filter(Question.bank_id == bank.id, Question.is_deleted.is_(False), Question.status == "ACTIVE").scalar() or 0)
         if bank
@@ -623,6 +699,7 @@ def get_student_quiz_home(db: Session, student: Student, order_id: int | None = 
             "wrongTodoCount": wrong_todo_count,
             "favoriteCount": 0,
         },
+        "chapters": bank_chapters,
     }
 
 

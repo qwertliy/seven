@@ -15,6 +15,16 @@ export type StudentQuizHome = {
   };
   todayPractice: { title: string; summary: string; enabled: boolean };
   entries: Array<{ code: string; title: string; desc: string; enabled: boolean; message: string }>;
+  chapters: Array<{
+    id: number;
+    chapterName: string;
+    questionCount: number;
+    answeredCount: number;
+    wrongCount: number;
+    progressPercent: number;
+    summary: string;
+    enabled: boolean;
+  }>;
   stats: {
     questionCount: number;
     answeredCount: number;

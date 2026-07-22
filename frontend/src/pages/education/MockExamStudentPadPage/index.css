@@ -1,0 +1,32 @@
+.student-pad-page {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  min-height: 100vh;
+  min-width: 0;
+  overflow: auto;
+  background: #edf3f8;
+  color: #172033;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  letter-spacing: 0;
+}
+
+.student-pad-page *,
+.student-pad-page *::before,
+.student-pad-page *::after {
+  box-sizing: border-box;
+}
+
+.student-pad-loading,
+.student-pad-error {
+  min-height: 100vh;
+  padding: 40px;
+  background: #fff;
+}
+
+@media (max-width: 640px) {
+  .student-pad-loading,
+  .student-pad-error {
+    padding: 20px;
+  }
+}

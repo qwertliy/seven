@@ -1,4 +1,4 @@
-import { ClipboardCheck, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { ClipboardCheck, FileText, SlidersHorizontal, type LucideIcon } from "lucide-react";
 
 export type NavigationItem = {
   label: string;
@@ -182,7 +182,7 @@ export const navigationSections: NavigationSection[] = [
     ],
   },
   {
-    title: "课程管理",
+    title: "课程与练考",
     items: [
       {
         label: "课程中心",
@@ -194,8 +194,8 @@ export const navigationSections: NavigationSection[] = [
         ],
       },
       {
-        label: "题库管理",
-        icon: "bi-collection",
+        label: "练考基础配置",
+        icon: "bi-sliders",
         children: [
           { label: "题目列表", path: "/education/question-banks" },
           {
@@ -209,8 +209,23 @@ export const navigationSections: NavigationSection[] = [
             permission: "education:question-bank-chapter:menu",
           },
           { label: "批量导入", disabled: true },
-          { label: "试卷管理", path: "/education/exam-papers" },
           { label: "随机组卷规则", path: "/education/exam-paper-rules" },
+        ],
+      },
+      {
+        label: "真题库与考试",
+        lucideIcon: FileText,
+        children: [
+          {
+            label: "真题库",
+            path: "/education/exam-papers",
+            permission: "education:exam-paper:menu",
+          },
+          {
+            label: "真题考试",
+            path: "/education/true-exams",
+            permission: "education:true-exam-task:menu",
+          },
         ],
       },
       {

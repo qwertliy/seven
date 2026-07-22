@@ -323,6 +323,20 @@ def _normalize_submission_file_items(file_items: list[dict[str, Any]] | None) ->
     return normalized_items or None
 
 
+def _submission_value_unchanged(
+    submission: StudentMaterialSubmission,
+    value_text: object | None,
+    value_json: object | None,
+    file_items: list[dict[str, Any]] | None,
+) -> bool:
+    """Return whether a submitted value matches the existing persisted value."""
+    existing_text = submission.value_text.strip() if isinstance(submission.value_text, str) else submission.value_text
+    next_text = value_text.strip() if isinstance(value_text, str) else value_text
+    existing_files = submission.file_items or None
+    next_files = file_items or None
+    return existing_text == next_text and submission.value_json == value_json and existing_files == next_files
+
+
 def _file_asset_has_key(file_asset: Any, key: str) -> bool:
     """Return whether one serialized file asset matches a storage key."""
     return isinstance(file_asset, dict) and file_asset.get("key") == key
@@ -703,6 +717,8 @@ def save_material_submissions(
     now = datetime.now(UTC)
     for item in payload.items:
         file_items = _normalize_submission_file_items(item.file_items)
+        value_text = item.value_text.strip() if isinstance(item.value_text, str) else item.value_text
+        value_json = None if file_items else item.value_json
         relation_field = field_map.get(item.field_id)
         if relation_field is None:
             raise AppError("MATERIAL-SUBMISSION-FIELD-NOT-FOUND", "提交的资料字段不属于当前模板", 400)
@@ -725,8 +741,10 @@ def save_material_submissions(
             before_status = None
         else:
             before_status = submission.review_status
-        submission.value_text = item.value_text.strip() if isinstance(item.value_text, str) else item.value_text
-        submission.value_json = None if file_items else item.value_json
+            if _submission_value_unchanged(submission, value_text, value_json, file_items):
+                continue
+        submission.value_text = value_text
+        submission.value_json = value_json
         submission.file_items = file_items
         submission.review_status = "PENDING"
         submission.updated_by = current_user.id

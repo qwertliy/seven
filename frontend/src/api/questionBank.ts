@@ -17,14 +17,8 @@ export type QuestionBankItem = {
   bankCode: string;
   bankName: string;
   bankType: string;
-  certificateId?: number;
-  certificateName?: string;
-  workTypeId?: number;
-  workTypeName?: string;
-  workLevelId?: number;
-  workLevelName?: string;
-  workDirectionId?: number;
-  workDirectionName?: string;
+  certificateIds?: number[];
+  certificateNames?: string[];
   status: StatusValue;
   subjectCount: number;
   chapterCount: number;
@@ -149,6 +143,14 @@ export type ExamPaperItem = {
   ruleId?: number;
   bankId: number;
   bankName?: string;
+  paperYear?: number;
+  paperBatch?: string;
+  sourceFile?: string;
+  sourcePages?: number;
+  paperVersion?: string;
+  validationStatus?: "PASSED" | "WARNING" | "PENDING";
+  validationSummary?: string;
+  originalOrderLocked?: boolean;
   totalScore: number;
   passScore: number;
   examDurationSeconds: number;
@@ -177,6 +179,8 @@ export type QuestionBankQuery = {
   bankType?: string;
   status?: StatusValue;
   certificateId?: number;
+  updatedAfter?: string;
+  updatedBefore?: string;
   page?: number;
   pageSize?: number;
 };
@@ -198,10 +202,7 @@ export type QuestionBankPayload = {
   bankCode: string;
   bankName: string;
   bankType: string;
-  certificateId?: number;
-  workTypeId?: number;
-  workLevelId?: number;
-  workDirectionId?: number;
+  certificateIds?: number[];
   status: StatusValue;
   legacyWordClassId?: number;
   legacyCardLevelClassId?: number;
@@ -209,6 +210,12 @@ export type QuestionBankPayload = {
   legacyPayload?: Record<string, unknown>;
   remark?: string;
 };
+
+export async function updateQuestionBankStatus(id: number, status: StatusValue) {
+  return unwrap<QuestionBankItem>(
+    apiClient.put(`/api/admin/question-banks/${id}/status`, { status }),
+  );
+}
 
 export type QuestionBankSubjectPayload = {
   subjectName: string;
@@ -310,6 +317,12 @@ async function unwrap<T>(promise: Promise<{ data: ApiResponse<T> }>) {
 export async function fetchQuestionBanks(params?: QuestionBankQuery) {
   return unwrap<PagedResponse<QuestionBankItem>>(
     apiClient.get("/api/admin/question-banks", { params }),
+  );
+}
+
+export async function fetchQuestionBankDetail(id: number) {
+  return unwrap<QuestionBankItem & { subjects?: unknown[] }>(
+    apiClient.get(`/api/admin/question-banks/${id}`),
   );
 }
 
@@ -446,11 +459,47 @@ export async function fetchExamPapers(params?: {
   bankId?: number;
   status?: "DRAFT" | "ACTIVE" | "DISABLED";
   paperType?: "FIXED";
+  paperYear?: string;
+  direction?: string;
+  validationStatus?: "PASSED" | "WARNING" | "PENDING";
   page?: number;
   pageSize?: number;
 }) {
   return unwrap<PagedResponse<ExamPaperItem>>(
     apiClient.get("/api/admin/exam-papers", { params }),
+  );
+}
+
+export type ExamPaperStats = {
+  total: number;
+  active: number;
+  pending: number;
+  linked: number;
+};
+
+export async function fetchExamPaperStats(params?: {
+  keyword?: string;
+  bankId?: number;
+  status?: "DRAFT" | "ACTIVE" | "DISABLED";
+  paperType?: "FIXED";
+  paperYear?: string;
+  direction?: string;
+  validationStatus?: "PASSED" | "WARNING" | "PENDING";
+}) {
+  return unwrap<ExamPaperStats>(
+    apiClient.get("/api/admin/exam-papers/stats", { params }),
+  );
+}
+
+export async function exportExamPapers(params?: {
+  keyword?: string;
+  status?: "DRAFT" | "ACTIVE" | "DISABLED";
+  paperYear?: string;
+  direction?: string;
+  validationStatus?: "PASSED" | "WARNING" | "PENDING";
+}) {
+  return unwrap<{ items: ExamPaperItem[]; total: number }>(
+    apiClient.get("/api/admin/exam-papers/export", { params }),
   );
 }
 
@@ -466,6 +515,10 @@ export async function createExamPaper(payload: ExamPaperPayload) {
 
 export async function updateExamPaper(id: number, payload: ExamPaperPayload) {
   return unwrap<ExamPaperItem>(apiClient.put(`/api/admin/exam-papers/${id}`, payload));
+}
+
+export async function validateExamPaper(id: number) {
+  return unwrap<ExamPaperItem>(apiClient.post(`/api/admin/exam-papers/${id}/validate`));
 }
 
 export async function deleteExamPaper(id: number) {

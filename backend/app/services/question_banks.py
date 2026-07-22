@@ -2,13 +2,15 @@ from __future__ import annotations
 
 from collections import defaultdict
 from decimal import Decimal
+from datetime import datetime
 
-from sqlalchemy import String, case, func, or_
+from sqlalchemy import String, case, cast, func, or_
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
-from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
+from app.models.certificate import Certificate
 from app.models.question_bank import (
     ExamPaper,
     ExamPaperQuestion,
@@ -19,6 +21,7 @@ from app.models.question_bank import (
     QuestionBankSubject,
     QuestionOption,
 )
+from app.models.true_exam import TrueExamTask
 from app.schemas.question_banks import (
     ExamPaperRuleSaveRequest,
     ExamPaperSaveRequest,
@@ -139,37 +142,31 @@ def _ensure_paper(db: Session, paper_id: int) -> ExamPaper:
     return paper
 
 
-def _resolve_dimension_names(db: Session, bank_items: list[QuestionBank]) -> dict[int, dict[str, str | None]]:
-    """Resolve certificate and work dimension names for banks."""
-    certificate_ids = {item.certificate_id for item in bank_items if item.certificate_id is not None}
-    work_type_ids = {item.work_type_id for item in bank_items if item.work_type_id is not None}
-    work_level_ids = {item.work_level_id for item in bank_items if item.work_level_id is not None}
-    work_direction_ids = {item.work_direction_id for item in bank_items if item.work_direction_id is not None}
+def _resolve_dimension_names(db: Session, bank_items: list[QuestionBank]) -> dict[int, dict[str, list[str]]]:
+    """Resolve certificate names for banks."""
+    certificate_ids = {
+        certificate_id
+        for item in bank_items
+        for certificate_id in (item.certificate_ids or [])
+        if certificate_id is not None
+    }
 
     certificate_name_map = {
         row.id: row.certificate_name
         for row in db.query(Certificate.id, Certificate.certificate_name).filter(Certificate.id.in_(certificate_ids)).all()
     }
-    work_type_name_map = {
-        row.id: row.name
-        for row in db.query(WorkType.id, WorkType.name).filter(WorkType.id.in_(work_type_ids)).all()
-    }
-    work_level_name_map = {
-        row.id: row.name
-        for row in db.query(WorkLevel.id, WorkLevel.name).filter(WorkLevel.id.in_(work_level_ids)).all()
-    }
-    work_direction_name_map = {
-        row.id: row.name
-        for row in db.query(WorkDirection.id, WorkDirection.name).filter(WorkDirection.id.in_(work_direction_ids)).all()
-    }
 
-    resolved: dict[int, dict[str, str | None]] = {}
+    resolved: dict[int, dict[str, list[str]]] = {}
     for item in bank_items:
+        bank_certificate_ids = [certificate_id for certificate_id in (item.certificate_ids or []) if certificate_id is not None]
+        if not bank_certificate_ids and item.certificate_id is not None:
+            bank_certificate_ids = [item.certificate_id]
         resolved[item.id] = {
-            "certificateName": certificate_name_map.get(item.certificate_id) if item.certificate_id is not None else None,
-            "workTypeName": work_type_name_map.get(item.work_type_id) if item.work_type_id is not None else None,
-            "workLevelName": work_level_name_map.get(item.work_level_id) if item.work_level_id is not None else None,
-            "workDirectionName": work_direction_name_map.get(item.work_direction_id) if item.work_direction_id is not None else None,
+            "certificateNames": [
+                certificate_name_map.get(certificate_id)
+                for certificate_id in bank_certificate_ids
+                if certificate_name_map.get(certificate_id)
+            ],
         }
     return resolved
 
@@ -231,21 +228,19 @@ def _bank_summary_counts(db: Session, bank_ids: list[int]) -> dict[int, dict[str
     return summary
 
 
-def _question_bank_snapshot(item: QuestionBank, resolved_names: dict[str, str | None], counts: dict[str, int]) -> dict:
+def _question_bank_snapshot(item: QuestionBank, resolved_names: dict[str, list[str]], counts: dict[str, int]) -> dict:
     """Serialize one question bank into a frontend-safe payload."""
+    certificate_ids = [certificate_id for certificate_id in (item.certificate_ids or []) if certificate_id is not None]
+    if not certificate_ids and item.certificate_id is not None:
+        certificate_ids = [item.certificate_id]
     return {
         "id": item.id,
         "bankCode": item.bank_code,
         "bankName": item.bank_name,
         "bankType": item.bank_type,
         "certificateId": item.certificate_id,
-        "certificateName": resolved_names.get("certificateName"),
-        "workTypeId": item.work_type_id,
-        "workTypeName": resolved_names.get("workTypeName"),
-        "workLevelId": item.work_level_id,
-        "workLevelName": resolved_names.get("workLevelName"),
-        "workDirectionId": item.work_direction_id,
-        "workDirectionName": resolved_names.get("workDirectionName"),
+        "certificateIds": certificate_ids,
+        "certificateNames": resolved_names.get("certificateNames") or [],
         "status": item.status,
         "subjectCount": counts.get("subject_count", 0),
         "chapterCount": counts.get("chapter_count", 0),
@@ -380,14 +375,24 @@ def _paper_question_snapshot(item: ExamPaperQuestion) -> dict:
     }
 
 
-def _paper_snapshot(item: ExamPaper, questions: list[dict] | None = None) -> dict:
+def _paper_snapshot(item: ExamPaper, questions: list[dict] | None = None, bank_name: str | None = None) -> dict:
     """Serialize one exam paper."""
+    metadata = item.legacy_payload if isinstance(item.legacy_payload, dict) else {}
     return {
         "id": item.id,
         "paperName": item.paper_name,
         "paperType": item.paper_type,
         "ruleId": item.rule_id,
         "bankId": item.bank_id,
+        "bankName": metadata.get("certificateDirection") or bank_name,
+        "paperYear": metadata.get("year"),
+        "paperBatch": metadata.get("batch"),
+        "sourceFile": metadata.get("sourceFile"),
+        "sourcePages": metadata.get("sourcePages"),
+        "paperVersion": metadata.get("version"),
+        "validationStatus": metadata.get("validationStatus"),
+        "validationSummary": metadata.get("validationSummary"),
+        "originalOrderLocked": metadata.get("originalOrderLocked", False),
         "totalScore": float(item.total_score),
         "passScore": float(item.pass_score),
         "examDurationSeconds": item.exam_duration_seconds,
@@ -407,6 +412,8 @@ def list_question_banks(
     bank_type: str | None = None,
     status: str | None = None,
     certificate_id: int | None = None,
+    updated_after: datetime | None = None,
+    updated_before: datetime | None = None,
     page: int = 1,
     page_size: int = 20,
 ) -> tuple[list[dict], int]:
@@ -420,7 +427,16 @@ def list_question_banks(
     if status:
         query = query.filter(QuestionBank.status == status)
     if certificate_id is not None:
-        query = query.filter(QuestionBank.certificate_id == certificate_id)
+        query = query.filter(
+            or_(
+                cast(QuestionBank.certificate_ids, JSONB).contains([certificate_id]),
+                QuestionBank.certificate_id == certificate_id,
+            )
+        )
+    if updated_after is not None:
+        query = query.filter(QuestionBank.updated_at >= updated_after)
+    if updated_before is not None:
+        query = query.filter(QuestionBank.updated_at <= updated_before)
     total = query.count()
     rows = query.order_by(QuestionBank.created_at.desc(), QuestionBank.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     if not rows:
@@ -523,14 +539,24 @@ def create_question_bank(db: Session, payload: QuestionBankSaveRequest, operator
         raise AppError("QUESTION-BANK-STATUS-INVALID", "题库状态不正确", 400)
     if db.query(QuestionBank).filter(QuestionBank.bank_code == payload.bank_code, QuestionBank.is_deleted.is_(False)).first() is not None:
         raise AppError("QUESTION-BANK-CODE-CONFLICT", "题库编码已存在", 409)
+    certificate_ids = sorted({int(certificate_id) for certificate_id in payload.certificate_ids if certificate_id is not None})
+    if certificate_ids:
+        existing_certificate_ids = {
+            row.id
+            for row in db.query(Certificate.id).filter(
+                Certificate.id.in_(certificate_ids),
+                Certificate.is_deleted.is_(False),
+            ).all()
+        }
+        missing_certificate_ids = [certificate_id for certificate_id in certificate_ids if certificate_id not in existing_certificate_ids]
+        if missing_certificate_ids:
+            raise AppError("QUESTION-BANK-CERTIFICATE-NOT-FOUND", "证书不存在", 404)
     item = QuestionBank(
         bank_code=payload.bank_code.strip(),
         bank_name=payload.bank_name.strip(),
         bank_type=payload.bank_type,
-        certificate_id=payload.certificate_id,
-        work_type_id=payload.work_type_id,
-        work_level_id=payload.work_level_id,
-        work_direction_id=payload.work_direction_id,
+        certificate_id=certificate_ids[0] if certificate_ids else None,
+        certificate_ids=certificate_ids,
         status=payload.status,
         legacy_word_class_id=payload.legacy_word_class_id,
         legacy_card_level_class_id=payload.legacy_card_level_class_id,
@@ -563,13 +589,23 @@ def update_question_bank(db: Session, bank_id: int, payload: QuestionBankSaveReq
     )
     if existed is not None:
         raise AppError("QUESTION-BANK-CODE-CONFLICT", "题库编码已存在", 409)
+    certificate_ids = sorted({int(certificate_id) for certificate_id in payload.certificate_ids if certificate_id is not None})
+    if certificate_ids:
+        existing_certificate_ids = {
+            row.id
+            for row in db.query(Certificate.id).filter(
+                Certificate.id.in_(certificate_ids),
+                Certificate.is_deleted.is_(False),
+            ).all()
+        }
+        missing_certificate_ids = [certificate_id for certificate_id in certificate_ids if certificate_id not in existing_certificate_ids]
+        if missing_certificate_ids:
+            raise AppError("QUESTION-BANK-CERTIFICATE-NOT-FOUND", "证书不存在", 404)
     item.bank_code = payload.bank_code.strip()
     item.bank_name = payload.bank_name.strip()
     item.bank_type = payload.bank_type
-    item.certificate_id = payload.certificate_id
-    item.work_type_id = payload.work_type_id
-    item.work_level_id = payload.work_level_id
-    item.work_direction_id = payload.work_direction_id
+    item.certificate_id = certificate_ids[0] if certificate_ids else None
+    item.certificate_ids = certificate_ids
     item.status = payload.status
     item.legacy_word_class_id = payload.legacy_word_class_id
     item.legacy_card_level_class_id = payload.legacy_card_level_class_id
@@ -583,6 +619,23 @@ def update_question_bank(db: Session, bank_id: int, payload: QuestionBankSaveReq
     set_audit_target("education_question_bank", item.id, item.bank_name)
     set_audit_content(f"修改题库【{item.bank_name}】")
     set_audit_diff({"bankCode": item.bank_code, "bankType": item.bank_type, "status": item.status})
+    return _question_bank_snapshot(item, {}, {})
+
+
+def update_question_bank_status(db: Session, bank_id: int, status: str, operator_id: int | None = None) -> dict:
+    """Update one question bank status."""
+    if status not in COMMON_STATUSES:
+        raise AppError("QUESTION-BANK-STATUS-INVALID", "题库状态不正确", 400)
+    item = get_question_bank_or_404(db, bank_id)
+    before_status = item.status
+    item.status = status
+    item.updated_by = operator_id
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    set_audit_target("education_question_bank", item.id, item.bank_name)
+    set_audit_content(f"将题库【{item.bank_name}】状态由【{before_status}】改为【{item.status}】")
+    set_audit_diff({"bankId": item.id, "bankCode": item.bank_code, "beforeStatus": before_status, "afterStatus": item.status})
     return _question_bank_snapshot(item, {}, {})
 
 
@@ -1067,16 +1120,18 @@ def delete_exam_paper_rule(db: Session, rule_id: int, operator_id: int | None = 
     set_audit_diff({"ruleId": item.id})
 
 
-def list_exam_papers(
+def _exam_paper_query(
     db: Session,
+    *,
     keyword: str | None = None,
     bank_id: int | None = None,
     status: str | None = None,
     paper_type: str | None = None,
-    page: int = 1,
-    page_size: int = 20,
-) -> tuple[list[dict], int]:
-    """List exam papers with nested paper questions."""
+    paper_year: str | None = None,
+    direction: str | None = None,
+    validation_status: str | None = None,
+):
+    """Build the shared filtered exam-paper query used by lists and statistics."""
     query = db.query(ExamPaper).filter(
         ExamPaper.is_deleted.is_(False),
         ExamPaper.paper_type != "RANDOM_SNAPSHOT",
@@ -1090,6 +1145,38 @@ def list_exam_papers(
         query = query.filter(ExamPaper.status == status)
     if paper_type:
         query = query.filter(ExamPaper.paper_type == paper_type)
+    if paper_year:
+        query = query.filter(ExamPaper.legacy_payload["year"].as_string() == paper_year.strip())
+    if direction:
+        query = query.filter(ExamPaper.legacy_payload["certificateDirection"].as_string().ilike(f"%{direction.strip()}%"))
+    if validation_status:
+        query = query.filter(ExamPaper.legacy_payload["validationStatus"].as_string() == validation_status)
+    return query
+
+
+def list_exam_papers(
+    db: Session,
+    keyword: str | None = None,
+    bank_id: int | None = None,
+    status: str | None = None,
+    paper_type: str | None = None,
+    paper_year: str | None = None,
+    direction: str | None = None,
+    validation_status: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[dict], int]:
+    """List exam papers with nested paper questions."""
+    query = _exam_paper_query(
+        db,
+        keyword=keyword,
+        bank_id=bank_id,
+        status=status,
+        paper_type=paper_type,
+        paper_year=paper_year,
+        direction=direction,
+        validation_status=validation_status,
+    )
     total = query.count()
     rows = query.order_by(ExamPaper.created_at.desc(), ExamPaper.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     if not rows:
@@ -1104,7 +1191,56 @@ def list_exam_papers(
     paper_question_map: dict[int, list[dict]] = defaultdict(list)
     for row in paper_question_rows:
         paper_question_map[row.paper_id].append(_paper_question_snapshot(row))
-    return [_paper_snapshot(item, paper_question_map.get(item.id, [])) for item in rows], total
+    bank_names = {
+        item.id: item.bank_name
+        for item in db.query(QuestionBank).filter(QuestionBank.id.in_([item.bank_id for item in rows])).all()
+    }
+    return [_paper_snapshot(item, paper_question_map.get(item.id, []), bank_names.get(item.bank_id)) for item in rows], total
+
+
+def get_exam_paper_stats(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    bank_id: int | None = None,
+    status: str | None = None,
+    paper_type: str | None = None,
+    paper_year: str | None = None,
+    direction: str | None = None,
+    validation_status: str | None = None,
+) -> dict:
+    """Return paper summary counts for the same filtered result as the paper table."""
+    query = _exam_paper_query(
+        db,
+        keyword=keyword,
+        bank_id=bank_id,
+        status=status,
+        paper_type=paper_type,
+        paper_year=paper_year,
+        direction=direction,
+        validation_status=validation_status,
+    )
+    papers = query.with_entities(ExamPaper.id, ExamPaper.status, ExamPaper.legacy_payload).all()
+    paper_ids = [paper_id for paper_id, _, _ in papers]
+    linked = 0
+    if paper_ids:
+        linked = int(
+            db.query(func.count(TrueExamTask.id))
+            .filter(TrueExamTask.paper_id.in_(paper_ids), TrueExamTask.is_deleted.is_(False))
+            .scalar()
+            or 0
+        )
+    pending = sum(
+        1
+        for _, _, metadata in papers
+        if not isinstance(metadata, dict) or metadata.get("validationStatus") != "PASSED"
+    )
+    return {
+        "total": len(papers),
+        "active": sum(status_value == "ACTIVE" for _, status_value, _ in papers),
+        "pending": pending,
+        "linked": linked,
+    }
 
 
 def create_exam_paper(db: Session, payload: ExamPaperSaveRequest, operator_id: int | None = None) -> dict:
@@ -1210,7 +1346,43 @@ def get_exam_paper_detail(db: Session, paper_id: int) -> dict:
         .order_by(ExamPaperQuestion.sort.asc(), ExamPaperQuestion.id.asc())
         .all()
     )
-    return _paper_snapshot(item, [_paper_question_snapshot(row) for row in rows])
+    bank = db.query(QuestionBank).filter(QuestionBank.id == item.bank_id).first()
+    return _paper_snapshot(item, [_paper_question_snapshot(row) for row in rows], bank.bank_name if bank else None)
+
+
+def validate_exam_paper(db: Session, paper_id: int, operator_id: int | None = None) -> dict:
+    """Validate paper question order, uniqueness, and score total, then persist the result."""
+    item = _ensure_paper(db, paper_id)
+    rows = (
+        db.query(ExamPaperQuestion)
+        .filter(ExamPaperQuestion.paper_id == item.id, ExamPaperQuestion.is_deleted.is_(False))
+        .order_by(ExamPaperQuestion.sort.asc(), ExamPaperQuestion.id.asc())
+        .all()
+    )
+    question_ids = [row.question_id for row in rows]
+    if not rows:
+        status, summary = "PENDING", "题目待核：尚未关联题目"
+    elif len(set(question_ids)) != len(question_ids):
+        status, summary = "WARNING", "有警告：存在重复题目"
+    else:
+        score_total = sum(Decimal(str(row.score)) for row in rows)
+        expected = Decimal(str(item.total_score))
+        if expected > 0 and score_total != expected:
+            status, summary = "WARNING", f"有警告：题目分值合计 {score_total} 分，应为 {expected} 分"
+        else:
+            status, summary = "PASSED", f"{len(rows)}/{len(rows)} 已通过"
+    metadata = dict(item.legacy_payload or {})
+    metadata["validationStatus"] = status
+    metadata["validationSummary"] = summary
+    metadata["originalOrderLocked"] = status == "PASSED"
+    item.legacy_payload = metadata
+    item.updated_by = operator_id
+    db.add(item)
+    db.commit()
+    set_audit_target("education_exam_paper", item.id, item.paper_name)
+    set_audit_content(f"校验真题卷【{item.paper_name}】")
+    set_audit_diff({"validationStatus": status, "validationSummary": summary})
+    return get_exam_paper_detail(db, item.id)
 
 
 def delete_exam_paper(db: Session, paper_id: int, operator_id: int | None = None) -> None:

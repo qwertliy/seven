@@ -195,6 +195,18 @@ function StudentMaterialReviewPage() {
     try {
       const data = await fetchMaterialReviewDetail(record.orderId);
       setDetail(data as MaterialDetail);
+      if (mode === "review") {
+        const drafts = data.items.reduce<Record<number, ReviewDecision>>((result, item) => {
+          if (item.reviewStatus === "APPROVED" || item.reviewStatus === "REJECTED") {
+            result[item.fieldId] = {
+              reviewStatus: item.reviewStatus,
+              issueReason: item.issueReason || undefined,
+            };
+          }
+          return result;
+        }, {});
+        setReviewDrafts(drafts);
+      }
     } catch (error) {
       message.error(error instanceof Error ? error.message : "资料详情加载失败");
     } finally {
@@ -258,29 +270,14 @@ function StudentMaterialReviewPage() {
     }
   }
 
-  async function submitSingleReview(item: MaterialDetail["items"][number], reviewStatus: "APPROVED" | "REJECTED", issueReason?: string) {
-    if (!currentRecord || !detail) return;
-    setSingleReviewingFieldId(item.fieldId);
-    try {
-      const nextDetail = await reviewMaterialSubmissions(currentRecord.orderId, {
-        items: [
-          {
-            fieldId: item.fieldId,
-            reviewStatus,
-            issueReason: reviewStatus === "REJECTED" ? issueReason : undefined,
-          },
-        ],
-      });
-      setDetail(nextDetail as MaterialDetail);
-      message.success(reviewStatus === "APPROVED" ? "该项资料已通过" : "该项资料已退回");
-      setSingleRejectItem(null);
-      singleReviewForm.resetFields();
-      await loadReviews(page, pageSize);
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : "单项资料审核失败");
-    } finally {
-      setSingleReviewingFieldId(null);
-    }
+  function setReviewDecision(item: MaterialDetail["items"][number], reviewStatus: ReviewDecision["reviewStatus"]) {
+    setReviewDrafts((value) => ({
+      ...value,
+      [item.fieldId]: {
+        reviewStatus,
+        issueReason: reviewStatus === "REJECTED" ? value[item.fieldId]?.issueReason : undefined,
+      },
+    }));
   }
 
   async function submitSingleReject() {

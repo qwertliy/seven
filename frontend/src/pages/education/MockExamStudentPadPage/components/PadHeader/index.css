@@ -1,0 +1,159 @@
+.student-pad-header {
+  display: flex;
+  min-height: 98px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 34px;
+  background: #0d172b;
+  color: #fff;
+}
+
+.student-pad-header-exam {
+  min-height: 94px;
+  padding: 13px 28px;
+}
+
+.student-pad-brand {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+
+.student-pad-brand-icon {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  flex: 0 0 52px;
+  place-items: center;
+  margin-right: 14px;
+  border-radius: 14px;
+  background: #2563eb;
+}
+
+.student-pad-brand h1 {
+  margin: 0;
+  font-size: 23px;
+  line-height: 1.25;
+}
+
+.student-pad-brand p {
+  margin: 5px 0 0;
+  color: #9bacbf;
+  font-size: 13px;
+}
+
+.student-pad-header-meta {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  margin-left: 16px;
+}
+
+.student-pad-header-meta > * + * {
+  margin-left: 10px;
+}
+
+.student-pad-pill,
+.student-pad-target-time {
+  display: inline-flex;
+  min-height: 39px;
+  align-items: center;
+  padding: 8px 13px;
+  border-radius: 9px;
+  background: #1c2940;
+  color: #c6d0df;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.student-pad-pill-online {
+  background: #053b20;
+  color: #5ce293;
+}
+
+.student-pad-pill-online svg {
+  margin-right: 5px;
+}
+
+.student-pad-switch-binding {
+  display: inline-flex;
+  min-height: 39px;
+  align-items: center;
+  padding: 8px 13px;
+  border: 1px solid #3b4c66;
+  border-radius: 9px;
+  background: #263651;
+  color: #e7edf6;
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.student-pad-switch-binding:hover {
+  border-color: #5e78a0;
+  background: #314562;
+}
+
+.student-pad-switch-binding:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+.student-pad-switch-binding svg {
+  margin-right: 5px;
+}
+
+.student-pad-target-time {
+  color: #fbbf24;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+@media (max-width: 1100px) {
+  .student-pad-header-exam {
+    align-items: flex-start;
+  }
+
+  .student-pad-header-exam .student-pad-header-meta {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .student-pad-header-exam .student-pad-header-meta > * {
+    margin-bottom: 6px;
+  }
+}
+
+@media (max-width: 760px) {
+  .student-pad-header {
+    align-items: flex-start;
+    flex-direction: column;
+    padding: 14px 16px;
+  }
+
+  .student-pad-header-meta {
+    flex-wrap: wrap;
+    margin: 12px 0 0;
+  }
+
+  .student-pad-header-meta > * {
+    margin: 0 6px 6px 0;
+  }
+
+  .student-pad-brand-icon {
+    width: 44px;
+    height: 44px;
+    flex-basis: 44px;
+    border-radius: 11px;
+  }
+
+  .student-pad-brand h1 {
+    font-size: 18px;
+  }
+
+  .student-pad-brand p {
+    font-size: 12px;
+  }
+}

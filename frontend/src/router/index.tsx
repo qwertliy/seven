@@ -122,11 +122,20 @@ const EducationCourseCategoryPage = lazy(
   () => import("@/pages/education/EducationCourseCategoryPage")
 );
 const ExamPaperPage = lazy(() => import("@/pages/education/ExamPaperPage"));
+const TrueExamTaskPage = lazy(() => import("@/pages/education/TrueExamTaskPage"));
+const TrueExamDetailPage = lazy(() => import("@/pages/education/TrueExamDetailPage"));
+const TrueExamSubmissionDetailPage = lazy(() => import("@/pages/education/TrueExamSubmissionDetailPage"));
 const ExamPaperRulePage = lazy(
   () => import("@/pages/education/ExamPaperRulePage")
 );
 const MockExamTeacherPadPage = lazy(
   () => import("@/pages/education/MockExamTeacherPadPage")
+);
+const MockExamStudentExamDetailPage = lazy(
+  () => import("@/pages/education/MockExamStudentExamDetailPage")
+);
+const MockExamStudentPadPage = lazy(
+  () => import("@/pages/education/MockExamStudentPadPage")
 );
 const MockExamAiGradingRulePage = lazy(
   () => import("@/pages/education/MockExamAiGradingRulePage")
@@ -138,12 +147,16 @@ const QuestionBankChapterPage = lazy(
   () => import("@/pages/education/QuestionBankChapterPage")
 );
 const QuestionBankPage = lazy(() => import("@/pages/education/QuestionBankPage"));
+const PracticeQuestionBankPage = lazy(() => import("@/pages/education/PracticeQuestionBankPage"));
 const WorkLifecyclePage = lazy(() => import("@/pages/education/WorkLifecyclePage"));
 const ExamScoreManagementPage = lazy(
   () => import("@/pages/education/ExamScoreManagementPage")
 );
 const MockExamTaskPage = lazy(
   () => import("@/pages/education/MockExamTaskPage")
+);
+const MockExamDetailPage = lazy(
+  () => import("@/pages/education/MockExamDetailPage")
 );
 const MockExamScenePage = lazy(
   () => import("@/pages/education/MockExamScenePage")
@@ -304,6 +317,10 @@ function AppRouter() {
     {
       element: <RouteGuard />,
       children: [
+        {
+          path: "/education/mock-exams/student-pad",
+          element: renderPage(<MockExamStudentPadPage />),
+        },
         {
           path: "/",
           element: <AdminLayout />,
@@ -649,6 +666,10 @@ function AppRouter() {
               element: renderPage(<QuestionBankPage />),
             },
             {
+              path: "education/practice-question-banks",
+              element: renderPage(<PracticeQuestionBankPage />),
+            },
+            {
               path: "education/question-bank-subjects",
               element: renderPage(<QuestionBankSubjectPage />),
             },
@@ -661,12 +682,28 @@ function AppRouter() {
               element: renderPage(<ExamPaperPage />),
             },
             {
+              path: "education/true-exams",
+              element: renderPage(<TrueExamTaskPage />),
+            },
+            {
+              path: "education/true-exams/:taskId",
+              element: renderPage(<TrueExamDetailPage />),
+            },
+            {
+              path: "education/true-exams/:taskId/submissions/:submissionId",
+              element: renderPage(<TrueExamSubmissionDetailPage />),
+            },
+            {
               path: "education/exam-paper-rules",
               element: renderPage(<ExamPaperRulePage />),
             },
             {
               path: "education/mock-exams/tasks",
               element: renderPage(<MockExamTaskPage />),
+            },
+            {
+              path: "education/mock-exams/tasks/:id",
+              element: renderPage(<MockExamDetailPage />),
             },
             {
               path: "education/mock-exams/scenes",
@@ -683,6 +720,10 @@ function AppRouter() {
             {
               path: "education/mock-exams/teacher-pad",
               element: renderPage(<MockExamTeacherPadPage />),
+            },
+            {
+              path: "education/mock-exams/teacher-pad/students/:studentId",
+              element: renderPage(<MockExamStudentExamDetailPage />),
             },
             {
               path: "education/mock-exams/ai-grading-rules",

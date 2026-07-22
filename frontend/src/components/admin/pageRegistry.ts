@@ -237,6 +237,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   "/education/question-banks": {
     title: "题目列表",
   },
+  "/education/practice-question-banks": {
+    title: "练习题库",
+  },
   "/education/question-bank-subjects": {
     title: "科目管理",
   },
@@ -244,13 +247,16 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
     title: "章节管理",
   },
   "/education/exam-papers": {
-    title: "试卷管理",
+    title: "真题库",
   },
   "/education/exam-paper-rules": {
     title: "随机组卷规则",
   },
   "/education/mock-exams/tasks": {
-    title: "考试列表",
+    title: "模拟考试管理",
+  },
+  "/education/true-exams": {
+    title: "真题考试",
   },
   "/education/mock-exams/scenes": {
     title: "场景管理",
@@ -263,6 +269,9 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   },
   "/education/mock-exams/teacher-pad": {
     title: "老师PAD模考",
+  },
+  "/education/mock-exams/student-pad": {
+    title: "学员PAD模考",
   },
   "/education/mock-exams/ai-grading-rules": {
     title: "AI评分规则",

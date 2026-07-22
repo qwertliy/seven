@@ -22,6 +22,15 @@ def get_teacher_pad_workbench_route(
     return success_response(get_mock_exam_pad_workbench(db), get_request_id())
 
 
+@router.get("/student-pad/workbench")
+def get_student_pad_workbench_route(
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:mock-exam-pad:student-view")),
+):
+    """Return the student PAD exam workspace for the current task."""
+    return success_response(get_mock_exam_pad_workbench(db), get_request_id())
+
+
 @router.post("/teacher-pad/scores")
 @audit_log(
     module="education",
