@@ -137,6 +137,12 @@ function AdminLayout() {
   }, [pathname]);
 
   const currentTitle = useMemo(() => {
+    if (pathname.startsWith("/education/mock-exams/teacher-pad/students/")) {
+      return "学员模拟考试详情";
+    }
+    if (pathname.startsWith("/education/mock-exams/tasks/") && pathname !== "/education/mock-exams/tasks") {
+      return "模考详情";
+    }
     if (adminPageMeta[pathname]?.title) {
       return adminPageMeta[pathname].title;
     }

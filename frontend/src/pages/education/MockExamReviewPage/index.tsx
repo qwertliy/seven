@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactElement } from "react";
 import { Button, Card, Checkbox, Form, Input, InputNumber, Radio, Select, Space, Tag, message } from "antd";
 import { CheckCircle2, CircleAlert, CircleX, Info, PlayCircle, RotateCcw, Save, Search, SlidersHorizontal } from "lucide-react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import PageHeader from "@/components/PageHeader";
 import { formatPrintTime } from "@/utils/date";
 import {
@@ -59,6 +59,7 @@ function highlightTranscript(detail: MockExamReviewItem) {
 /** 提供 AI 评分复核队列、题目详情、教师改分和保存联动。 */
 function MockExamReviewPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const [messageApi, contextHolder] = message.useMessage();
   const [form] = Form.useForm<FilterValues>();
@@ -67,7 +68,11 @@ function MockExamReviewPage() {
   const [filters, setFilters] = useState<FilterValues>({});
   const [lowOnly, setLowOnly] = useState(false);
   const firstPendingId = records.find((item) => item.reviewStatus === "PENDING")?.id ?? records[0]?.id;
-  const [activeId, setActiveId] = useState(searchParams.get("recordId") || firstPendingId);
+  const reviewStudent = (location.state as { student?: { name?: string; studentNo?: string } } | null)?.student;
+  const studentRecord = reviewStudent?.name
+    ? records.find((item) => item.studentName === reviewStudent.name)
+    : undefined;
+  const [activeId, setActiveId] = useState(searchParams.get("recordId") || studentRecord?.id || firstPendingId);
 
   const pendingRecords = useMemo(() => records.filter((item) => item.reviewStatus === "PENDING"), [records]);
   const filteredQueue = useMemo(() => {

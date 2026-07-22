@@ -1,0 +1,187 @@
+.student-pad-answer-panel-body {
+  min-height: 0;
+  flex: 1;
+  padding: 14px;
+  overflow: auto;
+}
+
+.student-pad-answer-state {
+  padding: 17px 14px 14px;
+  border: 1px solid #e0e7f0;
+  border-radius: 12px;
+  background: #f8fafc;
+  text-align: center;
+}
+
+.student-pad-answer-state-icon {
+  display: grid;
+  width: 76px;
+  height: 76px;
+  place-items: center;
+  margin: 0 auto;
+  border-radius: 22px;
+  background: #dbeafe;
+  color: #2563eb;
+}
+
+.student-pad-answer-state.is-answering .student-pad-answer-state-icon {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.student-pad-answer-state.is-done .student-pad-answer-state-icon {
+  background: #dcfce7;
+  color: #168448;
+}
+
+.student-pad-answer-state h3 {
+  margin: 14px 0 7px;
+  font-size: 16px;
+}
+
+.student-pad-answer-state > p {
+  margin: 0;
+  color: #718399;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.student-pad-question-timer {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid #e4eaf1;
+  border-radius: 9px;
+  background: #fff;
+  text-align: left;
+}
+
+.student-pad-question-timer > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.student-pad-question-timer span {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.student-pad-question-timer b {
+  font-size: 30px;
+  line-height: 1;
+}
+
+.student-pad-question-timer-track {
+  height: 7px;
+  margin-top: 11px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e2e8f0;
+}
+
+.student-pad-question-timer-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #2563eb;
+  transition: width 0.3s ease;
+}
+
+.student-pad-question-timer small {
+  display: block;
+  margin-top: 8px;
+  color: #6f8196;
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.student-pad-answer-metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 10px;
+}
+
+.student-pad-answer-metrics > div {
+  display: grid;
+  padding: 12px;
+  border: 1px solid #e3eaf1;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.student-pad-answer-metrics > div + div {
+  margin-left: 8px;
+}
+
+.student-pad-answer-metrics span {
+  color: #8a99ad;
+  font-size: 10px;
+}
+
+.student-pad-answer-metrics b {
+  margin-top: 7px;
+  font-size: 14px;
+}
+
+.student-pad-recognition-box,
+.student-pad-answer-sync {
+  display: flex;
+  align-items: flex-start;
+  margin-top: 10px;
+  padding: 11px;
+  border: 1px dashed #a8cfff;
+  border-radius: 9px;
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+.student-pad-recognition-box.is-complete {
+  border-color: #8bd9aa;
+  background: #f0fdf4;
+  color: #168448;
+}
+
+.student-pad-recognition-box > svg,
+.student-pad-answer-sync > svg {
+  flex: 0 0 auto;
+  margin: 1px 5px 0 0;
+}
+
+.student-pad-recognition-box strong,
+.student-pad-recognition-box span {
+  display: block;
+}
+
+.student-pad-recognition-box strong {
+  font-size: 11px;
+}
+
+.student-pad-recognition-box span {
+  margin-top: 8px;
+  color: #657a93;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.student-pad-answer-action {
+  min-height: 56px;
+  margin-top: 12px;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.student-pad-answer-sync {
+  border: 0;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.student-pad-spin {
+  animation: student-pad-spin 0.9s linear infinite;
+}
+
+@keyframes student-pad-spin {
+  to { transform: rotate(360deg); }
+}

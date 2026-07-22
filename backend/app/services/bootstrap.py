@@ -146,6 +146,7 @@ MOCK_EXAM_PAD_PERMISSION_COMPAT_CODES = {
     "education:exam:menu": "education:mock-exam:group",
     "education:mock-exam:group": "education:mock-exam-pad:menu",
     "education:mock-exam-pad:menu": "education:mock-exam-pad:view",
+    "education:mock-exam-pad:view": "education:mock-exam-pad:student-view",
     "education:exam-score:update": "education:mock-exam-pad:score",
 }
 
@@ -1619,7 +1620,7 @@ def seed_initial_data(db: Session) -> None:
             3,
         ),
         ("education:question-bank:group", "题库管理", "MENU", None, None, "product:menu", 20),
-        ("education:mock-exam:group", "模拟考试", "MENU", None, None, "product:menu", 30),
+        ("education:practice-question-bank:group", "练习题与考试", "MENU", None, None, "product:menu", 21),`r`n        ("education:mock-exam:group", "模拟考试", "MENU", None, None, "product:menu", 30),
         ("education:menu", "教务管理", "MENU", None, None, None, 46),
         ("education:product:group", "产品管理", "MENU", None, None, "education:menu", 40),
         (
@@ -1855,6 +1856,7 @@ def seed_initial_data(db: Session) -> None:
         ),
         ("education:mock-exam-pad:view", "查看老师PAD模考", "BUTTON", None, None, "education:mock-exam-pad:menu", 1),
         ("education:mock-exam-pad:score", "保存模考评分", "BUTTON", None, None, "education:mock-exam-pad:menu", 2),
+        ("education:mock-exam-pad:student-view", "查看学员PAD模考", "BUTTON", None, None, "education:mock-exam-pad:menu", 3),
         (
             "education:mock-exam:ai-grading-rule:menu",
             "AI评分规则",
@@ -2929,3 +2931,4 @@ def seed_ai_phone_field_options(db: Session) -> None:
             option.status = "ACTIVE"
             option.updated_by = 1
             db.add(option)
+
