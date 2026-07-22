@@ -1,0 +1,4 @@
+interface:
+  display_name: "通用启动项目"
+  short_description: "按项目本地环境启动、重启、停止和检查后端及前端服务"
+  default_prompt: "使用通用启动项目技能启动当前项目"
