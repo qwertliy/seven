@@ -247,13 +247,16 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
     title: "章节管理",
   },
   "/education/exam-papers": {
-    title: "试卷管理",
+    title: "真题库",
   },
   "/education/exam-paper-rules": {
     title: "随机组卷规则",
   },
   "/education/mock-exams/tasks": {
-    title: "考试列表",
+    title: "模拟考试管理",
+  },
+  "/education/true-exams": {
+    title: "真题考试",
   },
   "/education/mock-exams/scenes": {
     title: "场景管理",

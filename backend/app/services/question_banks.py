@@ -21,6 +21,7 @@ from app.models.question_bank import (
     QuestionBankSubject,
     QuestionOption,
 )
+from app.models.true_exam import TrueExamTask
 from app.schemas.question_banks import (
     ExamPaperRuleSaveRequest,
     ExamPaperSaveRequest,
@@ -374,14 +375,24 @@ def _paper_question_snapshot(item: ExamPaperQuestion) -> dict:
     }
 
 
-def _paper_snapshot(item: ExamPaper, questions: list[dict] | None = None) -> dict:
+def _paper_snapshot(item: ExamPaper, questions: list[dict] | None = None, bank_name: str | None = None) -> dict:
     """Serialize one exam paper."""
+    metadata = item.legacy_payload if isinstance(item.legacy_payload, dict) else {}
     return {
         "id": item.id,
         "paperName": item.paper_name,
         "paperType": item.paper_type,
         "ruleId": item.rule_id,
         "bankId": item.bank_id,
+        "bankName": metadata.get("certificateDirection") or bank_name,
+        "paperYear": metadata.get("year"),
+        "paperBatch": metadata.get("batch"),
+        "sourceFile": metadata.get("sourceFile"),
+        "sourcePages": metadata.get("sourcePages"),
+        "paperVersion": metadata.get("version"),
+        "validationStatus": metadata.get("validationStatus"),
+        "validationSummary": metadata.get("validationSummary"),
+        "originalOrderLocked": metadata.get("originalOrderLocked", False),
         "totalScore": float(item.total_score),
         "passScore": float(item.pass_score),
         "examDurationSeconds": item.exam_duration_seconds,
@@ -1109,16 +1120,18 @@ def delete_exam_paper_rule(db: Session, rule_id: int, operator_id: int | None = 
     set_audit_diff({"ruleId": item.id})
 
 
-def list_exam_papers(
+def _exam_paper_query(
     db: Session,
+    *,
     keyword: str | None = None,
     bank_id: int | None = None,
     status: str | None = None,
     paper_type: str | None = None,
-    page: int = 1,
-    page_size: int = 20,
-) -> tuple[list[dict], int]:
-    """List exam papers with nested paper questions."""
+    paper_year: str | None = None,
+    direction: str | None = None,
+    validation_status: str | None = None,
+):
+    """Build the shared filtered exam-paper query used by lists and statistics."""
     query = db.query(ExamPaper).filter(
         ExamPaper.is_deleted.is_(False),
         ExamPaper.paper_type != "RANDOM_SNAPSHOT",
@@ -1132,6 +1145,38 @@ def list_exam_papers(
         query = query.filter(ExamPaper.status == status)
     if paper_type:
         query = query.filter(ExamPaper.paper_type == paper_type)
+    if paper_year:
+        query = query.filter(ExamPaper.legacy_payload["year"].as_string() == paper_year.strip())
+    if direction:
+        query = query.filter(ExamPaper.legacy_payload["certificateDirection"].as_string().ilike(f"%{direction.strip()}%"))
+    if validation_status:
+        query = query.filter(ExamPaper.legacy_payload["validationStatus"].as_string() == validation_status)
+    return query
+
+
+def list_exam_papers(
+    db: Session,
+    keyword: str | None = None,
+    bank_id: int | None = None,
+    status: str | None = None,
+    paper_type: str | None = None,
+    paper_year: str | None = None,
+    direction: str | None = None,
+    validation_status: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[dict], int]:
+    """List exam papers with nested paper questions."""
+    query = _exam_paper_query(
+        db,
+        keyword=keyword,
+        bank_id=bank_id,
+        status=status,
+        paper_type=paper_type,
+        paper_year=paper_year,
+        direction=direction,
+        validation_status=validation_status,
+    )
     total = query.count()
     rows = query.order_by(ExamPaper.created_at.desc(), ExamPaper.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     if not rows:
@@ -1146,7 +1191,56 @@ def list_exam_papers(
     paper_question_map: dict[int, list[dict]] = defaultdict(list)
     for row in paper_question_rows:
         paper_question_map[row.paper_id].append(_paper_question_snapshot(row))
-    return [_paper_snapshot(item, paper_question_map.get(item.id, [])) for item in rows], total
+    bank_names = {
+        item.id: item.bank_name
+        for item in db.query(QuestionBank).filter(QuestionBank.id.in_([item.bank_id for item in rows])).all()
+    }
+    return [_paper_snapshot(item, paper_question_map.get(item.id, []), bank_names.get(item.bank_id)) for item in rows], total
+
+
+def get_exam_paper_stats(
+    db: Session,
+    *,
+    keyword: str | None = None,
+    bank_id: int | None = None,
+    status: str | None = None,
+    paper_type: str | None = None,
+    paper_year: str | None = None,
+    direction: str | None = None,
+    validation_status: str | None = None,
+) -> dict:
+    """Return paper summary counts for the same filtered result as the paper table."""
+    query = _exam_paper_query(
+        db,
+        keyword=keyword,
+        bank_id=bank_id,
+        status=status,
+        paper_type=paper_type,
+        paper_year=paper_year,
+        direction=direction,
+        validation_status=validation_status,
+    )
+    papers = query.with_entities(ExamPaper.id, ExamPaper.status, ExamPaper.legacy_payload).all()
+    paper_ids = [paper_id for paper_id, _, _ in papers]
+    linked = 0
+    if paper_ids:
+        linked = int(
+            db.query(func.count(TrueExamTask.id))
+            .filter(TrueExamTask.paper_id.in_(paper_ids), TrueExamTask.is_deleted.is_(False))
+            .scalar()
+            or 0
+        )
+    pending = sum(
+        1
+        for _, _, metadata in papers
+        if not isinstance(metadata, dict) or metadata.get("validationStatus") != "PASSED"
+    )
+    return {
+        "total": len(papers),
+        "active": sum(status_value == "ACTIVE" for _, status_value, _ in papers),
+        "pending": pending,
+        "linked": linked,
+    }
 
 
 def create_exam_paper(db: Session, payload: ExamPaperSaveRequest, operator_id: int | None = None) -> dict:
@@ -1252,7 +1346,43 @@ def get_exam_paper_detail(db: Session, paper_id: int) -> dict:
         .order_by(ExamPaperQuestion.sort.asc(), ExamPaperQuestion.id.asc())
         .all()
     )
-    return _paper_snapshot(item, [_paper_question_snapshot(row) for row in rows])
+    bank = db.query(QuestionBank).filter(QuestionBank.id == item.bank_id).first()
+    return _paper_snapshot(item, [_paper_question_snapshot(row) for row in rows], bank.bank_name if bank else None)
+
+
+def validate_exam_paper(db: Session, paper_id: int, operator_id: int | None = None) -> dict:
+    """Validate paper question order, uniqueness, and score total, then persist the result."""
+    item = _ensure_paper(db, paper_id)
+    rows = (
+        db.query(ExamPaperQuestion)
+        .filter(ExamPaperQuestion.paper_id == item.id, ExamPaperQuestion.is_deleted.is_(False))
+        .order_by(ExamPaperQuestion.sort.asc(), ExamPaperQuestion.id.asc())
+        .all()
+    )
+    question_ids = [row.question_id for row in rows]
+    if not rows:
+        status, summary = "PENDING", "题目待核：尚未关联题目"
+    elif len(set(question_ids)) != len(question_ids):
+        status, summary = "WARNING", "有警告：存在重复题目"
+    else:
+        score_total = sum(Decimal(str(row.score)) for row in rows)
+        expected = Decimal(str(item.total_score))
+        if expected > 0 and score_total != expected:
+            status, summary = "WARNING", f"有警告：题目分值合计 {score_total} 分，应为 {expected} 分"
+        else:
+            status, summary = "PASSED", f"{len(rows)}/{len(rows)} 已通过"
+    metadata = dict(item.legacy_payload or {})
+    metadata["validationStatus"] = status
+    metadata["validationSummary"] = summary
+    metadata["originalOrderLocked"] = status == "PASSED"
+    item.legacy_payload = metadata
+    item.updated_by = operator_id
+    db.add(item)
+    db.commit()
+    set_audit_target("education_exam_paper", item.id, item.paper_name)
+    set_audit_content(f"校验真题卷【{item.paper_name}】")
+    set_audit_diff({"validationStatus": status, "validationSummary": summary})
+    return get_exam_paper_detail(db, item.id)
 
 
 def delete_exam_paper(db: Session, paper_id: int, operator_id: int | None = None) -> None:

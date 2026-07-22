@@ -143,6 +143,14 @@ export type ExamPaperItem = {
   ruleId?: number;
   bankId: number;
   bankName?: string;
+  paperYear?: number;
+  paperBatch?: string;
+  sourceFile?: string;
+  sourcePages?: number;
+  paperVersion?: string;
+  validationStatus?: "PASSED" | "WARNING" | "PENDING";
+  validationSummary?: string;
+  originalOrderLocked?: boolean;
   totalScore: number;
   passScore: number;
   examDurationSeconds: number;
@@ -451,11 +459,47 @@ export async function fetchExamPapers(params?: {
   bankId?: number;
   status?: "DRAFT" | "ACTIVE" | "DISABLED";
   paperType?: "FIXED";
+  paperYear?: string;
+  direction?: string;
+  validationStatus?: "PASSED" | "WARNING" | "PENDING";
   page?: number;
   pageSize?: number;
 }) {
   return unwrap<PagedResponse<ExamPaperItem>>(
     apiClient.get("/api/admin/exam-papers", { params }),
+  );
+}
+
+export type ExamPaperStats = {
+  total: number;
+  active: number;
+  pending: number;
+  linked: number;
+};
+
+export async function fetchExamPaperStats(params?: {
+  keyword?: string;
+  bankId?: number;
+  status?: "DRAFT" | "ACTIVE" | "DISABLED";
+  paperType?: "FIXED";
+  paperYear?: string;
+  direction?: string;
+  validationStatus?: "PASSED" | "WARNING" | "PENDING";
+}) {
+  return unwrap<ExamPaperStats>(
+    apiClient.get("/api/admin/exam-papers/stats", { params }),
+  );
+}
+
+export async function exportExamPapers(params?: {
+  keyword?: string;
+  status?: "DRAFT" | "ACTIVE" | "DISABLED";
+  paperYear?: string;
+  direction?: string;
+  validationStatus?: "PASSED" | "WARNING" | "PENDING";
+}) {
+  return unwrap<{ items: ExamPaperItem[]; total: number }>(
+    apiClient.get("/api/admin/exam-papers/export", { params }),
   );
 }
 
@@ -471,6 +515,10 @@ export async function createExamPaper(payload: ExamPaperPayload) {
 
 export async function updateExamPaper(id: number, payload: ExamPaperPayload) {
   return unwrap<ExamPaperItem>(apiClient.put(`/api/admin/exam-papers/${id}`, payload));
+}
+
+export async function validateExamPaper(id: number) {
+  return unwrap<ExamPaperItem>(apiClient.post(`/api/admin/exam-papers/${id}/validate`));
 }
 
 export async function deleteExamPaper(id: number) {

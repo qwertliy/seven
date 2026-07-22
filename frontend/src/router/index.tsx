@@ -122,6 +122,9 @@ const EducationCourseCategoryPage = lazy(
   () => import("@/pages/education/EducationCourseCategoryPage")
 );
 const ExamPaperPage = lazy(() => import("@/pages/education/ExamPaperPage"));
+const TrueExamTaskPage = lazy(() => import("@/pages/education/TrueExamTaskPage"));
+const TrueExamDetailPage = lazy(() => import("@/pages/education/TrueExamDetailPage"));
+const TrueExamSubmissionDetailPage = lazy(() => import("@/pages/education/TrueExamSubmissionDetailPage"));
 const ExamPaperRulePage = lazy(
   () => import("@/pages/education/ExamPaperRulePage")
 );
@@ -677,6 +680,18 @@ function AppRouter() {
             {
               path: "education/exam-papers",
               element: renderPage(<ExamPaperPage />),
+            },
+            {
+              path: "education/true-exams",
+              element: renderPage(<TrueExamTaskPage />),
+            },
+            {
+              path: "education/true-exams/:taskId",
+              element: renderPage(<TrueExamDetailPage />),
+            },
+            {
+              path: "education/true-exams/:taskId/submissions/:submissionId",
+              element: renderPage(<TrueExamSubmissionDetailPage />),
             },
             {
               path: "education/exam-paper-rules",

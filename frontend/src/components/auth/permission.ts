@@ -132,7 +132,11 @@ const pathPermissionRules: PathPermissionRule[] = [
     path: "/education/exam-paper-rules",
     permission: "education:question-bank:exam-rule:menu",
   },
-  { path: "/education/mock-exams/tasks", permission: "education:mock-exam-task:menu" },
+  {
+    path: "/education/mock-exams/tasks",
+    permission: "education:mock-exam-task:menu",
+  },
+  { path: "/education/true-exams", permission: "education:true-exam-task:menu" },
   { path: "/education/mock-exams/scenes", permission: "education:mock-exam-scene:menu" },
   { path: "/education/mock-exams/scores", permission: "education:mock-exam-score:menu" },
   { path: "/education/mock-exams/review", permission: "education:mock-exam-review:menu" },

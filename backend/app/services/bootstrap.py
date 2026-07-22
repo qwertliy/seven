@@ -27,6 +27,7 @@ from app.models.education_lifecycle import (
 )
 from app.models.scheduled_job import ScheduledJob
 from app.models.business import SystemOrderChannel
+from app.services.true_exam_samples import seed_true_exam_samples
 
 
 logger = logging.getLogger(__name__)
@@ -117,6 +118,7 @@ VIEW_PERMISSION_COMPAT_CODES = {
     "education:exam-paper:menu": "education:exam-paper:view",
     "education:mock-exam-task:menu": "education:mock-exam-task:view",
     "education:mock-exam-scene:menu": "education:mock-exam-scene:view",
+    "education:true-exam-task:menu": "education:true-exam-task:view",
     "education:exam-score:menu": "education:exam-score:view",
     "education:exam-rule:menu": "education:exam-rule:view",
     "education:mock-exam:ai-grading-rule:menu": "education:mock-exam:ai-grading-rule:view",
@@ -154,6 +156,12 @@ AI_GRADING_RULE_PERMISSION_COMPAT_CODES = {
     "education:mock-exam:group": "education:mock-exam:ai-grading-rule:menu",
     "education:mock-exam:ai-grading-rule:menu": "education:mock-exam:ai-grading-rule:view",
     "education:exam-rule:update": "education:mock-exam:ai-grading-rule:update",
+}
+
+TRUE_EXAM_PERMISSION_COMPAT_CODES = {
+    "education:exam-paper:menu": "education:true-exam:group",
+    "education:true-exam:group": "education:true-exam-task:menu",
+    "education:true-exam-task:menu": "education:true-exam-task:view",
 }
 
 OBSOLETE_PERMISSION_CODES = {
@@ -1585,7 +1593,7 @@ def seed_initial_data(db: Session) -> None:
         ("system:scheduled-job:update", "编辑定时任务", "BUTTON", None, None, "system:scheduled-job", 3),
         ("system:scheduled-job:run", "执行定时任务", "BUTTON", None, None, "system:scheduled-job", 4),
         ("system:scheduled-job:log", "查看执行日志", "BUTTON", None, None, "system:scheduled-job", 5),
-        ("product:menu",       "课程管理",   "MENU",   None,                  None,          None,              40),
+        ("product:menu",       "课程与练考",   "MENU",   None,                  None,          None,              40),
         ("education:course-center:group", "课程中心", "MENU", None, None, "product:menu", 10),
         (
             "education:course-system:menu",
@@ -1619,8 +1627,9 @@ def seed_initial_data(db: Session) -> None:
             "education:course-center:group",
             3,
         ),
-        ("education:question-bank:group", "题库管理", "MENU", None, None, "product:menu", 20),
-        ("education:practice-question-bank:group", "练习题与考试", "MENU", None, None, "product:menu", 21),`r`n        ("education:mock-exam:group", "模拟考试", "MENU", None, None, "product:menu", 30),
+        ("education:question-bank:group", "练考基础配置", "MENU", None, None, "product:menu", 20),
+        ("education:true-exam:group", "真题库与考试", "MENU", None, None, "product:menu", 30),
+        ("education:mock-exam:group", "模拟考试", "MENU", None, None, "product:menu", 35),
         ("education:menu", "教务管理", "MENU", None, None, None, 46),
         ("education:product:group", "产品管理", "MENU", None, None, "education:menu", 40),
         (
@@ -1922,19 +1931,23 @@ def seed_initial_data(db: Session) -> None:
         ("education:question-bank:chapter:delete", "删除章节", "BUTTON", None, None, "education:question-bank-chapter:menu", 3),
         (
             "education:exam-paper:menu",
-            "试卷管理",
+            "真题库",
             "MENU",
             "/education/exam-papers",
             "ExamPaperList",
-            "education:question-bank:group",
-            5,
+            "education:true-exam:group",
+            1,
         ),
         ("education:exam-paper:create", "新增试卷", "BUTTON", None, None, "education:exam-paper:menu", 1),
         ("education:exam-paper:update", "编辑试卷", "BUTTON", None, None, "education:exam-paper:menu", 2),
         ("education:exam-paper:delete", "删除试卷", "BUTTON", None, None, "education:exam-paper:menu", 3),
-        ("education:exam-paper:rule:create", "新增组卷规则", "BUTTON", None, None, "education:exam-paper:menu", 4),
-        ("education:exam-paper:rule:update", "管理组卷规则", "BUTTON", None, None, "education:exam-paper:menu", 5),
-        ("education:exam-paper:rule:delete", "删除组卷规则", "BUTTON", None, None, "education:exam-paper:menu", 6),
+        ("education:exam-paper:export", "导出真题清单", "BUTTON", None, None, "education:exam-paper:menu", 4),
+        ("education:exam-paper:import", "导入真题", "BUTTON", None, None, "education:exam-paper:menu", 5),
+        ("education:exam-paper:validate", "校验真题", "BUTTON", None, None, "education:exam-paper:menu", 6),
+        ("education:exam-paper:version:create", "创建真题新版本", "BUTTON", None, None, "education:exam-paper:menu", 7),
+        ("education:exam-paper:rule:create", "新增组卷规则", "BUTTON", None, None, "education:exam-paper:menu", 8),
+        ("education:exam-paper:rule:update", "管理组卷规则", "BUTTON", None, None, "education:exam-paper:menu", 9),
+        ("education:exam-paper:rule:delete", "删除组卷规则", "BUTTON", None, None, "education:exam-paper:menu", 10),
         (
             "education:exam-score:menu",
             "成绩管理",
@@ -1953,6 +1966,21 @@ def seed_initial_data(db: Session) -> None:
             "education:mock-exam:group",
             1,
         ),
+        (
+            "education:true-exam-task:menu",
+            "真题考试",
+            "MENU",
+            "/education/true-exams",
+            "TrueExamTaskList",
+            "education:true-exam:group",
+            2,
+        ),
+        ("education:true-exam-task:view", "查看真题考试", "VIEW", None, None, "education:true-exam-task:menu", 1),
+        ("education:true-exam-task:create", "新建真题考试", "BUTTON", None, None, "education:true-exam-task:menu", 2),
+        ("education:true-exam-task:update", "编辑真题考试", "BUTTON", None, None, "education:true-exam-task:menu", 3),
+        ("education:true-exam-task:delete", "删除真题考试", "BUTTON", None, None, "education:true-exam-task:menu", 4),
+        ("education:true-exam-task:export", "导出真题考试", "BUTTON", None, None, "education:true-exam-task:menu", 5),
+        ("education:true-exam-task:detail", "查看作答详情", "BUTTON", None, None, "education:true-exam-task:menu", 6),
         (
             "education:mock-exam-scene:menu",
             "场景管理",
@@ -2485,6 +2513,7 @@ def seed_initial_data(db: Session) -> None:
     _grant_permission_compat(db, OPERATION_NOTIFICATION_PERMISSION_COMPAT_CODES)
     _grant_permission_compat(db, MOCK_EXAM_PAD_PERMISSION_COMPAT_CODES)
     _grant_permission_compat(db, AI_GRADING_RULE_PERMISSION_COMPAT_CODES)
+    _grant_permission_compat(db, TRUE_EXAM_PERMISSION_COMPAT_CODES)
 
     obsolete_teacher_group = permission_by_code.get("education:teacher:group")
     obsolete_booking_group = permission_by_code.get("education:booking:group")
@@ -2881,6 +2910,8 @@ def seed_initial_data(db: Session) -> None:
         legacy_verify_job.updated_by = 1
         legacy_verify_job.remark = "历史重复任务，已由ai_phone_message_sync接管"
         db.add(legacy_verify_job)
+
+    seed_true_exam_samples(db)
 
     db.commit()
 
