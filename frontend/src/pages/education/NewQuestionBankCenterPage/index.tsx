@@ -68,7 +68,7 @@ function BankScopeModal({ bank, open, onClose, onSaved }: { bank: Entity | null;
   useEffect(() => {
     if (!open || !bank) return;
     setLoading(true);
-    void Promise.all([newQuestionBankApi.list<Entity>("subjects", { page: 1, pageSize: 100 }), newQuestionBankApi.list<Entity>("chapters", { page: 1, pageSize: 500 }), newQuestionBankApi.list<Entity>("questions", { page: 1, pageSize: 500 }), newQuestionBankApi.getBank(bank.id), newQuestionBankApi.listRules({ bankId: bank.id, page: 1, pageSize: 100 })])
+    void Promise.all([newQuestionBankApi.list<Entity>("subjects", { page: 1, pageSize: 100, activeOnly: true }), newQuestionBankApi.list<Entity>("chapters", { page: 1, pageSize: 500, activeOnly: true }), newQuestionBankApi.list<Entity>("questions", { page: 1, pageSize: 500 }), newQuestionBankApi.getBank(bank.id), newQuestionBankApi.listRules({ bankId: bank.id, page: 1, pageSize: 100 })])
       .then(([subjectPage, chapterPage, questionPage, detail, rulePage]) => {
         const trialRule = rulePage.items.find((item) => item.ruleType === "TRIAL");
         const trialScope = (trialRule?.scopeConfig || {}) as { chapterIds?: number[]; questionIds?: number[]; questionLimit?: number };

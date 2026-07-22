@@ -184,23 +184,25 @@ def save_bank(db: Session, payload: NewBankSaveRequest, operator_id: int, bank_i
     return _bank_snapshot(item, scope={"subjectIds": payload.subject_ids, "chapterIds": payload.chapter_ids})
 
 
-def list_subjects(db: Session, keyword: str | None, page: int, page_size: int) -> tuple[list[dict], int]:
+def list_subjects(db: Session, keyword: str | None, page: int, page_size: int, *, active_only: bool = False) -> tuple[list[dict], int]:
     """List independent subject master data."""
     query = db.query(NewSubject).filter(NewSubject.is_deleted.is_(False))
+    if active_only:
+        query = query.filter(NewSubject.status == "ACTIVE")
     if keyword: query = query.filter(or_(NewSubject.subject_code.ilike(f"%{keyword.strip()}%"), NewSubject.subject_name.ilike(f"%{keyword.strip()}%")))
     total = query.count()
     items = query.order_by(NewSubject.sort, NewSubject.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
     subject_ids = [item.id for item in items]
     chapter_counts = dict(
         db.query(NewChapter.subject_id, func.count(NewChapter.id))
-        .filter(NewChapter.subject_id.in_(subject_ids), NewChapter.is_deleted.is_(False))
+        .filter(NewChapter.subject_id.in_(subject_ids), NewChapter.is_deleted.is_(False), *( [NewChapter.status == "ACTIVE"] if active_only else [] ))
         .group_by(NewChapter.subject_id)
         .all()
     ) if subject_ids else {}
     question_counts = dict(
         db.query(NewChapter.subject_id, func.count(NewQuestion.id))
         .join(NewQuestion, NewQuestion.chapter_id == NewChapter.id)
-        .filter(NewChapter.subject_id.in_(subject_ids), NewChapter.is_deleted.is_(False), NewQuestion.is_deleted.is_(False))
+        .filter(NewChapter.subject_id.in_(subject_ids), NewChapter.is_deleted.is_(False), NewQuestion.is_deleted.is_(False), *( [NewChapter.status == "ACTIVE", NewQuestion.status == "ACTIVE"] if active_only else [] ))
         .group_by(NewChapter.subject_id)
         .all()
     ) if subject_ids else {}
@@ -229,9 +231,11 @@ def save_subject(db: Session, payload: NewSubjectSaveRequest, operator_id: int, 
     return _subject_snapshot(item)
 
 
-def list_chapters(db: Session, subject_id: int | None, keyword: str | None, page: int, page_size: int) -> tuple[list[dict], int]:
+def list_chapters(db: Session, subject_id: int | None, keyword: str | None, page: int, page_size: int, *, active_only: bool = False) -> tuple[list[dict], int]:
     """List independent chapter master data."""
     query = db.query(NewChapter, NewSubject.subject_name).join(NewSubject, NewSubject.id == NewChapter.subject_id).filter(NewChapter.is_deleted.is_(False), NewSubject.is_deleted.is_(False))
+    if active_only:
+        query = query.filter(NewChapter.status == "ACTIVE", NewSubject.status == "ACTIVE")
     if subject_id: query = query.filter(NewChapter.subject_id == subject_id)
     if keyword: query = query.filter(or_(NewChapter.chapter_code.ilike(f"%{keyword.strip()}%"), NewChapter.chapter_name.ilike(f"%{keyword.strip()}%")))
     total = query.count()
@@ -239,7 +243,7 @@ def list_chapters(db: Session, subject_id: int | None, keyword: str | None, page
     chapter_ids = [item.id for item, _ in rows]
     question_counts = dict(
         db.query(NewQuestion.chapter_id, func.count(NewQuestion.id))
-        .filter(NewQuestion.chapter_id.in_(chapter_ids), NewQuestion.is_deleted.is_(False))
+        .filter(NewQuestion.chapter_id.in_(chapter_ids), NewQuestion.is_deleted.is_(False), *( [NewQuestion.status == "ACTIVE"] if active_only else [] ))
         .group_by(NewQuestion.chapter_id)
         .all()
     ) if chapter_ids else {}
