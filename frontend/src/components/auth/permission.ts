@@ -120,6 +120,22 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/education/course-products", permission: "product:package:menu" },
   { path: "/education/question-banks", permission: "education:question-bank:menu" },
   {
+    path: "/education/new-question-bank/banks",
+    permission: "new-question-bank:bank:menu",
+  },
+  {
+    path: "/education/new-question-bank/subjects",
+    permission: "new-question-bank:subject:menu",
+  },
+  {
+    path: "/education/new-question-bank/questions",
+    permission: "new-question-bank:question:menu",
+  },
+  {
+    path: "/education/new-question-bank/rules",
+    permission: "new-question-bank:rule:menu",
+  },
+  {
     path: "/education/question-bank-subjects",
     permission: "education:question-bank-subject:menu",
   },

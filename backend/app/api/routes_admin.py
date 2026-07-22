@@ -25,6 +25,7 @@ from app.api.admin.permissions import router as permissions_router
 from app.api.admin.posts import router as posts_router
 from app.api.admin.product_skus import router as product_skus_router
 from app.api.admin.question_banks import router as question_banks_router
+from app.api.admin.new_question_bank import router as new_question_bank_router
 from app.api.admin.reminders import router as reminders_router
 from app.api.admin.scheduled_jobs import router as scheduled_jobs_router
 from app.api.admin.roles import router as roles_router
@@ -67,6 +68,7 @@ router.include_router(product_skus_router)
 router.include_router(course_products_router)
 router.include_router(education_courses_router)
 router.include_router(question_banks_router)
+router.include_router(new_question_bank_router)
 router.include_router(students_router)
 router.include_router(student_learning_records_router)
 router.include_router(student_todos_router)

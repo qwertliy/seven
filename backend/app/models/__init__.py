@@ -181,6 +181,16 @@ from app.models.question_bank import (
     QuestionBankSubject,
     QuestionOption,
 )
+from app.models.new_question_bank import (
+    NewChapter,
+    NewQuestion,
+    NewQuestionBank,
+    NewQuestionBankChapter,
+    NewQuestionBankRule,
+    NewQuestionBankSubject,
+    NewQuestionOption,
+    NewSubject,
+)
 from app.db.base import Base
 from app.db.comments import apply_model_comments
 
@@ -346,6 +356,14 @@ __all__ = [
     "QuestionBankChapter",
     "QuestionBankSubject",
     "QuestionOption",
+    "NewQuestionBank",
+    "NewSubject",
+    "NewChapter",
+    "NewQuestionBankSubject",
+    "NewQuestionBankChapter",
+    "NewQuestionBankRule",
+    "NewQuestion",
+    "NewQuestionOption",
     "PracticeSession",
     "PracticeAnswer",
     "PracticeProgressStat",

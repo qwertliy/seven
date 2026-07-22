@@ -214,6 +214,32 @@ export const navigationSections: NavigationSection[] = [
         ],
       },
       {
+        label: "题库中心",
+        icon: "bi-collection-fill",
+        children: [
+          {
+            label: "题库列表",
+            path: "/education/new-question-bank/banks",
+            permission: "new-question-bank:bank:menu",
+          },
+          {
+            label: "科目与章节",
+            path: "/education/new-question-bank/subjects",
+            permission: "new-question-bank:subject:menu",
+          },
+          {
+            label: "题目管理",
+            path: "/education/new-question-bank/questions",
+            permission: "new-question-bank:question:menu",
+          },
+          {
+            label: "题库规则",
+            path: "/education/new-question-bank/rules",
+            permission: "new-question-bank:rule:menu",
+          },
+        ],
+      },
+      {
         label: "练习题与考试",
         icon: "bi-journal-check",
         children: [
