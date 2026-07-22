@@ -144,6 +144,81 @@
   color: #1d4ed8;
 }
 
+.new-question-bank-status-switch.ant-switch {
+  min-width: 56px;
+  height: 24px;
+  line-height: 24px;
+  flex: 0 0 56px;
+}
+
+.new-question-bank-status-switch.ant-switch .ant-switch-handle {
+  top: 3px;
+  width: 18px;
+  height: 18px;
+}
+
+.new-question-bank-status-switch.ant-switch.ant-switch-checked .ant-switch-handle {
+  inset-inline-start: calc(100% - 21px);
+}
+
+.new-question-bank-status-switch.ant-switch .ant-switch-inner {
+  position: relative;
+  display: block;
+  min-height: 24px;
+  padding: 0;
+  font-size: 12px;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+.new-question-bank-status-switch.ant-switch .ant-switch-inner-checked,
+.new-question-bank-status-switch.ant-switch .ant-switch-inner-unchecked {
+  position: absolute;
+  top: 0;
+  line-height: 24px;
+}
+
+.new-question-bank-status-switch.ant-switch .ant-switch-inner-checked {
+  inset-inline-start: 7px;
+}
+
+.new-question-bank-status-switch.ant-switch .ant-switch-inner-unchecked {
+  inset-inline-end: 6px;
+}
+
+/* Keep the chapter pane visually subordinate to the white subject pane. */
+.new-question-bank-subject-panel .ant-table-container {
+  min-height: 448px;
+}
+
+.new-question-bank-subject-panel .ant-table-tbody > tr {
+  height: 56px;
+}
+
+.new-question-bank-chapter-panel .prototype-ant-table,
+.new-question-bank-chapter-panel .ant-table,
+.new-question-bank-chapter-panel .ant-table-container,
+.new-question-bank-chapter-panel .ant-table-content,
+.new-question-bank-chapter-panel .ant-table-thead > tr > th,
+.new-question-bank-chapter-panel .ant-table-tbody > tr > td,
+.new-question-bank-chapter-panel .ant-empty {
+  background: #f1f5f9 !important;
+}
+
+.new-question-bank-chapter-panel .ant-table-thead > tr > th {
+  border-bottom-color: #dbe4ee !important;
+}
+
+.new-question-bank-chapter-panel .ant-table-tbody > tr:hover > td,
+.new-question-bank-chapter-panel .ant-table-tbody > tr > td {
+  border-bottom-color: #e2e8f0 !important;
+}
+
+.new-question-bank-chapter-panel .ant-empty {
+  margin: 0 !important;
+  padding: 72px 16px !important;
+}
+
 .prototype-ant-table .ant-table-placeholder .ant-table-cell {
   padding: 32px 16px;
 }
