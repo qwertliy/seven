@@ -233,7 +233,7 @@ export const navigationSections: NavigationSection[] = [
         lucideIcon: ClipboardCheck,
         children: [
           {
-            label: "考试列表",
+            label: "模考任务",
             path: "/education/mock-exams/tasks",
             permission: "education:mock-exam-task:menu",
           },
@@ -264,6 +264,12 @@ export const navigationSections: NavigationSection[] = [
             permission: "education:mock-exam:ai-grading-rule:menu",
           },
         ],
+      },
+      {
+        label: "全体学生错题汇总",
+        icon: "bi-journal-text",
+        path: "/education/mock-exams/wrong-questions",
+        permission: "education:mock-exam-wrong-question:menu",
       },
       {
         label: "教学管理",

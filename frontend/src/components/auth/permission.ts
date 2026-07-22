@@ -1,4 +1,4 @@
-﻿import { type AuthUser } from "./authStorage";
+import { type AuthUser } from "./authStorage";
 
 type PathPermissionRule = {
   path: string;
@@ -140,6 +140,14 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/education/mock-exams/scenes", permission: "education:mock-exam-scene:menu" },
   { path: "/education/mock-exams/scores", permission: "education:mock-exam-score:menu" },
   { path: "/education/mock-exams/review", permission: "education:mock-exam-review:menu" },
+  {
+    path: "/education/mock-exams/wrong-questions",
+    permission: "education:mock-exam-wrong-question:menu",
+  },
+  {
+    path: "/education/mock-exams/wrong-questions/:questionId/students",
+    permission: "education:mock-exam-wrong-question:view",
+  },
   {
     path: "/education/mock-exams/teacher-pad/students",
     permission: "education:mock-exam-pad:view",

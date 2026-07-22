@@ -115,6 +115,7 @@ VIEW_PERMISSION_COMPAT_CODES = {
     "education:question-bank:exam-rule:menu": "education:question-bank:exam-rule:view",
     "education:mock-exam-score:menu": "education:mock-exam-score:view",
     "education:mock-exam-review:menu": "education:mock-exam-review:view",
+    "education:mock-exam-wrong-question:menu": "education:mock-exam-wrong-question:view",
     "education:exam-paper:menu": "education:exam-paper:view",
     "education:mock-exam-task:menu": "education:mock-exam-task:view",
     "education:mock-exam-scene:menu": "education:mock-exam-scene:view",
@@ -134,6 +135,7 @@ CLASS_ASSIGNMENT_VIEW_PERMISSION_CODES = (
 
 VIEW_PERMISSION_DISPLAY_NAMES = {
     "education:exam-rule:view": "查看考试规则",
+    "education:mock-exam-wrong-question:view": "查看全体学生错题汇总",
 }
 
 MATERIAL_PERMISSION_COMPAT_CODES = {
@@ -162,6 +164,10 @@ TRUE_EXAM_PERMISSION_COMPAT_CODES = {
     "education:exam-paper:menu": "education:true-exam:group",
     "education:true-exam:group": "education:true-exam-task:menu",
     "education:true-exam-task:menu": "education:true-exam-task:view",
+}
+
+MOCK_EXAM_WRONG_QUESTION_PERMISSION_COMPAT_CODES = {
+    "education:mock-exam:group": "education:mock-exam-wrong-question:menu",
 }
 
 OBSOLETE_PERMISSION_CODES = {
@@ -1937,7 +1943,7 @@ def seed_initial_data(db: Session) -> None:
         ),
         (
             "education:mock-exam-task:menu",
-            "考试列表",
+            "模考任务",
             "MENU",
             "/education/mock-exams/tasks",
             "MockExamTaskList",
@@ -1986,6 +1992,15 @@ def seed_initial_data(db: Session) -> None:
             "education:mock-exam:group",
             4,
         ),
+        (
+            "education:mock-exam-wrong-question:menu",
+            "全体学生错题汇总",
+            "MENU",
+            "/education/mock-exams/wrong-questions",
+            "WrongQuestionSummary",
+            "product:menu",
+            36,
+        ),
         # ── auth:user button children ─────────────────────────────────
         ("auth:user:create",          "新增用户", "BUTTON", None, None, "auth:user", 1),
         ("auth:user:update",          "编辑用户", "BUTTON", None, None, "auth:user", 2),
@@ -2033,6 +2048,7 @@ def seed_initial_data(db: Session) -> None:
         ("education:mock-exam-score:export", "导出模拟考试成绩", "BUTTON", None, None, "education:mock-exam-score:menu", 2),
         ("education:mock-exam-review:view", "查看AI评分复核", "VIEW", None, None, "education:mock-exam-review:menu", 1),
         ("education:mock-exam-review:review", "保存AI评分复核", "BUTTON", None, None, "education:mock-exam-review:menu", 2),
+        ("education:mock-exam-wrong-question:view", "查看全体学生错题汇总", "VIEW", None, None, "education:mock-exam-wrong-question:menu", 1),
         ("education:question-bank:question:create", "新增题目", "BUTTON", None, None, "education:question-bank:menu", 10),
         ("education:question-bank:question:update", "编辑题目", "BUTTON", None, None, "education:question-bank:menu", 11),
         ("education:question-bank:question:delete", "删除题目", "BUTTON", None, None, "education:question-bank:menu", 12),
@@ -2514,6 +2530,7 @@ def seed_initial_data(db: Session) -> None:
     _grant_permission_compat(db, MOCK_EXAM_PAD_PERMISSION_COMPAT_CODES)
     _grant_permission_compat(db, AI_GRADING_RULE_PERMISSION_COMPAT_CODES)
     _grant_permission_compat(db, TRUE_EXAM_PERMISSION_COMPAT_CODES)
+    _grant_permission_compat(db, MOCK_EXAM_WRONG_QUESTION_PERMISSION_COMPAT_CODES)
 
     obsolete_teacher_group = permission_by_code.get("education:teacher:group")
     obsolete_booking_group = permission_by_code.get("education:booking:group")

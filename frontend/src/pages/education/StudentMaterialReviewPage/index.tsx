@@ -31,6 +31,11 @@ type ReviewFormValues = {
   issueReason?: string;
 };
 
+type ReviewDecision = {
+  reviewStatus: "APPROVED" | "REJECTED";
+  issueReason?: string;
+};
+
 type SingleReviewFormValues = {
   issueReason?: string;
 };
@@ -145,6 +150,7 @@ function StudentMaterialReviewPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [previewFile, setPreviewFile] = useState<FileAsset | null>(null);
   const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
+  const [reviewDrafts, setReviewDrafts] = useState<Record<number, ReviewDecision>>({});
   const [singleReviewingFieldId, setSingleReviewingFieldId] = useState<number | null>(null);
   const [singleRejectItem, setSingleRejectItem] = useState<MaterialDetail["items"][number] | null>(null);
 
@@ -190,6 +196,7 @@ function StudentMaterialReviewPage() {
     setDetail(null);
     setPreviewFile(null);
     setThumbUrls({});
+    setReviewDrafts({});
     reviewForm.resetFields();
     reviewForm.setFieldsValue({ reviewStatus: "APPROVED" });
     try {
@@ -270,14 +277,54 @@ function StudentMaterialReviewPage() {
     }
   }
 
-  function setReviewDecision(item: MaterialDetail["items"][number], reviewStatus: ReviewDecision["reviewStatus"]) {
-    setReviewDrafts((value) => ({
-      ...value,
-      [item.fieldId]: {
-        reviewStatus,
-        issueReason: reviewStatus === "REJECTED" ? value[item.fieldId]?.issueReason : undefined,
-      },
-    }));
+  async function submitSingleReview(
+    item: MaterialDetail["items"][number],
+    reviewStatus: ReviewDecision["reviewStatus"],
+    issueReason?: string,
+  ) {
+    if (!currentRecord) return;
+
+    setSingleReviewingFieldId(item.fieldId);
+    try {
+      await reviewMaterialSubmissions(currentRecord.orderId, {
+        items: [
+          {
+            fieldId: item.fieldId,
+            reviewStatus,
+            issueReason: reviewStatus === "REJECTED" ? issueReason : undefined,
+          },
+        ],
+      });
+      setReviewDrafts((value) => ({
+        ...value,
+        [item.fieldId]: {
+          reviewStatus,
+          issueReason: reviewStatus === "REJECTED" ? issueReason : undefined,
+        },
+      }));
+      setDetail((current) =>
+        current
+          ? {
+              ...current,
+              items: current.items.map((row) =>
+                row.fieldId === item.fieldId
+                  ? {
+                      ...row,
+                      reviewStatus,
+                      issueReason: reviewStatus === "REJECTED" ? issueReason ?? null : undefined,
+                      reviewedAt: new Date().toISOString(),
+                    }
+                  : row,
+              ),
+            }
+          : current,
+      );
+      message.success(reviewStatus === "APPROVED" ? "单条资料已通过" : "单条资料已驳回");
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "单条资料审核失败");
+    } finally {
+      setSingleReviewingFieldId(null);
+    }
   }
 
   async function submitSingleReject() {
@@ -390,7 +437,7 @@ function StudentMaterialReviewPage() {
                   {item.submittedAt ? <div className="mt-1 text-xs text-slate-400">提交时间：{formatDateTime(item.submittedAt)}</div> : null}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {statusTag(item.reviewStatus)}
+                  {statusTag(reviewDrafts[item.fieldId]?.reviewStatus ?? item.reviewStatus)}
                   {modalMode === "review" && valueText(item) !== "-" ? (
                     <PermissionControl permission="education:student-material-review:review">
                       <Button

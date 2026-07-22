@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Button, Form, Input, message, Modal, Space, type TableColumnsType } from "antd";
+import { Button, Form, Input, message, Space, type TableColumnsType } from "antd";
 import {
   BarChart3,
   Eye,
@@ -35,7 +35,7 @@ type FilterValues = {
   className?: string;
 };
 
-const DEFAULT_PAGE_SIZE = 5;
+const DEFAULT_PAGE_SIZE = 10;
 
 const examTypeOptions = [
   { label: "全部类型", value: "ALL" },
@@ -116,7 +116,6 @@ function MockExamTaskPage() {
   });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const [detailTask, setDetailTask] = useState<MockExamTask | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
   const filteredTasks = useMemo(() => {
@@ -274,11 +273,7 @@ function MockExamTaskPage() {
               variant="filled"
               icon={<Eye size={14} />}
               onClick={() => {
-                if (record.mode === "TEACHER_PAD") {
-                  navigate(`/education/mock-exams/tasks/${record.id}`, { state: { task: record } });
-                  return;
-                }
-                setDetailTask(record);
+                navigate(`/education/mock-exams/tasks/${record.id}`, { state: { task: record } });
               }}
             >
               详情
@@ -374,7 +369,7 @@ function MockExamTaskPage() {
             pageSize,
             total: filteredTasks.length,
             showSizeChanger: true,
-            pageSizeOptions: ["5", "10", "20"],
+            pageSizeOptions: ["10", "20", "50"],
             showQuickJumper: false,
             onChange: (nextPage, nextPageSize) => {
               setPage(nextPage);
@@ -383,31 +378,6 @@ function MockExamTaskPage() {
           }}
         />
       </div>
-
-      <Modal
-        open={Boolean(detailTask)}
-        title="模考任务详情"
-        width={720}
-        footer={null}
-        onCancel={() => setDetailTask(null)}
-      >
-        {detailTask ? (
-          <div className="space-y-4 text-sm text-slate-700">
-            <div className="rounded-lg bg-slate-50 p-4">
-              <div className="text-base font-semibold text-slate-950">{detailTask.name}</div>
-              <div className="mt-2 text-slate-500">任务号 {detailTask.code}</div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>端侧：{detailTask.modeLabel}</div>
-              <div>范围：{detailTask.scope}</div>
-              <div>进度：{detailTask.progressText}</div>
-              <div>状态：{detailTask.statusText}</div>
-              <div>复核：{detailTask.reviewText}</div>
-              <div>下一步：{detailTask.nextStep}</div>
-            </div>
-          </div>
-        ) : null}
-      </Modal>
 
       <CreateMockExamModal
         open={createOpen}

@@ -167,6 +167,15 @@ const MockExamScorePage = lazy(
 const MockExamReviewPage = lazy(
   () => import("@/pages/education/MockExamReviewPage")
 );
+const WrongQuestionSummaryPage = lazy(
+  () => import("@/pages/education/WrongQuestionSummaryPage")
+);
+const WrongQuestionDetailPage = lazy(
+  () => import("@/pages/education/WrongQuestionDetailPage")
+);
+const WrongQuestionStudentDetailPage = lazy(
+  () => import("@/pages/education/WrongQuestionStudentDetailPage")
+);
 const ProductSkuPage = lazy(() => import("@/pages/education/ProductSkuPage"));
 const AutoScheduleManagementPage = lazy(
   () => import("@/pages/education/AutoScheduleManagementPage")
@@ -706,6 +715,10 @@ function AppRouter() {
               element: renderPage(<MockExamDetailPage />),
             },
             {
+              path: "education/mock-exams/tasks/:id/submissions/:submissionId",
+              element: renderPage(<MockExamDetailPage />),
+            },
+            {
               path: "education/mock-exams/scenes",
               element: renderPage(<MockExamScenePage />),
             },
@@ -716,6 +729,18 @@ function AppRouter() {
             {
               path: "education/mock-exams/review",
               element: renderPage(<MockExamReviewPage />),
+            },
+            {
+              path: "education/mock-exams/wrong-questions",
+              element: renderPage(<WrongQuestionSummaryPage />),
+            },
+            {
+              path: "education/mock-exams/wrong-questions/:questionId",
+              element: renderPage(<WrongQuestionDetailPage />),
+            },
+            {
+              path: "education/mock-exams/wrong-questions/:questionId/students/:studentId",
+              element: renderPage(<WrongQuestionStudentDetailPage />),
             },
             {
               path: "education/mock-exams/teacher-pad",

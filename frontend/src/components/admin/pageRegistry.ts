@@ -253,7 +253,10 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
     title: "随机组卷规则",
   },
   "/education/mock-exams/tasks": {
-    title: "模拟考试管理",
+    title: "模考任务",
+  },
+  "/education/mock-exams/tasks/:id/submissions/:submissionId": {
+    title: "作答详情",
   },
   "/education/true-exams": {
     title: "真题考试",
@@ -266,6 +269,15 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
   },
   "/education/mock-exams/review": {
     title: "AI评分复核",
+  },
+  "/education/mock-exams/wrong-questions": {
+    title: "全体学生错题汇总",
+  },
+  "/education/mock-exams/wrong-questions/:questionId": {
+    title: "错题汇总详情",
+  },
+  "/education/mock-exams/wrong-questions/:questionId/students/:studentId": {
+    title: "学员详情",
   },
   "/education/mock-exams/teacher-pad": {
     title: "老师PAD模考",
