@@ -340,8 +340,8 @@ def save_rule(db: Session, payload: NewRuleSaveRequest, operator_id: int, rule_i
     """Create or update an isolated operational rule."""
     _validate(payload.status, STATUSES, "状态"); _validate(payload.rule_type, RULE_TYPES, "规则类型"); bank = _one(db, NewQuestionBank, payload.bank_id, "题库")
     if payload.rule_type == "TRIAL" and payload.status == "ACTIVE":
-        chapter_ids = payload.scope_config.get("chapterIds", [])
-        question_ids = payload.scope_config.get("questionIds", [])
+        chapter_ids = [int(item) for item in payload.scope_config.get("chapterIds", [])]
+        question_ids = [int(item) for item in payload.scope_config.get("questionIds", [])]
         if not isinstance(chapter_ids, list) or not isinstance(question_ids, list) or not all(isinstance(item, int) for item in [*chapter_ids, *question_ids]):
             raise _error("NEW-QUESTION-BANK-TRIAL-001", "试用范围配置不合法")
         question_limit = payload.scope_config.get("questionLimit")

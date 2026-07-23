@@ -140,7 +140,7 @@ function BankScopeModal({ bank, open, onClose, onSaved }: { bank: Entity | null;
     try {
       const values = await form.validateFields();
       const rules = previewRules;
-      const selectedChapterIds = values.chapterIds || [];
+      const selectedChapterIds = (values.chapterIds || []).map((id: number | string) => Number(id));
       const validTrialChapterIds = (rules.trialChapterIds || []).filter((id: number) => selectedChapterIds.includes(id));
       const validTrialQuestionIds = (rules.trialQuestionIds || []).filter((id: number) => trialQuestions.some((question) => question.id === id));
       if (rules.trialEnabled && rules.trialMode === "MANUAL" && !validTrialChapterIds.length && !validTrialQuestionIds.length) {
@@ -149,7 +149,7 @@ function BankScopeModal({ bank, open, onClose, onSaved }: { bank: Entity | null;
       }
       if (rules.sprintEnabled && !(rules.sprintQuestionIds || []).length) { message.error("请至少选择一道冲刺题"); return; }
       setSaving(true);
-      await newQuestionBankApi.update("banks", bank.id, { bankName: bank.bankName, bankType: bank.bankType, status: bank.status, remark: bank.remark, subjectIds: values.subjectIds || [], chapterIds: selectedChapterIds });
+      await newQuestionBankApi.update("banks", bank.id, { bankName: bank.bankName, bankType: bank.bankType, status: bank.status, remark: bank.remark, subjectIds: (values.subjectIds || []).map((id: number | string) => Number(id)), chapterIds: selectedChapterIds });
       if (rules.trialRemoved && rules.trialRuleId) {
         await newQuestionBankApi.remove("rules", rules.trialRuleId);
       } else if (rules.trialEnabled) {
