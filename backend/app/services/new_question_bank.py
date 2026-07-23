@@ -265,6 +265,15 @@ def list_chapters(db: Session, subject_id: int | None, keyword: str | None, page
 def save_chapter(db: Session, payload: NewChapterSaveRequest, operator_id: int, chapter_id: int | None = None) -> dict:
     """Create or update chapter master data."""
     _validate(payload.status, STATUSES, "状态"); subject = _one(db, NewSubject, payload.subject_id, "科目")
+    chapter_name = payload.chapter_name.strip()
+    duplicate = db.query(NewChapter.id).filter(
+        NewChapter.subject_id == payload.subject_id,
+        NewChapter.chapter_name == chapter_name,
+        NewChapter.is_deleted.is_(False),
+        NewChapter.id != (chapter_id or 0),
+    ).first()
+    if duplicate:
+        raise _error("NEW-CHAPTER-NAME-001", "该科目下章节名称已存在，不能重复添加")
     item = (
         NewChapter(
             id=_reserve_id(db, "new_chapters_id_seq"),
@@ -274,7 +283,7 @@ def save_chapter(db: Session, payload: NewChapterSaveRequest, operator_id: int, 
         if chapter_id is None
         else _one(db, NewChapter, chapter_id, "章节")
     )
-    item.subject_id, item.chapter_name, item.sort, item.status, item.remark, item.updated_by = payload.subject_id, payload.chapter_name.strip(), payload.sort, payload.status, payload.remark, operator_id
+    item.subject_id, item.chapter_name, item.sort, item.status, item.remark, item.updated_by = payload.subject_id, chapter_name, payload.sort, payload.status, payload.remark, operator_id
     if chapter_id is None:
         item.chapter_code = _generated_code("ZJ", item.id)
     _commit(db, item, target_type="新章节", target_name=item.chapter_name, content=f"{'新增' if chapter_id is None else '修改'}新章节：{item.chapter_name}", diff={"subjectId": item.subject_id, "chapterCode": item.chapter_code})
