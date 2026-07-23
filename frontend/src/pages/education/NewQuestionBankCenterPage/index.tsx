@@ -133,13 +133,17 @@ function BankScopeModal({ bank, open, onClose, onSaved }: { bank: Entity | null;
       if (rules.sprintEnabled && !(rules.sprintQuestionIds || []).length) { message.error("请至少选择一道冲刺题"); return; }
       setSaving(true);
       await newQuestionBankApi.update("banks", bank.id, { bankName: bank.bankName, bankType: bank.bankType, status: bank.status, remark: bank.remark, subjectIds: values.subjectIds || [], chapterIds: selectedChapterIds });
-      if (rules.trialEnabled) {
+      if (rules.trialRemoved && rules.trialRuleId) {
+        await newQuestionBankApi.remove("rules", rules.trialRuleId);
+      } else if (rules.trialEnabled) {
         const payload = { bankId: bank.id, ruleType: "TRIAL", ruleName: "试用规则", status: "ACTIVE", scopeConfig: { chapterIds: validTrialChapterIds, questionIds: validTrialQuestionIds, questionLimit: rules.questionLimit || 10 } };
         if (rules.trialRuleId) await newQuestionBankApi.update("rules", rules.trialRuleId, payload); else await newQuestionBankApi.create("rules", payload);
       } else if (rules.trialRuleId) {
         await newQuestionBankApi.update("rules", rules.trialRuleId, { bankId: bank.id, ruleType: "TRIAL", ruleName: "试用规则", status: "DISABLED", scopeConfig: { chapterIds: validTrialChapterIds, questionIds: validTrialQuestionIds, questionLimit: rules.questionLimit || 10 } });
       }
-      if (rules.sprintEnabled) {
+      if (rules.sprintRemoved && rules.sprintRuleId) {
+        await newQuestionBankApi.remove("rules", rules.sprintRuleId);
+      } else if (rules.sprintEnabled) {
         const payload = { bankId: bank.id, ruleType: "SPRINT", ruleName: "冲刺规则", status: "ACTIVE", scopeConfig: { questionIds: rules.sprintQuestionIds || [] } };
         if (rules.sprintRuleId) await newQuestionBankApi.update("rules", rules.sprintRuleId, payload); else await newQuestionBankApi.create("rules", payload);
       } else if (rules.sprintRuleId) {
