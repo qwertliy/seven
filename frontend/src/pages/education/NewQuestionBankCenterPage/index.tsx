@@ -124,7 +124,7 @@ function BankScopeModal({ bank, open, onClose, onSaved }: { bank: Entity | null;
     form.setFieldValue("chapterIds", allSelected ? currentChapterIds.filter((id) => !activeChapterIds.includes(id)) : [...new Set([...currentChapterIds, ...activeChapterIds])]);
   };
   const openCreateSubject = () => { createForm.resetFields(); createForm.setFieldsValue({ status: "ACTIVE", sort: 0 }); setCreateSubjectOpen(true); };
-  const openCreateChapter = () => { createForm.resetFields(); createForm.setFieldsValue({ status: "ACTIVE", sort: 0 }); setCreateChapterOpen(true); };
+  const openCreateChapter = () => { if (!activeSubjectId) { message.warning("请先选择科目"); return; } createForm.resetFields(); createForm.setFieldsValue({ subjectId: activeSubjectId, status: "ACTIVE", sort: 0 }); setCreateChapterOpen(true); };
   const openCreateQuestion = (chapterId: number) => setCreateQuestionChapterId(chapterId);
   const saveInlineEntity = async (resource: "subjects" | "chapters" | "questions") => {
     try {
@@ -190,7 +190,7 @@ function BankScopeModal({ bank, open, onClose, onSaved }: { bank: Entity | null;
       <RelatedRuleModal bankId={bank?.id || 0} open={ruleModalOpen} form={form} chapters={chapters} questions={questions} selectedChapterIds={selectedChapterIds || []} onClose={() => setRuleModalOpen(false)} onMarked={setPreviewRules} />
     </Form>
     <Modal destroyOnHidden open={createSubjectOpen} title="新建科目" onCancel={() => setCreateSubjectOpen(false)} onOk={() => void saveInlineEntity("subjects")}><Form form={createForm} layout="vertical"><Form.Item name="subjectName" label="科目名称" rules={[{ required: true, message: "请填写科目名称" }]}><Input /></Form.Item><Form.Item name="sort" label="排序"><InputNumber className="w-full" min={0} /></Form.Item><Form.Item name="status" label="状态"><Select options={STATUS_OPTIONS} /></Form.Item></Form></Modal>
-    <Modal destroyOnHidden open={createChapterOpen} title="新增章节" onCancel={() => setCreateChapterOpen(false)} onOk={() => void saveInlineEntity("chapters")}><Form form={createForm} layout="vertical"><Form.Item name="chapterName" label="章节名称" rules={[{ required: true, message: "请填写章节名称" }]}><Input /></Form.Item><Form.Item name="subjectId" hidden><Input /></Form.Item><Form.Item name="sort" label="排序"><InputNumber className="w-full" min={0} /></Form.Item><Form.Item name="status" label="状态"><Select options={STATUS_OPTIONS} /></Form.Item></Form></Modal>
+    <Modal destroyOnHidden open={createChapterOpen} title="新增章节" onCancel={() => setCreateChapterOpen(false)} onOk={() => void saveInlineEntity("chapters")}><Form form={createForm} layout="vertical"><Form.Item name="chapterName" label="章节名称" rules={[{ required: true, message: "请填写章节名称" }]}><Input /></Form.Item><Form.Item name="subjectId" label="所属科目" rules={[{ required: true, message: "请选择所属科目" }]}><Select options={subjects.map((subject) => ({ value: subject.id, label: String(subject.subjectName) }))} disabled /></Form.Item><Form.Item name="sort" label="排序"><InputNumber className="w-full" min={0} /></Form.Item><Form.Item name="status" label="状态"><Select options={STATUS_OPTIONS} /></Form.Item></Form></Modal>
     <QuestionFormModal open={Boolean(createQuestionChapterId)} initialValue={null} defaultValue={{ chapterId: createQuestionChapterId, subjectId: activeSubjectId }} onClose={() => setCreateQuestionChapterId(undefined)} onSaved={() => {
       const selectedIds = (form.getFieldValue("chapterIds") || []) as number[];
       setCreateQuestionChapterId(undefined);
