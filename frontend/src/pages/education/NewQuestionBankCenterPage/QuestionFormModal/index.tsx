@@ -72,7 +72,7 @@ function useChapterOptions(form: FormInstance<QuestionFormValues>, open: boolean
 }
 
 /** Render the new-question editor with the established practice-question form layout. */
-function QuestionFormModal({ open, initialValue, onClose, onSaved }: { open: boolean; initialValue: Entity | null; onClose: () => void; onSaved: () => void }) {
+function QuestionFormModal({ open, initialValue, defaultValue, onClose, onSaved }: { open: boolean; initialValue: Entity | null; defaultValue?: Partial<QuestionFormValues>; onClose: () => void; onSaved: () => void }) {
   const [form] = Form.useForm<QuestionFormValues>();
   const [saving, setSaving] = useState(false);
   const questionType = Form.useWatch("questionType", form);
@@ -95,6 +95,7 @@ function QuestionFormModal({ open, initialValue, onClose, onSaved }: { open: boo
       isExamEnabled: true,
       status: "ACTIVE",
       options: defaultOptions(),
+      ...defaultValue,
     });
   }, [form, initialValue, open]);
 

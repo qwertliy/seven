@@ -8,6 +8,7 @@ import { newQuestionBankApi } from "@/api/newQuestionBank";
 import type { Entity } from "@/api/newQuestionBank";
 import BankCompositionPreview from "./BankCompositionPreview";
 import QuestionManager from "./QuestionManager";
+import QuestionFormModal from "./QuestionFormModal";
 import RelatedRuleModal, { type RelatedRuleDraft } from "./RelatedRuleModal";
 
 type PageMode = "banks" | "subjects" | "questions" | "rules";
@@ -70,7 +71,7 @@ function BankScopeModal({ bank, open, onClose, onSaved }: { bank: Entity | null;
   const [ruleModalOpen, setRuleModalOpen] = useState(false);
   const [createSubjectOpen, setCreateSubjectOpen] = useState(false);
   const [createChapterOpen, setCreateChapterOpen] = useState(false);
-  const [createQuestionOpen, setCreateQuestionOpen] = useState(false);
+  const [createQuestionChapterId, setCreateQuestionChapterId] = useState<number>();
   const [createForm] = Form.useForm();
   const [previewRules, setPreviewRules] = useState<RelatedRuleDraft>({ trialEnabled: false, trialMode: "COUNT", trialChapterIds: [], trialQuestionIds: [], questionLimit: 10, sprintEnabled: false, sprintQuestionIds: [] });
   useEffect(() => {
@@ -124,12 +125,12 @@ function BankScopeModal({ bank, open, onClose, onSaved }: { bank: Entity | null;
   };
   const openCreateSubject = () => { createForm.resetFields(); createForm.setFieldsValue({ status: "ACTIVE", sort: 0 }); setCreateSubjectOpen(true); };
   const openCreateChapter = () => { createForm.resetFields(); createForm.setFieldsValue({ status: "ACTIVE", sort: 0 }); setCreateChapterOpen(true); };
-  const openCreateQuestion = (chapterId: number) => { createForm.resetFields(); createForm.setFieldsValue({ status: "ACTIVE", questionType: "SINGLE", chapterId, difficulty: 3 }); setCreateQuestionOpen(true); };
+  const openCreateQuestion = (chapterId: number) => setCreateQuestionChapterId(chapterId);
   const saveInlineEntity = async (resource: "subjects" | "chapters" | "questions") => {
     try {
       await newQuestionBankApi.create(resource, await createForm.validateFields());
       message.success(resource === "subjects" ? "科目已创建" : resource === "chapters" ? "章节已创建" : "题目已创建");
-      setCreateSubjectOpen(false); setCreateChapterOpen(false); setCreateQuestionOpen(false);
+      setCreateSubjectOpen(false); setCreateChapterOpen(false);
       const [subjectPage, chapterPage, questionPage] = await Promise.all([newQuestionBankApi.list<Entity>("subjects", { page: 1, pageSize: 100, activeOnly: true }), newQuestionBankApi.list<Entity>("chapters", { page: 1, pageSize: 500, activeOnly: true }), newQuestionBankApi.list<Entity>("questions", { page: 1, pageSize: 500 })]);
       setSubjects(subjectPage.items); setChapters(chapterPage.items); setQuestions(questionPage.items);
     } catch (error) { if (error && typeof error === "object" && "errorFields" in error) return; message.error(error instanceof Error ? error.message : "创建失败"); }
@@ -190,7 +191,7 @@ function BankScopeModal({ bank, open, onClose, onSaved }: { bank: Entity | null;
     </Form>
     <Modal destroyOnHidden open={createSubjectOpen} title="新建科目" onCancel={() => setCreateSubjectOpen(false)} onOk={() => void saveInlineEntity("subjects")}><Form form={createForm} layout="vertical"><Form.Item name="subjectName" label="科目名称" rules={[{ required: true, message: "请填写科目名称" }]}><Input /></Form.Item><Form.Item name="sort" label="排序"><InputNumber className="w-full" min={0} /></Form.Item><Form.Item name="status" label="状态"><Select options={STATUS_OPTIONS} /></Form.Item></Form></Modal>
     <Modal destroyOnHidden open={createChapterOpen} title="新增章节" onCancel={() => setCreateChapterOpen(false)} onOk={() => void saveInlineEntity("chapters")}><Form form={createForm} layout="vertical"><Form.Item name="chapterName" label="章节名称" rules={[{ required: true, message: "请填写章节名称" }]}><Input /></Form.Item><Form.Item name="subjectId" hidden><Input /></Form.Item><Form.Item name="sort" label="排序"><InputNumber className="w-full" min={0} /></Form.Item><Form.Item name="status" label="状态"><Select options={STATUS_OPTIONS} /></Form.Item></Form></Modal>
-    <Modal destroyOnHidden open={createQuestionOpen} title="新增题目" onCancel={() => setCreateQuestionOpen(false)} onOk={() => void saveInlineEntity("questions")}><Form form={createForm} layout="vertical"><Form.Item name="chapterId" hidden><Input /></Form.Item><Form.Item name="questionType" label="题型" rules={[{ required: true }]}><Select options={CONFIGS.questions.fields[0].options} /></Form.Item><Form.Item name="title" label="题目内容" rules={[{ required: true, message: "请填写题目内容" }]}><Input.TextArea rows={4} /></Form.Item><Form.Item name="correctAnswer" label="正确答案"><Input.TextArea rows={2} /></Form.Item><Form.Item name="analysis" label="答案解析"><Input.TextArea rows={2} /></Form.Item><Form.Item name="difficulty" label="难度"><InputNumber className="w-full" min={1} max={5} /></Form.Item><Form.Item name="status" label="状态"><Select options={STATUS_OPTIONS} /></Form.Item></Form></Modal>
+    <QuestionFormModal open={Boolean(createQuestionChapterId)} initialValue={null} defaultValue={{ chapterId: createQuestionChapterId, subjectId: activeSubjectId }} onClose={() => setCreateQuestionChapterId(undefined)} onSaved={() => { setCreateQuestionChapterId(undefined); void newQuestionBankApi.list<Entity>("questions", { page: 1, pageSize: 500 }).then((data) => setQuestions(data.items)); }} />
   </Drawer>;
 }
 
