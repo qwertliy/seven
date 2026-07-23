@@ -122,13 +122,6 @@ const courseStatusFilterOptions = [
   ...courseStatusOptions,
 ];
 
-const fallbackCategoryOptions = [
-  "消防设施操作员",
-  "注册安全工程师",
-  "一级消防工程师",
-  "应急救援员",
-];
-
 function courseTypeTag(value: EducationCourseType) {
   const label = courseTypeOptions.find((item) => item.value === value)?.label.replace("课", "") ?? value;
   if (value === "LIVE") return <Tag color="gold">{label}</Tag>;

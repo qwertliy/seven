@@ -247,10 +247,46 @@ export const adminPageMeta: Record<string, AdminPageMeta> = {
     title: "章节管理",
   },
   "/education/exam-papers": {
-    title: "试卷管理",
+    title: "真题库",
   },
   "/education/exam-paper-rules": {
     title: "随机组卷规则",
+  },
+  "/education/mock-exams/tasks": {
+    title: "模考任务",
+  },
+  "/education/mock-exams/tasks/:id/submissions/:submissionId": {
+    title: "作答详情",
+  },
+  "/education/true-exams": {
+    title: "真题考试",
+  },
+  "/education/mock-exams/scenes": {
+    title: "场景管理",
+  },
+  "/education/mock-exams/scores": {
+    title: "模拟考试成绩",
+  },
+  "/education/mock-exams/review": {
+    title: "AI评分复核",
+  },
+  "/education/mock-exams/wrong-questions": {
+    title: "全体学生错题汇总",
+  },
+  "/education/mock-exams/wrong-questions/:questionId": {
+    title: "错题汇总详情",
+  },
+  "/education/mock-exams/wrong-questions/:questionId/students/:studentId": {
+    title: "学员详情",
+  },
+  "/education/mock-exams/teacher-pad": {
+    title: "老师PAD模考",
+  },
+  "/education/mock-exams/student-pad": {
+    title: "学员PAD模考",
+  },
+  "/education/mock-exams/ai-grading-rules": {
+    title: "AI评分规则",
   },
   "/education/students": {
     title: "学员列表",

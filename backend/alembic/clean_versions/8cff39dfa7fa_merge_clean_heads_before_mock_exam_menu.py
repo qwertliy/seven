@@ -16,10 +16,8 @@ depends_on = None
 
 
 def upgrade() -> None:
-    """Merge clean heads before mock exam menu."""
     pass
 
 
 def downgrade() -> None:
-    """Split the merged clean heads."""
     pass

@@ -89,6 +89,7 @@ TABLE_COMMENTS: Mapping[str, str] = {
     "exam_paper_questions": "试卷题目关联表",
     "exam_paper_rules": "组卷规则表",
     "exam_papers": "试卷表",
+    "true_exam_tasks": "真题考试任务表",
     "course_product_skus": "课程产品SKU关联表",
     "course_products": "课程产品表",
     "course_sku_certificates": "课程SKU证书关联表",

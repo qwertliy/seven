@@ -8,7 +8,6 @@ import {
   fetchCrmMetaOptions,
   fetchEnterpriseDetail,
   fetchContracts,
-  fetchContactOptions,
   updateEnterprise,
   updateEnterpriseContact,
   type EnterpriseContactFormPayload,
@@ -152,9 +151,6 @@ function EnterpriseDetailPage() {
   const [projectModalOpen, setProjectModalOpen] = useState(false);
   const [savingOpportunity, setSavingOpportunity] = useState(false);
   const [savingProject, setSavingProject] = useState(false);
-  const [enterpriseContactOptions, setEnterpriseContactOptions] = useState<
-    EnterpriseContactItem[]
-  >([]);
 
   const loadData = async () => {
     if (!enterpriseId) {
@@ -168,7 +164,6 @@ function EnterpriseDetailPage() {
       ]);
       setUsers(meta.users);
       setDetail(response);
-      setEnterpriseContactOptions(response.contacts);
     } catch (error) {
       messageApi.error(
         error instanceof Error ? error.message : "加载企业详情失败"

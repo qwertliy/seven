@@ -1,4 +1,4 @@
-import { SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { ClipboardCheck, FileText, SlidersHorizontal, type LucideIcon } from "lucide-react";
 
 export type NavigationItem = {
   label: string;
@@ -182,7 +182,7 @@ export const navigationSections: NavigationSection[] = [
     ],
   },
   {
-    title: "教学管理",
+    title: "课程与练考",
     items: [
       {
         label: "课程中心",
@@ -194,8 +194,8 @@ export const navigationSections: NavigationSection[] = [
         ],
       },
       {
-        label: "题库管理",
-        icon: "bi-collection",
+        label: "练考基础配置",
+        icon: "bi-sliders",
         children: [
           { label: "题目列表", path: "/education/question-banks" },
           {
@@ -209,7 +209,6 @@ export const navigationSections: NavigationSection[] = [
             permission: "education:question-bank-chapter:menu",
           },
           { label: "批量导入", disabled: true },
-          { label: "试卷管理", path: "/education/exam-papers" },
           { label: "随机组卷规则", path: "/education/exam-paper-rules" },
         ],
       },
@@ -240,20 +239,63 @@ export const navigationSections: NavigationSection[] = [
         ],
       },
       {
-        label: "练习题与考试",
-        icon: "bi-journal-check",
+        label: "真题库与考试",
+        lucideIcon: FileText,
         children: [
-          { label: "练习题库", path: "/education/practice-question-banks", permission: "education:practice-question-bank:menu" },
+          {
+            label: "真题库",
+            path: "/education/exam-papers",
+            permission: "education:exam-paper:menu",
+          },
+          {
+            label: "真题考试",
+            path: "/education/true-exams",
+            permission: "education:true-exam-task:menu",
+          },
         ],
       },
       {
         label: "模拟考试",
-        icon: "bi-clipboard-check",
+        lucideIcon: ClipboardCheck,
         children: [
-          { label: "考试列表", disabled: true },
-          { label: "场景管理", disabled: true },
-          { label: "成绩管理", disabled: true },
+          {
+            label: "模考任务",
+            path: "/education/mock-exams/tasks",
+            permission: "education:mock-exam-task:menu",
+          },
+          {
+            label: "场景管理",
+            path: "/education/mock-exams/scenes",
+            permission: "education:mock-exam-scene:menu",
+          },
+          {
+            label: "成绩管理",
+            path: "/education/mock-exams/scores",
+            permission: "education:mock-exam-score:menu",
+          },
+          {
+            label: "AI评分复核",
+            path: "/education/mock-exams/review",
+            permission: "education:mock-exam-review:menu",
+            badge: "34",
+          },
+          {
+            label: "老师PAD模考",
+            path: "/education/mock-exams/teacher-pad",
+            permission: "education:mock-exam-pad:menu",
+          },
+          {
+            label: "AI评分规则",
+            path: "/education/mock-exams/ai-grading-rules",
+            permission: "education:mock-exam:ai-grading-rule:menu",
+          },
         ],
+      },
+      {
+        label: "全体学生错题汇总",
+        icon: "bi-journal-text",
+        path: "/education/mock-exams/wrong-questions",
+        permission: "education:mock-exam-wrong-question:menu",
       },
       {
         label: "教学管理",

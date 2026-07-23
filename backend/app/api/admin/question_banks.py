@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import db_dependency, require_any_permission, require_permission
-from app.core.operation_audit import audit_log
+from app.core.operation_audit import audit_log, set_audit_content
 from app.core.request_context import get_request_id
 from app.core.response import success_response
 from app.models.auth import UnifiedUser
@@ -29,6 +29,7 @@ from app.services.question_banks import (
     delete_question_bank_chapter,
     delete_question_bank_subject,
     get_exam_paper_detail,
+    get_exam_paper_stats,
     get_question_bank_detail,
     get_question_detail,
     list_exam_paper_rules,
@@ -39,6 +40,7 @@ from app.services.question_banks import (
     list_question_banks,
     list_questions,
     update_exam_paper,
+    validate_exam_paper,
     update_exam_paper_rule,
     update_question,
     update_question_bank,
@@ -387,14 +389,83 @@ def list_exam_papers_route(
     bank_id: int | None = Query(default=None, alias="bankId"),
     status: str | None = Query(default=None),
     paper_type: str | None = Query(default=None, alias="paperType"),
+    paper_year: str | None = Query(default=None, alias="paperYear"),
+    direction: str | None = Query(default=None),
+    validation_status: str | None = Query(default=None, alias="validationStatus"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100, alias="pageSize"),
     db: Session = Depends(db_dependency),
     current_user: UnifiedUser = Depends(require_permission("education:exam-paper:view")),
 ):
     """List exam papers with pagination."""
-    items, total = list_exam_papers(db, keyword=keyword, bank_id=bank_id, status=status, paper_type=paper_type, page=page, page_size=page_size)
+    items, total = list_exam_papers(
+        db,
+        keyword=keyword,
+        bank_id=bank_id,
+        status=status,
+        paper_type=paper_type,
+        paper_year=paper_year,
+        direction=direction,
+        validation_status=validation_status,
+        page=page,
+        page_size=page_size,
+    )
     return success_response({"items": items, "page": page, "pageSize": page_size, "total": total}, get_request_id())
+
+
+@router.get("/exam-papers/stats")
+def exam_paper_stats_route(
+    keyword: str | None = Query(default=None),
+    bank_id: int | None = Query(default=None, alias="bankId"),
+    status: str | None = Query(default=None),
+    paper_type: str | None = Query(default=None, alias="paperType"),
+    paper_year: str | None = Query(default=None, alias="paperYear"),
+    direction: str | None = Query(default=None),
+    validation_status: str | None = Query(default=None, alias="validationStatus"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:exam-paper:view")),
+):
+    """Return summary counts for the filtered exam-paper table."""
+    return success_response(
+        get_exam_paper_stats(
+            db,
+            keyword=keyword,
+            bank_id=bank_id,
+            status=status,
+            paper_type=paper_type,
+            paper_year=paper_year,
+            direction=direction,
+            validation_status=validation_status,
+        ),
+        get_request_id(),
+    )
+
+
+@router.get("/exam-papers/export")
+@audit_log(module="education", module_name="课程与练考", operation_type="EXPORT", action="education:exam-paper:export", default_content="导出真题清单", record_query=True)
+def export_exam_papers_route(
+    keyword: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    paper_year: str | None = Query(default=None, alias="paperYear"),
+    direction: str | None = Query(default=None),
+    validation_status: str | None = Query(default=None, alias="validationStatus"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:exam-paper:export")),
+):
+    """Return the filtered true-paper rows used by the audited CSV export."""
+    items, total = list_exam_papers(
+        db,
+        keyword=keyword,
+        status=status,
+        paper_type="FIXED",
+        paper_year=paper_year,
+        direction=direction,
+        validation_status=validation_status,
+        page=1,
+        page_size=5000,
+    )
+    set_audit_content(f"导出真题清单，共{total}条")
+    return success_response({"items": items, "total": total}, get_request_id())
 
 
 @router.get("/exam-papers/{paper_id}")
@@ -412,7 +483,7 @@ def get_exam_paper_detail_route(
 def create_exam_paper_route(
     payload: ExamPaperSaveRequest,
     db: Session = Depends(db_dependency),
-    current_user: UnifiedUser = Depends(require_permission("education:exam-paper:create")),
+    current_user: UnifiedUser = Depends(require_any_permission("education:exam-paper:create", "education:exam-paper:import")),
 ):
     """Create one exam paper."""
     return success_response(create_exam_paper(db, payload, operator_id=current_user.id), get_request_id(), status_code=201)
@@ -428,6 +499,17 @@ def update_exam_paper_route(
 ):
     """Update one exam paper."""
     return success_response(update_exam_paper(db, paper_id, payload, operator_id=current_user.id), get_request_id())
+
+
+@router.post("/exam-papers/{paper_id}/validate")
+@audit_log(module="education", module_name="课程与练考", operation_type="UPDATE", action="education:exam-paper:validate", default_content="校验真题")
+def validate_exam_paper_route(
+    paper_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("education:exam-paper:validate")),
+):
+    """Persist the true-paper validation result."""
+    return success_response(validate_exam_paper(db, paper_id, operator_id=current_user.id), get_request_id())
 
 
 @router.delete("/exam-papers/{paper_id}")

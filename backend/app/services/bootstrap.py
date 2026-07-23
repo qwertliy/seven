@@ -27,6 +27,7 @@ from app.models.education_lifecycle import (
 )
 from app.models.scheduled_job import ScheduledJob
 from app.models.business import SystemOrderChannel
+from app.services.true_exam_samples import seed_true_exam_samples
 
 
 logger = logging.getLogger(__name__)
@@ -112,9 +113,16 @@ VIEW_PERMISSION_COMPAT_CODES = {
     "education:question-bank-subject:menu": "education:question-bank-subject:view",
     "education:question-bank-chapter:menu": "education:question-bank-chapter:view",
     "education:question-bank:exam-rule:menu": "education:question-bank:exam-rule:view",
+    "education:mock-exam-score:menu": "education:mock-exam-score:view",
+    "education:mock-exam-review:menu": "education:mock-exam-review:view",
+    "education:mock-exam-wrong-question:menu": "education:mock-exam-wrong-question:view",
     "education:exam-paper:menu": "education:exam-paper:view",
+    "education:mock-exam-task:menu": "education:mock-exam-task:view",
+    "education:mock-exam-scene:menu": "education:mock-exam-scene:view",
+    "education:true-exam-task:menu": "education:true-exam-task:view",
     "education:exam-score:menu": "education:exam-score:view",
     "education:exam-rule:menu": "education:exam-rule:view",
+    "education:mock-exam:ai-grading-rule:menu": "education:mock-exam:ai-grading-rule:view",
     "education:student-material:menu": "education:student-material:view",
     "education:course-study-record:menu": "education:course-study-record:view",
 }
@@ -127,6 +135,7 @@ CLASS_ASSIGNMENT_VIEW_PERMISSION_CODES = (
 
 VIEW_PERMISSION_DISPLAY_NAMES = {
     "education:exam-rule:view": "查看考试规则",
+    "education:mock-exam-wrong-question:view": "查看全体学生错题汇总",
 }
 
 MATERIAL_PERMISSION_COMPAT_CODES = {
@@ -135,6 +144,30 @@ MATERIAL_PERMISSION_COMPAT_CODES = {
 
 OPERATION_NOTIFICATION_PERMISSION_COMPAT_CODES = {
     "operation:notification:update": "operation:notification:delete",
+}
+
+MOCK_EXAM_PAD_PERMISSION_COMPAT_CODES = {
+    "education:exam:menu": "education:mock-exam:group",
+    "education:mock-exam:group": "education:mock-exam-pad:menu",
+    "education:mock-exam-pad:menu": "education:mock-exam-pad:view",
+    "education:mock-exam-pad:view": "education:mock-exam-pad:student-view",
+    "education:exam-score:update": "education:mock-exam-pad:score",
+}
+
+AI_GRADING_RULE_PERMISSION_COMPAT_CODES = {
+    "education:mock-exam:group": "education:mock-exam:ai-grading-rule:menu",
+    "education:mock-exam:ai-grading-rule:menu": "education:mock-exam:ai-grading-rule:view",
+    "education:exam-rule:update": "education:mock-exam:ai-grading-rule:update",
+}
+
+TRUE_EXAM_PERMISSION_COMPAT_CODES = {
+    "education:exam-paper:menu": "education:true-exam:group",
+    "education:true-exam:group": "education:true-exam-task:menu",
+    "education:true-exam-task:menu": "education:true-exam-task:view",
+}
+
+MOCK_EXAM_WRONG_QUESTION_PERMISSION_COMPAT_CODES = {
+    "education:mock-exam:group": "education:mock-exam-wrong-question:menu",
 }
 
 OBSOLETE_PERMISSION_CODES = {
@@ -1566,7 +1599,7 @@ def seed_initial_data(db: Session) -> None:
         ("system:scheduled-job:update", "编辑定时任务", "BUTTON", None, None, "system:scheduled-job", 3),
         ("system:scheduled-job:run", "执行定时任务", "BUTTON", None, None, "system:scheduled-job", 4),
         ("system:scheduled-job:log", "查看执行日志", "BUTTON", None, None, "system:scheduled-job", 5),
-        ("product:menu",       "教学管理",   "MENU",   None,                  None,          None,              40),
+        ("product:menu",       "课程与练考",   "MENU",   None,                  None,          None,              40),
         ("education:course-center:group", "课程中心", "MENU", None, None, "product:menu", 10),
         (
             "education:course-system:menu",
@@ -1600,8 +1633,8 @@ def seed_initial_data(db: Session) -> None:
             "education:course-center:group",
             3,
         ),
-        ("education:question-bank:group", "题库管理", "MENU", None, None, "product:menu", 20),
-        ("new-question-bank:center:menu", "题库中心", "MENU", None, None, "product:menu", 19),
+        ("education:question-bank:group", "练考基础配置", "MENU", None, None, "product:menu", 20),
+        ("new-question-bank:center:menu", "题库中心", "MENU", None, None, "product:menu", 25),
         ("new-question-bank:bank:menu", "题库列表", "MENU", "/education/new-question-bank/banks", "NewQuestionBankList", "new-question-bank:center:menu", 1),
         ("new-question-bank:subject:menu", "科目与章节", "MENU", "/education/new-question-bank/subjects", "NewQuestionBankSubjects", "new-question-bank:center:menu", 2),
         ("new-question-bank:question:menu", "题目管理", "MENU", "/education/new-question-bank/questions", "NewQuestionBankQuestions", "new-question-bank:center:menu", 3),
@@ -1622,7 +1655,8 @@ def seed_initial_data(db: Session) -> None:
         ("new-question-bank:rule:create", "新增题库规则", "BUTTON", None, None, "new-question-bank:rule:menu", 2),
         ("new-question-bank:rule:update", "编辑题库规则", "BUTTON", None, None, "new-question-bank:rule:menu", 3),
         ("new-question-bank:rule:delete", "删除题库规则", "BUTTON", None, None, "new-question-bank:rule:menu", 4),
-        ("education:practice-question-bank:group", "练习题与考试", "MENU", None, None, "product:menu", 21),
+        ("education:true-exam:group", "真题库与考试", "MENU", None, None, "product:menu", 30),
+        ("education:mock-exam:group", "模拟考试", "MENU", None, None, "product:menu", 35),
         ("education:menu", "教务管理", "MENU", None, None, None, 46),
         ("education:product:group", "产品管理", "MENU", None, None, "education:menu", 40),
         (
@@ -1826,6 +1860,45 @@ def seed_initial_data(db: Session) -> None:
         ),
         ("education:exam:menu", "考试管理", "MENU", None, None, "education:menu", 30),
         (
+            "education:mock-exam-pad:menu",
+            "老师PAD模考",
+            "MENU",
+            "/education/mock-exams/teacher-pad",
+            "MockExamTeacherPad",
+            "education:mock-exam:group",
+            5,
+        ),
+        ("education:mock-exam-pad:view", "查看老师PAD模考", "BUTTON", None, None, "education:mock-exam-pad:menu", 1),
+        ("education:mock-exam-pad:score", "保存模考评分", "BUTTON", None, None, "education:mock-exam-pad:menu", 2),
+        ("education:mock-exam-pad:student-view", "查看学员PAD模考", "BUTTON", None, None, "education:mock-exam-pad:menu", 3),
+        (
+            "education:mock-exam:ai-grading-rule:menu",
+            "AI评分规则",
+            "MENU",
+            "/education/mock-exams/ai-grading-rules",
+            "MockExamAiGradingRule",
+            "education:mock-exam:group",
+            6,
+        ),
+        (
+            "education:mock-exam:ai-grading-rule:update",
+            "修改AI评分规则",
+            "BUTTON",
+            None,
+            None,
+            "education:mock-exam:ai-grading-rule:menu",
+            2,
+        ),
+        (
+            "education:mock-exam:ai-grading-rule:view",
+            "查看AI评分规则",
+            "BUTTON",
+            None,
+            None,
+            "education:mock-exam:ai-grading-rule:menu",
+            1,
+        ),
+        (
             "education:question-bank:menu",
             "题目列表",
             "MENU",
@@ -1863,32 +1936,23 @@ def seed_initial_data(db: Session) -> None:
         ("education:question-bank:chapter:delete", "删除章节", "BUTTON", None, None, "education:question-bank-chapter:menu", 3),
         (
             "education:exam-paper:menu",
-            "试卷管理",
+            "真题库",
             "MENU",
             "/education/exam-papers",
             "ExamPaperList",
-            "education:question-bank:group",
-            5,
-        ),
-        (
-            "education:practice-question-bank:menu",
-            "练习题库",
-            "MENU",
-            "/education/practice-question-banks",
-            "PracticeQuestionBankList",
-            "education:practice-question-bank:group",
+            "education:true-exam:group",
             1,
         ),
-        ("education:practice-question-bank:create", "新增题库", "BUTTON", None, None, "education:practice-question-bank:menu", 1),
-        ("education:practice-question-bank:update", "配置题库", "BUTTON", None, None, "education:practice-question-bank:menu", 2),
-        ("education:practice-question-bank:update-status", "停用/启用题库", "BUTTON", None, None, "education:practice-question-bank:menu", 3),
-        ("education:practice-question-bank:delete", "删除题库", "BUTTON", None, None, "education:practice-question-bank:menu", 4),
         ("education:exam-paper:create", "新增试卷", "BUTTON", None, None, "education:exam-paper:menu", 1),
         ("education:exam-paper:update", "编辑试卷", "BUTTON", None, None, "education:exam-paper:menu", 2),
         ("education:exam-paper:delete", "删除试卷", "BUTTON", None, None, "education:exam-paper:menu", 3),
-        ("education:exam-paper:rule:create", "新增组卷规则", "BUTTON", None, None, "education:exam-paper:menu", 4),
-        ("education:exam-paper:rule:update", "管理组卷规则", "BUTTON", None, None, "education:exam-paper:menu", 5),
-        ("education:exam-paper:rule:delete", "删除组卷规则", "BUTTON", None, None, "education:exam-paper:menu", 6),
+        ("education:exam-paper:export", "导出真题清单", "BUTTON", None, None, "education:exam-paper:menu", 4),
+        ("education:exam-paper:import", "导入真题", "BUTTON", None, None, "education:exam-paper:menu", 5),
+        ("education:exam-paper:validate", "校验真题", "BUTTON", None, None, "education:exam-paper:menu", 6),
+        ("education:exam-paper:version:create", "创建真题新版本", "BUTTON", None, None, "education:exam-paper:menu", 7),
+        ("education:exam-paper:rule:create", "新增组卷规则", "BUTTON", None, None, "education:exam-paper:menu", 8),
+        ("education:exam-paper:rule:update", "管理组卷规则", "BUTTON", None, None, "education:exam-paper:menu", 9),
+        ("education:exam-paper:rule:delete", "删除组卷规则", "BUTTON", None, None, "education:exam-paper:menu", 10),
         (
             "education:exam-score:menu",
             "成绩管理",
@@ -1897,6 +1961,66 @@ def seed_initial_data(db: Session) -> None:
             "EducationExamScore",
             "education:exam:menu",
             1,
+        ),
+        (
+            "education:mock-exam-task:menu",
+            "模考任务",
+            "MENU",
+            "/education/mock-exams/tasks",
+            "MockExamTaskList",
+            "education:mock-exam:group",
+            1,
+        ),
+        (
+            "education:true-exam-task:menu",
+            "真题考试",
+            "MENU",
+            "/education/true-exams",
+            "TrueExamTaskList",
+            "education:true-exam:group",
+            2,
+        ),
+        ("education:true-exam-task:view", "查看真题考试", "VIEW", None, None, "education:true-exam-task:menu", 1),
+        ("education:true-exam-task:create", "新建真题考试", "BUTTON", None, None, "education:true-exam-task:menu", 2),
+        ("education:true-exam-task:update", "编辑真题考试", "BUTTON", None, None, "education:true-exam-task:menu", 3),
+        ("education:true-exam-task:delete", "删除真题考试", "BUTTON", None, None, "education:true-exam-task:menu", 4),
+        ("education:true-exam-task:export", "导出真题考试", "BUTTON", None, None, "education:true-exam-task:menu", 5),
+        ("education:true-exam-task:detail", "查看作答详情", "BUTTON", None, None, "education:true-exam-task:menu", 6),
+        (
+            "education:mock-exam-scene:menu",
+            "场景管理",
+            "MENU",
+            "/education/mock-exams/scenes",
+            "MockExamSceneList",
+            "education:mock-exam:group",
+            2,
+        ),
+        (
+            "education:mock-exam-score:menu",
+            "成绩管理",
+            "MENU",
+            "/education/mock-exams/scores",
+            "MockExamScore",
+            "education:mock-exam:group",
+            3,
+        ),
+        (
+            "education:mock-exam-review:menu",
+            "AI评分复核",
+            "MENU",
+            "/education/mock-exams/review",
+            "MockExamReview",
+            "education:mock-exam:group",
+            4,
+        ),
+        (
+            "education:mock-exam-wrong-question:menu",
+            "全体学生错题汇总",
+            "MENU",
+            "/education/mock-exams/wrong-questions",
+            "WrongQuestionSummary",
+            "product:menu",
+            36,
         ),
         # ── auth:user button children ─────────────────────────────────
         ("auth:user:create",          "新增用户", "BUTTON", None, None, "auth:user", 1),
@@ -1931,6 +2055,21 @@ def seed_initial_data(db: Session) -> None:
         ("education:exam-score:detail", "查看成绩详情", "BUTTON", None, None, "education:exam-score:menu", 1),
         ("education:exam-score:update", "编辑考试信息", "BUTTON", None, None, "education:exam-score:menu", 2),
         ("education:exam-score:sync", "同步老系统成绩", "BUTTON", None, None, "education:exam-score:menu", 3),
+        ("education:mock-exam-task:detail", "查看模考任务详情", "BUTTON", None, None, "education:mock-exam-task:menu", 1),
+        ("education:mock-exam-task:score", "查看模考成绩", "BUTTON", None, None, "education:mock-exam-task:menu", 2),
+        ("education:mock-exam-task:review", "复核模考评分", "BUTTON", None, None, "education:mock-exam-task:menu", 3),
+        ("education:mock-exam-task:open-pad", "打开PAD模考", "BUTTON", None, None, "education:mock-exam-task:menu", 4),
+        ("education:mock-exam-task:create", "新建模考", "BUTTON", None, None, "education:mock-exam-task:menu", 5),
+        ("education:mock-exam-scene:detail", "查看场景详情", "BUTTON", None, None, "education:mock-exam-scene:menu", 1),
+        ("education:mock-exam-scene:create", "新建场景", "BUTTON", None, None, "education:mock-exam-scene:menu", 2),
+        ("education:mock-exam-scene:update", "编辑场景", "BUTTON", None, None, "education:mock-exam-scene:menu", 3),
+        ("education:mock-exam-scene:import", "导入场景素材", "BUTTON", None, None, "education:mock-exam-scene:menu", 4),
+        ("education:mock-exam-scene:pad-preview", "PAD预览场景", "BUTTON", None, None, "education:mock-exam-scene:menu", 5),
+        ("education:mock-exam-score:view", "查看模拟考试成绩", "VIEW", None, None, "education:mock-exam-score:menu", 1),
+        ("education:mock-exam-score:export", "导出模拟考试成绩", "BUTTON", None, None, "education:mock-exam-score:menu", 2),
+        ("education:mock-exam-review:view", "查看AI评分复核", "VIEW", None, None, "education:mock-exam-review:menu", 1),
+        ("education:mock-exam-review:review", "保存AI评分复核", "BUTTON", None, None, "education:mock-exam-review:menu", 2),
+        ("education:mock-exam-wrong-question:view", "查看全体学生错题汇总", "VIEW", None, None, "education:mock-exam-wrong-question:menu", 1),
         ("education:question-bank:question:create", "新增题目", "BUTTON", None, None, "education:question-bank:menu", 10),
         ("education:question-bank:question:update", "编辑题目", "BUTTON", None, None, "education:question-bank:menu", 11),
         ("education:question-bank:question:delete", "删除题目", "BUTTON", None, None, "education:question-bank:menu", 12),
@@ -2409,6 +2548,10 @@ def seed_initial_data(db: Session) -> None:
     _grant_class_assignment_view_permissions(db)
     _grant_permission_compat(db, MATERIAL_PERMISSION_COMPAT_CODES)
     _grant_permission_compat(db, OPERATION_NOTIFICATION_PERMISSION_COMPAT_CODES)
+    _grant_permission_compat(db, MOCK_EXAM_PAD_PERMISSION_COMPAT_CODES)
+    _grant_permission_compat(db, AI_GRADING_RULE_PERMISSION_COMPAT_CODES)
+    _grant_permission_compat(db, TRUE_EXAM_PERMISSION_COMPAT_CODES)
+    _grant_permission_compat(db, MOCK_EXAM_WRONG_QUESTION_PERMISSION_COMPAT_CODES)
 
     obsolete_teacher_group = permission_by_code.get("education:teacher:group")
     obsolete_booking_group = permission_by_code.get("education:booking:group")
@@ -2805,6 +2948,8 @@ def seed_initial_data(db: Session) -> None:
         legacy_verify_job.updated_by = 1
         legacy_verify_job.remark = "历史重复任务，已由ai_phone_message_sync接管"
         db.add(legacy_verify_job)
+
+    seed_true_exam_samples(db)
 
     db.commit()
 

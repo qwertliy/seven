@@ -8,7 +8,6 @@ from alembic import op
 import sqlalchemy as sa
 
 
-
 revision = '7b8f85e50f86'
 down_revision = 'b13064214eea'
 branch_labels = None
@@ -79,7 +78,8 @@ def _upsert_permissions(connection) -> dict[str, int]:
                     ) VALUES (
                         :parent_id, :type, :code, :name, :path, :route_name, :sort,
                         'ACTIVE', false, 1, 1
-                    ) RETURNING id
+                    )
+                    RETURNING id
                     """
                 ),
                 values,

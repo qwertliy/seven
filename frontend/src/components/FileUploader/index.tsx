@@ -1,6 +1,7 @@
 import { Avatar, Button, Image, Progress, Tag, Upload, message } from "antd";
 import type { UploadProps } from "antd";
 import { useEffect, useRef, useState } from "react";
+import { CloudUpload } from "lucide-react";
 import { sanitizeFileAssetsForSubmit, uploadFileToQiniu, type FileAsset } from "@/api/storage";
 import useAuth from "@/components/auth/useAuth";
 import FilePreviewModal from "@/components/FilePreviewModal";
@@ -11,7 +12,7 @@ type FileUploaderProps = {
   maxCount?: number;
   disabled?: boolean;
   buttonText?: string;
-  triggerVariant?: "button" | "image";
+  triggerVariant?: "button" | "image" | "dropzone";
   showFileList?: boolean;
   accept?: string;
   visibility?: "PUBLIC" | "PRIVATE";
@@ -19,6 +20,8 @@ type FileUploaderProps = {
   previewBizId?: number;
   onChange?: (files: FileAsset[]) => void;
   onUploadingChange?: (uploading: boolean) => void;
+  maxSizeBytes?: number;
+  sizeLimitText?: string;
 };
 
 function formatFileSize(size?: number) {
@@ -97,6 +100,8 @@ function FileUploader({
   previewBizId,
   onChange,
   onUploadingChange,
+  maxSizeBytes,
+  sizeLimitText,
 }: FileUploaderProps) {
   const { user } = useAuth();
   const [messageApi, contextHolder] = message.useMessage();
@@ -105,6 +110,7 @@ function FileUploader({
   const [previewFile, setPreviewFile] = useState<FileAsset | null>(null);
   const latestValueRef = useRef<FileAsset[]>(value);
   const localPreviewUrlsRef = useRef<Record<string, string>>({});
+  const [localPreviewUrls, setLocalPreviewUrls] = useState<Record<string, string>>({});
 
   useEffect(() => {
     latestValueRef.current = value;
@@ -127,13 +133,15 @@ function FileUploader({
   };
 
   const getVisiblePreviewUrl = (file: FileAsset) => {
-    return getFilePreviewUrl(file) || localPreviewUrlsRef.current[fileAssetIdentity(file)] || "";
+    return getFilePreviewUrl(file) || localPreviewUrls[fileAssetIdentity(file)] || "";
   };
 
   const withVisiblePreviewUrl = (file: FileAsset) => {
     const previewUrl = getVisiblePreviewUrl(file);
     return previewUrl && !file.previewUrl ? { ...file, previewUrl } : file;
   };
+
+  const UploadControl = triggerVariant === "dropzone" ? Upload.Dragger : Upload;
 
   const uploadProps: UploadProps = {
     multiple: maxCount > 1,
@@ -143,6 +151,12 @@ function FileUploader({
     customRequest: async ({ file, onSuccess, onError }) => {
       if (!(file instanceof File)) {
         onError?.(new Error("文件格式不正确"));
+        return;
+      }
+      if (maxSizeBytes && file.size > maxSizeBytes) {
+        const error = new Error(sizeLimitText || "文件超出大小限制");
+        onError?.(error);
+        messageApi.error(error.message);
         return;
       }
       setUploading(true);
@@ -156,6 +170,7 @@ function FileUploader({
         );
         const nextAsset: FileAsset = { ...asset, previewUrl: URL.createObjectURL(file) };
         localPreviewUrlsRef.current[fileAssetIdentity(nextAsset)] = nextAsset.previewUrl || "";
+        setLocalPreviewUrls((current) => ({ ...current, [fileAssetIdentity(nextAsset)]: nextAsset.previewUrl || "" }));
         setProgress(100);
         const existingFiles = latestValueRef.current;
         const assetKey = fileAssetIdentity(nextAsset);
@@ -185,8 +200,14 @@ function FileUploader({
   return (
     <div className="space-y-3">
       {contextHolder}
-      <Upload {...uploadProps}>
-        {triggerVariant === "image" ? (
+      <UploadControl {...uploadProps}>
+        {triggerVariant === "dropzone" ? (
+          <div className="flex min-h-[148px] w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-[8px] border border-dashed border-slate-300 bg-white px-4 py-5 text-center transition hover:border-blue-400 hover:bg-blue-50">
+            <CloudUpload size={30} className="text-slate-400" />
+            <span className="text-sm text-slate-500">{buttonText}</span>
+            {sizeLimitText ? <span className="text-xs text-slate-400">{sizeLimitText}</span> : null}
+          </div>
+        ) : triggerVariant === "image" ? (
           <button
             type="button"
             disabled={uploadProps.disabled}
@@ -219,7 +240,7 @@ function FileUploader({
             {value.length && maxCount === 1 ? "更换图片" : buttonText}
           </Button>
         )}
-      </Upload>
+      </UploadControl>
       {progress > 0 ? <Progress percent={progress} size="small" /> : null}
       {showFileList ? (
         <div className="space-y-2">

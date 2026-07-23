@@ -148,7 +148,32 @@ const pathPermissionRules: PathPermissionRule[] = [
     path: "/education/exam-paper-rules",
     permission: "education:question-bank:exam-rule:menu",
   },
-  { path: "/education/practice-question-banks", permission: "education:practice-question-bank:menu" },
+  {
+    path: "/education/mock-exams/tasks",
+    permission: "education:mock-exam-task:menu",
+  },
+  { path: "/education/true-exams", permission: "education:true-exam-task:menu" },
+  { path: "/education/mock-exams/scenes", permission: "education:mock-exam-scene:menu" },
+  { path: "/education/mock-exams/scores", permission: "education:mock-exam-score:menu" },
+  { path: "/education/mock-exams/review", permission: "education:mock-exam-review:menu" },
+  {
+    path: "/education/mock-exams/wrong-questions",
+    permission: "education:mock-exam-wrong-question:menu",
+  },
+  {
+    path: "/education/mock-exams/wrong-questions/:questionId/students",
+    permission: "education:mock-exam-wrong-question:view",
+  },
+  {
+    path: "/education/mock-exams/teacher-pad/students",
+    permission: "education:mock-exam-pad:view",
+  },
+  { path: "/education/mock-exams/teacher-pad", permission: "education:mock-exam-pad:menu" },
+  { path: "/education/mock-exams/student-pad", permission: "education:mock-exam-pad:student-view" },
+  {
+    path: "/education/mock-exams/ai-grading-rules",
+    permission: "education:mock-exam:ai-grading-rule:menu",
+  },
   { path: "/education/students", permission: "education:student:menu" },
   { path: "/education/student-orders", permission: "education:student-order:menu" },
   { path: "/education/student-learning-records", permission: "education:student-learning-record:menu" },
@@ -175,7 +200,7 @@ const pathPermissionRules: PathPermissionRule[] = [
   { path: "/education/exam-scores", permission: "education:exam-score:menu" },
 ];
 
-/** 判断当前用户是否为超级管理员角色。 */
+/** 鍒ゆ柇褰撳墠鐢ㄦ埛鏄惁涓鸿秴绾х鐞嗗憳瑙掕壊銆?*/
 function isSuperAdmin(user: AuthUser | null) {
   return user?.roleCodes.includes("SUPER_ADMIN") ?? false;
 }
@@ -190,7 +215,7 @@ function isKnownAdminPath(normalizedPath: string) {
   );
 }
 
-/** 判断当前用户是否拥有指定权限码。 */
+/** 鍒ゆ柇褰撳墠鐢ㄦ埛鏄惁鎷ユ湁鎸囧畾鏉冮檺鐮併€?*/
 export function hasPermission(user: AuthUser | null, permissionCode: string) {
   if (!permissionCode) {
     return true;
@@ -203,7 +228,7 @@ export function hasPermission(user: AuthUser | null, permissionCode: string) {
   return user?.permissionCodes.includes(permissionCode) ?? false;
 }
 
-/** 判断当前用户是否拥有任意一个权限码。 */
+/** 鍒ゆ柇褰撳墠鐢ㄦ埛鏄惁鎷ユ湁浠绘剰涓€涓潈闄愮爜銆?*/
 export function hasAnyPermission(
   user: AuthUser | null,
   permissionCodes: string[]
@@ -215,7 +240,7 @@ export function hasAnyPermission(
   return permissionCodes.some((code) => hasPermission(user, code));
 }
 
-/** 根据前端路由路径判断当前用户是否可访问页面。 */
+/** 鏍规嵁鍓嶇璺敱璺緞鍒ゆ柇褰撳墠鐢ㄦ埛鏄惁鍙闂〉闈€?*/
 export function canAccessPath(user: AuthUser | null, pathname: string) {
   const normalizedPath = pathname.split("?")[0];
 
@@ -246,7 +271,7 @@ export function canAccessPath(user: AuthUser | null, pathname: string) {
   return !isKnownAdminPath(normalizedPath);
 }
 
-/** 判断当前用户是否可操作指定用户行。 */
+/** 鍒ゆ柇褰撳墠鐢ㄦ埛鏄惁鍙搷浣滄寚瀹氱敤鎴疯銆?*/
 export function canAccessUserRow(
   user: AuthUser | null,
   row: { id: number; roleCodes?: string[]; status?: string }
@@ -262,7 +287,7 @@ export function canAccessUserRow(
   return row.id === user.id;
 }
 
-/** 判断当前用户是否可重置指定用户密码。 */
+/** 鍒ゆ柇褰撳墠鐢ㄦ埛鏄惁鍙噸缃寚瀹氱敤鎴峰瘑鐮併€?*/
 export function canResetUserPassword(
   user: AuthUser | null,
   row: { id: number; roleCodes?: string[] }
@@ -281,7 +306,7 @@ export function canResetUserPassword(
   );
 }
 
-/** 判断当前用户是否可操作指定订单行。 */
+/** 鍒ゆ柇褰撳墠鐢ㄦ埛鏄惁鍙搷浣滄寚瀹氳鍗曡銆?*/
 export function canAccessCOrderRow(
   user: AuthUser | null,
   row: { ownerId?: number | null; teacherId?: number | null; createdBy?: number | null; recruiterId?: number | null; sourceOwnerId?: number | null }
@@ -300,3 +325,4 @@ export function canAccessCOrderRow(
 
   return relatedIds.includes(user.id);
 }
+

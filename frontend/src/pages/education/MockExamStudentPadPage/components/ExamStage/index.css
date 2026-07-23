@@ -1,0 +1,82 @@
+.student-pad-exam-page {
+  overflow: hidden;
+  background: #edf2f7;
+}
+
+.student-pad-exam-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 314px) minmax(620px, 1fr) minmax(330px, 408px);
+  height: calc(100vh - 94px);
+  padding: 14px 16px 16px;
+}
+
+.student-pad-exam-panel {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #dbe3ed;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.student-pad-exam-panel + .student-pad-exam-panel {
+  margin-left: 14px;
+}
+
+.student-pad-exam-panel-head {
+  display: flex;
+  min-height: 55px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 15px;
+  border-bottom: 1px solid #eef2f7;
+}
+
+.student-pad-exam-panel-head strong {
+  font-size: 15px;
+}
+
+.student-pad-exam-panel-head span {
+  color: #72849a;
+  font-size: 11px;
+}
+
+@media (max-width: 1280px) {
+  .student-pad-exam-layout {
+    grid-template-columns: 250px minmax(560px, 1fr) 330px;
+    overflow-x: auto;
+  }
+}
+
+@media (max-width: 980px) {
+  .student-pad-exam-page {
+    overflow: auto;
+  }
+
+  .student-pad-exam-layout {
+    grid-template-columns: 1fr;
+    height: auto;
+    overflow: visible;
+  }
+
+  .student-pad-exam-panel {
+    min-height: 520px;
+  }
+
+  .student-pad-exam-panel + .student-pad-exam-panel {
+    margin: 14px 0 0;
+  }
+
+  .student-pad-question-sidebar {
+    min-height: 600px;
+  }
+}
+
+@media (max-width: 520px) {
+  .student-pad-exam-layout {
+    padding: 10px;
+  }
+}

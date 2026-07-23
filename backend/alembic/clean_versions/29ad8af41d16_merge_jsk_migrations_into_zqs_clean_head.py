@@ -4,8 +4,8 @@ Revision ID: 29ad8af41d16
 Revises: 14023b902dcf, b13064214eea, e3a6346030b2
 Create Date: 2026-07-17 15:57:11.598448
 """
-revision = "29ad8af41d16"
-down_revision = ("14023b902dcf", "b13064214eea", "e3a6346030b2")
+revision = '29ad8af41d16'
+down_revision = ('14023b902dcf', 'b13064214eea', 'e3a6346030b2')
 branch_labels = None
 depends_on = None
 
