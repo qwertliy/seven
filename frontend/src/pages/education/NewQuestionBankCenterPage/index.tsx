@@ -191,7 +191,18 @@ function BankScopeModal({ bank, open, onClose, onSaved }: { bank: Entity | null;
     </Form>
     <Modal destroyOnHidden open={createSubjectOpen} title="新建科目" onCancel={() => setCreateSubjectOpen(false)} onOk={() => void saveInlineEntity("subjects")}><Form form={createForm} layout="vertical"><Form.Item name="subjectName" label="科目名称" rules={[{ required: true, message: "请填写科目名称" }]}><Input /></Form.Item><Form.Item name="sort" label="排序"><InputNumber className="w-full" min={0} /></Form.Item><Form.Item name="status" label="状态"><Select options={STATUS_OPTIONS} /></Form.Item></Form></Modal>
     <Modal destroyOnHidden open={createChapterOpen} title="新增章节" onCancel={() => setCreateChapterOpen(false)} onOk={() => void saveInlineEntity("chapters")}><Form form={createForm} layout="vertical"><Form.Item name="chapterName" label="章节名称" rules={[{ required: true, message: "请填写章节名称" }]}><Input /></Form.Item><Form.Item name="subjectId" hidden><Input /></Form.Item><Form.Item name="sort" label="排序"><InputNumber className="w-full" min={0} /></Form.Item><Form.Item name="status" label="状态"><Select options={STATUS_OPTIONS} /></Form.Item></Form></Modal>
-    <QuestionFormModal open={Boolean(createQuestionChapterId)} initialValue={null} defaultValue={{ chapterId: createQuestionChapterId, subjectId: activeSubjectId }} onClose={() => setCreateQuestionChapterId(undefined)} onSaved={() => { setCreateQuestionChapterId(undefined); void newQuestionBankApi.list<Entity>("questions", { page: 1, pageSize: 500 }).then((data) => setQuestions(data.items)); }} />
+    <QuestionFormModal open={Boolean(createQuestionChapterId)} initialValue={null} defaultValue={{ chapterId: createQuestionChapterId, subjectId: activeSubjectId }} onClose={() => setCreateQuestionChapterId(undefined)} onSaved={() => {
+      const selectedIds = (form.getFieldValue("chapterIds") || []) as number[];
+      setCreateQuestionChapterId(undefined);
+      void Promise.all([
+        newQuestionBankApi.list<Entity>("chapters", { page: 1, pageSize: 500, activeOnly: true }),
+        newQuestionBankApi.list<Entity>("questions", { page: 1, pageSize: 500 }),
+      ]).then(([chapterPage, questionPage]) => {
+        setChapters(chapterPage.items);
+        setQuestions(questionPage.items);
+        form.setFieldValue("chapterIds", selectedIds.filter((id) => chapterPage.items.some((chapter) => chapter.id === id)));
+      }).catch((error) => message.error(error instanceof Error ? error.message : "刷新章节和题目失败"));
+    }} />
   </Drawer>;
 }
 
