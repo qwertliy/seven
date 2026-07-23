@@ -1,12 +1,10 @@
-import { Button, Empty, Form, Input, InputNumber, Modal, Select, Switch, Tag, message } from "antd";
+import { Button, Empty, Form, Input, InputNumber, Modal, Select, Switch, Tag } from "antd";
 import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Entity } from "@/api/newQuestionBank";
-import { newQuestionBankApi } from "@/api/newQuestionBank";
 
 type RelatedRuleModalProps = {
   open: boolean;
-  bankId: number;
   form: ReturnType<typeof Form.useForm>[0];
   chapters: Entity[];
   questions: Entity[];
@@ -18,7 +16,7 @@ type RelatedRuleModalProps = {
 export type RelatedRuleDraft = { trialRuleId?: number; trialRemoved?: boolean; trialEnabled: boolean; trialMode: "MANUAL" | "COUNT"; trialChapterIds: number[]; trialQuestionIds: number[]; questionLimit?: number; sprintRuleId?: number; sprintRemoved?: boolean; sprintEnabled: boolean; sprintQuestionIds: number[] };
 
 /** Edit related-rule draft fields without persisting them before the parent configuration is confirmed. */
-function RelatedRuleModal({ open, bankId, form, chapters, questions, selectedChapterIds, onClose, onMarked }: RelatedRuleModalProps) {
+function RelatedRuleModal({ open, form, chapters, questions, selectedChapterIds, onClose, onMarked }: RelatedRuleModalProps) {
   const [ruleTypes, setRuleTypes] = useState<string[]>([]);
   const [addRuleOpen, setAddRuleOpen] = useState(false);
   const [ruleTypeToAdd, setRuleTypeToAdd] = useState<string>();
@@ -38,30 +36,9 @@ function RelatedRuleModal({ open, bankId, form, chapters, questions, selectedCha
     const current = (form.getFieldValue(field) || []) as number[];
     form.setFieldValue(field, current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   };
-  const saveRule = async () => {
-    try {
-      const bank = await newQuestionBankApi.getBank(bankId);
-      // Rules can only reference chapters that are already bound to this bank.
-      // Synchronize the current configuration scope before validating rule items.
-      await newQuestionBankApi.update("banks", bankId, {
-        bankName: bank.bankName,
-        bankType: bank.bankType,
-        status: bank.status,
-        remark: bank.remark,
-        subjectIds: ((form.getFieldValue("subjectIds") || []) as Array<number | string>).map(Number),
-        chapterIds: selectedChapterIds.map(Number),
-      });
-      const trialRuleId = form.getFieldValue("trialRuleId") as number | undefined;
-      const sprintRuleId = form.getFieldValue("sprintRuleId") as number | undefined;
-      const trialPayload = { bankId, ruleType: "TRIAL", ruleName: "试用规则", status: trialEnabled ? "ACTIVE" : "DISABLED", scopeConfig: { chapterIds: trialChapterIds.map(Number), questionIds: trialQuestionIds.map(Number), questionLimit: form.getFieldValue("questionLimit") || 10 } };
-      const sprintPayload = { bankId, ruleType: "SPRINT", ruleName: "冲刺规则", status: sprintEnabled ? "ACTIVE" : "DISABLED", scopeConfig: { questionIds: sprintQuestionIds.map(Number) } };
-      if (hasTrialRule && !form.getFieldValue("trialRemoved")) { if (trialRuleId) await newQuestionBankApi.update("rules", trialRuleId, trialPayload); else { const created = await newQuestionBankApi.create<Entity>("rules", trialPayload); form.setFieldValue("trialRuleId", created.id); } } else if (trialRuleId && form.getFieldValue("trialRemoved")) { await newQuestionBankApi.remove("rules", trialRuleId); form.setFieldValue("trialRuleId", undefined); }
-      if (hasSprintRule && !form.getFieldValue("sprintRemoved")) { if (sprintRuleId) await newQuestionBankApi.update("rules", sprintRuleId, sprintPayload); else { const created = await newQuestionBankApi.create<Entity>("rules", sprintPayload); form.setFieldValue("sprintRuleId", created.id); } } else if (sprintRuleId && form.getFieldValue("sprintRemoved")) { await newQuestionBankApi.remove("rules", sprintRuleId); form.setFieldValue("sprintRuleId", undefined); }
-      onMarked({ trialRuleId: form.getFieldValue("trialRuleId"), trialRemoved: !hasTrialRule, trialEnabled: Boolean(form.getFieldValue("trialEnabled")), trialMode: form.getFieldValue("trialMode") || "COUNT", trialChapterIds, trialQuestionIds, questionLimit: form.getFieldValue("questionLimit") || 10, sprintRuleId: form.getFieldValue("sprintRuleId"), sprintRemoved: !hasSprintRule, sprintEnabled: Boolean(form.getFieldValue("sprintEnabled")), sprintQuestionIds });
-      onClose();
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : "保存规则失败");
-    }
+  const saveRule = () => {
+    onMarked({ trialRuleId: form.getFieldValue("trialRuleId"), trialRemoved: !hasTrialRule, trialEnabled: Boolean(form.getFieldValue("trialEnabled")), trialMode: form.getFieldValue("trialMode") || "COUNT", trialChapterIds, trialQuestionIds, questionLimit: form.getFieldValue("questionLimit") || 10, sprintRuleId: form.getFieldValue("sprintRuleId"), sprintRemoved: !hasSprintRule, sprintEnabled: Boolean(form.getFieldValue("sprintEnabled")), sprintQuestionIds });
+    onClose();
   };
   const addRule = () => {
     if (!ruleTypeToAdd || ruleTypes.includes(ruleTypeToAdd)) return;
