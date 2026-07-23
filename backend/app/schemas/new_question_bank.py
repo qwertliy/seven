@@ -34,6 +34,7 @@ class NewQuestionOptionRequest(BaseModel):
     """Save a question option."""
     option_key: str = Field(alias="optionKey", min_length=1, max_length=16)
     option_content: str = Field(alias="optionContent", min_length=1)
+    cover_url: str | None = Field(default=None, alias="coverUrl", max_length=2048)
     is_correct: bool = Field(default=False, alias="isCorrect")
     sort: int = Field(default=0, ge=0)
 
@@ -43,9 +44,13 @@ class NewQuestionSaveRequest(BaseModel):
     chapter_id: int = Field(alias="chapterId")
     question_type: str = Field(alias="questionType", max_length=32)
     title: str = Field(min_length=1)
+    cover_url: str | None = Field(default=None, alias="coverUrl", max_length=2048)
+    score: float | None = Field(default=None, ge=0)
     correct_answer: str | None = Field(default=None, alias="correctAnswer")
     analysis: str | None = None
     difficulty: int | None = Field(default=None, ge=1, le=5)
+    is_sprint: bool = Field(default=False, alias="isSprint")
+    is_exam_enabled: bool = Field(default=True, alias="isExamEnabled")
     status: str = Field(default="ACTIVE", max_length=32)
     remark: str | None = None
     options: list[NewQuestionOptionRequest] = Field(default_factory=list)

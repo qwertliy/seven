@@ -93,8 +93,12 @@ def _question_snapshot(item: NewQuestion, names: dict | None = None, options: li
     names = names or {}
     return {"id": item.id, "subjectId": names.get("subjectId"), "subjectName": names.get("subjectName"),
             "chapterId": item.chapter_id, "chapterName": names.get("chapterName"),
-            "questionType": item.question_type, "title": item.title, "correctAnswer": item.correct_answer,
-            "analysis": item.analysis, "difficulty": item.difficulty, "status": item.status, "remark": item.remark,
+            "questionType": item.question_type, "title": item.title, "coverUrl": item.cover_url,
+            "score": float(item.score) if item.score is not None else None, "correctAnswer": item.correct_answer,
+            "analysis": item.analysis, "difficulty": item.difficulty, "isSprint": item.is_sprint,
+            "isExamEnabled": item.is_exam_enabled, "practiceCount": item.practice_count,
+            "correctRate": float(item.correct_rate) if item.correct_rate is not None else None,
+            "status": item.status, "remark": item.remark,
             "options": options or [], "createdAt": item.created_at.isoformat() if item.created_at else None,
             "updatedAt": item.updated_at.isoformat() if item.updated_at else None}
 
@@ -292,10 +296,10 @@ def save_question(db: Session, payload: NewQuestionSaveRequest, operator_id: int
     if payload.question_type in {"SINGLE", "MULTIPLE"} and not payload.options: raise _error("NEW-QUESTION-OPTION-001", "选择题至少需要一个选项")
     if len({option.option_key for option in payload.options}) != len(payload.options): raise _error("NEW-QUESTION-OPTION-002", "选项标识不能重复")
     item = NewQuestion(created_by=operator_id) if question_id is None else _one(db, NewQuestion, question_id, "题目")
-    for key, value in {"chapter_id": payload.chapter_id, "question_type": payload.question_type, "title": payload.title.strip(), "correct_answer": payload.correct_answer, "analysis": payload.analysis, "difficulty": payload.difficulty, "status": payload.status, "remark": payload.remark, "updated_by": operator_id}.items(): setattr(item, key, value)
+    for key, value in {"chapter_id": payload.chapter_id, "question_type": payload.question_type, "title": payload.title.strip(), "cover_url": payload.cover_url, "score": payload.score, "correct_answer": payload.correct_answer, "analysis": payload.analysis, "difficulty": payload.difficulty, "is_sprint": payload.is_sprint, "is_exam_enabled": payload.is_exam_enabled, "status": payload.status, "remark": payload.remark, "updated_by": operator_id}.items(): setattr(item, key, value)
     db.add(item); db.flush(); db.query(NewQuestionOption).filter(NewQuestionOption.question_id == item.id).delete(synchronize_session=False)
-    db.add_all([NewQuestionOption(question_id=item.id, option_key=option.option_key, option_content=option.option_content, is_correct=option.is_correct, sort=option.sort, created_by=operator_id, updated_by=operator_id) for option in payload.options])
-    _commit(db, item, target_type="新题目", target_name=item.title[:64], content=f"{'新增' if question_id is None else '修改'}新题目", diff={"questionType": item.question_type, "optionCount": len(payload.options)})
+    db.add_all([NewQuestionOption(question_id=item.id, option_key=option.option_key, option_content=option.option_content, cover_url=option.cover_url, is_correct=option.is_correct, sort=option.sort, created_by=operator_id, updated_by=operator_id) for option in payload.options])
+    _commit(db, item, target_type="新题目", target_name=item.title[:64], content=f"{'新增' if question_id is None else '修改'}新题目", diff={"questionType": item.question_type, "optionCount": len(payload.options), "isSprint": item.is_sprint, "isExamEnabled": item.is_exam_enabled})
     return get_question(db, item.id)
 
 
@@ -304,7 +308,7 @@ def get_question(db: Session, question_id: int) -> dict:
     row = db.query(NewQuestion, NewSubject.id.label("subject_id"), NewSubject.subject_name, NewChapter.chapter_name).join(NewChapter, NewChapter.id == NewQuestion.chapter_id).join(NewSubject, NewSubject.id == NewChapter.subject_id).filter(NewQuestion.id == question_id, NewQuestion.is_deleted.is_(False)).first()
     if row is None: raise _error("NEW-QUESTION-NOT-FOUND-001", "题目不存在", 404)
     item, subject_id, subject, chapter = row; options = db.query(NewQuestionOption).filter(NewQuestionOption.question_id == item.id).order_by(NewQuestionOption.sort).all()
-    return _question_snapshot(item, {"subjectId": subject_id, "subjectName": subject, "chapterName": chapter}, [{"id": option.id, "optionKey": option.option_key, "optionContent": option.option_content, "isCorrect": option.is_correct, "sort": option.sort} for option in options])
+    return _question_snapshot(item, {"subjectId": subject_id, "subjectName": subject, "chapterName": chapter}, [{"id": option.id, "optionKey": option.option_key, "optionContent": option.option_content, "coverUrl": option.cover_url, "isCorrect": option.is_correct, "sort": option.sort} for option in options])
 
 
 def list_rules(db: Session, bank_id: int | None, page: int, page_size: int) -> tuple[list[dict], int]:
