@@ -219,6 +219,14 @@ def list_subjects(db: Session, keyword: str | None, page: int, page_size: int, *
 def save_subject(db: Session, payload: NewSubjectSaveRequest, operator_id: int, subject_id: int | None = None) -> dict:
     """Create or update subject master data."""
     _validate(payload.status, STATUSES, "状态")
+    subject_name = payload.subject_name.strip()
+    duplicate = db.query(NewSubject.id).filter(
+        NewSubject.subject_name == subject_name,
+        NewSubject.is_deleted.is_(False),
+        NewSubject.id != (subject_id or 0),
+    ).first()
+    if duplicate:
+        raise _error("NEW-SUBJECT-NAME-001", "该科目名称已存在，不能重复添加")
     item = (
         NewSubject(
             id=_reserve_id(db, "new_subjects_id_seq"),
@@ -228,7 +236,7 @@ def save_subject(db: Session, payload: NewSubjectSaveRequest, operator_id: int, 
         if subject_id is None
         else _one(db, NewSubject, subject_id, "科目")
     )
-    item.subject_name, item.sort, item.status, item.remark, item.updated_by = payload.subject_name.strip(), payload.sort, payload.status, payload.remark, operator_id
+    item.subject_name, item.sort, item.status, item.remark, item.updated_by = subject_name, payload.sort, payload.status, payload.remark, operator_id
     if subject_id is None:
         item.subject_code = _generated_code("KM", item.id)
     _commit(db, item, target_type="新科目", target_name=item.subject_name, content=f"{'新增' if subject_id is None else '修改'}新科目：{item.subject_name}", diff={"subjectCode": item.subject_code, "status": item.status})
