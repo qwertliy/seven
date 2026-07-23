@@ -68,7 +68,7 @@ function BankScopeModal({ bank, open, onClose, onSaved }: { bank: Entity | null;
   const [activeSubjectId, setActiveSubjectId] = useState<number>();
   const [subjectKeyword, setSubjectKeyword] = useState("");
   const [ruleModalOpen, setRuleModalOpen] = useState(false);
-  const [previewRules, setPreviewRules] = useState<RelatedRuleDraft>({ trialEnabled: false, trialChapterIds: [], trialQuestionIds: [], questionLimit: 10, sprintEnabled: false, sprintQuestionIds: [] });
+  const [previewRules, setPreviewRules] = useState<RelatedRuleDraft>({ trialEnabled: false, trialMode: "COUNT", trialChapterIds: [], trialQuestionIds: [], questionLimit: 10, sprintEnabled: false, sprintQuestionIds: [] });
   useEffect(() => {
     if (!open || !bank) return;
     setLoading(true);
@@ -80,8 +80,10 @@ function BankScopeModal({ bank, open, onClose, onSaved }: { bank: Entity | null;
         setSubjects(subjectPage.items);
         setChapters(chapterPage.items);
         setQuestions(questionPage.items);
-        form.setFieldsValue({ subjectIds: detail.subjectIds || [], chapterIds: detail.chapterIds || [], trialRuleId: trialRule?.id, trialEnabled: trialRule?.status === "ACTIVE", trialChapterIds: trialScope.chapterIds || [], trialQuestionIds: trialScope.questionIds || [], questionLimit: trialScope.questionLimit || 10, sprintRuleId: sprintRule?.id, sprintEnabled: sprintRule?.status === "ACTIVE", sprintQuestionIds: [...new Set([...(sprintScope.questionIds || []), ...questionPage.items.filter((item) => item.isSprint).map((item) => item.id)])] });
-        setPreviewRules({ trialEnabled: trialRule?.status === "ACTIVE", trialChapterIds: trialScope.chapterIds || [], trialQuestionIds: trialScope.questionIds || [], sprintEnabled: sprintRule?.status === "ACTIVE", sprintQuestionIds: [...new Set([...(sprintScope.questionIds || []), ...questionPage.items.filter((item) => item.isSprint).map((item) => item.id)])] });
+        const trialChapterIds = trialScope.chapterIds || [];
+        const trialQuestionIds = trialScope.questionIds || [];
+        form.setFieldsValue({ subjectIds: detail.subjectIds || [], chapterIds: detail.chapterIds || [], trialRuleId: trialRule?.id, trialEnabled: trialRule?.status === "ACTIVE", trialMode: trialChapterIds.length || trialQuestionIds.length ? "MANUAL" : "COUNT", trialChapterIds, trialQuestionIds, questionLimit: trialScope.questionLimit || 10, sprintRuleId: sprintRule?.id, sprintEnabled: sprintRule?.status === "ACTIVE", sprintQuestionIds: [...new Set([...(sprintScope.questionIds || []), ...questionPage.items.filter((item) => item.isSprint).map((item) => item.id)])] });
+        setPreviewRules({ trialEnabled: trialRule?.status === "ACTIVE", trialMode: trialChapterIds.length || trialQuestionIds.length ? "MANUAL" : "COUNT", trialChapterIds, trialQuestionIds, questionLimit: trialScope.questionLimit || 10, sprintEnabled: sprintRule?.status === "ACTIVE", sprintQuestionIds: [...new Set([...(sprintScope.questionIds || []), ...questionPage.items.filter((item) => item.isSprint).map((item) => item.id)])] });
         setActiveSubjectId(detail.subjectIds?.[0] || subjectPage.items[0]?.id);
       })
       .catch((error) => message.error(error instanceof Error ? error.message : "加载配置失败"))
@@ -124,7 +126,7 @@ function BankScopeModal({ bank, open, onClose, onSaved }: { bank: Entity | null;
       const selectedChapterIds = values.chapterIds || [];
       const validTrialChapterIds = (rules.trialChapterIds || []).filter((id: number) => selectedChapterIds.includes(id));
       const validTrialQuestionIds = (rules.trialQuestionIds || []).filter((id: number) => trialQuestions.some((question) => question.id === id));
-      if (rules.trialEnabled && !validTrialChapterIds.length && !validTrialQuestionIds.length) {
+      if (rules.trialEnabled && rules.trialMode === "MANUAL" && !validTrialChapterIds.length && !validTrialQuestionIds.length) {
         message.error("请至少选择一个整章试用范围或指定题目");
         return;
       }

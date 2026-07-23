@@ -327,7 +327,9 @@ def save_rule(db: Session, payload: NewRuleSaveRequest, operator_id: int, rule_i
         question_ids = payload.scope_config.get("questionIds", [])
         if not isinstance(chapter_ids, list) or not isinstance(question_ids, list) or not all(isinstance(item, int) for item in [*chapter_ids, *question_ids]):
             raise _error("NEW-QUESTION-BANK-TRIAL-001", "试用范围配置不合法")
-        if not chapter_ids and not question_ids:
+        question_limit = payload.scope_config.get("questionLimit")
+        is_count_mode = isinstance(question_limit, int) and question_limit > 0 and not chapter_ids and not question_ids
+        if not chapter_ids and not question_ids and not is_count_mode:
             raise _error("NEW-QUESTION-BANK-TRIAL-003", "请至少选择一个试用章节或题目")
         bound_count = db.query(NewQuestionBankChapter.chapter_id).filter(
             NewQuestionBankChapter.bank_id == payload.bank_id,

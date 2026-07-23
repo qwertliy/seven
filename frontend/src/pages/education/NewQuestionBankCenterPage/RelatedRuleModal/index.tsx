@@ -15,7 +15,7 @@ type RelatedRuleModalProps = {
   onMarked: (draft: RelatedRuleDraft) => void;
 };
 
-export type RelatedRuleDraft = { trialRuleId?: number; trialEnabled: boolean; trialChapterIds: number[]; trialQuestionIds: number[]; questionLimit?: number; sprintRuleId?: number; sprintEnabled: boolean; sprintQuestionIds: number[] };
+export type RelatedRuleDraft = { trialRuleId?: number; trialEnabled: boolean; trialMode: "MANUAL" | "COUNT"; trialChapterIds: number[]; trialQuestionIds: number[]; questionLimit?: number; sprintRuleId?: number; sprintEnabled: boolean; sprintQuestionIds: number[] };
 
 /** Edit related-rule draft fields without persisting them before the parent configuration is confirmed. */
 function RelatedRuleModal({ open, bankId, form, chapters, questions, selectedChapterIds, onClose, onMarked }: RelatedRuleModalProps) {
@@ -26,7 +26,7 @@ function RelatedRuleModal({ open, bankId, form, chapters, questions, selectedCha
   const sprintEnabled = Form.useWatch("sprintEnabled", form) as boolean | undefined;
   const trialChapterIds = (Form.useWatch("trialChapterIds", form) as number[] | undefined) || [];
   const trialQuestionIds = (Form.useWatch("trialQuestionIds", form) as number[] | undefined) || [];
-  const trialMode = (Form.useWatch("trialMode", form) as "MANUAL" | "COUNT" | undefined) || "MANUAL";
+  const trialMode = (Form.useWatch("trialMode", form) as "MANUAL" | "COUNT" | undefined) || "COUNT";
   const sprintQuestionIds = (Form.useWatch("sprintQuestionIds", form) as number[] | undefined) || [];
   useEffect(() => {
     if (!open) return;
@@ -39,7 +39,7 @@ function RelatedRuleModal({ open, bankId, form, chapters, questions, selectedCha
     form.setFieldValue(field, current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   };
   const saveRule = () => {
-    onMarked({ trialRuleId: form.getFieldValue("trialRuleId"), trialEnabled: Boolean(form.getFieldValue("trialEnabled")), trialChapterIds: form.getFieldValue("trialChapterIds") || [], trialQuestionIds: form.getFieldValue("trialQuestionIds") || [], questionLimit: form.getFieldValue("questionLimit") || 10, sprintRuleId: form.getFieldValue("sprintRuleId"), sprintEnabled: Boolean(form.getFieldValue("sprintEnabled")), sprintQuestionIds: form.getFieldValue("sprintQuestionIds") || [] });
+    onMarked({ trialRuleId: form.getFieldValue("trialRuleId"), trialEnabled: Boolean(form.getFieldValue("trialEnabled")), trialMode: form.getFieldValue("trialMode") || "COUNT", trialChapterIds: form.getFieldValue("trialChapterIds") || [], trialQuestionIds: form.getFieldValue("trialQuestionIds") || [], questionLimit: form.getFieldValue("questionLimit") || 10, sprintRuleId: form.getFieldValue("sprintRuleId"), sprintEnabled: Boolean(form.getFieldValue("sprintEnabled")), sprintQuestionIds: form.getFieldValue("sprintQuestionIds") || [] });
     onClose();
   };
   const addRule = async () => {
@@ -47,7 +47,7 @@ function RelatedRuleModal({ open, bankId, form, chapters, questions, selectedCha
     const created = await newQuestionBankApi.create<Entity>("rules", { bankId, ruleType: ruleTypeToAdd, ruleName: ruleTypeToAdd === "TRIAL" ? "试用规则" : "冲刺规则", status: "DISABLED", scopeConfig: {} });
     setRuleTypes((current) => [...current, ruleTypeToAdd]);
     if (ruleTypeToAdd === "TRIAL") {
-      form.setFieldsValue({ trialRuleId: created.id, trialEnabled: true, trialMode: "MANUAL", trialChapterIds: [], trialQuestionIds: [], questionLimit: undefined });
+      form.setFieldsValue({ trialRuleId: created.id, trialEnabled: true, trialMode: "COUNT", trialChapterIds: [], trialQuestionIds: [], questionLimit: 10 });
     } else {
       form.setFieldsValue({ sprintRuleId: created.id, sprintEnabled: true, sprintQuestionIds: questions.filter((question) => selectedChapterIds.includes(Number(question.chapterId)) && question.isSprint).map((question) => question.id) });
     }
