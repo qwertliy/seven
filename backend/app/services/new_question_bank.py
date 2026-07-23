@@ -322,7 +322,7 @@ def list_rules(db: Session, bank_id: int | None, page: int, page_size: int) -> t
 def save_rule(db: Session, payload: NewRuleSaveRequest, operator_id: int, rule_id: int | None = None) -> dict:
     """Create or update an isolated operational rule."""
     _validate(payload.status, STATUSES, "状态"); _validate(payload.rule_type, RULE_TYPES, "规则类型"); bank = _one(db, NewQuestionBank, payload.bank_id, "题库")
-    if payload.rule_type == "TRIAL":
+    if payload.rule_type == "TRIAL" and payload.status == "ACTIVE":
         chapter_ids = payload.scope_config.get("chapterIds", [])
         question_ids = payload.scope_config.get("questionIds", [])
         if not isinstance(chapter_ids, list) or not isinstance(question_ids, list) or not all(isinstance(item, int) for item in [*chapter_ids, *question_ids]):
@@ -344,11 +344,49 @@ def save_rule(db: Session, payload: NewRuleSaveRequest, operator_id: int, rule_i
         ).count() if question_ids else 0
         if question_count != len(set(question_ids)):
             raise _error("NEW-QUESTION-BANK-TRIAL-004", "试用题目必须属于当前题库")
-    item = NewQuestionBankRule(created_by=operator_id) if rule_id is None else _one(db, NewQuestionBankRule, rule_id, "题库规则")
-    duplicate = db.query(NewQuestionBankRule.id).filter(NewQuestionBankRule.bank_id == payload.bank_id, NewQuestionBankRule.rule_name == payload.rule_name, NewQuestionBankRule.is_deleted.is_(False), NewQuestionBankRule.id != (rule_id or 0)).first()
-    if duplicate: raise _error("NEW-RULE-NAME-001", "该题库下规则名称已存在")
-    item.bank_id, item.rule_type, item.rule_name, item.scope_config, item.status, item.remark, item.updated_by = payload.bank_id, payload.rule_type, payload.rule_name.strip(), payload.scope_config, payload.status, payload.remark, operator_id
-    _commit(db, item, target_type="新题库规则", target_name=item.rule_name, content=f"{'新增' if rule_id is None else '修改'}题库规则：{item.rule_name}", diff={"ruleType": item.rule_type, "scopeConfig": item.scope_config})
+    if payload.rule_type == "SPRINT" and payload.status == "ACTIVE":
+        question_ids = payload.scope_config.get("questionIds", [])
+        if not isinstance(question_ids, list) or not all(isinstance(item, int) for item in question_ids):
+            raise _error("NEW-QUESTION-BANK-SPRINT-001", "冲刺题目配置不合法")
+        if not question_ids:
+            raise _error("NEW-QUESTION-BANK-SPRINT-002", "请至少选择一道冲刺题")
+        question_count = db.query(NewQuestion.id).join(
+            NewQuestionBankChapter, NewQuestionBankChapter.chapter_id == NewQuestion.chapter_id,
+        ).filter(
+            NewQuestionBankChapter.bank_id == payload.bank_id,
+            NewQuestion.id.in_(question_ids),
+            NewQuestion.is_deleted.is_(False),
+        ).count()
+        if question_count != len(set(question_ids)):
+            raise _error("NEW-QUESTION-BANK-SPRINT-003", "冲刺题目必须属于当前题库")
+    rule_name = payload.rule_name.strip()
+    # The database keeps a hard unique key for (bank_id, rule_name), while deletes
+    # are soft deletes. Reuse a deleted row when recreating the same rule instead
+    # of attempting an insert that would fail with an integrity error.
+    if rule_id is None:
+        item = db.query(NewQuestionBankRule).filter(
+            NewQuestionBankRule.bank_id == payload.bank_id,
+            NewQuestionBankRule.rule_name == rule_name,
+        ).first()
+        is_create = item is None
+        if item is None:
+            item = NewQuestionBankRule(created_by=operator_id)
+        elif not item.is_deleted:
+            raise _error("NEW-RULE-NAME-001", "该题库下规则名称已存在")
+    else:
+        item = _one(db, NewQuestionBankRule, rule_id, "题库规则")
+        is_create = False
+        duplicate = db.query(NewQuestionBankRule.id).filter(
+            NewQuestionBankRule.bank_id == payload.bank_id,
+            NewQuestionBankRule.rule_name == rule_name,
+            NewQuestionBankRule.is_deleted.is_(False),
+            NewQuestionBankRule.id != rule_id,
+        ).first()
+        if duplicate:
+            raise _error("NEW-RULE-NAME-001", "该题库下规则名称已存在")
+    item.is_deleted = False
+    item.bank_id, item.rule_type, item.rule_name, item.scope_config, item.status, item.remark, item.updated_by = payload.bank_id, payload.rule_type, rule_name, payload.scope_config, payload.status, payload.remark, operator_id
+    _commit(db, item, target_type="新题库规则", target_name=item.rule_name, content=f"{'新增' if is_create else '修改'}题库规则：{item.rule_name}", diff={"ruleType": item.rule_type, "scopeConfig": item.scope_config})
     return _rule_snapshot(item, bank.bank_name)
 
 
