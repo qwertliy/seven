@@ -11,6 +11,8 @@ type BankCompositionPreviewProps = {
   selectedSubjectIds: number[];
   selectedChapterIds: number[];
   trialEnabled: boolean;
+  trialMode: "MANUAL" | "COUNT";
+  questionLimit?: number;
   trialChapterIds: number[];
   trialQuestionIds: number[];
   sprintEnabled: boolean;
@@ -25,6 +27,8 @@ function BankCompositionPreview({
   selectedSubjectIds,
   selectedChapterIds,
   trialEnabled,
+  trialMode,
+  questionLimit,
   trialChapterIds,
   trialQuestionIds,
   sprintEnabled,
@@ -35,6 +39,11 @@ function BankCompositionPreview({
   const selectedSubjects = subjects.filter((subject) => selectedSubjectIds.includes(subject.id));
   const selectedChapters = chapters.filter((chapter) => selectedChapterIds.includes(chapter.id));
   const configuredQuestionCount = selectedChapters.reduce((total, chapter) => total + Number(chapter.questionCount || 0), 0);
+  const manualTrialQuestionCount = trialEnabled ? selectedChapters.reduce((total, chapter) => {
+    if (trialChapterIds.includes(chapter.id)) return total + Number(chapter.questionCount || 0);
+    return total + questions.filter((question) => Number(question.chapterId) === chapter.id && trialQuestionIds.includes(question.id)).length;
+  }, 0) : 0;
+  const trialDescription = !trialEnabled ? "未配置试用" : trialMode === "COUNT" ? `按题量每次可试用 ${questionLimit || 10} 题` : `手动指定可试用 ${manualTrialQuestionCount} 题`;
 
   useEffect(() => {
     setExpandedSubjectIds((current) => current.length ? current.filter((id) => selectedSubjectIds.includes(id)) : [...selectedSubjectIds]);
@@ -65,7 +74,7 @@ function BankCompositionPreview({
         <div className="mb-3 grid grid-cols-3 gap-2">
           <div className="rounded-lg border border-sky-100 bg-white px-2.5 py-2"><div className="text-base font-semibold text-sky-700">{selectedSubjects.length}</div><div className="text-[11px] text-slate-500">科目</div></div>
           <div className="rounded-lg border border-sky-100 bg-white px-2.5 py-2"><div className="text-base font-semibold text-sky-700">{selectedChapters.length}</div><div className="text-[11px] text-slate-500">章节</div></div>
-          <div className="rounded-lg border border-sky-100 bg-white px-2.5 py-2"><div className="text-base font-semibold text-sky-700">{configuredQuestionCount}</div><div className="text-[11px] text-slate-500">题目</div></div>
+          <div className="rounded-lg border border-sky-100 bg-white px-2.5 py-2"><div className="text-base font-semibold text-sky-700">{configuredQuestionCount}</div><div className="text-[11px] text-slate-500">题目</div><div className="mt-1 truncate text-[10px] text-emerald-600" title={trialDescription}>{trialDescription}</div></div>
         </div>
 
         {selectedSubjects.length ? (
