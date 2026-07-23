@@ -9,6 +9,7 @@ type RelatedRuleModalProps = {
   chapters: Entity[];
   questions: Entity[];
   selectedChapterIds: number[];
+  draft: RelatedRuleDraft;
   onClose: () => void;
   onMarked: (draft: RelatedRuleDraft) => void;
 };
@@ -16,7 +17,7 @@ type RelatedRuleModalProps = {
 export type RelatedRuleDraft = { trialRuleId?: number; trialRemoved?: boolean; trialEnabled: boolean; trialMode: "MANUAL" | "COUNT"; trialChapterIds: number[]; trialQuestionIds: number[]; questionLimit?: number; sprintRuleId?: number; sprintRemoved?: boolean; sprintEnabled: boolean; sprintQuestionIds: number[] };
 
 /** Edit related-rule draft fields without persisting them before the parent configuration is confirmed. */
-function RelatedRuleModal({ open, form, chapters, questions, selectedChapterIds, onClose, onMarked }: RelatedRuleModalProps) {
+function RelatedRuleModal({ open, form, chapters, questions, selectedChapterIds, draft, onClose, onMarked }: RelatedRuleModalProps) {
   const [ruleTypes, setRuleTypes] = useState<string[]>([]);
   const [addRuleOpen, setAddRuleOpen] = useState(false);
   const [ruleTypeToAdd, setRuleTypeToAdd] = useState<string>();
@@ -28,8 +29,9 @@ function RelatedRuleModal({ open, form, chapters, questions, selectedChapterIds,
   const sprintQuestionIds = (Form.useWatch("sprintQuestionIds", form) as number[] | undefined) || [];
   useEffect(() => {
     if (!open) return;
-    setRuleTypes([...(form.getFieldValue("trialRuleId") ? ["TRIAL"] : []), ...(form.getFieldValue("sprintRuleId") ? ["SPRINT"] : [])]);
-  }, [form, open]);
+    form.setFieldsValue(draft);
+    setRuleTypes([...(draft.trialRuleId || draft.trialEnabled || draft.trialRemoved === false ? ["TRIAL"] : []), ...(draft.sprintRuleId || draft.sprintEnabled || draft.sprintRemoved === false ? ["SPRINT"] : [])]);
+  }, [draft, form, open]);
   const scopedChapters = chapters.filter((chapter) => selectedChapterIds.includes(chapter.id));
   const scopedQuestions = questions.filter((question) => selectedChapterIds.includes(Number(question.chapterId)));
   const toggle = (field: string, id: number) => {
