@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target
+from app.models.certificate import Certificate
 from app.models.new_question_bank import (
     NewChapter, NewQuestion, NewQuestionBank, NewQuestionBankChapter, NewQuestionBankRule,
     NewQuestionBankSubject, NewQuestionOption, NewSubject,
@@ -63,7 +64,8 @@ def _reserve_id(db: Session, sequence_name: str) -> int:
 
 def _bank_snapshot(item: NewQuestionBank, counts: dict | None = None, scope: dict | None = None) -> dict:
     """Serialize one question bank."""
-    return {"id": item.id, "bankCode": item.bank_code, "bankName": item.bank_name, "bankType": item.bank_type,
+    return {"id": item.id, "bankCode": item.bank_code, "bankName": item.bank_name, "certificateId": item.certificate_id,
+            "isDefault": item.is_default, "bankType": item.bank_type,
             "status": item.status, "remark": item.remark, "subjectCount": (counts or {}).get("subjects", 0),
             "chapterCount": (counts or {}).get("chapters", 0), "questionCount": (counts or {}).get("questions", 0),
             "subjectIds": (scope or {}).get("subjectIds", []), "chapterIds": (scope or {}).get("chapterIds", []),
@@ -126,13 +128,15 @@ def _replace_scope(db: Session, bank_id: int, subject_ids: list[int], chapter_id
     db.add_all([NewQuestionBankChapter(bank_id=bank_id, chapter_id=item_id, created_by=operator_id, updated_by=operator_id) for item_id in chapter_ids])
 
 
-def list_banks(db: Session, keyword: str | None, status: str | None, page: int, page_size: int) -> tuple[list[dict], int]:
+def list_banks(db: Session, keyword: str | None, status: str | None, page: int, page_size: int, certificate_id: int | None = None) -> tuple[list[dict], int]:
     """List new question banks with aggregated counts."""
     query = db.query(NewQuestionBank).filter(NewQuestionBank.is_deleted.is_(False))
     if keyword:
         query = query.filter(or_(NewQuestionBank.bank_code.ilike(f"%{keyword.strip()}%"), NewQuestionBank.bank_name.ilike(f"%{keyword.strip()}%")))
     if status:
         query = query.filter(NewQuestionBank.status == _validate(status, STATUSES, "状态"))
+    if certificate_id is not None:
+        query = query.filter(NewQuestionBank.certificate_id == certificate_id)
     total = query.count()
     rows = query.order_by(NewQuestionBank.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
     ids = [item.id for item in rows]
@@ -169,6 +173,15 @@ def get_bank(db: Session, bank_id: int) -> dict:
 def save_bank(db: Session, payload: NewBankSaveRequest, operator_id: int, bank_id: int | None = None) -> dict:
     """Create or update a new question bank and its scope bindings."""
     _validate(payload.status, STATUSES, "状态")
+    if payload.certificate_id is None:
+        raise _error("NEW-QUESTION-BANK-CERTIFICATE-001", "题库必须归属一个证书")
+    certificate = db.query(Certificate).filter(
+        Certificate.id == payload.certificate_id,
+        Certificate.is_deleted.is_(False),
+        Certificate.status == "ACTIVE",
+    ).first()
+    if certificate is None:
+        raise _error("NEW-QUESTION-BANK-CERTIFICATE-002", "适用证书不存在或已停用")
     if bank_id is None:
         item = NewQuestionBank(
             id=_reserve_id(db, "new_question_banks_id_seq"),
@@ -180,7 +193,13 @@ def save_bank(db: Session, payload: NewBankSaveRequest, operator_id: int, bank_i
     else:
         item = _one(db, NewQuestionBank, bank_id, "题库")
         action = "修改"
-    item.bank_name, item.bank_type, item.status, item.remark, item.updated_by = payload.bank_name.strip(), payload.bank_type, payload.status, payload.remark, operator_id
+    item.bank_name, item.certificate_id, item.is_default, item.bank_type, item.status, item.remark, item.updated_by = payload.bank_name.strip(), payload.certificate_id, payload.is_default, payload.bank_type, payload.status, payload.remark, operator_id
+    if payload.is_default:
+        db.query(NewQuestionBank).filter(
+            NewQuestionBank.certificate_id == payload.certificate_id,
+            NewQuestionBank.id != item.id,
+            NewQuestionBank.is_deleted.is_(False),
+        ).update({NewQuestionBank.is_default: False}, synchronize_session=False)
     _replace_scope(db, item.id if item.id else -1, payload.subject_ids, payload.chapter_ids, operator_id) if item.id else None
     db.add(item); db.flush()
     if not bank_id: _replace_scope(db, item.id, payload.subject_ids, payload.chapter_ids, operator_id)

@@ -94,6 +94,7 @@ TABLE_COMMENTS: Mapping[str, str] = {
     "course_products": "课程产品表",
     "course_sku_certificates": "课程SKU证书关联表",
     "course_skus": "课程SKU表",
+    "course_product_sku_scopes": "产品SKU题库权益范围表",
     "education_course_categories": "课程中心分类表",
     "education_course_chapter_bindings": "课程章节绑定表",
     "education_course_chapters": "课程详情章节表",

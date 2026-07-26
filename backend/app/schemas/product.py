@@ -15,6 +15,7 @@ class CourseSkuBaseRequest(BaseModel):
     activation_rule_type: str | None = Field(default=None, alias="activationRuleType", max_length=32)
     activation_rule_config: dict[str, Any] | None = Field(default=None, alias="activationRuleConfig")
     resource_refs: list[dict[str, Any]] | None = Field(default=None, alias="resourceRefs")
+    question_scope_type: str | None = Field(default=None, alias="questionScopeType", max_length=32)
     sale_mode: str = Field(alias="saleMode", min_length=1, max_length=32)
     base_price: float | None = Field(default=None, alias="basePrice", ge=0)
     status: str = Field(default="DRAFT", max_length=32)
@@ -98,6 +99,25 @@ class CourseProductUpdateRequest(CourseProductBaseRequest):
 
 class CourseProductSkuReplaceRequest(BaseModel):
     sku_items: list[ProductSkuItemRequest] = Field(default_factory=list, alias="skuItems")
+
+
+class CourseProductSkuScopeRequest(BaseModel):
+    """Configure the dynamic question-bank scope of one product SKU."""
+
+    product_sku_id: int = Field(alias="productSkuId")
+    question_bank_id: int = Field(alias="questionBankId")
+    subject_scope_type: str = Field(default="ALL", alias="subjectScopeType", max_length=16)
+    subject_ids: list[int] = Field(default_factory=list, alias="subjectIds")
+    chapter_scope_type: str = Field(default="ALL", alias="chapterScopeType", max_length=16)
+    chapter_ids: list[int] = Field(default_factory=list, alias="chapterIds")
+    status: str = Field(default="ACTIVE", max_length=32)
+    remark: str | None = None
+
+
+class CourseProductSkuScopesReplaceRequest(BaseModel):
+    """Replace product question-bank scopes."""
+
+    scopes: list[CourseProductSkuScopeRequest] = Field(default_factory=list)
 
 
 class CourseProductSortUpdateRequest(BaseModel):

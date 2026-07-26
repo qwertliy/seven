@@ -15,6 +15,7 @@ class CourseSku(AuditMixin, Base):
     activation_rule_type: Mapped[str | None] = mapped_column(String(32))
     activation_rule_config: Mapped[dict | None] = mapped_column(JSON)
     resource_refs: Mapped[list | None] = mapped_column(JSON)
+    question_scope_type: Mapped[str | None] = mapped_column(String(32), comment="题目范围类型")
     sale_mode: Mapped[str] = mapped_column(String(32), nullable=False)
     base_price: Mapped[float | None] = mapped_column(Numeric(12, 2))
     status: Mapped[str] = mapped_column(String(32), default="DRAFT", nullable=False)
@@ -236,6 +237,27 @@ class CourseProductSku(AuditMixin, Base):
     status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)
     created_by: Mapped[int | None] = mapped_column(Integer)
     updated_by: Mapped[int | None] = mapped_column(Integer)
+
+
+class CourseProductSkuScope(AuditMixin, Base):
+    """Store dynamic question-bank scope for one product service item."""
+
+    __tablename__ = "course_product_sku_scopes"
+    __table_args__ = (
+        UniqueConstraint("product_sku_id", name="uq_course_product_sku_scopes_product_sku"),
+        {"comment": "产品SKU题库权益范围表"},
+    )
+
+    product_sku_id: Mapped[int] = mapped_column(ForeignKey("course_product_skus.id"), nullable=False, index=True, comment="产品SKU关系ID")
+    question_bank_id: Mapped[int] = mapped_column(ForeignKey("new_question_banks.id"), nullable=False, index=True, comment="题库ID")
+    subject_scope_type: Mapped[str] = mapped_column(String(16), nullable=False, default="ALL", comment="科目范围类型")
+    subject_ids: Mapped[list] = mapped_column(JSON, nullable=False, default=list, comment="指定科目ID列表")
+    chapter_scope_type: Mapped[str] = mapped_column(String(16), nullable=False, default="ALL", comment="章节范围类型")
+    chapter_ids: Mapped[list] = mapped_column(JSON, nullable=False, default=list, comment="指定章节ID列表")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="ACTIVE", comment="状态")
+    created_by: Mapped[int | None] = mapped_column(Integer, comment="创建人ID")
+    updated_by: Mapped[int | None] = mapped_column(Integer, comment="更新人ID")
+    remark: Mapped[str | None] = mapped_column(Text, comment="备注")
 
 
 class CourseProductFeeComponent(AuditMixin, Base):

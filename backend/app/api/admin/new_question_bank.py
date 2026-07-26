@@ -21,9 +21,9 @@ def _page(items: list[dict], total: int, page: int, page_size: int) -> dict:
 
 
 @router.get("/banks")
-def list_banks_route(keyword: str | None = None, status: str | None = None, page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, le=100, alias="pageSize"), db: Session = Depends(db_dependency), current_user: UnifiedUser = Depends(require_permission("new-question-bank:bank:view"))):
+def list_banks_route(keyword: str | None = None, status: str | None = None, certificate_id: int | None = Query(None, alias="certificateId"), page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, le=100, alias="pageSize"), db: Session = Depends(db_dependency), current_user: UnifiedUser = Depends(require_permission("new-question-bank:bank:view"))):
     """List isolated new question banks."""
-    items, total = service.list_banks(db, keyword, status, page, page_size)
+    items, total = service.list_banks(db, keyword, status, page, page_size, certificate_id)
     return success_response(_page(items, total, page, page_size), get_request_id())
 
 

@@ -8,13 +8,15 @@ from app.core.exceptions import AppError
 from app.core.operation_audit import set_audit_content, set_audit_diff, set_audit_target, skip_audit_log
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.business import COrder, COrderFeeItem
-from app.models.product import CourseProduct, CourseProductFeeComponent, CourseProductSku, CourseSku, CourseSkuCertificate
+from app.models.new_question_bank import NewChapter, NewQuestionBank, NewQuestionBankChapter, NewQuestionBankSubject, NewSubject
+from app.models.product import CourseProduct, CourseProductFeeComponent, CourseProductSku, CourseProductSkuScope, CourseSku, CourseSkuCertificate
 from app.schemas.product import (
     CourseProductCreateRequest,
     CourseProductFeeComponentRequest,
     CourseProductFeeComponentsReplaceRequest,
     CourseProductSortUpdateRequest,
     CourseProductSkuReplaceRequest,
+    CourseProductSkuScopesReplaceRequest,
     CourseProductUpdateRequest,
     ProductSkuItemRequest,
 )
@@ -31,6 +33,7 @@ from app.services.product_skus import money_to_str, normalize_text
 PRODUCT_TYPES = {"STANDARD_CLASS", "SINGLE_SERVICE", "ENTERPRISE_CLASS", "BUNDLE"}
 SALES_CHANNELS = {"TO_C", "TO_B", "P_ENTERPRISE"}
 PRODUCT_STATUSES = {"DRAFT", "ON_SHELF", "OFF_SHELF"}
+QUESTION_SCOPE_TYPES = {"ALL", "SELECTED"}
 SKU_ITEM_TYPES = {"STANDARD", "GIFT"}
 FEE_COMPONENT_TYPES = {"COURSE_FEE", "APPRAISAL_FEE", "MATERIAL_FEE", "SERVICE_FEE", "OTHER"}
 FEE_PRICING_MODES = {"FIXED", "MANUAL", "INCLUDED"}
@@ -412,6 +415,7 @@ def serialize_product_sku(row: CourseProductSku, sku: CourseSku) -> dict:
         "skuName": sku.sku_name,
         "category": sku.category,
         "deliveryTemplate": sku.delivery_template,
+        "questionScopeType": sku.question_scope_type,
         "sort": row.sort,
         "quantity": row.quantity,
         "limitCount": row.limit_count,
@@ -501,6 +505,141 @@ def serialize_product(
         "createdAt": item.created_at.isoformat() if item.created_at else None,
         "updatedAt": item.updated_at.isoformat() if item.updated_at else None,
     }
+
+
+def serialize_product_sku_scope(scope: CourseProductSkuScope, bank: NewQuestionBank | None = None) -> dict:
+    """Serialize one product question-bank scope."""
+    return {
+        "id": scope.id,
+        "productSkuId": scope.product_sku_id,
+        "questionBankId": scope.question_bank_id,
+        "questionBankName": bank.bank_name if bank else None,
+        "subjectScopeType": scope.subject_scope_type,
+        "subjectIds": scope.subject_ids or [],
+        "chapterScopeType": scope.chapter_scope_type,
+        "chapterIds": scope.chapter_ids or [],
+        "status": scope.status,
+        "remark": scope.remark,
+    }
+
+
+def list_product_sku_scopes(db: Session, product_id: int) -> list[dict]:
+    """List question-bank scopes configured for one product."""
+    rows = (
+        db.query(CourseProductSkuScope, NewQuestionBank)
+        .join(NewQuestionBank, CourseProductSkuScope.question_bank_id == NewQuestionBank.id)
+        .join(CourseProductSku, CourseProductSkuScope.product_sku_id == CourseProductSku.id)
+        .filter(CourseProductSku.product_id == product_id, CourseProductSkuScope.status == "ACTIVE")
+        .order_by(CourseProductSku.id.asc())
+        .all()
+    )
+    return [serialize_product_sku_scope(scope, bank) for scope, bank in rows]
+
+
+def question_bank_options(db: Session, certificate_id: int) -> list[dict]:
+    """Return active question banks and their current subject/chapter options."""
+    banks = db.query(NewQuestionBank).filter(
+        NewQuestionBank.certificate_id == certificate_id,
+        NewQuestionBank.status == "ACTIVE",
+        NewQuestionBank.is_deleted.is_(False),
+    ).order_by(NewQuestionBank.is_default.desc(), NewQuestionBank.id.desc()).all()
+    result: list[dict] = []
+    for bank in banks:
+        subject_rows = (
+            db.query(NewSubject)
+            .join(NewQuestionBankSubject, NewQuestionBankSubject.subject_id == NewSubject.id)
+            .filter(NewQuestionBankSubject.bank_id == bank.id, NewSubject.is_deleted.is_(False), NewSubject.status == "ACTIVE")
+            .order_by(NewSubject.sort.asc(), NewSubject.id.asc())
+            .all()
+        )
+        chapter_rows = (
+            db.query(NewChapter)
+            .join(NewQuestionBankChapter, NewQuestionBankChapter.chapter_id == NewChapter.id)
+            .filter(NewQuestionBankChapter.bank_id == bank.id, NewChapter.is_deleted.is_(False), NewChapter.status == "ACTIVE")
+            .order_by(NewChapter.sort.asc(), NewChapter.id.asc())
+            .all()
+        )
+        result.append({
+            "id": bank.id,
+            "bankName": bank.bank_name,
+            "bankCode": bank.bank_code,
+            "isDefault": bank.is_default,
+            "subjects": [{"id": item.id, "name": item.subject_name} for item in subject_rows],
+            "chapters": [{"id": item.id, "subjectId": item.subject_id, "name": item.chapter_name} for item in chapter_rows],
+        })
+    return result
+
+
+def replace_product_sku_scopes(db: Session, product_id: int, payload: CourseProductSkuScopesReplaceRequest, operator_id: int | None = None) -> list[dict]:
+    """Replace dynamic question-bank scopes for a product."""
+    product = get_product_or_404(db, product_id)
+    sku_rows = {row.id: row for row in db.query(CourseProductSku).filter(CourseProductSku.product_id == product_id).all()}
+    seen: set[int] = set()
+    new_rows: list[CourseProductSkuScope] = []
+    for item in payload.scopes:
+        if item.product_sku_id in seen:
+            raise AppError("COURSE-PRODUCT-QUESTION-SCOPE-DUPLICATE", "同一服务项只能配置一条题库权益范围", 400)
+        seen.add(item.product_sku_id)
+        product_sku = sku_rows.get(item.product_sku_id)
+        if product_sku is None:
+            raise AppError("COURSE-PRODUCT-QUESTION-SCOPE-SKU-001", "产品服务项不存在", 400)
+        sku = db.query(CourseSku).filter(CourseSku.id == product_sku.sku_id, CourseSku.is_deleted.is_(False)).first()
+        if sku is None or sku.category != "QUESTION_BANK":
+            raise AppError("COURSE-PRODUCT-QUESTION-SCOPE-SKU-002", "只有题库权限SKU可以配置题库范围", 400)
+        if sku.question_scope_type not in {"NORMAL", "SPRINT", "BOTH"}:
+            raise AppError("COURSE-PRODUCT-QUESTION-SCOPE-SKU-003", f"SKU「{sku.sku_name}」未配置题目范围类型", 400)
+        if item.subject_scope_type not in QUESTION_SCOPE_TYPES or item.chapter_scope_type not in QUESTION_SCOPE_TYPES:
+            raise AppError("COURSE-PRODUCT-QUESTION-SCOPE-TYPE", "科目和章节范围类型不正确", 400)
+        bank = db.query(NewQuestionBank).filter(
+            NewQuestionBank.id == item.question_bank_id,
+            NewQuestionBank.certificate_id == product.certificate_id,
+            NewQuestionBank.is_deleted.is_(False),
+            NewQuestionBank.status == "ACTIVE",
+        ).first()
+        if bank is None:
+            raise AppError("COURSE-PRODUCT-QUESTION-SCOPE-BANK", "题库不存在、已停用或不属于产品证书", 400)
+        subject_ids = sorted(set(item.subject_ids)) if item.subject_scope_type == "SELECTED" else []
+        chapter_ids = sorted(set(item.chapter_ids)) if item.chapter_scope_type == "SELECTED" else []
+        if item.subject_scope_type == "SELECTED" and not subject_ids:
+            raise AppError("COURSE-PRODUCT-QUESTION-SCOPE-SUBJECT", "指定科目时至少选择一个科目", 400)
+        if item.chapter_scope_type == "SELECTED" and not chapter_ids:
+            raise AppError("COURSE-PRODUCT-QUESTION-SCOPE-CHAPTER", "指定章节时至少选择一个章节", 400)
+        bank_subject_ids = {
+            row[0]
+            for row in db.query(NewQuestionBankSubject.subject_id)
+            .join(NewSubject, NewQuestionBankSubject.subject_id == NewSubject.id)
+            .filter(NewQuestionBankSubject.bank_id == bank.id, NewSubject.is_deleted.is_(False), NewSubject.status == "ACTIVE")
+            .all()
+        }
+        if not set(subject_ids).issubset(bank_subject_ids):
+            raise AppError("COURSE-PRODUCT-QUESTION-SCOPE-SUBJECT", "指定科目不属于当前题库", 400)
+        bank_chapter_rows = db.query(NewChapter.id, NewChapter.subject_id).join(
+            NewQuestionBankChapter, NewQuestionBankChapter.chapter_id == NewChapter.id
+        ).filter(NewQuestionBankChapter.bank_id == bank.id, NewChapter.is_deleted.is_(False), NewChapter.status == "ACTIVE").all()
+        bank_chapters = {row[0]: row[1] for row in bank_chapter_rows}
+        if not set(chapter_ids).issubset(bank_chapters):
+            raise AppError("COURSE-PRODUCT-QUESTION-SCOPE-CHAPTER", "指定章节不属于当前题库", 400)
+        if item.subject_scope_type == "SELECTED" and any(bank_chapters[chapter_id] not in set(subject_ids) for chapter_id in chapter_ids):
+            raise AppError("COURSE-PRODUCT-QUESTION-SCOPE-MISMATCH", "指定章节必须属于已选择的科目", 400)
+        new_rows.append(CourseProductSkuScope(
+            product_sku_id=item.product_sku_id,
+            question_bank_id=bank.id,
+            subject_scope_type=item.subject_scope_type,
+            subject_ids=subject_ids,
+            chapter_scope_type=item.chapter_scope_type,
+            chapter_ids=chapter_ids,
+            status=item.status,
+            created_by=operator_id,
+            updated_by=operator_id,
+            remark=normalize_text(item.remark),
+        ))
+    db.query(CourseProductSkuScope).filter(CourseProductSkuScope.product_sku_id.in_(list(sku_rows))).delete(synchronize_session=False) if sku_rows else None
+    db.add_all(new_rows)
+    product.updated_by = operator_id
+    db.add(product)
+    _audit_product(product, f"修改产品【{product.product_name}】题库权益范围", [{"field": "question_bank_scopes", "fieldName": "题库权益范围", "oldValue": "已配置", "newValue": f"{len(new_rows)}项"}])
+    db.commit()
+    return list_product_sku_scopes(db, product_id)
 
 
 def list_products(
@@ -1135,6 +1274,11 @@ def update_product(db: Session, product_id: int, payload: CourseProductUpdateReq
     validate_training_base_price(payload.base_price, _training_fee_amount_from_product(db, product_id))
     before = _product_snapshot(item)
     if item.certificate_id != payload.certificate_id:
+        db.query(CourseProductSkuScope).filter(
+            CourseProductSkuScope.product_sku_id.in_(
+                db.query(CourseProductSku.id).filter(CourseProductSku.product_id == item.id)
+            )
+        ).delete(synchronize_session=False)
         db.query(CourseProductSku).filter(CourseProductSku.product_id == item.id).delete(synchronize_session=False)
     item.product_name = payload.product_name.strip()
     item.certificate_id = payload.certificate_id
@@ -1259,23 +1403,37 @@ def copy_product(db: Session, product_id: int, operator_id: int | None = None) -
     _set_product_code(db, copied)
     rows = db.query(CourseProductSku).filter(CourseProductSku.product_id == source.id).all()
     for row in rows:
-        db.add(
-            CourseProductSku(
-                product_id=copied.id,
-                sku_id=row.sku_id,
-                sort=row.sort,
-                quantity=row.quantity,
-                limit_count=row.limit_count,
-                sku_item_type=row.sku_item_type,
-                rule_override=row.rule_override or {},
-                display_name=row.display_name,
-                display_description=row.display_description,
-                is_required=row.is_required,
-                status=row.status,
+        copied_sku = CourseProductSku(
+            product_id=copied.id,
+            sku_id=row.sku_id,
+            sort=row.sort,
+            quantity=row.quantity,
+            limit_count=row.limit_count,
+            sku_item_type=row.sku_item_type,
+            rule_override=row.rule_override or {},
+            display_name=row.display_name,
+            display_description=row.display_description,
+            is_required=row.is_required,
+            status=row.status,
+            created_by=operator_id,
+            updated_by=operator_id,
+        )
+        db.add(copied_sku)
+        db.flush()
+        source_scope = db.query(CourseProductSkuScope).filter(CourseProductSkuScope.product_sku_id == row.id).first()
+        if source_scope is not None:
+            db.add(CourseProductSkuScope(
+                product_sku_id=copied_sku.id,
+                question_bank_id=source_scope.question_bank_id,
+                subject_scope_type=source_scope.subject_scope_type,
+                subject_ids=source_scope.subject_ids or [],
+                chapter_scope_type=source_scope.chapter_scope_type,
+                chapter_ids=source_scope.chapter_ids or [],
+                status=source_scope.status,
                 created_by=operator_id,
                 updated_by=operator_id,
-            )
-        )
+                remark=source_scope.remark,
+            ))
     fee_rows = db.query(CourseProductFeeComponent).filter(CourseProductFeeComponent.product_id == source.id).all()
     for row in fee_rows:
         copied_fee = CourseProductFeeComponent(
@@ -1395,11 +1553,32 @@ def validate_on_shelf(db: Session, item: CourseProduct) -> None:
         .filter(CourseProductSku.product_id == item.id)
         .all()
     )
-    for _, sku in rows:
+    for relation, sku in rows:
         if sku.status != "ACTIVE":
             raise AppError("COURSE-PRODUCT-ON-SHELF-005", f"SKU「{sku.sku_name}」未启用，不能上架", 400)
         if not _sku_belongs_to_certificate(db, sku.id, item.certificate_id):
             raise AppError("COURSE-PRODUCT-ON-SHELF-006", f"SKU「{sku.sku_name}」不属于当前产品证书，不能上架", 400)
+        if sku.category == "QUESTION_BANK":
+            scope = db.query(CourseProductSkuScope).filter(
+                CourseProductSkuScope.product_sku_id == relation.id,
+                CourseProductSkuScope.status == "ACTIVE",
+            ).first()
+            if scope is None:
+                raise AppError("COURSE-PRODUCT-ON-SHELF-007", f"题库SKU「{sku.sku_name}」尚未配置题库权益范围，不能上架", 400)
+            bank = db.query(NewQuestionBank).filter(
+                NewQuestionBank.id == scope.question_bank_id,
+                NewQuestionBank.certificate_id == item.certificate_id,
+                NewQuestionBank.status == "ACTIVE",
+                NewQuestionBank.is_deleted.is_(False),
+            ).first()
+            if bank is None:
+                raise AppError("COURSE-PRODUCT-ON-SHELF-010", f"题库SKU「{sku.sku_name}」配置的题库不存在或已停用，不能上架", 400)
+            if not db.query(NewQuestionBankSubject.id).filter(NewQuestionBankSubject.bank_id == bank.id).first():
+                raise AppError("COURSE-PRODUCT-ON-SHELF-011", f"题库「{bank.bank_name}」尚未配置有效科目，不能上架", 400)
+            if scope.subject_scope_type == "SELECTED" and not scope.subject_ids:
+                raise AppError("COURSE-PRODUCT-ON-SHELF-008", f"题库SKU「{sku.sku_name}」未配置科目范围，不能上架", 400)
+            if scope.chapter_scope_type == "SELECTED" and not scope.chapter_ids:
+                raise AppError("COURSE-PRODUCT-ON-SHELF-009", f"题库SKU「{sku.sku_name}」未配置章节范围，不能上架", 400)
 
 
 def delivery_preview(db: Session, product_id: int) -> dict:
@@ -1451,6 +1630,11 @@ def _replace_product_skus(
             raise AppError("COURSE-PRODUCT-SKU-DISABLED", f"SKU「{sku.sku_name}」未启用，不能加入套餐", 400)
         if not _sku_belongs_to_certificate(db, sku.id, certificate_id):
             raise AppError("COURSE-PRODUCT-SKU-CERTIFICATE", f"SKU「{sku.sku_name}」不属于当前产品证书，不能加入套餐", 400)
+    db.query(CourseProductSkuScope).filter(
+        CourseProductSkuScope.product_sku_id.in_(
+            db.query(CourseProductSku.id).filter(CourseProductSku.product_id == product_id)
+        )
+    ).delete(synchronize_session=False)
     db.query(CourseProductSku).filter(CourseProductSku.product_id == product_id).delete(synchronize_session=False)
     for item in sku_items:
         db.add(

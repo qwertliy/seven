@@ -40,6 +40,7 @@ import {
   DELIVERY_TEMPLATE_OPTIONS,
   SALE_MODE_LABELS,
   SALE_MODE_OPTIONS,
+  QUESTION_SCOPE_TYPE_OPTIONS,
   SKU_CATEGORY_LABELS,
   SKU_CATEGORY_OPTIONS,
   SKU_STATUS_OPTIONS,
@@ -72,6 +73,7 @@ type SkuFormValues = {
   slaHours?: number;
   courseIds?: number[];
   resourceSummary?: string;
+  questionScopeType?: "NORMAL" | "SPRINT" | "BOTH";
   remark?: string;
 };
 
@@ -209,6 +211,7 @@ function SkuConfigModal({
       slaHours: Number(config.slaHours ?? 48),
       courseIds: onlineCourseIds,
       resourceSummary: record.resourceRefs?.[0]?.summary as string | undefined,
+      questionScopeType: record.questionScopeType,
       remark: record.remark,
     });
   }, [form, record]);
@@ -290,6 +293,7 @@ function SkuConfigModal({
         activationRuleType: values.deliveryTemplate,
         activationRuleConfig: buildRuleConfig(values),
         resourceRefs: buildResourceRefs(values),
+        questionScopeType: values.category === "QUESTION_BANK" ? values.questionScopeType : undefined,
         saleMode: values.saleMode,
         basePrice: values.basePrice,
         status: values.status,
@@ -335,6 +339,7 @@ function SkuConfigModal({
           deliveryTemplate: "IMMEDIATE_OPEN",
           saleMode: "BUNDLE_ONLY",
           status: "DRAFT",
+          questionScopeType: "NORMAL",
           validityDays: 365,
           beforeExamDays: 10,
           bookingLimitType: "LIMITED",
@@ -378,6 +383,16 @@ function SkuConfigModal({
               placeholder="可选择多个证书"
             />
           </Form.Item>
+          {category === "QUESTION_BANK" ? (
+            <Form.Item
+              name="questionScopeType"
+              label="题目范围"
+              rules={[{ required: true, message: "请选择题目范围" }]}
+              extra="基础题库权限选择普通题，冲刺题库权限选择冲刺题"
+            >
+              <Select options={QUESTION_SCOPE_TYPE_OPTIONS} />
+            </Form.Item>
+          ) : null}
           <Form.Item
             name="deliveryTemplate"
             label="交付模板"

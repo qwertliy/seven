@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field
 class NewBankSaveRequest(BaseModel):
     """Create or update a new question bank and its selected scope."""
     bank_name: str = Field(alias="bankName", min_length=1, max_length=200)
+    certificate_id: int | None = Field(default=None, alias="certificateId")
+    is_default: bool = Field(default=False, alias="isDefault")
     bank_type: str = Field(default="BASIC", alias="bankType", max_length=32)
     status: str = Field(default="ACTIVE", max_length=32)
     subject_ids: list[int] = Field(default_factory=list, alias="subjectIds")

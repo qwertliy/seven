@@ -56,6 +56,8 @@ DELIVERY_TEMPLATE_LABELS = {
 }
 SALE_MODE_LABELS = {"SINGLE_AND_BUNDLE": "单卖/组合卖", "BUNDLE_ONLY": "仅组合卖"}
 SKU_STATUS_LABELS = {"DRAFT": "草稿", "ACTIVE": "启用", "DISABLED": "停用"}
+QUESTION_SCOPE_TYPES = {"NORMAL", "SPRINT", "BOTH"}
+QUESTION_SCOPE_TYPE_LABELS = {"NORMAL": "普通题", "SPRINT": "冲刺题", "BOTH": "普通题+冲刺题"}
 
 
 def normalize_text(value: str | None) -> str | None:
@@ -91,6 +93,7 @@ def _sku_snapshot(item: CourseSku) -> dict[str, object | None]:
         "category": item.category,
         "delivery_template": item.delivery_template,
         "activation_rule_type": item.activation_rule_type,
+        "question_scope_type": item.question_scope_type,
         "sale_mode": item.sale_mode,
         "base_price": money_to_str(item.base_price),
         "status": item.status,
@@ -107,6 +110,7 @@ def _sku_change_diff(before: dict[str, object | None], after: dict[str, object |
         ("category", "品类", SKU_CATEGORY_LABELS),
         ("delivery_template", "交付模板", DELIVERY_TEMPLATE_LABELS),
         ("activation_rule_type", "触发方式", None),
+        ("question_scope_type", "题目范围", QUESTION_SCOPE_TYPE_LABELS),
         ("sale_mode", "售卖方式", SALE_MODE_LABELS),
         ("base_price", "基础售价", None),
         ("status", "状态", SKU_STATUS_LABELS),
@@ -170,6 +174,10 @@ def validate_sku_payload(db: Session, payload: CourseSkuCreateRequest | CourseSk
         raise AppError("PRODUCT-SKU-SALE-MODE-001", "售卖方式不正确", 400)
     if payload.status not in SKU_STATUSES:
         raise AppError("PRODUCT-SKU-STATUS-001", "SKU状态不正确", 400)
+    if payload.question_scope_type is not None and payload.question_scope_type not in QUESTION_SCOPE_TYPES:
+        raise AppError("PRODUCT-SKU-QUESTION-SCOPE-001", "题目范围类型不正确", 400)
+    if payload.category == "QUESTION_BANK" and not payload.question_scope_type:
+        raise AppError("PRODUCT-SKU-QUESTION-SCOPE-002", "题库SKU必须配置题目范围类型", 400)
     if payload.status == "ACTIVE" and not payload.delivery_template:
         raise AppError("PRODUCT-SKU-DELIVERY-002", "启用状态下必须配置交付模板", 400)
     _validate_rule_config(payload.delivery_template, payload.activation_rule_config or {})
@@ -276,6 +284,7 @@ def serialize_sku(item: CourseSku, certificates: list[dict] | None = None) -> di
         "certificates": certificates or [],
         "deliveryTemplate": item.delivery_template,
         "activationRuleType": item.activation_rule_type,
+        "questionScopeType": item.question_scope_type,
         "activationRuleConfig": item.activation_rule_config or {},
         "resourceRefs": item.resource_refs or [],
         "saleMode": item.sale_mode,
@@ -375,6 +384,7 @@ def list_sku_options(
             "skuName": item.sku_name,
             "category": item.category,
             "deliveryTemplate": item.delivery_template,
+            "questionScopeType": item.question_scope_type,
             "saleMode": item.sale_mode,
             "basePrice": money_to_str(item.base_price),
         }
@@ -400,6 +410,7 @@ def create_sku(db: Session, payload: CourseSkuCreateRequest, operator_id: int | 
         category=payload.category,
         delivery_template=payload.delivery_template,
         activation_rule_type=normalize_text(payload.activation_rule_type),
+        question_scope_type=payload.question_scope_type,
         activation_rule_config=payload.activation_rule_config or {},
         resource_refs=payload.resource_refs or [],
         sale_mode=payload.sale_mode,
@@ -441,6 +452,7 @@ def update_sku(db: Session, sku_id: int, payload: CourseSkuUpdateRequest, operat
     item.category = payload.category
     item.delivery_template = payload.delivery_template
     item.activation_rule_type = normalize_text(payload.activation_rule_type)
+    item.question_scope_type = payload.question_scope_type
     item.activation_rule_config = payload.activation_rule_config or {}
     item.resource_refs = payload.resource_refs or []
     item.sale_mode = payload.sale_mode

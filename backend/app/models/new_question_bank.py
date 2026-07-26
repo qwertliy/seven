@@ -15,6 +15,8 @@ class NewQuestionBank(AuditMixin, Base):
 
     bank_code: Mapped[str] = mapped_column(String(64), nullable=False, comment="题库编码")
     bank_name: Mapped[str] = mapped_column(String(200), nullable=False, comment="题库名称")
+    certificate_id: Mapped[int | None] = mapped_column(ForeignKey("certificates.id"), nullable=True, index=True, comment="适用证书ID")
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, comment="是否默认题库")
     bank_type: Mapped[str] = mapped_column(String(32), nullable=False, default="BASIC", comment="题库类型")
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="ACTIVE", index=True, comment="状态")
     remark: Mapped[str | None] = mapped_column(Text, comment="备注")

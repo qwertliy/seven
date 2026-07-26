@@ -35,6 +35,7 @@ import { fetchTargetOperationLogs, type OperationLogItem } from "@/api/operation
 import { fetchProductSkuOptions, type ProductSkuOption } from "@/api/productSku";
 import DataTable from "@/components/DataTable";
 import PermissionControl from "@/components/auth/PermissionControl";
+import QuestionBankEntitlementPanel from "./QuestionBankEntitlementPanel";
 import PageHeader from "@/components/PageHeader";
 import Select from "@/components/Select";
 import StatusTag from "@/components/StatusTag";
@@ -927,6 +928,11 @@ function CourseProductDetailPage() {
                     </div>
                   </Card>
                 ),
+              },
+              {
+                key: "question-bank",
+                label: <span><i className="bi bi-book mr-1" />题库权益</span>,
+                children: <QuestionBankEntitlementPanel product={product} skuItems={skuItems} />,
               },
               {
                 key: "fee",

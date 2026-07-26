@@ -2311,6 +2311,7 @@ def seed_initial_data(db: Session) -> None:
         ("product:sku:disable", "启用/停用SKU", "BUTTON", None, None, "product:sku:menu", 3),
         ("product:package:create", "新增产品", "BUTTON", None, None, "product:package:menu", 1),
         ("product:package:update", "配置产品", "BUTTON", None, None, "product:package:menu", 2),
+        ("product:package:question-bank-scope:update", "配置题库权益", "BUTTON", None, None, "product:package:menu", 9),
         ("product:package:on-shelf", "上架产品", "BUTTON", None, None, "product:package:menu", 3),
         ("product:package:off-shelf", "下架产品", "BUTTON", None, None, "product:package:menu", 4),
         ("product:package:copy", "复制产品", "BUTTON", None, None, "product:package:menu", 5),

@@ -11,6 +11,7 @@ from app.schemas.product import (
     CourseProductFeeComponentsReplaceRequest,
     CourseProductSortUpdateRequest,
     CourseProductSkuReplaceRequest,
+    CourseProductSkuScopesReplaceRequest,
     CourseProductUpdateRequest,
 )
 from app.services.course_products import (
@@ -27,6 +28,9 @@ from app.services.course_products import (
     list_fee_components,
     product_order_count_map,
     product_sku_map,
+    list_product_sku_scopes,
+    question_bank_options,
+    replace_product_sku_scopes,
     replace_product_skus,
     replace_fee_components,
     serialize_product,
@@ -37,6 +41,16 @@ from app.services.course_products import (
 )
 
 router = APIRouter()
+
+
+@router.get("/course-products/question-bank-options")
+def get_question_bank_options_route(
+    certificate_id: int = Query(alias="certificateId"),
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("product:package:view")),
+):
+    """Return question banks and current dynamic scope options for a certificate."""
+    return success_response(question_bank_options(db, certificate_id), get_request_id())
 
 
 @router.get("/course-products")
@@ -261,6 +275,35 @@ def copy_product_route(
         get_request_id(),
         status_code=201,
     )
+
+
+@router.get("/course-products/{product_id}/question-bank-scopes")
+def list_product_question_bank_scopes_route(
+    product_id: int,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("product:package:view")),
+):
+    """List product question-bank scopes."""
+    get_product_or_404(db, product_id)
+    return success_response(list_product_sku_scopes(db, product_id), get_request_id())
+
+
+@router.put("/course-products/{product_id}/question-bank-scopes")
+@audit_log(
+    module="education",
+    module_name="教务管理",
+    operation_type="UPDATE",
+    action="education:course-product:update-question-bank-scopes",
+    default_content="修改产品题库权益范围",
+)
+def replace_product_question_bank_scopes_route(
+    product_id: int,
+    payload: CourseProductSkuScopesReplaceRequest,
+    db: Session = Depends(db_dependency),
+    current_user: UnifiedUser = Depends(require_permission("product:package:question-bank-scope:update")),
+):
+    """Replace product question-bank scopes."""
+    return success_response(replace_product_sku_scopes(db, product_id, payload, current_user.id), get_request_id())
 
 
 @router.post("/course-products/{product_id}/delivery-preview")

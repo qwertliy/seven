@@ -17,6 +17,7 @@ export type CourseProductSkuItem = {
   skuName?: string;
   category?: string;
   deliveryTemplate?: string;
+  questionScopeType?: "NORMAL" | "SPRINT" | "BOTH";
   sort: number;
   quantity: number;
   limitCount?: number;
@@ -26,6 +27,28 @@ export type CourseProductSkuItem = {
   displayDescription?: string;
   isRequired: boolean;
   status?: string;
+};
+
+export type ProductQuestionBankScope = {
+  id?: number;
+  productSkuId: number;
+  questionBankId: number;
+  questionBankName?: string;
+  subjectScopeType: "ALL" | "SELECTED";
+  subjectIds: number[];
+  chapterScopeType: "ALL" | "SELECTED";
+  chapterIds: number[];
+  status?: string;
+  remark?: string;
+};
+
+export type ProductQuestionBankOption = {
+  id: number;
+  bankName: string;
+  bankCode: string;
+  isDefault: boolean;
+  subjects: Array<{ id: number; name: string }>;
+  chapters: Array<{ id: number; subjectId: number; name: string }>;
 };
 
 export type CourseProductFeeComponent = {
@@ -238,6 +261,29 @@ export async function replaceCourseProductSkus(
   const response = await apiClient.put<ApiResponse<CourseProductItem>>(
     `/api/admin/course-products/${id}/skus`,
     { skuItems },
+  );
+  return response.data.data;
+}
+
+export async function fetchProductQuestionBankOptions(certificateId: number) {
+  const response = await apiClient.get<ApiResponse<ProductQuestionBankOption[]>>(
+    "/api/admin/course-products/question-bank-options",
+    { params: { certificateId } },
+  );
+  return response.data.data;
+}
+
+export async function fetchProductQuestionBankScopes(productId: number) {
+  const response = await apiClient.get<ApiResponse<ProductQuestionBankScope[]>>(
+    `/api/admin/course-products/${productId}/question-bank-scopes`,
+  );
+  return response.data.data;
+}
+
+export async function replaceProductQuestionBankScopes(productId: number, scopes: ProductQuestionBankScope[]) {
+  const response = await apiClient.put<ApiResponse<ProductQuestionBankScope[]>>(
+    `/api/admin/course-products/${productId}/question-bank-scopes`,
+    { scopes },
   );
   return response.data.data;
 }

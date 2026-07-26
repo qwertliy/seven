@@ -23,6 +23,7 @@ export type ProductSkuItem = {
   category: string;
   certificates: SkuCertificate[];
   deliveryTemplate: string;
+  questionScopeType?: "NORMAL" | "SPRINT" | "BOTH";
   activationRuleType?: string;
   activationRuleConfig: Record<string, unknown>;
   resourceRefs: Array<Record<string, unknown>>;
@@ -56,6 +57,7 @@ export type ProductSkuOption = {
   skuName: string;
   category: string;
   deliveryTemplate: string;
+  questionScopeType?: "NORMAL" | "SPRINT" | "BOTH";
   saleMode: string;
   basePrice?: string;
 };
@@ -65,6 +67,7 @@ export type ProductSkuPayload = {
   category: string;
   certificateIds: number[];
   deliveryTemplate: string;
+  questionScopeType?: "NORMAL" | "SPRINT" | "BOTH";
   activationRuleType?: string;
   activationRuleConfig?: Record<string, unknown>;
   resourceRefs?: Array<Record<string, unknown>>;
