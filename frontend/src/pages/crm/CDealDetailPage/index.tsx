@@ -170,7 +170,11 @@ function CDealDetailPage() {
     setLoading(true);
     try {
       const detail = await fetchCDealDetail(orderId);
-      setOrder({ ...detail.order, relatedSkuPurchaseItems: detail.relatedSkuPurchaseItems || [] });
+      setOrder({
+        ...detail.order,
+        relatedSkuPurchaseItems: detail.relatedSkuPurchaseItems || [],
+        questionEntitlementSnapshots: detail.questionEntitlementSnapshots || [],
+      });
       setFeeItems(detail.feeItems || detail.order.feeItems || []);
     } catch (error) {
       messageApi.error(error instanceof Error ? error.message : "加载成交详情失败");
@@ -526,6 +530,26 @@ function CDealDetailPage() {
                   ) : (
                     <EmptyBlock text="暂无 SKU 明细" />
                   )}
+                </DetailSection>
+                <DetailSection title="订单题库权益">
+                  {order?.questionEntitlementSnapshots?.length ? (
+                    <div className="c-deal-detail-table">
+                      <table>
+                        <thead><tr><th>题库</th><th>权限类型</th><th>科目数</th><th>章节数</th><th>有效期</th></tr></thead>
+                        <tbody>
+                          {order.questionEntitlementSnapshots.map((item) => (
+                            <tr key={item.id}>
+                              <td>{item.questionBankName || "-"}</td>
+                              <td>{item.questionScopeType === "SPRINT" ? "冲刺题" : item.questionScopeType === "BOTH" ? "普通题+冲刺题" : "普通题"}</td>
+                              <td>{item.subjectIds.length}</td>
+                              <td>{item.chapterIds.length}</td>
+                              <td>{dateTimeOrDash(item.validFrom)} 至 {dateTimeOrDash(item.validTo)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : <EmptyBlock text="支付成功后生成题库权益快照" />}
                 </DetailSection>
               </>
             )}

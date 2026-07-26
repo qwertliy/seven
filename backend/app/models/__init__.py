@@ -166,6 +166,7 @@ from app.models.product import (
     EducationCourseLesson,
     EducationCourseStudyRecord,
 )
+from app.models.order_question_entitlement import COrderQuestionEntitlementSnapshot
 from app.models.question_bank import (
     ExamPaper,
     ExamPaperQuestion,
@@ -236,6 +237,7 @@ __all__ = [
     "COrderProductChangeApplication",
     "COrderRefundApplication",
     "COrderSkuItem",
+    "COrderQuestionEntitlementSnapshot",
     "COrderStudentReplacementApplication",
     "CPaymentNotification",
     "CPaymentOrder",

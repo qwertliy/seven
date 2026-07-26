@@ -68,8 +68,10 @@ from app.models.business import (
     SystemSupplierProductPrice,
     HanlianAcademyStudentSyncRecord,
 )
+from app.models.order_question_entitlement import COrderQuestionEntitlementSnapshot
 from app.models.certificate import Certificate, WorkDirection, WorkLevel, WorkType
 from app.models.product import CourseProduct, CourseProductFeeComponent, CourseSku, CourseSkuCertificate
+from app.services.order_question_entitlements import serialize_question_entitlement_snapshot
 from app.services.ai_phone_openapi import AiPhoneOpenApiClient
 from app.services.course_products import (
     ensure_product_fee_snapshot,
@@ -9368,6 +9370,16 @@ def get_c_order_detail(db: Session, current_user: UnifiedUser, order_id: int) ->
     related_sku_purchase_items = serialize_related_sku_purchase_items(db, order.id)
     student_replacement = _c_order_student_replacement_detail(db, current_user, order)
     product_change_relation = _c_order_product_change_relation_detail(db, current_user, order)
+    question_entitlement_snapshots = [
+        serialize_question_entitlement_snapshot(item)
+        for item in db.query(COrderQuestionEntitlementSnapshot)
+        .filter(
+            COrderQuestionEntitlementSnapshot.order_id == order.id,
+            COrderQuestionEntitlementSnapshot.is_deleted.is_(False),
+        )
+        .order_by(COrderQuestionEntitlementSnapshot.id.asc())
+        .all()
+    ]
     owner_map = _get_user_profile_map(db, {order.owner_id} if order.owner_id else set())
     return {
         "order": serialize_c_order(
@@ -9386,6 +9398,7 @@ def get_c_order_detail(db: Session, current_user: UnifiedUser, order_id: int) ->
         "advancePaymentOrders": [_serialize_advance_payment_document(item) for item in advance_payment_orders],
         "studentReplacement": student_replacement,
         "productChangeRelation": product_change_relation,
+        "questionEntitlementSnapshots": question_entitlement_snapshots,
     }
 
 

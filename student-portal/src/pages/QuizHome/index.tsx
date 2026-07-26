@@ -73,6 +73,10 @@ function QuizHomePage() {
           <Text className="quiz-home-subtitle">
             {displayName} · {displayPhone} · {certificateName}
           </Text>
+          <View className="quiz-home-rights">
+            <Text className={`quiz-home-right ${payload?.rights.basicEnabled ? "active" : ""}`}>普通题 {payload?.rights.basicEnabled ? "已开放" : "未开放"}</Text>
+            <Text className={`quiz-home-right ${payload?.rights.sprintEnabled ? "active sprint" : ""}`}>冲刺题 {payload?.rights.sprintEnabled ? "已开放" : "未开放"}</Text>
+          </View>
 
           <View className="quiz-home-metrics">
             {summaryBadges.map((item) => (

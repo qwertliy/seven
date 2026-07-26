@@ -31,6 +31,7 @@ from app.models.product import (
 )
 from app.models.question_bank import PracticeAnswer, Question, QuestionBank, StudentWrongQuestion
 from app.models.question_bank import QuestionBankChapter, QuestionBankSubject
+from app.models.new_question_bank import NewChapter, NewQuestion, NewQuestionBank, NewQuestionBankChapter
 from app.schemas.booking import EducationBookingCreateRequest, EducationBookingHandleRequest
 from app.services.booking import (
     booking_free_cancel_before_hours,
@@ -59,6 +60,7 @@ from app.services.student_portal import (
     serialize_student,
 )
 from app.services.c_order_events import list_c_order_events
+from app.services.order_question_entitlements import list_student_question_entitlements
 
 
 ACTIVE_STATUSES = {"ACTIVE", "PUBLISHED", "ENABLED", "ON_SALE"}
@@ -550,50 +552,47 @@ def save_student_lesson_progress(
 
 
 def get_student_quiz_home(db: Session, student: Student, order_id: int | None = None) -> dict[str, Any]:
-    """Return first-stage quiz home data for the current student."""
+    """Return quiz home data using the selected order's immutable entitlement snapshots."""
     order = _selected_order(db, student, order_id)
-    skus = _enabled_skus(db, order.product_id if order else None)
-    bank_ids = _question_bank_resource_ids(skus)
-    banks_query = db.query(QuestionBank).filter(QuestionBank.is_deleted.is_(False), QuestionBank.status == "ACTIVE")
-    if bank_ids:
-        banks_query = banks_query.filter(QuestionBank.id.in_(bank_ids))
-    elif order and order.certificate_id:
-        banks_query = banks_query.filter(QuestionBank.certificate_id == order.certificate_id)
-    else:
-        banks_query = banks_query.filter(False)
-    banks = banks_query.order_by(QuestionBank.id.asc()).all()
+    entitlements = list_student_question_entitlements(db, student, order.id if order else None)
+    bank_ids = list(dict.fromkeys(item.question_bank_id for item in entitlements))
+    banks = (
+        db.query(NewQuestionBank)
+        .filter(NewQuestionBank.id.in_(bank_ids), NewQuestionBank.is_deleted.is_(False), NewQuestionBank.status == "ACTIVE")
+        .order_by(NewQuestionBank.id.asc())
+        .all()
+        if bank_ids
+        else []
+    )
     bank = banks[0] if banks else None
     bank_chapters: list[dict[str, Any]] = []
-    question_counts: dict[int, int] = {}
+    chapter_access: dict[tuple[int, int], set[str]] = {}
+    for entitlement in entitlements:
+        for chapter_id in entitlement.chapter_ids or []:
+            chapter_access.setdefault((entitlement.question_bank_id, int(chapter_id)), set()).add(entitlement.question_scope_type)
     answered_counts: dict[int, int] = {}
     wrong_counts: dict[int, int] = {}
     if bank:
         chapter_rows = (
-            db.query(QuestionBankChapter)
-            .join(QuestionBankSubject, QuestionBankSubject.id == QuestionBankChapter.subject_id)
+            db.query(NewQuestionBankChapter.bank_id, NewChapter)
+            .join(NewChapter, NewQuestionBankChapter.chapter_id == NewChapter.id)
             .filter(
-                QuestionBankChapter.bank_id == bank.id,
-                QuestionBankChapter.is_deleted.is_(False),
-                QuestionBankChapter.status == "ACTIVE",
-                QuestionBankSubject.is_deleted.is_(False),
-                QuestionBankSubject.status == "ACTIVE",
+                NewQuestionBankChapter.bank_id == bank.id,
+                NewChapter.is_deleted.is_(False),
+                NewChapter.status == "ACTIVE",
             )
-            .order_by(QuestionBankChapter.sort.asc(), QuestionBankChapter.id.asc())
+            .order_by(NewChapter.sort.asc(), NewChapter.id.asc())
             .all()
         )
-        question_counts = {
-            int(chapter_id): int(count or 0)
-            for chapter_id, count in (
-                db.query(Question.chapter_id, func.count(Question.id))
-                .filter(
-                    Question.bank_id == bank.id,
-                    Question.is_deleted.is_(False),
-                    Question.status == "ACTIVE",
-                )
-                .group_by(Question.chapter_id)
-                .all()
-            )
-        }
+        question_counts: dict[int, int] = {}
+        for chapter_id, is_sprint, count in db.query(NewQuestion.chapter_id, NewQuestion.is_sprint, func.count(NewQuestion.id)).filter(
+            NewQuestion.chapter_id.in_([chapter.id for _, chapter in chapter_rows]),
+            NewQuestion.is_deleted.is_(False),
+            NewQuestion.status == "ACTIVE",
+        ).group_by(NewQuestion.chapter_id, NewQuestion.is_sprint).all():
+            access_types = chapter_access.get((bank.id, int(chapter_id)), set())
+            if "BOTH" in access_types or (bool(is_sprint) and "SPRINT" in access_types) or (not bool(is_sprint) and "NORMAL" in access_types):
+                question_counts[int(chapter_id)] = question_counts.get(int(chapter_id), 0) + int(count or 0)
         answered_counts = {
             int(chapter_id): int(count or 0)
             for chapter_id, count in (
@@ -621,7 +620,7 @@ def get_student_quiz_home(db: Session, student: Student, order_id: int | None = 
                 .all()
             )
         }
-        for chapter in chapter_rows:
+        for _, chapter in chapter_rows:
             chapter_question_count = int(question_counts.get(chapter.id, 0))
             chapter_answered_count = int(answered_counts.get(chapter.id, 0))
             chapter_wrong_count = int(wrong_counts.get(chapter.id, 0))
@@ -636,10 +635,11 @@ def get_student_quiz_home(db: Session, student: Student, order_id: int | None = 
                     "progressPercent": progress_percent,
                     "summary": f"已刷 {chapter_answered_count} 题 · {chapter_wrong_count} 个错题" if chapter_question_count else "暂无题目",
                     "enabled": bool(chapter_question_count),
+                    "accessStatus": "OPEN" if chapter_question_count else "LOCKED",
                 }
             )
     question_count = (
-        int(db.query(func.count(Question.id)).filter(Question.bank_id == bank.id, Question.is_deleted.is_(False), Question.status == "ACTIVE").scalar() or 0)
+        sum(item["questionCount"] for item in bank_chapters)
         if bank
         else 0
     )
@@ -661,7 +661,8 @@ def get_student_quiz_home(db: Session, student: Student, order_id: int | None = 
         or 0
     )
     accuracy = round((correct_count / answered_count) * 100) if answered_count else 0
-    has_quiz_sku = any(item.category == QUESTION_BANK_CATEGORY for item in skus)
+    basic_enabled = any(item.question_scope_type in {"NORMAL", "BOTH"} for item in entitlements)
+    sprint_enabled = any(item.question_scope_type in {"SPRINT", "BOTH"} for item in entitlements)
     return {
         "student": serialize_student(student),
         "displayName": _student_display_name(student),
@@ -675,11 +676,11 @@ def get_student_quiz_home(db: Session, student: Student, order_id: int | None = 
         if bank
         else None,
         "rights": {
-            "hasQuizRight": bool(bank),
-            "basicEnabled": bool(bank),
-            "sprintEnabled": False,
+            "hasQuizRight": bool(entitlements),
+            "basicEnabled": basic_enabled,
+            "sprintEnabled": sprint_enabled,
             "sprintOpenAt": None,
-            "emptyReason": None if bank else ("当前服务暂未配置题库资源，请联系教务" if has_quiz_sku else "当前服务暂未开通题库权益"),
+            "emptyReason": None if entitlements else "当前订单暂未生成题库权益，请联系教务",
         },
         "todayPractice": {
             "title": "今日练习建议",
@@ -687,7 +688,7 @@ def get_student_quiz_home(db: Session, student: Student, order_id: int | None = 
             "enabled": False,
         },
         "entries": [
-            {"code": "CHAPTER", "title": "章节练习", "desc": "按章节刷题", "enabled": False, "message": "章节练习暂未开放"},
+            {"code": "CHAPTER", "title": "章节练习", "desc": "按章节刷题", "enabled": bool(bank_chapters), "message": "章节练习暂未开放" if not bank_chapters else "请选择章节开始练习"},
             {"code": "WRONG", "title": "错题本", "desc": f"{wrong_todo_count} 道待重练", "enabled": False, "message": "错题本二阶段开放"},
             {"code": "FAVORITE", "title": "收藏题", "desc": "收藏表待补齐", "enabled": False, "message": "收藏题二阶段开放"},
         ],

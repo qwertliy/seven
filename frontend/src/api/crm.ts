@@ -473,6 +473,7 @@ export type COrderItem = {
   productDetail?: CDealProductDetail;
   feeItems?: COrderFeeItem[];
   skuItems?: COrderSkuItem[];
+  questionEntitlementSnapshots?: COrderQuestionEntitlementSnapshot[];
   relatedSkuPurchaseItems?: COrderSkuItem[];
   amount: number;
   paidAmount: number;
@@ -549,6 +550,30 @@ export type COrderSkuItem = {
   purchaseOrderStatus?: string;
   purchasePaymentStatus?: string;
   purchaseCreatedAt?: string;
+};
+
+export type COrderQuestionEntitlementSnapshot = {
+  id: number;
+  orderId: number;
+  productId: number;
+  productSkuId: number;
+  skuId: number;
+  skuCode?: string;
+  skuName?: string;
+  questionScopeType?: "NORMAL" | "SPRINT" | "BOTH";
+  certificateId?: number;
+  certificateName?: string;
+  questionBankId?: number;
+  questionBankCode?: string;
+  questionBankName?: string;
+  subjectScopeType?: "ALL" | "SELECTED";
+  subjectIds: number[];
+  chapterScopeType?: "ALL" | "SELECTED";
+  chapterIds: number[];
+  validFrom?: string | null;
+  validTo?: string | null;
+  entitlementStatus?: string;
+  snapshot?: Record<string, unknown>;
 };
 
 export type CDealProductSkuItem = {
@@ -3360,6 +3385,7 @@ export async function fetchCDealDetail(id: number) {
     advancePaymentOrders?: AppraisalFeeAdvancePaymentItem[];
     studentReplacement?: COrderStudentReplacementSummary | null;
     productChangeRelation?: COrderProductChangeRelationSummary | null;
+    questionEntitlementSnapshots?: COrderQuestionEntitlementSnapshot[];
   }>>(`/api/admin/crm/c-deals/${id}`);
   return response.data.data;
 }

@@ -1084,6 +1084,9 @@ def finalize_paid_order(
     student = None
     if order.payment_status == "PAID":
         student = ensure_c_order_effective_side_effects(db, order, current_user, source=source or "PAYMENT_PAID")
+        from app.services.order_question_entitlements import create_order_question_entitlement_snapshots
+
+        create_order_question_entitlement_snapshots(db, order, current_user)
     if payment_order is not None:
         payment_order.status = "PAID"
         payment_order.paid_at = paid_at

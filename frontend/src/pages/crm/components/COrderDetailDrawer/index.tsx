@@ -16,6 +16,7 @@ import {
   type COrderItem,
   type COrderProductChangeRelationSummary,
   type COrderProductChangeApplication,
+  type COrderQuestionEntitlementSnapshot,
   type COrderSkuItem,
   type COrderStudentReplacementSummary,
   type FinanceFundLedgerItem,
@@ -95,10 +96,12 @@ function canLinkTailPaymentOrder(order?: COrderItem | null) {
 function orderWithRelatedSkuPurchases(response: {
   order: COrderItem;
   relatedSkuPurchaseItems?: COrderSkuItem[];
+  questionEntitlementSnapshots?: COrderQuestionEntitlementSnapshot[];
 }) {
   return {
     ...response.order,
     relatedSkuPurchaseItems: response.relatedSkuPurchaseItems || response.order.relatedSkuPurchaseItems || [],
+    questionEntitlementSnapshots: response.questionEntitlementSnapshots || [],
   };
 }
 
@@ -160,6 +163,7 @@ function COrderDetailDrawer({
   const product = detailOrder?.productDetail;
   const orderSkuItems = detailOrder?.skuItems ?? [];
   const relatedSkuPurchaseItems = (detailOrder?.relatedSkuPurchaseItems ?? []).filter(isVisibleRelatedSkuPurchase);
+  const questionEntitlementSnapshots = detailOrder?.questionEntitlementSnapshots ?? [];
   const skuDetailCount = detailOrder?.sourceType === "SKU_SINGLE_PURCHASE"
     ? orderSkuItems.length
     : (product?.skuItems?.length ?? 0) + relatedSkuPurchaseItems.length;
@@ -592,6 +596,37 @@ function COrderDetailDrawer({
             <Descriptions.Item label="归属公司">{textOrDash(detailOrder?.companyName)}</Descriptions.Item>
             <Descriptions.Item label="备注" span={2}>{textOrDash(detailOrder?.remark)}</Descriptions.Item>
           </Descriptions>
+        </section>
+
+        <section className="rounded-[8px] border border-slate-100 bg-white p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="text-sm font-semibold text-slate-900">订单题库权益</div>
+            <span className="text-xs text-slate-400">{questionEntitlementSnapshots.length} 项</span>
+          </div>
+          {questionEntitlementSnapshots.length ? (
+            <div className="space-y-3">
+              {questionEntitlementSnapshots.map((item) => (
+                <div key={item.id} className="rounded-[8px] border border-blue-100 bg-blue-50/40 px-3 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-slate-900">{item.questionBankName || "-"}</div>
+                      <div className="text-xs text-slate-500">{item.skuName || "题库权限"} · {item.questionBankCode || "-"}</div>
+                    </div>
+                    <Tag color={item.questionScopeType === "SPRINT" ? "orange" : "blue"}>
+                      {item.questionScopeType === "SPRINT" ? "冲刺题" : item.questionScopeType === "BOTH" ? "普通题+冲刺题" : "普通题"}
+                    </Tag>
+                  </div>
+                  <div className="mt-2 grid grid-cols-1 gap-2 text-xs text-slate-500 md:grid-cols-3">
+                    <span>科目：已固化 {item.subjectIds.length} 个</span>
+                    <span>章节：已固化 {item.chapterIds.length} 个</span>
+                    <span>有效期：{dateTimeOrDash(item.validFrom)} 至 {dateTimeOrDash(item.validTo)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <Empty description="支付成功后生成题库权益快照" />
+          )}
         </section>
 
         {detailOrder?.orderEffectStatus === "INVALID" && detailOrder?.orderEffectReason === "STUDENT_REPLACED" && studentReplacement ? (

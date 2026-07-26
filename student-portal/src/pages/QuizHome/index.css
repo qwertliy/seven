@@ -44,6 +44,31 @@
   line-height: 1.5;
 }
 
+.quiz-home-rights {
+  display: flex;
+  margin-top: 10px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.quiz-home-right {
+  padding: 4px 9px;
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.12);
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.quiz-home-right.active {
+  color: #ffffff;
+  background: rgba(37, 184, 111, 0.78);
+}
+
+.quiz-home-right.active.sprint {
+  background: rgba(255, 157, 46, 0.9);
+}
+
 .quiz-home-metrics {
   display: flex;
   margin-top: 18px;

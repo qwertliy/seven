@@ -24,6 +24,7 @@ export type StudentQuizHome = {
     progressPercent: number;
     summary: string;
     enabled: boolean;
+    accessStatus?: "OPEN" | "TRY" | "LOCKED";
   }>;
   stats: {
     questionCount: number;
