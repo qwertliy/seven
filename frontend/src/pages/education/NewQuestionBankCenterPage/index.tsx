@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Drawer, Empty, Form, Input, InputNumber, Modal, Select, Space, Switch, Tag, message } from "antd";
 import { Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
@@ -60,7 +60,7 @@ function QuestionOptionFields() {
 }
 
 /** Configure a question bank's scope plus its trial and sprint rules. */
-function BankScopeModal({ bank, open, onClose, onSaved }: { bank: Entity | null; open: boolean; onClose: () => void; onSaved: () => void }) {
+function BankScopeModal({ bank, open, onClose, onSaved }: { bank: Entity | null; open: boolean; onClose: () => void; onSaved?: () => void }) {
   const [form] = Form.useForm();
   const [subjects, setSubjects] = useState<Entity[]>([]);
   const [chapters, setChapters] = useState<Entity[]>([]);
@@ -168,7 +168,8 @@ function BankScopeModal({ bank, open, onClose, onSaved }: { bank: Entity | null;
         await newQuestionBankApi.update("rules", rules.sprintRuleId, { bankId: bank.id, ruleType: "SPRINT", ruleName: "冲刺规则", status: "DISABLED", scopeConfig: { questionIds: rules.sprintQuestionIds || [] } });
       }
       message.success("题库配置已保存");
-      onSaved();
+      onSaved?.();
+      onClose();
     } catch (error) {
       if (error && typeof error === "object" && "errorFields" in error) return;
       message.error(error instanceof Error ? error.message : "题库配置保存失败");
@@ -295,14 +296,38 @@ function getColumns(mode: Exclude<PageMode, "subjects">, onStatusChange?: (recor
 /** Render a standard new question bank center list page. */
 function GenericCenterPage({ mode }: { mode: Exclude<PageMode, "subjects"> }) {
   const config = CONFIGS[mode]; const [form] = Form.useForm(); const [searchForm] = Form.useForm(); const [items, setItems] = useState<Entity[]>([]); const [total, setTotal] = useState(0); const [page, setPage] = useState(1); const [loading, setLoading] = useState(false); const [editor, setEditor] = useState<Entity | null>(null); const [open, setOpen] = useState(false); const [certificates, setCertificates] = useState<CertificateOptionItem[]>([]);
+  const [checkingDefaultBank, setCheckingDefaultBank] = useState(false);
+  const defaultBankCheckRef = useRef(0);
   const [scopeBank, setScopeBank] = useState<Entity | null>(null);
   const [questionBank, setQuestionBank] = useState<Entity | null>(null);
   const load = useCallback(async (nextPage = page) => { setLoading(true); try { const data = await newQuestionBankApi.list<Entity>(config.resource, { ...searchForm.getFieldsValue(), page: nextPage, pageSize: 10 }); setItems(data.items); setTotal(data.total); setPage(nextPage); } catch (error) { message.error(error instanceof Error ? error.message : "加载失败"); } finally { setLoading(false); } }, [config.resource, page, searchForm]);
   useEffect(() => { void load(1); }, [load]);
   useEffect(() => { if (mode === "banks") void fetchCertificateOptions().then(setCertificates).catch(() => message.error("加载证书失败")); }, [mode]);
+  const handleCertificateChange = useCallback(async (certificateId: number) => {
+    if (mode !== "banks") return;
+    const certificate = certificates.find((item) => item.id === certificateId);
+    if (!certificate) return;
+    form.setFieldsValue({ bankName: `${certificate.certificateName}题库`, bankType: "MIXED", isDefault: false });
+    const requestId = defaultBankCheckRef.current + 1;
+    defaultBankCheckRef.current = requestId;
+    setCheckingDefaultBank(true);
+    try {
+      const data = await newQuestionBankApi.list<Entity>("banks", { certificateId, page: 1, pageSize: 100 });
+      if (defaultBankCheckRef.current !== requestId) return;
+      const hasDefaultBank = data.items.some((item) => item.id !== editor?.id && Boolean(item.isDefault));
+      form.setFieldValue("isDefault", !hasDefaultBank);
+    } catch (error) {
+      if (defaultBankCheckRef.current === requestId) {
+        form.setFieldValue("isDefault", false);
+        message.error(error instanceof Error ? error.message : "检查默认题库失败，请手动确认");
+      }
+    } finally {
+      if (defaultBankCheckRef.current === requestId) setCheckingDefaultBank(false);
+    }
+  }, [certificates, editor?.id, form, mode]);
   const openEditor = useCallback(async (record: Entity) => {
     try {
-      const detail = mode === "questions" ? await newQuestionBankApi.getQuestion(record.id) : record;
+      const detail = mode === "questions" ? await newQuestionBankApi.getQuestion(record.id) : mode === "banks" ? await newQuestionBankApi.getBank(record.id) : record;
       setEditor(detail);
       form.setFieldsValue({ ...detail, ...(detail.scopeConfig as Record<string, unknown> || {}) });
       setOpen(true);
@@ -312,7 +337,7 @@ function GenericCenterPage({ mode }: { mode: Exclude<PageMode, "subjects"> }) {
   }, [form, mode]);
   const updateStatus = useCallback(async (record: Entity, checked: boolean) => {
     try {
-      const detail = mode === "questions" ? await newQuestionBankApi.getQuestion(record.id) : record;
+      const detail = mode === "questions" ? await newQuestionBankApi.getQuestion(record.id) : mode === "banks" ? await newQuestionBankApi.getBank(record.id) : record;
       await newQuestionBankApi.update(config.resource, record.id, { ...detail, status: checked ? "ACTIVE" : "DISABLED" });
       message.success(checked ? "已启用" : "已停用");
       await load(page);
@@ -321,9 +346,32 @@ function GenericCenterPage({ mode }: { mode: Exclude<PageMode, "subjects"> }) {
     }
   }, [config.resource, load, mode, page]);
   const columns = useMemo(() => [...getColumns(mode, (record, checked) => { void updateStatus(record, checked); }), { title: "操作", key: "actions", width: mode === "banks" ? 300 : 150, render: (_: unknown, record: Entity) => <div className="prototype-table-actions">{mode === "banks" ? <><Button size="small" color="default" variant="filled" onClick={(event) => { event.stopPropagation(); setQuestionBank(record); }}>题目详情</Button><Button size="small" color="default" variant="filled" onClick={(event) => { event.stopPropagation(); setScopeBank(record); }}>配置</Button></> : null}<ActionButtons onEdit={() => void openEditor(record)} onDelete={() => Modal.confirm({ title: "确认删除", content: "删除后不可恢复，确认继续吗？", okButtonProps: { danger: true }, onOk: async () => { await newQuestionBankApi.remove(config.resource, record.id); message.success("已删除"); void load(1); } })} /></div> }], [load, mode, openEditor, updateStatus]);
-  const save = async () => { const values = await form.validateFields(); if (mode === "questions") { values.options = (values.options || []).map((option: Record<string, unknown>, index: number) => ({ optionKey: String(option.optionKey || String.fromCharCode(65 + index)), optionContent: String(option.optionContent || ""), isCorrect: Boolean(option.isCorrect), sort: Number(option.sort ?? index) })); } if (mode === "rules") { values.scopeConfig = ["TRIAL", "SPRINT"].includes(values.ruleType) ? { chapterIds: values.chapterIds || [], questionIds: values.ruleType === "TRIAL" ? values.questionIds || [] : [] } : {}; delete values.chapterIds; delete values.questionIds; } values.status ??= "ACTIVE"; await (editor ? newQuestionBankApi.update(config.resource, editor.id, values) : newQuestionBankApi.create(config.resource, values)); message.success(editor ? "已保存" : "已新增"); setOpen(false); void load(editor ? page : 1); };
+  const save = async () => {
+    try {
+      const values = await form.validateFields();
+      if (mode === "questions") {
+        values.options = (values.options || []).map((option: Record<string, unknown>, index: number) => ({ optionKey: String(option.optionKey || String.fromCharCode(65 + index)), optionContent: String(option.optionContent || ""), isCorrect: Boolean(option.isCorrect), sort: Number(option.sort ?? index) }));
+      }
+      if (mode === "rules") {
+        values.scopeConfig = ["TRIAL", "SPRINT"].includes(values.ruleType) ? { chapterIds: values.chapterIds || [], questionIds: values.ruleType === "TRIAL" ? values.questionIds || [] : [] } : {};
+        delete values.chapterIds;
+        delete values.questionIds;
+      }
+      values.status ??= "ACTIVE";
+      const payload = mode === "banks" && editor
+        ? { ...values, subjectIds: editor.subjectIds ?? [], chapterIds: editor.chapterIds ?? [] }
+        : values;
+      await (editor ? newQuestionBankApi.update(config.resource, editor.id, payload) : newQuestionBankApi.create(config.resource, payload));
+      message.success(editor ? "已保存" : "已新增");
+      setOpen(false);
+      void load(editor ? page : 1);
+    } catch (error) {
+      if (error && typeof error === "object" && "errorFields" in error) return;
+      message.error(error instanceof Error ? error.message : "保存失败");
+    }
+  };
   const createLabel = mode === "banks" ? "创建题库" : mode === "questions" ? "创建题目" : "新增";
-  return <div className="prototype-page-shell"><PageHeader title={config.title} /><div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-3"><div className="rounded-[8px] border border-slate-200 bg-white px-4 py-4 shadow-sm"><div className="text-2xl font-semibold text-slate-900">{total}</div><div className="mt-1 text-sm text-slate-500">{config.title}总数</div></div></div><div className="mb-4 flex gap-2 rounded-[8px] bg-white p-3"><Button type="primary" icon={<Plus size={16} />} onClick={() => { setEditor(null); form.resetFields(); form.setFieldsValue({ status: "ACTIVE", bankType: "BASIC", questionType: mode === "questions" ? "SINGLE" : undefined, sort: 0, isDefault: false, options: mode === "questions" ? [{ optionKey: "A", sort: 0, isCorrect: false }, { optionKey: "B", sort: 1, isCorrect: false }] : undefined }); setOpen(true); }}>{createLabel}</Button><Button icon={<RefreshCw size={16} />} onClick={() => void load()}>刷新</Button></div><div className="prototype-filter-card"><Form form={searchForm} layout="inline" onFinish={() => void load(1)}><Form.Item name="keyword"><Input allowClear placeholder="请输入关键词" onPressEnter={() => void load(1)} /></Form.Item>{mode === "banks" && <Form.Item name="status"><Select allowClear placeholder="全部状态" options={STATUS_OPTIONS} className="w-32" /></Form.Item>}<Space><Button htmlType="submit" type="primary" icon={<Search size={16} />}>查询</Button><Button onClick={() => { searchForm.resetFields(); void load(1); }}>重置</Button></Space></Form></div><div className="mb-4 flex items-center justify-between rounded-[8px] bg-white px-4 py-3"><span className="text-sm text-slate-500">创建时间</span><span className="text-sm text-slate-400">全部</span></div><DataTable<Entity> rowKey="id" loading={loading} columns={columns} dataSource={items} pagination={{ current: page, pageSize: 10, total, showSizeChanger: false, onChange: (next) => void load(next) }} /><Modal destroyOnHidden open={open} title={`${editor ? "编辑" : "新增"}${config.title.replace("列表", "")}`} onCancel={() => setOpen(false)} onOk={() => void save()} width={mode === "rules" ? 980 : 640}><Form form={form} layout="vertical">{mode === "questions" ? <QuestionDimensionFields form={form} /> : null}{mode === "rules" ? <div className="grid grid-cols-1 gap-3 md:grid-cols-2"><Form.Item name="bankId" label="题库" rules={[{ required: true, message: "请选择题库" }]}><RuleBankSelector /></Form.Item><Form.Item name="ruleType" label="规则类型" rules={[{ required: true, message: "请选择规则类型" }]}><Select options={CONFIGS.rules.fields[0].options} /></Form.Item></div> : null}{mode === "banks" ? <><Form.Item name="certificateId" label="适用证书" rules={[{ required: true, message: "请选择适用证书" }]}><Select showSearch optionFilterProp="label" options={certificates.map((item) => ({ value: item.id, label: item.certificateName }))} placeholder="请选择题库归属证书" /></Form.Item><Form.Item name="isDefault" label="默认题库" valuePropName="checked"><Switch checkedChildren="是" unCheckedChildren="否" /></Form.Item></> : null}{config.fields.filter((field) => mode !== "rules" || field.name !== "ruleType").map((field) => <Form.Item key={field.name} name={field.name} label={field.label} rules={field.required ? [{ required: true, message: `请填写${field.label}` }] : undefined}>{field.type === "select" ? <Select options={field.options} /> : field.type === "number" ? <InputNumber className="w-full" /> : field.type === "textarea" ? <Input.TextArea rows={field.name === "title" ? 5 : 3} /> : <Input />}</Form.Item>)}{mode === "rules" ? <TrialScopeFields form={form} /> : null}{mode === "questions" ? <QuestionOptionFields /> : null}<Form.Item name="status" label="状态"><Select options={STATUS_OPTIONS} /></Form.Item></Form></Modal><BankScopeModal bank={scopeBank} open={Boolean(scopeBank)} onClose={() => setScopeBank(null)} onSaved={() => { setScopeBank(null); void load(); }} /><BankQuestionDrawer bank={questionBank} open={Boolean(questionBank)} onClose={() => setQuestionBank(null)} /></div>;
+  return <div className="prototype-page-shell"><PageHeader title={config.title} /><div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-3"><div className="rounded-[8px] border border-slate-200 bg-white px-4 py-4 shadow-sm"><div className="text-2xl font-semibold text-slate-900">{total}</div><div className="mt-1 text-sm text-slate-500">{config.title}总数</div></div></div><div className="mb-4 flex gap-2 rounded-[8px] bg-white p-3"><Button type="primary" icon={<Plus size={16} />} onClick={() => { setEditor(null); form.resetFields(); form.setFieldsValue({ status: "ACTIVE", bankType: mode === "banks" ? "MIXED" : undefined, questionType: mode === "questions" ? "SINGLE" : undefined, sort: 0, isDefault: false, options: mode === "questions" ? [{ optionKey: "A", sort: 0, isCorrect: false }, { optionKey: "B", sort: 1, isCorrect: false }] : undefined }); setOpen(true); }}>{createLabel}</Button><Button icon={<RefreshCw size={16} />} onClick={() => void load()}>刷新</Button></div><div className="prototype-filter-card"><Form form={searchForm} layout="inline" onFinish={() => void load(1)}><Form.Item name="keyword"><Input allowClear placeholder="请输入关键词" onPressEnter={() => void load(1)} /></Form.Item>{mode === "banks" && <Form.Item name="status"><Select allowClear placeholder="全部状态" options={STATUS_OPTIONS} className="w-32" /></Form.Item>}<Space><Button htmlType="submit" type="primary" icon={<Search size={16} />}>查询</Button><Button onClick={() => { searchForm.resetFields(); void load(1); }}>重置</Button></Space></Form></div><div className="mb-4 flex items-center justify-between rounded-[8px] bg-white px-4 py-3"><span className="text-sm text-slate-500">创建时间</span><span className="text-sm text-slate-400">全部</span></div><DataTable<Entity> rowKey="id" loading={loading} columns={columns} dataSource={items} pagination={{ current: page, pageSize: 10, total, showSizeChanger: false, onChange: (next) => void load(next) }} /><Modal destroyOnHidden open={open} title={`${editor ? "编辑" : "新增"}${config.title.replace("列表", "")}`} onCancel={() => setOpen(false)} onOk={() => void save()} width={mode === "rules" ? 980 : 640}><Form form={form} layout="vertical">{mode === "questions" ? <QuestionDimensionFields form={form} /> : null}{mode === "rules" ? <div className="grid grid-cols-1 gap-3 md:grid-cols-2"><Form.Item name="bankId" label="题库" rules={[{ required: true, message: "请选择题库" }]}><RuleBankSelector /></Form.Item><Form.Item name="ruleType" label="规则类型" rules={[{ required: true, message: "请选择规则类型" }]}><Select options={CONFIGS.rules.fields[0].options} /></Form.Item></div> : null}{mode === "banks" ? <><Form.Item name="certificateId" label="适用证书" rules={[{ required: true, message: "请选择适用证书" }]}><Select showSearch optionFilterProp="label" options={certificates.map((item) => ({ value: item.id, label: item.certificateName }))} placeholder="请选择题库归属证书" onChange={(value: number) => void handleCertificateChange(value)} /></Form.Item><Form.Item name="isDefault" label="默认题库" valuePropName="checked"><Switch loading={checkingDefaultBank} checkedChildren="是" unCheckedChildren="否" /></Form.Item></> : null}{config.fields.filter((field) => mode !== "rules" || field.name !== "ruleType").map((field) => <Form.Item key={field.name} name={field.name} label={field.label} rules={field.required ? [{ required: true, message: `请填写${field.label}` }] : undefined}>{field.type === "select" ? <Select options={field.options} /> : field.type === "number" ? <InputNumber className="w-full" /> : field.type === "textarea" ? <Input.TextArea rows={field.name === "title" ? 5 : 3} /> : field.name === "bankName" && mode === "banks" ? <Input placeholder="选择适用证书后自动生成" /> : <Input />}</Form.Item>)}{mode === "rules" ? <TrialScopeFields form={form} /> : null}{mode === "questions" ? <QuestionOptionFields /> : null}<Form.Item name="status" label="状态"><Select options={STATUS_OPTIONS} /></Form.Item></Form></Modal><BankScopeModal bank={scopeBank} open={Boolean(scopeBank)} onClose={() => { setScopeBank(null); void load(); }} /><BankQuestionDrawer bank={questionBank} open={Boolean(questionBank)} onClose={() => setQuestionBank(null)} /></div>;
 }
 
 /** Select the page layout for each new question bank center menu. */

@@ -182,6 +182,14 @@ def save_bank(db: Session, payload: NewBankSaveRequest, operator_id: int, bank_i
     ).first()
     if certificate is None:
         raise _error("NEW-QUESTION-BANK-CERTIFICATE-002", "适用证书不存在或已停用")
+    bank_name = payload.bank_name.strip()
+    duplicate = db.query(NewQuestionBank.id).filter(
+        NewQuestionBank.bank_name == bank_name,
+        NewQuestionBank.is_deleted.is_(False),
+        NewQuestionBank.id != (bank_id or 0),
+    ).first()
+    if duplicate:
+        raise _error("NEW-QUESTION-BANK-NAME-001", "题库名称已存在，不能重复创建")
     if bank_id is None:
         item = NewQuestionBank(
             id=_reserve_id(db, "new_question_banks_id_seq"),
@@ -193,7 +201,7 @@ def save_bank(db: Session, payload: NewBankSaveRequest, operator_id: int, bank_i
     else:
         item = _one(db, NewQuestionBank, bank_id, "题库")
         action = "修改"
-    item.bank_name, item.certificate_id, item.is_default, item.bank_type, item.status, item.remark, item.updated_by = payload.bank_name.strip(), payload.certificate_id, payload.is_default, payload.bank_type, payload.status, payload.remark, operator_id
+    item.bank_name, item.certificate_id, item.is_default, item.bank_type, item.status, item.remark, item.updated_by = bank_name, payload.certificate_id, payload.is_default, payload.bank_type, payload.status, payload.remark, operator_id
     if payload.is_default:
         db.query(NewQuestionBank).filter(
             NewQuestionBank.certificate_id == payload.certificate_id,
