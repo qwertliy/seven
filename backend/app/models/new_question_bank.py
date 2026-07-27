@@ -29,10 +29,15 @@ class NewSubject(AuditMixin, Base):
     """Store new-system subject master data."""
 
     __tablename__ = "new_subjects"
-    __table_args__ = (UniqueConstraint("subject_code", name="uq_new_subjects_subject_code"), {"comment": "新题库科目表"})
+    __table_args__ = (
+        UniqueConstraint("subject_code", name="uq_new_subjects_subject_code"),
+        UniqueConstraint("certificate_id", "subject_name", name="uq_new_subjects_certificate_name"),
+        {"comment": "新题库科目表"},
+    )
 
     subject_code: Mapped[str] = mapped_column(String(64), nullable=False, comment="科目编码")
     subject_name: Mapped[str] = mapped_column(String(128), nullable=False, comment="科目名称")
+    certificate_id: Mapped[int | None] = mapped_column(ForeignKey("certificates.id"), index=True, comment="适用证书ID")
     sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0, comment="排序")
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="ACTIVE", index=True, comment="状态")
     remark: Mapped[str | None] = mapped_column(Text, comment="备注")

@@ -18,6 +18,7 @@ class NewBankSaveRequest(BaseModel):
 class NewSubjectSaveRequest(BaseModel):
     """Create or update one subject."""
     subject_name: str = Field(alias="subjectName", min_length=1, max_length=128)
+    certificate_id: int | None = Field(default=None, alias="certificateId")
     sort: int = Field(default=0, ge=0)
     status: str = Field(default="ACTIVE", max_length=32)
     remark: str | None = None

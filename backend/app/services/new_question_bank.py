@@ -65,6 +65,7 @@ def _reserve_id(db: Session, sequence_name: str) -> int:
 def _bank_snapshot(item: NewQuestionBank, counts: dict | None = None, scope: dict | None = None) -> dict:
     """Serialize one question bank."""
     return {"id": item.id, "bankCode": item.bank_code, "bankName": item.bank_name, "certificateId": item.certificate_id,
+            "certificateName": (counts or {}).get("certificateName"),
             "isDefault": item.is_default, "bankType": item.bank_type,
             "status": item.status, "remark": item.remark, "subjectCount": (counts or {}).get("subjects", 0),
             "chapterCount": (counts or {}).get("chapters", 0), "questionCount": (counts or {}).get("questions", 0),
@@ -75,7 +76,8 @@ def _bank_snapshot(item: NewQuestionBank, counts: dict | None = None, scope: dic
 
 def _subject_snapshot(item: NewSubject, counts: dict | None = None) -> dict:
     """Serialize one subject."""
-    return {"id": item.id, "subjectCode": item.subject_code, "subjectName": item.subject_name, "sort": item.sort,
+    return {"id": item.id, "subjectCode": item.subject_code, "subjectName": item.subject_name, "certificateId": item.certificate_id,
+            "certificateName": (counts or {}).get("certificateName"), "sort": item.sort,
             "status": item.status, "remark": item.remark, "chapterCount": (counts or {}).get("chapterCount", 0),
             "questionCount": (counts or {}).get("questionCount", 0), "createdAt": item.created_at.isoformat() if item.created_at else None,
             "updatedAt": item.updated_at.isoformat() if item.updated_at else None}
@@ -116,11 +118,15 @@ def _rule_snapshot(item: NewQuestionBankRule, bank_name: str | None = None) -> d
 def _replace_scope(db: Session, bank_id: int, subject_ids: list[int], chapter_ids: list[int], operator_id: int) -> None:
     """Replace the selected subjects and chapters for one question bank."""
     subject_ids, chapter_ids = list(set(subject_ids)), list(set(chapter_ids))
-    if subject_ids and db.query(NewSubject).filter(NewSubject.id.in_(subject_ids), NewSubject.is_deleted.is_(False)).count() != len(subject_ids):
+    bank = _one(db, NewQuestionBank, bank_id, "题库")
+    if subject_ids and db.query(NewSubject).filter(NewSubject.id.in_(subject_ids), NewSubject.is_deleted.is_(False), NewSubject.certificate_id == bank.certificate_id).count() != len(subject_ids):
         raise _error("NEW-QUESTION-BANK-SUBJECT-001", "存在无效科目")
     chapters = db.query(NewChapter).filter(NewChapter.id.in_(chapter_ids), NewChapter.is_deleted.is_(False)).all() if chapter_ids else []
     if len(chapters) != len(chapter_ids):
         raise _error("NEW-QUESTION-BANK-CHAPTER-001", "存在无效章节")
+    chapter_subjects = {subject_id for subject_id in (chapter.subject_id for chapter in chapters)}
+    if chapter_subjects and db.query(NewSubject.id).filter(NewSubject.id.in_(chapter_subjects), NewSubject.certificate_id == bank.certificate_id, NewSubject.is_deleted.is_(False)).count() != len(chapter_subjects):
+        raise _error("NEW-QUESTION-BANK-CHAPTER-002", "章节所属科目与题库适用证书不一致")
     subject_ids = list({chapter.subject_id for chapter in chapters})
     db.query(NewQuestionBankSubject).filter(NewQuestionBankSubject.bank_id == bank_id).delete(synchronize_session=False)
     db.query(NewQuestionBankChapter).filter(NewQuestionBankChapter.bank_id == bank_id).delete(synchronize_session=False)
@@ -149,7 +155,8 @@ def list_banks(db: Session, keyword: str | None, status: str | None, page: int, 
         .group_by(NewQuestionBankChapter.bank_id)
         .all()
     ) if ids else {}
-    return [_bank_snapshot(item, {"subjects": subject_counts.get(item.id, 0), "chapters": chapter_counts.get(item.id, 0), "questions": question_counts.get(item.id, 0)}) for item in rows], total
+    certificate_names = dict(db.query(Certificate.id, Certificate.certificate_name).filter(Certificate.id.in_([item.certificate_id for item in rows if item.certificate_id])).all()) if rows else {}
+    return [_bank_snapshot(item, {"subjects": subject_counts.get(item.id, 0), "chapters": chapter_counts.get(item.id, 0), "questions": question_counts.get(item.id, 0), "certificateName": certificate_names.get(item.certificate_id)}) for item in rows], total
 
 
 def get_bank(db: Session, bank_id: int) -> dict:
@@ -167,7 +174,8 @@ def get_bank(db: Session, bank_id: int) -> dict:
         .filter(NewQuestionBankSubject.bank_id == bank_id)
         .all()
     ]
-    return _bank_snapshot(item, scope={"subjectIds": subject_ids, "chapterIds": chapter_ids})
+    certificate = db.query(Certificate).filter(Certificate.id == item.certificate_id).first() if item.certificate_id else None
+    return _bank_snapshot(item, {"certificateName": certificate.certificate_name if certificate else None}, {"subjectIds": subject_ids, "chapterIds": chapter_ids})
 
 
 def save_bank(db: Session, payload: NewBankSaveRequest, operator_id: int, bank_id: int | None = None) -> dict:
@@ -215,11 +223,13 @@ def save_bank(db: Session, payload: NewBankSaveRequest, operator_id: int, bank_i
     return _bank_snapshot(item, scope={"subjectIds": payload.subject_ids, "chapterIds": payload.chapter_ids})
 
 
-def list_subjects(db: Session, keyword: str | None, page: int, page_size: int, *, active_only: bool = False) -> tuple[list[dict], int]:
+def list_subjects(db: Session, keyword: str | None, page: int, page_size: int, certificate_id: int | None = None, *, active_only: bool = False) -> tuple[list[dict], int]:
     """List independent subject master data."""
     query = db.query(NewSubject).filter(NewSubject.is_deleted.is_(False))
     if active_only:
         query = query.filter(NewSubject.status == "ACTIVE")
+    if certificate_id is not None:
+        query = query.filter(NewSubject.certificate_id == certificate_id)
     if keyword: query = query.filter(or_(NewSubject.subject_code.ilike(f"%{keyword.strip()}%"), NewSubject.subject_name.ilike(f"%{keyword.strip()}%")))
     total = query.count()
     items = query.order_by(NewSubject.sort, NewSubject.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
@@ -237,17 +247,21 @@ def list_subjects(db: Session, keyword: str | None, page: int, page_size: int, *
         .group_by(NewChapter.subject_id)
         .all()
     ) if subject_ids else {}
-    return [
-        _subject_snapshot(item, {"chapterCount": chapter_counts.get(item.id, 0), "questionCount": question_counts.get(item.id, 0)})
-        for item in items
-    ], total
+    certificate_names = dict(db.query(Certificate.id, Certificate.certificate_name).filter(Certificate.id.in_([item.certificate_id for item in items if item.certificate_id])).all()) if items else {}
+    return [_subject_snapshot(item, {"chapterCount": chapter_counts.get(item.id, 0), "questionCount": question_counts.get(item.id, 0), "certificateName": certificate_names.get(item.certificate_id)}) for item in items], total
 
 
 def save_subject(db: Session, payload: NewSubjectSaveRequest, operator_id: int, subject_id: int | None = None) -> dict:
     """Create or update subject master data."""
     _validate(payload.status, STATUSES, "状态")
     subject_name = payload.subject_name.strip()
+    if payload.certificate_id is None:
+        raise _error("NEW-SUBJECT-CERTIFICATE-001", "科目必须归属一个适用证书")
+    certificate = db.query(Certificate).filter(Certificate.id == payload.certificate_id, Certificate.is_deleted.is_(False), Certificate.status == "ACTIVE").first()
+    if certificate is None:
+        raise _error("NEW-SUBJECT-CERTIFICATE-002", "适用证书不存在或已停用")
     duplicate = db.query(NewSubject.id).filter(
+        NewSubject.certificate_id == payload.certificate_id,
         NewSubject.subject_name == subject_name,
         NewSubject.is_deleted.is_(False),
         NewSubject.id != (subject_id or 0),
@@ -263,11 +277,13 @@ def save_subject(db: Session, payload: NewSubjectSaveRequest, operator_id: int, 
         if subject_id is None
         else _one(db, NewSubject, subject_id, "科目")
     )
-    item.subject_name, item.sort, item.status, item.remark, item.updated_by = subject_name, payload.sort, payload.status, payload.remark, operator_id
+    if subject_id is not None and item.certificate_id != payload.certificate_id:
+        raise _error("NEW-SUBJECT-CERTIFICATE-003", "科目适用证书不可修改")
+    item.subject_name, item.certificate_id, item.sort, item.status, item.remark, item.updated_by = subject_name, payload.certificate_id, payload.sort, payload.status, payload.remark, operator_id
     if subject_id is None:
         item.subject_code = _generated_code("KM", item.id)
-    _commit(db, item, target_type="新科目", target_name=item.subject_name, content=f"{'新增' if subject_id is None else '修改'}新科目：{item.subject_name}", diff={"subjectCode": item.subject_code, "status": item.status})
-    return _subject_snapshot(item)
+    _commit(db, item, target_type="新科目", target_name=item.subject_name, content=f"{'新增' if subject_id is None else '修改'}新科目：{item.subject_name}", diff={"subjectCode": item.subject_code, "certificateId": item.certificate_id, "status": item.status})
+    return _subject_snapshot(item, {"certificateName": certificate.certificate_name})
 
 
 def list_chapters(db: Session, subject_id: int | None, keyword: str | None, page: int, page_size: int, *, active_only: bool = False) -> tuple[list[dict], int]:

@@ -56,9 +56,9 @@ def delete_bank_route(bank_id: int, db: Session = Depends(db_dependency), curren
 
 
 @router.get("/subjects")
-def list_subjects_route(keyword: str | None = None, active_only: bool = Query(False, alias="activeOnly"), page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, le=100, alias="pageSize"), db: Session = Depends(db_dependency), current_user: UnifiedUser = Depends(require_permission("new-question-bank:subject:view"))):
+def list_subjects_route(keyword: str | None = None, certificate_id: int | None = Query(None, alias="certificateId"), active_only: bool = Query(False, alias="activeOnly"), page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, le=100, alias="pageSize"), db: Session = Depends(db_dependency), current_user: UnifiedUser = Depends(require_permission("new-question-bank:subject:view"))):
     """List independent subjects."""
-    items, total = service.list_subjects(db, keyword, page, page_size, active_only=active_only)
+    items, total = service.list_subjects(db, keyword, page, page_size, certificate_id=certificate_id, active_only=active_only)
     return success_response(_page(items, total, page, page_size), get_request_id())
 
 
