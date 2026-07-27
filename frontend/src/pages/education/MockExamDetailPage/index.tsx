@@ -1,27 +1,17 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { Button, Form, Input, Modal, Space, type TableColumnsType } from "antd";
 import {
   AlertTriangle,
   ArrowLeft,
-  ArrowRight,
-  BookOpen,
   CheckCircle2,
   CircleX,
-  ClipboardCheck,
-  Clock3,
-  Cloud,
   Download,
-  FileText,
   ListChecks,
-  Mic,
   RefreshCw,
   RotateCcw,
   Search,
-  Send,
   Settings2,
   SlidersHorizontal,
-  Tablet,
-  Users,
 } from "lucide-react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import DataTable from "@/components/DataTable";
@@ -32,6 +22,7 @@ import PermissionControl from "@/components/auth/PermissionControl";
 import StudentProfilePopover from "@/components/StudentProfilePopover";
 import { mockExamTasks, type MockExamTask } from "@/pages/education/mockExam/data";
 import { formatPrintDateTimeMinute } from "@/utils/date";
+import PracticalTaskDetail from "./components/PracticalTaskDetail";
 import "./index.css";
 
 type LocationState = { task?: MockExamTask };
@@ -202,65 +193,6 @@ const answerQuestionTemplates = [
     wrongAnswer: "错误",
     followTitle: "主机复位闭环",
   },
-];
-
-const practicalQuestionCards = [
-  {
-    no: "第1题",
-    type: "必答题",
-    title: "识别末端试水装置并说明组件作用",
-    code: "MPAD-MON-Q001",
-    points: "末端试水装置组成、水流指示器反馈",
-    target: "90 秒",
-  },
-  {
-    no: "第2题",
-    type: "必答题",
-    title: "口述压力开关动作后的联锁启动流程",
-    code: "MPAD-MON-Q002",
-    points: "压力开关联锁、消防泵启动反馈",
-    target: "75 秒",
-  },
-  {
-    no: "第3题",
-    type: "随机题",
-    title: "在 2D 场景图上指认信号蝶阀和报警阀组",
-    code: "MPAD-MON-Q003",
-    points: "热点指认、设备状态判断",
-    target: "60 秒",
-  },
-  {
-    no: "第4题",
-    type: "随机题",
-    title: "根据报警主机反馈判断当前处置步骤",
-    code: "MPAD-MON-Q004",
-    points: "火警处置流程、主机复位闭环",
-    target: "50 秒",
-  },
-  {
-    no: "第5题",
-    type: "随机题",
-    title: "完成试水恢复并口述后续巡查要点",
-    code: "MPAD-MON-Q005",
-    points: "末端试水恢复、阀门状态监控",
-    target: "45 秒",
-  },
-];
-
-const practicalSpeechSteps = [
-  ["老师 Pad 发起", "老师核对学员、设备、场景图和题目快照后发起考试。"],
-  ["学生 Pad 接题", "学生端只展示当前题、场景图、热点区域和语音作答入口。"],
-  ["AI 读题提示", "系统播报题干与作答要求，提示音结束后开始记录作答。"],
-  ["学生语音作答", "保存原始录音、ASR 转写、热点点击和每题实际用时。"],
-  ["系统初评同步", "正常题直接生成判定，低置信度或禁止项进入老师复核。"],
-];
-
-const practicalStudentRows = [
-  { name: "张三", seat: "B-07", progress: "3 / 5", phase: "语音作答", result: "进行中", focus: "节奏偏慢", sync: "后台已接收" },
-  { name: "李四", seat: "B-08", progress: "5 / 5", phase: "已判定", result: "86 分 · 通过", focus: "无异常", sync: "三端一致" },
-  { name: "王五", seat: "B-09", progress: "0 / 5", phase: "待开考", result: "未开始", focus: "设备待连接", sync: "等待同步" },
-  { name: "赵六", seat: "B-10", progress: "2 / 5", phase: "AI判定", result: "Q2 待复核", focus: "低置信度", sync: "初评已同步" },
-  { name: "孙八", seat: "B-11", progress: "5 / 5", phase: "已判定", result: "74 分 · 通过", focus: "录音缺失 1", sync: "待复核后更新" },
 ];
 
 function createAnswerQuestionRows(item: TheorySubmission): AnswerQuestionRow[] {
@@ -602,174 +534,6 @@ function RuleSection() {
   );
 }
 
-function DetailCard({ title, icon, action, children }: { title: string; icon: ReactNode; action?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="mock-practical-card">
-      <div className="mock-practical-card-head">
-        <div className="mock-practical-card-title">{icon}{title}</div>
-        {action}
-      </div>
-      <div className="mock-practical-card-body">{children}</div>
-    </section>
-  );
-}
-
-function PracticalTaskDetailPage({ task }: { task: MockExamTask }) {
-  const navigate = useNavigate();
-  const questionColumns: TableColumnsType<(typeof practicalQuestionCards)[number]> = [
-    { title: "题号", dataIndex: "no", width: 90 },
-    { title: "题目 / 类型", dataIndex: "title", width: 320, render: (_, item) => <div><strong>{item.title}</strong><div className="mt-1 text-xs text-slate-500">{item.type} · {item.code}</div></div> },
-    { title: "考点", dataIndex: "points", width: 260 },
-    { title: "目标用时", dataIndex: "target", width: 120 },
-    { title: "端侧要求", key: "terminal", width: 240, render: (_, item) => item.type === "必答题" ? "老师端锁定题目，学生 Pad 逐题语音作答" : "从场景题池抽取，绑定学员后锁定快照" },
-  ];
-  const studentColumns: TableColumnsType<(typeof practicalStudentRows)[number]> = [
-    { title: "学员", dataIndex: "name", width: 120 },
-    { title: "座位", dataIndex: "seat", width: 90 },
-    { title: "进度", dataIndex: "progress", width: 110 },
-    { title: "当前阶段", dataIndex: "phase", width: 130, render: (value: string) => <span className="mock-practical-phase">{value}</span> },
-    { title: "结果", dataIndex: "result", width: 160 },
-    { title: "关注信号", dataIndex: "focus", width: 150 },
-    { title: "同步状态", dataIndex: "sync", width: 170 },
-  ];
-
-  return (
-    <div className="prototype-page-shell mock-practical-page">
-      <PageHeader
-        title={<div><div className="mock-theory-breadcrumb">模拟考试 / 老师+Pad 模考详情</div><div>现场实操模考详情</div><div className="mt-1 text-sm font-normal text-slate-500">老师 + 学员 Pad 协同任务、题目快照、端侧流程与同步结果</div></div>}
-        actions={<Button icon={<ArrowLeft size={16} />} onClick={() => navigate("/education/mock-exams/tasks")}>返回模考任务</Button>}
-      />
-      <section className="mock-theory-hero practical">
-        <div>
-          <span><Tablet size={14} /> 现场实操模考</span>
-          <h1>{task.name}</h1>
-          <p>任务号 {task.code} · {task.scope} · <StatusTag variant="info" label={task.statusText} /></p>
-        </div>
-        <div className="mock-theory-hero-info"><span>考试方式</span><strong>{task.modeLabel}</strong></div>
-        <div className="mock-theory-hero-info"><span>考试时长</span><strong>{task.durationText}</strong></div>
-        <div className="mock-theory-hero-info"><span>复核状态</span><strong>{task.reviewText}</strong></div>
-        <div className="mock-theory-hero-info"><span>同步状态</span><strong>{task.syncText ?? "待同步"}</strong></div>
-        <div className="mock-theory-hero-actions">
-          <Button onClick={() => navigate("/education/mock-exams/teacher-pad")}>打开老师 Pad</Button>
-          <Button type="primary" onClick={() => navigate("/education/mock-exams/scenes")}>查看实操场景</Button>
-        </div>
-      </section>
-
-      <div className="mock-practical-stats">
-        {[
-          ["本场学员", "28 人"],
-          ["已完成", "16 人"],
-          ["作答中", "7 人"],
-          ["待开考", "5 人"],
-          ["异常待复核", task.reviewText.replace("异常待复核 ", "")],
-          ["Pad 在线", "27 / 28 台"],
-        ].map(([label, value], index) => (
-          <div key={label}>
-            <span>{label}</span>
-            <strong className={index === 4 ? "danger" : index === 1 || index === 5 ? "success" : index === 2 ? "info" : ""}>{value}</strong>
-          </div>
-        ))}
-      </div>
-
-      <div className="mock-practical-columns">
-        <div className="mock-practical-main">
-          <DetailCard title="本场考试端侧协作" icon={<Users size={18} color="#2563eb" />} action={<span className="mock-practical-pill success">老师端发起 · 学员 Pad 作答</span>}>
-            <div className="mock-practical-flow-grid">
-              {["老师组织开考", "学生 Pad 接题", "逐题语音作答", "系统初评同步"].map((title, index) => (
-                <div className="mock-practical-flow-item" key={title}>
-                  <strong>{index + 1}. {title}</strong>
-                  <p>{["核对学员、设备、场景素材和 2 道必答题、3 道随机题快照。", "学生端只展示当前题、场景图、热点区域和作答空间。", "AI 读题提示后开始录音，保存热点点击、转写和实际用时。", "正常题直接同步成绩，低置信度、禁止项或录音异常进入复核。"][index]}</p>
-                  {index < 3 ? <ArrowRight className="mock-practical-flow-arrow" size={16} /> : null}
-                </div>
-              ))}
-            </div>
-          </DetailCard>
-
-          <DetailCard title="本场组题规则" icon={<ClipboardCheck size={18} color="#2563eb" />} action={<span className="mock-practical-pill success">发布并绑定后锁定题目快照</span>}>
-            <div className="mock-practical-rule-stats">
-              <div><b>2题</b><span>必答题 · 核心门禁</span></div>
-              <div><b>3题</b><span>从场景题池随机抽取</span></div>
-              <div><b>5题</b><span>逐题语音/热点作答</span></div>
-            </div>
-            <DataTable rowKey="code" columns={questionColumns} dataSource={practicalQuestionCards} pagination={false} />
-          </DetailCard>
-
-          <DetailCard title="学生 Pad 逐题语音作答流程" icon={<Mic size={18} color="#2563eb" />} action={<span className="mock-practical-pill warning">系统正常判定 · 老师仅复核异常</span>}>
-            <div className="mock-practical-flow-grid speech">
-              {practicalSpeechSteps.map(([title, text], index) => (
-                <div className="mock-practical-flow-item" key={title}>
-                  <strong>{title}</strong>
-                  <p>{text}</p>
-                  {index < practicalSpeechSteps.length - 1 ? <ArrowRight className="mock-practical-flow-arrow" size={16} /> : null}
-                </div>
-              ))}
-            </div>
-            <div className="mock-practical-alert"><Clock3 size={17} />逾时仅用于训练节奏评估。系统记录目标时长和实际用时，不直接改变题目对错。</div>
-          </DetailCard>
-
-          <DetailCard title="学员现场进度" icon={<ListChecks size={18} color="#2563eb" />} action={<Button size="small" onClick={() => navigate("/education/mock-exams/teacher-pad")}>查看老师 Pad 总览</Button>}>
-            <DataTable rowKey="seat" columns={studentColumns} dataSource={practicalStudentRows} pagination={false} />
-          </DetailCard>
-        </div>
-
-        <div className="mock-practical-side">
-          <DetailCard title="评分配置" icon={<Settings2 size={18} color="#2563eb" />}>
-            <div className="mock-practical-score-grid">
-              <div><b>100</b><span>本场满分</span></div>
-              <div><b>60</b><span>通过线</span></div>
-              <div><b>2/2</b><span>必答通过门槛</span></div>
-              <div><b>3</b><span>随机抽题数</span></div>
-            </div>
-            <h4>整场通过规则</h4>
-            <div className="mock-practical-field">总分 ≥ 60，且 2 道必答题全部通过；出现禁止项时进入复核。</div>
-            <h4>端侧数据</h4>
-            <div className="mock-practical-field">录音、ASR 转写、热点点击、原始判定、复核修正和同步状态全量保留。</div>
-          </DetailCard>
-
-          <DetailCard title="薄弱知识点与推荐练习" icon={<BookOpen size={18} color="#2563eb" />}>
-            {[
-              ["自动喷水灭火系统 · 报警阀组识别", 52, "专项练习 12 题"],
-              ["火灾自动报警系统 · 控制器复位", 64, "章节测验 8 题"],
-              ["末端试水装置 · 恢复闭环", 78, "真题模拟 6 题"],
-            ].map(([label, value, link]) => (
-              <div className="mock-practical-weak" key={String(label)}>
-                <div><span>{label}</span><b>掌握 {value}%</b></div>
-                <div className="mock-practical-progress"><span style={{ width: `${value}%` }} /></div>
-                <a>{link}</a>
-              </div>
-            ))}
-          </DetailCard>
-
-          <DetailCard title="讲评与结果同步" icon={<Cloud size={18} color="#2563eb" />}>
-            {[
-              ["逐题作答旁", "学生只看当前题和场景图，不提前展示答案或考点规则。"],
-              ["每题自动判定后", "保存原始语音、转写、热点点击、目标/实际用时和判定依据。"],
-              ["整场结束后", "汇总必答通过数、随机题表现、答题节奏、总成绩和薄弱知识点。"],
-              ["异常进入老师复核", "复核修正后更新后台、老师端和学员端，并保留操作痕迹。"],
-            ].map(([title, text], index) => (
-              <div className="mock-practical-sync-item" key={title}>
-                <CheckCircle2 size={18} color={index === 3 ? "#f59e0b" : "#16a34a"} />
-                <div><strong>{title}</strong><p>{text}</p></div>
-              </div>
-            ))}
-          </DetailCard>
-
-          <DetailCard title="发布设置" icon={<Send size={18} color="#2563eb" />}>
-            <div className="mock-practical-chips">
-              <span><Users size={14} />{task.scope}</span>
-              <span><FileText size={14} />{task.materialTags.join(" · ")}</span>
-            </div>
-            <div className="mock-practical-form-item"><label>考试方式</label><div>{task.modeLabel}</div></div>
-            <div className="mock-practical-form-item"><label>考试时长</label><div>{task.durationText}</div></div>
-            <div className="mock-practical-form-item"><label>当前动作</label><div>{task.nextStep}</div></div>
-            <Button type="primary" block icon={<Tablet size={16} />} onClick={() => navigate("/education/mock-exams/teacher-pad")}>进入老师 Pad</Button>
-          </DetailCard>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function MockExamDetailPage() {
   const navigate = useNavigate();
   const { id, submissionId } = useParams();
@@ -853,7 +617,7 @@ function MockExamDetailPage() {
   };
 
   if (task.mode === "TEACHER_PAD") {
-    return <PracticalTaskDetailPage task={task} />;
+    return <PracticalTaskDetail task={task} />;
   }
 
   if (submissionId) {

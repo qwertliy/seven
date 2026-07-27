@@ -1,0 +1,12 @@
+.mock-practical-student {
+  border: 0;
+  padding: 0;
+  color: #0f172a;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+
+.mock-practical-student:hover {
+  color: #2563eb;
+}
